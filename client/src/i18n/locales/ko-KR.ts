@@ -718,7 +718,7 @@ export default {
     githubToken: 'GitHub Token(선택)',
     githubTokenPlaceholder: 'ghp_... 또는 github_pat_...',
     githubTokenHint:
-      'GitHub API 요청으로 Releases 업데이트 패키지를 다운로드하는 데만 사용됩니다. CDK와 동일한 난독화로 로컬에 저장되며 Mirror짱으로 전송되지 않습니다. 공개 저장소는 읽기 전용 토큰이면 충분합니다.',
+      'GitHub Token은 GitHub 업데이트 API 요청에만 사용되며 로컬에 저장됩니다. 로컬 저장은 난독화 방식이며 강력한 암호화가 아니므로, 설정 파일과 프로그램을 가진 사람은 Token을 복원할 수 있습니다. 대상 공개 저장소에 필요한 최소 읽기 전용 권한만 부여하고 쓰기/관리 권한이 있는 Token은 사용하지 마세요. 유출이 의심되면 GitHub에서 즉시 폐기하세요.',
     githubTokenSaved: '저장된 Token(끝자리 {{last4}})',
     githubRateLimited:
       'GitHub 경로가 속도 제한되었습니다. 잠시 후 다시 시도하세요. GitHub Token을 설정할 수 있습니다.',

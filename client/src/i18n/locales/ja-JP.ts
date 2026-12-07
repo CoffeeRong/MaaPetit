@@ -729,7 +729,7 @@ export default {
     githubToken: 'GitHub Token（任意）',
     githubTokenPlaceholder: 'ghp_... または github_pat_...',
     githubTokenHint:
-      'GitHub API リクエストで Releases の更新パッケージをダウンロードするためだけに使用します。CDK と同じ難読化でローカルに保存され、Mirror醤 には送信されません。公開リポジトリでは読み取り専用トークンで十分です。',
+      'GitHub Token は GitHub 更新 API リクエストにのみ使用され、ローカルに保存されます。ローカル保存は難読化であり強力な暗号化ではないため、設定ファイルとプログラムを入手した人は Token を復元できる可能性があります。対象の公開リポジトリに必要な最小限の読み取り専用権限のみを付与し、書き込み・管理権限を持つ Token は避けてください。漏洩が疑われる場合は GitHub で直ちに無効化してください。',
     githubTokenSaved: '保存済み Token（末尾 {{last4}}）',
     githubRateLimited:
       'GitHub 経路がレート制限されています。しばらくしてから再試行してください。GitHub Token を設定することもできます。',

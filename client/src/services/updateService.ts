@@ -1062,8 +1062,18 @@ export async function checkAndPrepareDownload(
       log.warn('免费更新线路暂不可用:', error);
     }
   }
-  if (githubError && updateInfo) {
-    return { ...updateInfo, githubError };
+  if (githubError) {
+    if (updateInfo) {
+      return { ...updateInfo, githubError };
+    }
+    // Mirror酱没有返回可用结果时，仍然把 GitHub 的结构化错误交给 UI，
+    // 否则限流/Token 无效会被静默当成“检查结束”。
+    return {
+      hasUpdate: false,
+      versionName: `v${options.currentVersion.replace(/^v/i, '')}`,
+      releaseNote: '',
+      githubError,
+    };
   }
   return updateInfo;
 }

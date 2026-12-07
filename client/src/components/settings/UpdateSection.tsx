@@ -390,6 +390,13 @@ export function UpdateSection() {
     return cdkErrorCodes.includes(updateInfo.errorCode);
   }, [updateInfo?.errorCode]);
 
+  const githubErrorText = useMemo(() => {
+    const code = updateInfo?.githubError?.code;
+    if (code === 'rate_limited') return t('mirrorChyan.githubRateLimited');
+    if (code === 'unauthorized') return t('mirrorChyan.githubTokenInvalid');
+    return null;
+  }, [updateInfo?.githubError?.code, t]);
+
   // 检查更新
   const handleCheckUpdate = async () => {
     if (!(projectInterface?.mirrorchyan_rid || projectInterface?.github) || !projectInterface?.version) {
@@ -720,7 +727,7 @@ export function UpdateSection() {
               )}
 
               {/* 更新状态显示 */}
-              {!updateCheckLoading && updateInfo && !updateInfo.hasUpdate && !updateInfo.errorCode && (
+              {!updateCheckLoading && updateInfo && !updateInfo.hasUpdate && !updateInfo.errorCode && !updateInfo.githubError && (
                 <p className="text-xs text-center text-text-muted">
                   {t('mirrorChyan.upToDate', { version: updateInfo.versionName })}
                 </p>
@@ -844,6 +851,17 @@ export function UpdateSection() {
                   <div className="space-y-1">
                     <p>{errorText}</p>
                     {isCdkError && <p className="text-xs opacity-80">{t('mirrorChyan.cdkHint')}</p>}
+                  </div>
+                </div>
+              )}
+
+              {/* 没有更新、但 GitHub 检查本身失败（限流/Token 无效） */}
+              {updateInfo && !updateInfo.hasUpdate && githubErrorText && (
+                <div className="flex items-start gap-2 p-3 rounded-lg text-sm bg-warning/10 text-warning border border-warning/30">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <div className="space-y-1">
+                    <p>{githubErrorText}</p>
+                    <p className="text-xs opacity-80">{t('mirrorChyan.checkFailedHint')}</p>
                   </div>
                 </div>
               )}

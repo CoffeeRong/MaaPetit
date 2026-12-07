@@ -702,7 +702,7 @@ export default {
     githubToken: 'GitHub Token（選填）',
     githubTokenPlaceholder: 'ghp_... 或 github_pat_...',
     githubTokenHint:
-      '僅用於 GitHub API 請求下載 Releases 更新包；使用與 CDK 相同的本機混淆儲存，不會傳送給 Mirror酱。公開儲存庫只需唯讀權限。',
+      'GitHub Token 僅用於 GitHub 更新 API 請求，並保存在本機。目前本機儲存採用混淆方式，不屬於強加密，取得設定檔與程式的人仍可能還原 Token。建議僅使用目標公開儲存庫所需的最低讀取權限，並避免使用具有寫入或管理權限的 Token。懷疑外洩時，請立即在 GitHub 撤銷。',
     githubTokenSaved: '已儲存 Token（末四位 {{last4}}）',
     githubRateLimited: 'GitHub 線路已限流，請稍後重試；可設定 GitHub Token 使用。',
     githubTokenInvalid: 'GitHub Token 無效或已過期，請檢查設定。',

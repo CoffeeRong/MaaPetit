@@ -1,5 +1,5 @@
 import i18n, { getInterfaceLangKey, setLanguage as setI18nLanguage } from '@/i18n';
-import { saveConfig } from '@/services/configService';
+import { saveConfig, scrubGithubTokenFromBackups } from '@/services/configService';
 import { maaService } from '@/services/maaService';
 import { isTaskAvailable } from '@/utils/developerTasks';
 import { isTelemetryBlockedByBuild, setTelemetryEnabled } from '@/services/telemetryService';
@@ -1945,19 +1945,22 @@ export const useAppStore = create<AppState>()(
       set((state) => ({
         mirrorChyanSettings: { ...state.mirrorChyanSettings, cdk },
       })),
-    setMirrorChyanGithubPat: (githubPat) =>
-      set((state) => {
-        const trimmed = githubPat.trim();
-        return {
-          mirrorChyanSettings: {
-            ...state.mirrorChyanSettings,
-            githubPat: trimmed,
-            // 用户清空输入时同时丢弃旧密文，否则保存逻辑会回退到旧 Token。
-            githubPatEncrypted: trimmed ? state.mirrorChyanSettings.githubPatEncrypted : undefined,
-            githubPatLast4: trimmed ? trimmed.slice(-4) : undefined,
-          },
-        };
-      }),
+    setMirrorChyanGithubPat: (githubPat) => {
+      const trimmed = githubPat.trim();
+      set((state) => ({
+        mirrorChyanSettings: {
+          ...state.mirrorChyanSettings,
+          githubPat: trimmed,
+          // 用户清空输入时同时丢弃旧密文，否则保存逻辑会回退到旧 Token。
+          githubPatEncrypted: trimmed ? state.mirrorChyanSettings.githubPatEncrypted : undefined,
+          githubPatLast4: trimmed ? trimmed.slice(-4) : undefined,
+        },
+      }));
+      // 立即清掉历史备份，不等 500ms 的防抖保存，避免用户马上退出时留下可还原 Token。
+      if (!trimmed) {
+        void scrubGithubTokenFromBackups(get().projectInterface?.name);
+      }
+    },
     setMirrorChyanChannel: (channel) =>
       set((state) => ({
         mirrorChyanSettings: { ...state.mirrorChyanSettings, channel },

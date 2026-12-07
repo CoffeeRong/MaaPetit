@@ -216,11 +216,21 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
     return cdkErrorCodes.includes(updateInfo.errorCode);
   }, [updateInfo?.errorCode]);
 
+  const githubErrorText = useMemo(() => {
+    const code = updateInfo?.githubError?.code;
+    if (code === 'rate_limited') return t('mirrorChyan.githubRateLimited');
+    if (code === 'unauthorized') return t('mirrorChyan.githubTokenInvalid');
+    return null;
+  }, [updateInfo?.githubError?.code, t]);
+
   // 如果没有更新且没有错误，不显示面板
-  if (!updateInfo?.hasUpdate && !updateInfo?.errorCode) return null;
+  if (!updateInfo?.hasUpdate && !updateInfo?.errorCode && !githubErrorText) return null;
 
   // 如果只有错误信息（没有更新），显示错误面板
-  if (!updateInfo?.hasUpdate && updateInfo?.errorCode) {
+  if (!updateInfo?.hasUpdate && (updateInfo?.errorCode || githubErrorText)) {
+    const primaryText = updateInfo?.errorCode ? errorText : githubErrorText;
+    const secondaryText = updateInfo?.errorCode ? githubErrorText : null;
+    const warning = isCdkError || updateInfo?.githubError?.code === 'rate_limited';
     return (
       <div
         ref={panelRef}
@@ -233,7 +243,7 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
         {/* 标题栏 */}
         <div className="flex items-center justify-between px-4 py-3 bg-bg-tertiary border-b border-border">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-warning" />
+            <AlertTriangle className={clsx('w-4 h-4', warning ? 'text-warning' : 'text-error')} />
             <span className="text-sm font-medium text-text-primary">
               {t('mirrorChyan.checkFailed')}
             </span>
@@ -248,19 +258,17 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
           <div
             className={clsx(
               'flex items-start gap-2 p-3 rounded-lg border',
-              isCdkError ? 'bg-warning/10 border-warning/30' : 'bg-error/10 border-error/30',
+              warning ? 'bg-warning/10 border-warning/30' : 'bg-error/10 border-error/30',
             )}
           >
             <AlertCircle
-              className={clsx(
-                'w-4 h-4 mt-0.5 shrink-0',
-                isCdkError ? 'text-warning' : 'text-error',
-              )}
+              className={clsx('w-4 h-4 mt-0.5 shrink-0', warning ? 'text-warning' : 'text-error')}
             />
             <div className="space-y-1 min-w-0">
-              <p className={clsx('text-sm', isCdkError ? 'text-warning' : 'text-error')}>
-                {errorText}
+              <p className={clsx('text-sm', warning ? 'text-warning' : 'text-error')}>
+                {primaryText}
               </p>
+              {secondaryText && <p className="text-xs text-warning">{secondaryText}</p>}
               {isCdkError && <p className="text-xs text-text-muted">{t('mirrorChyan.cdkHint')}</p>}
             </div>
           </div>
@@ -270,6 +278,8 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
   }
 
   // 气泡模式 - 紧凑的弹出面板
+  if (!updateInfo) return null;
+
   return (
     <div
       ref={panelRef}

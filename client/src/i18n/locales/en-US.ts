@@ -723,7 +723,7 @@ export default {
     githubToken: 'GitHub Token (optional)',
     githubTokenPlaceholder: 'ghp_... or github_pat_...',
     githubTokenHint:
-      'Used only for GitHub API requests to download Releases update packages; stored locally with the same obfuscation as the CDK and never sent to MirrorChyan. A read-only token is sufficient for public repositories.',
+      'The GitHub Token is used only for GitHub update API requests and is stored locally. Local storage uses obfuscation, not strong encryption, so anyone with your config file and the program may still recover the token. Use the minimum read-only access needed for the target public repository, avoid tokens with write or admin permissions, and revoke it immediately on GitHub if you suspect exposure.',
     githubTokenSaved: 'Saved token (ends in {{last4}})',
     githubRateLimited:
       'The GitHub route is rate-limited. Please try again later; you can configure a GitHub Token.',

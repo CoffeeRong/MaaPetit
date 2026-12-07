@@ -62,6 +62,7 @@ fn is_sensitive_config_key(key: &str) -> bool {
         normalized.as_str(),
         "githubpat"
             | "githubpatencrypted"
+            | "githubpatlast4"
             | "cdk"
             | "cdkencrypted"
             | "token"
@@ -1437,10 +1438,10 @@ mod install_integrity_tests {
 
 #[cfg(test)]
 mod config_redaction_tests {
-    use super::redact_sensitive_config;
+    use super::{collect_sanitized_config, redact_sensitive_config};
 
     #[test]
-    fn redacts_credentials_recursively_without_touching_last4() {
+    fn redacts_credentials_recursively_including_last4() {
         let mut value = serde_json::json!({
             "settings": {
                 "mirrorChyan": {
@@ -1468,10 +1469,58 @@ mod config_redaction_tests {
         assert_eq!(mirror["cdkEncrypted"], "[REDACTED]");
         assert_eq!(mirror["githubPat"], "[REDACTED]");
         assert_eq!(mirror["githubPatEncrypted"], "[REDACTED]");
-        assert_eq!(mirror["githubPatLast4"], "7890");
+        assert_eq!(mirror["githubPatLast4"], "[REDACTED]");
         assert_eq!(mirror["channel"], "beta");
         assert_eq!(value["settings"]["proxy"]["url"], "http://127.0.0.1:7897");
         assert_eq!(value["settings"]["nested"][0]["access_token"], "[REDACTED]");
         assert_eq!(value["settings"]["nested"][1]["apiKey"], "[REDACTED]");
+    }
+
+    #[test]
+    fn sanitized_export_does_not_touch_original_config() {
+        use std::fs;
+
+        let dir = std::env::temp_dir().join(format!(
+            "mxu-config-redaction-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("mxu-MaaPetit.json");
+        let raw = r#"{
+  "settings": {
+    "mirrorChyan": {
+      "githubPat": "ghp_plain_secret",
+      "githubPatEncrypted": "cipher_secret",
+      "githubPatLast4": "7890",
+      "cdk": "cdk_secret",
+      "cdkEncrypted": "cdk_cipher",
+      "channel": "beta"
+    },
+    "proxy": { "url": "http://127.0.0.1:7897" }
+  },
+  "instances": []
+}"#;
+        fs::write(&original, raw).unwrap();
+
+        let (entries, guard) = collect_sanitized_config(&dir, "config").unwrap();
+        assert_eq!(entries.len(), 1);
+        let temp_dir = entries[0].source_path.parent().unwrap().to_path_buf();
+        let exported = fs::read_to_string(&entries[0].source_path).unwrap();
+        assert!(!exported.contains("ghp_plain_secret"));
+        assert!(!exported.contains("cipher_secret"));
+        assert!(!exported.contains("7890"));
+        assert!(!exported.contains("cdk_secret"));
+        assert!(!exported.contains("cdk_cipher"));
+        assert!(exported.contains("[REDACTED]"));
+        assert!(exported.contains("http://127.0.0.1:7897"));
+        assert_eq!(fs::read_to_string(&original).unwrap(), raw);
+
+        drop(guard);
+        assert!(!temp_dir.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

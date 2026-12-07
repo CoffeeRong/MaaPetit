@@ -39,6 +39,80 @@ const BACKUP_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
  */
 const BACKUP_KEEP_COUNT = 10;
 
+/**
+ * 配置备份里不能保留 GitHub Token（明文或可逆密文），否则用户清空 Token 后
+ * 仍可能从历史备份里恢复出来。CDK 是另一套独立凭据，暂不在此处理。
+ */
+const GITHUB_TOKEN_BACKUP_KEYS = new Set([
+  'githubPat',
+  'githubPatEncrypted',
+  'githubPatLast4',
+]);
+
+function stripGithubTokenFields(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    let changed = false;
+    for (const item of value) {
+      if (stripGithubTokenFields(item)) changed = true;
+    }
+    return changed;
+  }
+  if (!value || typeof value !== 'object') return false;
+
+  let changed = false;
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (GITHUB_TOKEN_BACKUP_KEYS.has(key)) {
+      delete record[key];
+      changed = true;
+    } else if (stripGithubTokenFields(record[key])) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** 返回脱敏后的备份 JSON；解析失败时原样返回，避免破坏未知格式。 */
+export function sanitizeGithubTokenBackup(content: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return content;
+  }
+  return stripGithubTokenFields(parsed) ? JSON.stringify(parsed, null, 2) : content;
+}
+
+/**
+ * 清理备份池中已有的 GitHub Token。启动时和保存配置后各执行一次，
+ * 覆盖旧版本留下的明文/密文备份，以及用户刚清空 Token 的场景。
+ */
+export async function scrubGithubTokenFromBackups(projectName?: string): Promise<void> {
+  if (!isTauri()) return;
+
+  try {
+    const backups = await listBackupsNewestFirst(projectName);
+    if (backups.length === 0) return;
+
+    const { readTextFile, writeTextFile } = await import('@tauri-apps/plugin-fs');
+    for (const backup of backups) {
+      try {
+        const content = await readTextFile(backup.path);
+        const sanitized = sanitizeGithubTokenBackup(content);
+        if (sanitized !== content) {
+          await writeTextFile(backup.path, sanitized);
+          log.info(`已清理备份中的 GitHub Token: ${backup.name}`);
+        }
+      } catch (err) {
+        log.warn(`清理备份失败（忽略）: ${backup.path}`, err);
+      }
+    }
+  } catch (err) {
+    // 清理失败不能阻止配置加载或保存
+    log.warn('清理 GitHub Token 备份失败（忽略）:', err);
+  }
+}
+
 /** 配置损坏后的自愈结果，供 UI 提示用户 */
 export interface ConfigRecoveryNotice {
   kind: 'restored' | 'reset';
@@ -89,6 +163,9 @@ function getConfigPathSync(dataPath: string, projectName?: string): string {
 export async function loadConfig(basePath: string, projectName?: string): Promise<MxuConfig> {
   if (isTauri()) {
     const configPath = getConfigPathSync(basePath, projectName);
+
+    // 旧版本备份可能含明文或可逆的 GitHub Token；启动时先清理，避免恢复时带回来。
+    await scrubGithubTokenFromBackups(projectName);
 
     log.debug('加载配置, 路径:', configPath);
 
@@ -232,6 +309,7 @@ export async function saveConfig(
     // 滚动备份：把磁盘上的上一代配置存进备份池。
     // 内含 1 天间隔判定，绝大多数保存会在这里直接返回。
     await rollingBackup(basePath, projectName);
+    await scrubGithubTokenFromBackups(projectName);
 
     const content = JSON.stringify(config, null, 2);
     // 原子写：先写到 .tmp，再 rename 覆盖正式文件。
@@ -364,7 +442,7 @@ async function writeBackup(content: string, projectName?: string): Promise<strin
   }
 
   const backupFileName = `${getBackupPrefix(projectName)}${formatTimestamp(new Date())}.json`;
-  await writeTextFile(joinPath(backupDir, backupFileName), content);
+  await writeTextFile(joinPath(backupDir, backupFileName), sanitizeGithubTokenBackup(content));
   return backupFileName;
 }
 
