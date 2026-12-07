@@ -57,6 +57,22 @@ export interface FullUpdatePackage {
   size: number;
 }
 
+export interface GitHubFetchError {
+  code:
+    | 'rate_limited'
+    | 'unauthorized'
+    | 'forbidden'
+    | 'not_found'
+    | 'http'
+    | 'network'
+    | 'invalid_response'
+    | 'no_releases'
+    | 'all_sources_failed';
+  reset_at?: number;
+  status?: number;
+  message?: string;
+}
+
 export interface UpdateInfo {
   hasUpdate: boolean;
   versionName: string;
@@ -72,6 +88,8 @@ export interface UpdateInfo {
   // MirrorChyan API 错误信息
   errorCode?: number;
   errorMessage?: string;
+  // GitHub 免费线路失败的结构化原因（用于区分限流、Token 无效等）
+  githubError?: GitHubFetchError;
 }
 
 // 下载进度类型
@@ -378,6 +396,7 @@ export interface AppState {
   // MirrorChyan 更新设置
   mirrorChyanSettings: MirrorChyanSettings;
   setMirrorChyanCdk: (cdk: string) => void;
+  setMirrorChyanGithubPat: (githubPat: string) => void;
   setMirrorChyanChannel: (channel: UpdateChannel) => void;
   setMirrorChyanCustomMirrors: (mirrors: string[]) => void;
   setMirrorChyanCustomMirrorsOnly: (only: boolean) => void;

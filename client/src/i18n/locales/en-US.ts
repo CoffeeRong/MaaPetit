@@ -698,7 +698,7 @@ export default {
     cdkPlaceholder: 'Enter your CDK (optional)',
     serviceName: 'MirrorChyan',
     cdkHintAfterLink:
-      ' is an independent third-party accelerated download service that requires a paid subscription, not a fee charged by "{{projectName}}". Its operating costs are covered by subscription revenue, with a portion supporting project developers. Subscribe for high-speed downloads while supporting ongoing development. Without a CDK, downloads will fall back to GitHub. If that fails, please configure a network proxy.',
+      ' is an independent third-party update acceleration service. A CDK is only used to download "{{projectName}}" update packages from the MirrorChyan CDN; it does not affect app functionality and is not a fee charged by "{{projectName}}". Without a CDK, the app falls back to the free GitHub route. CDKs are available through a MirrorChyan subscription, and part of the subscription revenue supports the project developers.',
     getCdk: 'No CDKey? Subscribe Now',
     cdkHint: 'Please check if your CDK is correct or has expired',
     slowDownloadHint: 'Other channels',
@@ -720,6 +720,14 @@ export default {
     downloadFailed: 'Download Failed',
     viewDetails: 'View Details',
     noDownloadUrl: 'No download URL available. Please fill in CDK or check network environment',
+    githubToken: 'GitHub Token (optional)',
+    githubTokenPlaceholder: 'ghp_... or github_pat_...',
+    githubTokenHint:
+      'Used only for GitHub API requests to download Releases update packages; stored locally with the same obfuscation as the CDK and never sent to MirrorChyan. A read-only token is sufficient for public repositories.',
+    githubTokenSaved: 'Saved token (ends in {{last4}})',
+    githubRateLimited:
+      'The GitHub route is rate-limited. Please try again later; you can configure a GitHub Token.',
+    githubTokenInvalid: 'The GitHub Token is invalid or expired. Please check your settings.',
     openFolder: 'Open Folder',
     retry: 'Retry',
     preparingDownload: 'Preparing download...',

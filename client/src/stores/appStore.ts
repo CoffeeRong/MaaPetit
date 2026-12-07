@@ -46,6 +46,7 @@ import {
   resolveCompatTaskDef,
 } from '@/types/pretasks';
 import { decryptCdk, encryptCdk } from '@/utils/cdkCrypto';
+import { decryptGithubPat, encryptGithubPat } from '@/utils/githubPatCrypto';
 import {
   decryptPasswordOptionValues,
   encryptPasswordOptionValues,
@@ -1479,13 +1480,25 @@ export const useAppStore = create<AppState>()(
         mirrorChyanSettings: (() => {
           const saved = config.settings.mirrorChyan || defaultMirrorChyanSettings;
           const piName = get().projectInterface?.name;
-          if (saved.cdk) {
-            return { ...saved, cdkEncrypted: encryptCdk(saved.cdk, piName) };
+          const next = { ...saved };
+          if (next.cdk) {
+            next.cdkEncrypted = encryptCdk(next.cdk, piName);
+          } else if (next.cdkEncrypted) {
+            next.cdk = decryptCdk(next.cdkEncrypted, piName);
           }
-          if (saved.cdkEncrypted) {
-            return { ...saved, cdk: decryptCdk(saved.cdkEncrypted, piName) };
+          // 兼容旧版本以明文 githubPat 保存的配置：读入后立即生成密文，
+          // 下一次保存时 generateConfig 会清空明文字段。
+          const legacyPat = next.githubPat?.trim();
+          if (legacyPat) {
+            next.githubPat = legacyPat;
+            next.githubPatEncrypted = encryptGithubPat(legacyPat, piName);
+            next.githubPatLast4 = legacyPat.slice(-4);
+          } else if (next.githubPatEncrypted) {
+            const pat = decryptGithubPat(next.githubPatEncrypted, piName).trim();
+            next.githubPat = pat;
+            if (pat) next.githubPatLast4 = pat.slice(-4);
           }
-          return saved;
+          return next;
         })(),
         proxySettings: config.settings.proxy,
         showOptionPreview:
@@ -1932,6 +1945,19 @@ export const useAppStore = create<AppState>()(
       set((state) => ({
         mirrorChyanSettings: { ...state.mirrorChyanSettings, cdk },
       })),
+    setMirrorChyanGithubPat: (githubPat) =>
+      set((state) => {
+        const trimmed = githubPat.trim();
+        return {
+          mirrorChyanSettings: {
+            ...state.mirrorChyanSettings,
+            githubPat: trimmed,
+            // 用户清空输入时同时丢弃旧密文，否则保存逻辑会回退到旧 Token。
+            githubPatEncrypted: trimmed ? state.mirrorChyanSettings.githubPatEncrypted : undefined,
+            githubPatLast4: trimmed ? trimmed.slice(-4) : undefined,
+          },
+        };
+      }),
     setMirrorChyanChannel: (channel) =>
       set((state) => ({
         mirrorChyanSettings: { ...state.mirrorChyanSettings, channel },
@@ -2387,6 +2413,8 @@ function generateConfig(): MxuConfig {
   const state = useAppStore.getState();
   const pi = state.projectInterface;
   const projectName = pi?.name;
+  const { githubPat: runtimeGithubPat, ...mirrorChyanPersisted } = state.mirrorChyanSettings;
+  const persistedGithubPat = runtimeGithubPat?.trim();
   const persistTasks = (tasks: SavedTask[]): SavedTask[] =>
     tasks.map((t) => ({
       ...t,
@@ -2452,9 +2480,17 @@ function generateConfig(): MxuConfig {
           screenshotPanelExpanded: bl?.screenshotPanelExpanded,
           screenshotFrameRate: bl?.screenshotFrameRate,
           mirrorChyan: {
-            ...state.mirrorChyanSettings,
+            ...mirrorChyanPersisted,
             cdk: '',
-            cdkEncrypted: encryptCdk(state.mirrorChyanSettings.cdk, state.projectInterface?.name),
+            cdkEncrypted: encryptCdk(state.mirrorChyanSettings.cdk, projectName),
+            // 不落盘明文 Token；旧版本遗留的 githubPat 也在这里被清空。
+            githubPat: '',
+            githubPatEncrypted: persistedGithubPat
+              ? encryptGithubPat(persistedGithubPat, projectName)
+              : state.mirrorChyanSettings.githubPatEncrypted,
+            githubPatLast4: persistedGithubPat
+              ? persistedGithubPat.slice(-4)
+              : state.mirrorChyanSettings.githubPatLast4,
           },
           proxy: state.proxySettings,
           welcomeShownHash: state.welcomeShownHash,

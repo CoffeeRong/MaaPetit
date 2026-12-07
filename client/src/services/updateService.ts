@@ -2,7 +2,7 @@
 // API 文档: https://github.com/MirrorChyan/docs
 
 import type { DownloadProgress, UpdateInfo } from '@/stores/appStore';
-import type { FullUpdatePackage } from '@/stores/types';
+import type { FullUpdatePackage, GitHubFetchError } from '@/stores/types';
 import { useAppStore } from '@/stores/appStore';
 import type { ProxySettings, UpdateChannel } from '@/types/config';
 import { loggers } from '@/utils/logger';
@@ -991,6 +991,25 @@ async function checkGitHubUpdate(
 }
 
 /**
+ * Tauri 会把 Rust 命令的 Err 序列化成对象；这里做一次收窄，
+ * 兼容旧版本字符串错误，避免把未知异常误判成限流。
+ */
+function parseGitHubError(error: unknown): GitHubFetchError | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const candidate = error as { code?: unknown; reset_at?: unknown; status?: unknown; message?: unknown };
+    if (typeof candidate.code === 'string') {
+      return {
+        code: candidate.code as GitHubFetchError['code'],
+        reset_at: typeof candidate.reset_at === 'number' ? candidate.reset_at : undefined,
+        status: typeof candidate.status === 'number' ? candidate.status : undefined,
+        message: typeof candidate.message === 'string' ? candidate.message : undefined,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
  * 检查更新并获取下载信息
  * 已接入 Mirror酱时用其查询版本；未接入时直接查询 GitHub。
  */
@@ -1012,6 +1031,7 @@ export async function checkAndPrepareDownload(
     log.info('使用 Mirror酱 下载链接');
     return updateInfo;
   }
+  let githubError: GitHubFetchError | undefined;
   if (options.githubUrl) {
     try {
       // Use the same selector as GitHub-only installs, including project patches.
@@ -1038,8 +1058,12 @@ export async function checkAndPrepareDownload(
         };
       }
     } catch (error) {
+      githubError = parseGitHubError(error);
       log.warn('免费更新线路暂不可用:', error);
     }
+  }
+  if (githubError && updateInfo) {
+    return { ...updateInfo, githubError };
   }
   return updateInfo;
 }

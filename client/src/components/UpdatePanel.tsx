@@ -347,11 +347,25 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
             </div>
           )}
 
-          {/* 没有下载链接的提示（仅当没有 API 错误时显示通用提示） */}
+          {/* 没有下载链接的提示（仅当没有 API 错误时显示） */}
           {!updateInfo.downloadUrl && !updateInfo.errorCode && (
-            <div className="flex items-center gap-2 text-xs text-text-muted">
-              <AlertCircle className="w-3.5 h-3.5 text-warning" />
-              <span>{t('mirrorChyan.noDownloadUrl')}</span>
+            <div
+              className={clsx(
+                'flex items-start gap-2 text-xs',
+                updateInfo.githubError?.code === 'rate_limited' ||
+                  updateInfo.githubError?.code === 'unauthorized'
+                  ? 'text-warning'
+                  : 'text-text-muted',
+              )}
+            >
+              <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+              <span>
+                {updateInfo.githubError?.code === 'rate_limited'
+                  ? t('mirrorChyan.githubRateLimited')
+                  : updateInfo.githubError?.code === 'unauthorized'
+                    ? t('mirrorChyan.githubTokenInvalid')
+                    : t('mirrorChyan.noDownloadUrl')}
+              </span>
             </div>
           )}
 

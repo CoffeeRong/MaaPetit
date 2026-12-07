@@ -14,6 +14,7 @@ import {
   Bug,
   Network,
   Globe,
+  Github,
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -44,6 +45,7 @@ export function UpdateSection() {
     language,
     mirrorChyanSettings,
     setMirrorChyanCdk,
+    setMirrorChyanGithubPat,
     setMirrorChyanChannel,
     setMirrorChyanCustomMirrors,
     setMirrorChyanCustomMirrorsOnly,
@@ -68,6 +70,7 @@ export function UpdateSection() {
   } = useAppStore();
 
   const [showCdk, setShowCdk] = useState(false);
+  const [showGithubPat, setShowGithubPat] = useState(false);
   const cdkInputRef = useRef<HTMLInputElement>(null);
   const [proxyInput, setProxyInput] = useState(proxySettings?.url || '');
   const [proxyError, setProxyError] = useState(false);
@@ -543,6 +546,37 @@ export function UpdateSection() {
               </>
             )}
 
+            {/* GitHub Token 输入（GitHub 免费线路限流时可提升配额） */}
+            <div className="pt-4 border-t border-border">
+              <div className="flex items-center gap-3 mb-3">
+                <Github className="w-5 h-5 text-accent" />
+                <span className="font-medium text-text-primary">{t('mirrorChyan.githubToken')}</span>
+              </div>
+              <div className="relative">
+                <input
+                  type={showGithubPat ? 'text' : 'password'}
+                  value={mirrorChyanSettings.githubPat || ''}
+                  onChange={(e) => setMirrorChyanGithubPat(e.target.value)}
+                  placeholder={t('mirrorChyan.githubTokenPlaceholder')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full px-3 py-2.5 pr-10 rounded-lg bg-bg-tertiary border border-border text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent/50"
+                />
+                <button
+                  onClick={() => setShowGithubPat(!showGithubPat)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-text-muted hover:text-text-secondary transition-colors"
+                >
+                  {showGithubPat ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <div className="mt-3 text-xs text-text-muted leading-relaxed space-y-1">
+                <p>{t('mirrorChyan.githubTokenHint')}</p>
+                {!mirrorChyanSettings.githubPat && mirrorChyanSettings.githubPatLast4 && (
+                  <p>{t('mirrorChyan.githubTokenSaved', { last4: mirrorChyanSettings.githubPatLast4 })}</p>
+                )}
+              </div>
+            </div>
+
             {/* 代理设置 */}
             {!isProxyDisabled && (
               <div className="pt-4 border-t border-border">
@@ -748,9 +782,23 @@ export function UpdateSection() {
 
                   {/* 没有下载链接的提示 */}
                   {!updateInfo.downloadUrl && !updateInfo.errorCode && (
-                    <div className="flex items-center gap-2 text-xs text-text-muted">
-                      <AlertCircle className="w-3.5 h-3.5 text-warning" />
-                      <span>{t('mirrorChyan.noDownloadUrl')}</span>
+                    <div
+                      className={clsx(
+                        'flex items-start gap-2 text-xs',
+                        updateInfo.githubError?.code === 'rate_limited' ||
+                          updateInfo.githubError?.code === 'unauthorized'
+                          ? 'text-warning'
+                          : 'text-text-muted',
+                      )}
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <span>
+                        {updateInfo.githubError?.code === 'rate_limited'
+                          ? t('mirrorChyan.githubRateLimited')
+                          : updateInfo.githubError?.code === 'unauthorized'
+                            ? t('mirrorChyan.githubTokenInvalid')
+                            : t('mirrorChyan.noDownloadUrl')}
+                      </span>
                     </div>
                   )}
 

@@ -114,7 +114,9 @@ export interface MirrorChyanSettings {
   cdk: string; // MirrorChyan CDK（内存中为明文，仅用于运行时）
   cdkEncrypted?: string; // 加密后的 CDK（持久化用，XOR + Base64）
   channel: UpdateChannel; // 更新频道：stable(正式版) / beta(公测版)
-  githubPat?: string; // GitHub Personal Access Token（支持 classic 和 fine-grained）
+  githubPat?: string; // GitHub Personal Access Token（仅内存明文，不持久化）
+  githubPatEncrypted?: string; // 加密后的 GitHub Token（持久化用，与 CDK 相同的 XOR + Base64）
+  githubPatLast4?: string; // GitHub Token 末四位（仅用于界面提示）
   /** 用户自定义的 GitHub 镜像前缀列表（持久化在用户配置中，更新软件不会被覆盖） */
   customMirrors?: string[];
   /** 关闭并发测速与 GitHub 直连，仅按顺序使用用户填写的自定义镜像站 */

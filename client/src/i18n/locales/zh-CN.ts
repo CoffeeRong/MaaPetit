@@ -676,7 +676,7 @@ export default {
     cdkPlaceholder: '输入您的 CDK（可选）',
     serviceName: 'Mirror酱',
     cdkHintAfterLink:
-      ' 是独立的第三方加速下载服务，需要付费使用，并非「{{projectName}}」收费。其运营成本由订阅收入支撑，部分收益将回馈项目开发者。欢迎订阅 CDK 享受高速下载，同时支持项目持续开发。未填写 CDK 时将自动通过 GitHub 下载，若失败请尝试配置网络代理。',
+      ' 是独立的第三方更新加速服务。CDK 仅用于从 Mirror酱 CDN 下载「{{projectName}}」的更新包，不影响软件功能，也不是「{{projectName}}」的收费项目；未填写 CDK 时会自动回退到 GitHub 免费线路。CDK 需在 Mirror酱订阅获取，部分订阅收益会回馈项目开发者。',
     getCdk: '没有CDK？立即订阅',
     cdkHint: '请检查您的 CDK 是否正确或已过期',
     slowDownloadHint: '其他渠道',
@@ -698,6 +698,13 @@ export default {
     downloadFailed: '下载失败',
     viewDetails: '查看详情',
     noDownloadUrl: '无可用下载链接，请填写 CDK 或检查网络环境',
+    githubToken: 'GitHub Token（可选）',
+    githubTokenPlaceholder: 'ghp_... 或 github_pat_...',
+    githubTokenHint:
+      '仅用于 GitHub API 请求下载 Releases 更新包；使用与 CDK 相同的本地混淆存储，不会发送给 Mirror酱。公共仓库只需只读权限。',
+    githubTokenSaved: '已保存 Token（末四位 {{last4}}）',
+    githubRateLimited: 'GitHub 线路已限流，请稍后重试；可配置 GitHub Token 使用。',
+    githubTokenInvalid: 'GitHub Token 无效或已过期，请检查设置。',
     openFolder: '打开目录',
     retry: '重试',
     preparingDownload: '准备下载...',

@@ -693,7 +693,7 @@ export default {
     cdkPlaceholder: 'CDK 입력 (선택사항)',
     serviceName: 'Mirror짱',
     cdkHintAfterLink:
-      '는 독립적인 서드파티 고속 다운로드 서비스이며 유료 구독이 필요합니다. 이것은 "{{projectName}}"의 요금이 아닙니다. 운영비는 구독 수익으로 충당되며 일부는 개발자에게 환원됩니다. CDK를 구독하여 고속 다운로드를 즐기세요. CDK가 없으면 GitHub에서 다운로드됩니다. 실패하면 네트워크 프록시를 설정하세요.',
+      '는 독립적인 서드파티 업데이트 가속 서비스입니다. CDK는 "{{projectName}}" 업데이트 패키지를 Mirror짱 CDN에서 다운로드할 때만 사용되며, 앱 기능에는 영향을 주지 않고 "{{projectName}}"의 요금도 아닙니다. CDK가 없으면 GitHub 무료 경로로 자동 전환됩니다. CDK는 Mirror짱 구독으로 얻을 수 있으며, 구독 수익의 일부는 프로젝트 개발자에게 환원됩니다.',
     getCdk: 'CDK가 없으신가요? 지금 구독하세요',
     cdkHint: 'CDK가 올바른지 또는 만료되지 않았는지 확인하세요',
     slowDownloadHint: '다른 채널',
@@ -715,6 +715,14 @@ export default {
     downloadFailed: '다운로드 실패',
     viewDetails: '상세 보기',
     noDownloadUrl: '다운로드 URL이 없습니다. CDK를 입력하거나 네트워크 환경을 확인하세요',
+    githubToken: 'GitHub Token(선택)',
+    githubTokenPlaceholder: 'ghp_... 또는 github_pat_...',
+    githubTokenHint:
+      'GitHub API 요청으로 Releases 업데이트 패키지를 다운로드하는 데만 사용됩니다. CDK와 동일한 난독화로 로컬에 저장되며 Mirror짱으로 전송되지 않습니다. 공개 저장소는 읽기 전용 토큰이면 충분합니다.',
+    githubTokenSaved: '저장된 Token(끝자리 {{last4}})',
+    githubRateLimited:
+      'GitHub 경로가 속도 제한되었습니다. 잠시 후 다시 시도하세요. GitHub Token을 설정할 수 있습니다.',
+    githubTokenInvalid: 'GitHub Token이 유효하지 않거나 만료되었습니다. 설정을 확인하세요.',
     openFolder: '폴더 열기',
     retry: '재시도',
     preparingDownload: '다운로드 준비 중...',
