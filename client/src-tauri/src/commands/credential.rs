@@ -286,7 +286,12 @@ fn ensure_mirror_chyan_settings(config: &mut Value) -> &mut Value {
 }
 
 /// 更新单个凭据的非敏感元数据，同时清除该凭据的旧版字段。
-fn apply_metadata(settings: &mut Value, kind: CredentialKind, last: Option<&str>) {
+fn apply_metadata(
+    settings: &mut Value,
+    kind: CredentialKind,
+    configured: bool,
+    last: Option<&str>,
+) {
     if !settings.is_object() {
         *settings = json!({});
     }
@@ -296,12 +301,12 @@ fn apply_metadata(settings: &mut Value, kind: CredentialKind, last: Option<&str>
 
     obj.remove(kind.legacy_plain_field());
     obj.remove(kind.legacy_encrypted_field());
-    obj.insert(kind.configured_field().to_string(), json!(last.is_some()));
+    obj.insert(kind.configured_field().to_string(), json!(configured));
     match last {
-        Some(value) => {
+        Some(value) if configured => {
             obj.insert(kind.last4_field().to_string(), json!(value));
         }
-        None => {
+        _ => {
             obj.remove(kind.last4_field());
         }
     }
@@ -403,18 +408,25 @@ pub fn migrate_legacy_config(
         }
     }
 
-    // 以凭据库的实际内容为准生成元数据（兼容此前已存在的凭据）。
-    let mut last4_by_kind: HashMap<CredentialKind, Option<String>> = HashMap::new();
+    // 以凭据库的实际内容为准生成元数据（兼容此前已存在的凭据以及 <= 8 字符不记录末四位的短凭据）。
+    let mut meta_by_kind: HashMap<CredentialKind, (bool, Option<String>)> = HashMap::new();
     for kind in [CredentialKind::Cdk, CredentialKind::GithubPat] {
         let secret = store
             .get(&account(kind))
             .map_err(|e| format!("读取 {} 迁移结果失败：{e}", kind.label()))?;
-        last4_by_kind.insert(kind, secret.as_deref().and_then(last4));
+        let configured = secret.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let last = if configured {
+            secret.as_deref().and_then(last4)
+        } else {
+            None
+        };
+        meta_by_kind.insert(kind, (configured, last));
     }
 
     let settings = ensure_mirror_chyan_settings(config);
     for kind in [CredentialKind::Cdk, CredentialKind::GithubPat] {
-        apply_metadata(settings, kind, last4_by_kind[&kind].as_deref());
+        let (configured, ref last) = meta_by_kind[&kind];
+        apply_metadata(settings, kind, configured, last.as_deref());
     }
 
     Ok(MigrationReport {
@@ -677,6 +689,7 @@ fn data_dir(state: &AppConfigState) -> Result<PathBuf, String> {
 fn persist_metadata(
     state: &AppConfigState,
     kind: CredentialKind,
+    configured: bool,
     last: Option<&str>,
 ) -> Result<(), String> {
     let mut config = state
@@ -685,7 +698,7 @@ fn persist_metadata(
         .map_err(|e| format!("读取配置锁失败：{e}"))?
         .clone();
     let settings = ensure_mirror_chyan_settings(&mut config);
-    apply_metadata(settings, kind, last);
+    apply_metadata(settings, kind, configured, last);
     state.save_config(config)?;
 
     let dir = data_dir(state)?;
@@ -715,7 +728,7 @@ pub fn set_credential(
 
     let project = project_name(&state);
     let account = kind.account(&project);
-    let previous = OsCredentialStore.get(&account)?;
+    let previous = OsCredentialStore.get(&account).ok().flatten();
 
     OsCredentialStore.set(&account, secret)?;
     match OsCredentialStore.get(&account) {
@@ -730,7 +743,7 @@ pub fn set_credential(
         }
     }
 
-    if let Err(error) = persist_metadata(&state, kind, last4(secret).as_deref()) {
+    if let Err(error) = persist_metadata(&state, kind, true, last4(secret).as_deref()) {
         restore_previous(&account, previous.as_deref());
         return Err(format!(
             "{} 已写入系统凭据库，但配置元数据保存失败，已回滚凭据：{error}",
@@ -756,11 +769,11 @@ pub fn delete_credential(
     let kind = CredentialKind::parse(&kind)?;
     let project = project_name(&state);
     let account = kind.account(&project);
-    let previous = OsCredentialStore.get(&account)?;
+    let previous = OsCredentialStore.get(&account).ok().flatten();
 
     OsCredentialStore.delete(&account)?;
 
-    if let Err(error) = persist_metadata(&state, kind, None) {
+    if let Err(error) = persist_metadata(&state, kind, false, None) {
         if let Some(old) = previous {
             let _ = OsCredentialStore.set(&account, &old);
         }
@@ -1084,6 +1097,28 @@ mod tests {
         assert_eq!(last4("1234"), None);
         assert_eq!(last4("12345678"), None);
         assert_eq!(last4("123456789").as_deref(), Some("6789"));
+    }
+
+    #[test]
+    fn short_secret_migration_sets_configured_true_without_last4() {
+        let project = "MaaPetit";
+        let mut config = json!({
+            "settings": {
+                "mirrorChyan": {
+                    "cdk": "SHORT-8!",
+                    "channel": "beta"
+                }
+            }
+        });
+        let store = MemoryStore::default();
+        let report = migrate_legacy_config(&mut config, project, &store).unwrap();
+        assert_eq!(report.migrated, vec![CredentialKind::Cdk]);
+
+        let mirror = &config["settings"]["mirrorChyan"];
+        assert_eq!(mirror["cdkConfigured"], true);
+        assert!(mirror.get("cdkLast4").is_none());
+        assert_eq!(mirror["githubPatConfigured"], false);
+        assert!(mirror.get("cdk").is_none());
     }
 
     #[test]

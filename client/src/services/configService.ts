@@ -327,9 +327,9 @@ export async function saveConfig(
     }
 
     // 滚动备份：把磁盘上的上一代配置存进备份池。
-    // 内含 1 天间隔判定，绝大多数保存会在这里直接返回。
+    // 内含 1 天间隔判定，绝大多数保存会在这里直接返回；writeBackup 写入前已脱敏，
+    // 启动和凭据变更时也会主动清理历史备份，无需每次保存都扫描备份目录。
     await rollingBackup(basePath, projectName);
-    await scrubCredentialFieldsFromBackups(projectName);
 
     const content = JSON.stringify(config, null, 2);
     // 原子写：先写到 .tmp，再 rename 覆盖正式文件。

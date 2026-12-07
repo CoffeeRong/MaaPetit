@@ -2035,6 +2035,7 @@ export const useAppStore = create<AppState>()(
     saveMirrorChyanCdk: async (cdk) => {
       const trimmed = cdk.trim();
       if (!trimmed) throw new Error('CDK 不能为空');
+      await flushPendingConfigBeforeCredentialChange();
       const status = await setCredential('cdk', trimmed);
       delete legacyCredentialFields.cdk;
       delete legacyCredentialFields.cdkEncrypted;
@@ -2044,6 +2045,7 @@ export const useAppStore = create<AppState>()(
       }));
     },
     clearMirrorChyanCdk: async () => {
+      await flushPendingConfigBeforeCredentialChange();
       const status = await deleteCredential('cdk');
       delete legacyCredentialFields.cdk;
       delete legacyCredentialFields.cdkEncrypted;
@@ -2055,6 +2057,7 @@ export const useAppStore = create<AppState>()(
     saveMirrorChyanGithubPat: async (githubPat) => {
       const trimmed = githubPat.trim();
       if (!trimmed) throw new Error('GitHub Token 不能为空');
+      await flushPendingConfigBeforeCredentialChange();
       const status = await setCredential('githubPat', trimmed);
       delete legacyCredentialFields.githubPat;
       delete legacyCredentialFields.githubPatEncrypted;
@@ -2064,6 +2067,7 @@ export const useAppStore = create<AppState>()(
       }));
     },
     clearMirrorChyanGithubPat: async () => {
+      await flushPendingConfigBeforeCredentialChange();
       const status = await deleteCredential('githubPat');
       delete legacyCredentialFields.githubPat;
       delete legacyCredentialFields.githubPatEncrypted;
@@ -2742,6 +2746,19 @@ export function flushConfig(): MxuConfig | null {
   if (!state.configPersistenceReady) return null;
   if (!state.projectInterface?.name) return null;
   return generateConfig();
+}
+
+/**
+ * 在写入/删除系统凭据前把尚未落盘的防抖配置同步到后端，
+ * 避免 Rust 侧基于旧内存快照写回配置时覆盖刚刚修改的其他设置。
+ */
+async function flushPendingConfigBeforeCredentialChange(): Promise<void> {
+  if (!saveTimeout) return;
+  clearTimeout(saveTimeout);
+  saveTimeout = null;
+  const state = useAppStore.getState();
+  if (!canPersistConfig(state)) return;
+  await saveConfig(state.dataPath, generateConfig(), state.projectInterface.name);
 }
 
 /**

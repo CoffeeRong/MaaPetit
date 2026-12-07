@@ -7,10 +7,15 @@ const invokeMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
-vi.mock('@/utils/paths', () => ({
-  isTauri: () => pathState.tauriAvailable,
-}));
+vi.mock('@/utils/paths', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/paths')>();
+  return {
+    ...actual,
+    isTauri: () => pathState.tauriAvailable,
+  };
+});
 
+import { consumeSelfSave } from '@/services/configService';
 import {
   deleteCredential,
   getCredentialStatus,
@@ -32,6 +37,9 @@ beforeEach(() => {
   invokeMock.mockReset();
   invokeMock.mockResolvedValue(status);
   pathState.tauriAvailable = true;
+  while (consumeSelfSave()) {
+    // drain pending self-save counters between tests
+  }
 });
 
 afterEach(() => {
@@ -66,5 +74,18 @@ describe('credentialService Tauri command wrappers', () => {
     pathState.tauriAvailable = false;
     await expect(setCredential('cdk', 'abc')).rejects.toThrow('仅支持桌面端');
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it('marks self-save on set/delete success and releases the mark on failure', async () => {
+    await setCredential('cdk', 'secret-123456789');
+    expect(consumeSelfSave()).toBe(true);
+    expect(consumeSelfSave()).toBe(false);
+
+    await deleteCredential('cdk');
+    expect(consumeSelfSave()).toBe(true);
+
+    invokeMock.mockRejectedValueOnce(new Error('vault unavailable'));
+    await expect(setCredential('cdk', 'secret-123456789')).rejects.toThrow('vault unavailable');
+    expect(consumeSelfSave()).toBe(false);
   });
 });

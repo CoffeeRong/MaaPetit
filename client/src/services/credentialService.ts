@@ -6,6 +6,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 
+import { consumeSelfSave, markSelfSave } from '@/services/configService';
 import { isTauri } from '@/utils/paths';
 
 /** 与 Rust `CredentialKind` 的反序列化别名保持一致 */
@@ -36,13 +37,25 @@ export async function setCredential(
   value: string
 ): Promise<CredentialStatus> {
   requireDesktop();
-  return invoke<CredentialStatus>('set_credential', { kind, value });
+  markSelfSave();
+  try {
+    return await invoke<CredentialStatus>('set_credential', { kind, value });
+  } catch (error) {
+    consumeSelfSave();
+    throw error;
+  }
 }
 
 /** 删除系统凭据库中的凭据并清理元数据 */
 export async function deleteCredential(kind: CredentialKind): Promise<CredentialStatus> {
   requireDesktop();
-  return invoke<CredentialStatus>('delete_credential', { kind });
+  markSelfSave();
+  try {
+    return await invoke<CredentialStatus>('delete_credential', { kind });
+  } catch (error) {
+    consumeSelfSave();
+    throw error;
+  }
 }
 
 /** 查询凭据配置状态；不会返回完整凭据 */
