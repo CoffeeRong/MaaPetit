@@ -41,6 +41,134 @@ struct ExportEntry {
     archive_name: String,
 }
 
+/// 导出配置时使用的临时目录，离开作用域后自动删除。
+struct TempExportDir(PathBuf);
+
+impl Drop for TempExportDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 配置中可能包含凭据的字段名（比较时忽略大小写、下划线和连字符）。
+fn is_sensitive_config_key(key: &str) -> bool {
+    let normalized: String = key
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+
+    matches!(
+        normalized.as_str(),
+        "githubpat"
+            | "githubpatencrypted"
+            | "cdk"
+            | "cdkencrypted"
+            | "token"
+            | "accesstoken"
+            | "refreshtoken"
+            | "password"
+            | "passwd"
+            | "secret"
+            | "apikey"
+            | "privatekey"
+            | "credential"
+            | "credentials"
+            | "authorization"
+            | "cookie"
+    ) || normalized.ends_with("password")
+        || normalized.ends_with("secret")
+        || normalized.ends_with("token")
+        || normalized.ends_with("apikey")
+        || normalized.ends_with("privatekey")
+}
+
+/// 递归把配置里的敏感值替换为占位符，保留字段名和其余诊断信息。
+fn redact_sensitive_config(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                if is_sensitive_config_key(key) {
+                    *child = serde_json::Value::String("[REDACTED]".to_string());
+                } else {
+                    redact_sensitive_config(child);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_sensitive_config(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 把 config/ 下的 JSON 复制成脱敏副本后再导出，避免 GitHub Token、CDK
+/// 等凭据原样进入诊断压缩包。无法解析的文件跳过，不冒险导出未知内容。
+fn collect_sanitized_config(
+    dir: &Path,
+    archive_prefix: &str,
+) -> Result<(Vec<ExportEntry>, TempExportDir), String> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let temp_dir =
+        std::env::temp_dir().join(format!("mxu-log-export-{}-{}", std::process::id(), nonce));
+    std::fs::create_dir_all(&temp_dir)
+        .map_err(|e| format!("创建脱敏临时目录失败 [{}]: {}", temp_dir.display(), e))?;
+    let guard = TempExportDir(temp_dir.clone());
+
+    if !dir.is_dir() {
+        return Ok((Vec::new(), guard));
+    }
+
+    let source_entries = collect_files_recursively(dir, archive_prefix)?;
+    let mut entries = Vec::with_capacity(source_entries.len());
+    for entry in source_entries {
+        let bytes = match std::fs::read(&entry.source_path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                log::warn!("跳过无法读取的配置文件 {}: {}", entry.archive_name, e);
+                continue;
+            }
+        };
+        let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+        let mut value: serde_json::Value = match serde_json::from_slice(bytes) {
+            Ok(value) => value,
+            Err(e) => {
+                log::warn!("跳过无法解析的配置文件 {}: {}", entry.archive_name, e);
+                continue;
+            }
+        };
+        redact_sensitive_config(&mut value);
+
+        let relative_path = match entry.source_path.strip_prefix(dir) {
+            Ok(path) => path,
+            Err(_) => continue,
+        };
+        let dest = temp_dir.join(relative_path);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("创建脱敏目录失败 [{}]: {}", parent.display(), e))?;
+        }
+        let output = serde_json::to_vec_pretty(&value)
+            .map_err(|e| format!("序列化脱敏配置失败 [{}]: {}", entry.archive_name, e))?;
+        std::fs::write(&dest, output)
+            .map_err(|e| format!("写入脱敏配置失败 [{}]: {}", dest.display(), e))?;
+
+        entries.push(ExportEntry {
+            source_path: dest,
+            archive_name: entry.archive_name,
+        });
+    }
+
+    Ok((entries, guard))
+}
+
 /// 包装真实 writer，统计已写字节数，用于在写入过程中实时查询压缩包大小。
 struct CountingWriter<W: Write + Seek> {
     inner: W,
@@ -1052,7 +1180,9 @@ fn export_logs_blocking(
     sort_newest_first(&mut images);
 
     // 配置从小到大：小文件先进，账号存档这类大文件放不下时不挤占其它配置。
-    let mut context = collect_files_recursively(&data_dir.join("config"), "config")?;
+    // 配置含 Token/CDK，先写脱敏副本再打包；守卫在函数结束时删除临时文件。
+    let (mut context, _config_guard) =
+        collect_sanitized_config(&data_dir.join("config"), "config")?;
     context.sort_by_key(|entry| entry.source_path.metadata().map_or(u64::MAX, |m| m.len()));
     context.extend(other_logs);
 
@@ -1302,5 +1432,46 @@ mod install_integrity_tests {
         .unwrap();
         assert_eq!(check_install_integrity(&dir), Some("patch_overlay"));
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod config_redaction_tests {
+    use super::redact_sensitive_config;
+
+    #[test]
+    fn redacts_credentials_recursively_without_touching_last4() {
+        let mut value = serde_json::json!({
+            "settings": {
+                "mirrorChyan": {
+                    "cdk": "cdk-secret",
+                    "cdkEncrypted": "cdk-cipher",
+                    "githubPat": "ghp_secret",
+                    "githubPatEncrypted": "pat-cipher",
+                    "githubPatLast4": "7890",
+                    "channel": "beta"
+                },
+                "proxy": {
+                    "url": "http://127.0.0.1:7897"
+                },
+                "nested": [
+                    {"access_token": "token-secret"},
+                    {"apiKey": "key-secret"}
+                ]
+            }
+        });
+
+        redact_sensitive_config(&mut value);
+
+        let mirror = &value["settings"]["mirrorChyan"];
+        assert_eq!(mirror["cdk"], "[REDACTED]");
+        assert_eq!(mirror["cdkEncrypted"], "[REDACTED]");
+        assert_eq!(mirror["githubPat"], "[REDACTED]");
+        assert_eq!(mirror["githubPatEncrypted"], "[REDACTED]");
+        assert_eq!(mirror["githubPatLast4"], "7890");
+        assert_eq!(mirror["channel"], "beta");
+        assert_eq!(value["settings"]["proxy"]["url"], "http://127.0.0.1:7897");
+        assert_eq!(value["settings"]["nested"][0]["access_token"], "[REDACTED]");
+        assert_eq!(value["settings"]["nested"][1]["apiKey"], "[REDACTED]");
     }
 }

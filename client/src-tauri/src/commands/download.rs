@@ -55,6 +55,31 @@ impl std::fmt::Display for GitHubFetchError {
     }
 }
 
+/// 越靠前的错误越能解释“为什么更新失败”，优先级越高。
+fn github_error_priority(error: &GitHubFetchError) -> u8 {
+    match error {
+        GitHubFetchError::RateLimited { .. } => 0,
+        GitHubFetchError::Unauthorized { .. } => 1,
+        GitHubFetchError::Forbidden { .. } => 2,
+        GitHubFetchError::NotFound { .. } => 3,
+        GitHubFetchError::Http { .. } => 4,
+        GitHubFetchError::InvalidResponse { .. } => 5,
+        GitHubFetchError::Network { .. } => 6,
+        GitHubFetchError::AllSourcesFailed { .. } => 7,
+    }
+}
+
+/// 系统代理和直连都可能标记为 GitHub 直连；只保留最能说明问题的错误，
+/// 避免后面的直连 Network 覆盖前面代理线路返回的 RateLimited。
+fn remember_direct_error(slot: &mut Option<GitHubFetchError>, error: &GitHubFetchError) {
+    let should_replace = slot.as_ref().map_or(true, |existing| {
+        github_error_priority(error) < github_error_priority(existing)
+    });
+    if should_replace {
+        *slot = Some(error.clone());
+    }
+}
+
 fn truncate_error_body(text: &str) -> String {
     let trimmed = text.trim();
     let truncated: String = trimmed.chars().take(300).collect();
@@ -502,7 +527,7 @@ pub async fn get_github_releases(
             Err(error) => {
                 warn!("[检查更新] 线路失败: {}: {}", route.label, error);
                 if route.is_github_direct {
-                    direct_error = Some(error.clone());
+                    remember_direct_error(&mut direct_error, &error);
                 }
                 errors.push(format!("{}: {error}", route.label));
             }
@@ -1724,5 +1749,26 @@ mod tests {
             describe_proxy("socks5h://127.0.0.1:10808"),
             "socks5h://127.0.0.1:10808"
         );
+    }
+
+    #[test]
+    fn direct_error_keeps_highest_priority_reason() {
+        let mut slot = None;
+        remember_direct_error(
+            &mut slot,
+            &GitHubFetchError::Network {
+                message: "direct failed".to_string(),
+            },
+        );
+        remember_direct_error(&mut slot, &GitHubFetchError::RateLimited { reset_at: None });
+        assert!(matches!(slot, Some(GitHubFetchError::RateLimited { .. })));
+
+        remember_direct_error(
+            &mut slot,
+            &GitHubFetchError::Unauthorized {
+                message: "bad token".to_string(),
+            },
+        );
+        assert!(matches!(slot, Some(GitHubFetchError::RateLimited { .. })));
     }
 }
