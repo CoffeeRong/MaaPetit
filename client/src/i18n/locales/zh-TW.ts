@@ -718,8 +718,16 @@ export default {
     githubToken: 'GitHub Token（選填）',
     githubTokenPlaceholder: 'ghp_... 或 github_pat_...',
     githubTokenHint:
-      'GitHub Token 僅用於 GitHub 更新 API 請求，並保存在本機。目前本機儲存採用混淆方式，不屬於強加密，取得設定檔與程式的人仍可能還原 Token。建議僅使用目標公開儲存庫所需的最低讀取權限，並避免使用具有寫入或管理權限的 Token。懷疑外洩時，請立即在 GitHub 撤銷。',
+      'GitHub Token 僅用於 GitHub 更新 API 請求，並由作業系統憑證庫（Windows 認證管理員 / macOS 鑰匙串 / Linux Secret Service）安全管理。MaaPetit 的設定檔、備份與匯出中不再保存完整 Token 或 CDK。',
     githubTokenSaved: '已儲存 Token（末四位 {{last4}}）',
+    cdkSaved: 'CDK 已儲存（末四位 {{last4}}）',
+    credentialConfigured: '已設定',
+    credentialNotConfigured: '未設定',
+    credentialStoreUnavailable: '系統憑證庫無法使用：{{error}}。為避免憑證外洩，已拒絕儲存或讀取完整憑證。',
+    credentialDesktopOnly: '安全憑證儲存僅支援桌面應用程式，目前 Web 介面無法使用。',
+    credentialLegacyPending:
+      '偵測到舊版設定中的憑證，自動遷移尚未完成；舊欄位會保留到系統憑證庫寫入並回讀驗證成功。',
+    credentialSaveFailed: '儲存憑證失敗：{{error}}',
     githubRateLimited: 'GitHub 線路已限流，請稍後重試；可設定 GitHub Token 使用。',
     githubTokenInvalid: 'GitHub Token 無效或已過期，請檢查設定。',
     openFolder: '開啟目錄',

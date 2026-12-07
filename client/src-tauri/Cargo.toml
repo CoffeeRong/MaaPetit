@@ -106,6 +106,7 @@ windows = { version = "0.61.3", features = [
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_Security",
+    "Win32_Security_Credentials",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Threading",
@@ -115,3 +116,11 @@ windows = { version = "0.61.3", features = [
     "Win32_System_WinRT_Graphics_Capture",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# 跨平台系统凭据库：密钥只保存在 OS 凭据服务中，不写入配置文件/备份。
+# 版本固定为 Cargo.lock 中已有的版本，确保离线构建可复现。
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "=5.13.1", default-features = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "=3.5.1"

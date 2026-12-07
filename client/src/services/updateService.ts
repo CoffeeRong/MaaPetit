@@ -67,11 +67,6 @@ export async function cancelDownload(): Promise<boolean> {
   return true;
 }
 
-const MIRRORCHYAN_API_BASES = [
-  'https://mirrorchyan.com/api/resources',
-  'https://mirrorchyan.net/api/resources',
-];
-
 // MirrorChyan API 错误码定义
 // 参考: https://github.com/MirrorChyan/docs/blob/main/ErrorCode.md
 export const MIRRORCHYAN_ERROR_CODES = {
@@ -239,27 +234,8 @@ async function buildUserAgent(): Promise<string> {
 export interface CheckUpdateOptions {
   resourceId: string; // mirrorchyan_rid
   currentVersion: string; // 当前版本
-  cdk?: string; // MirrorChyan CDK
   channel?: UpdateChannel; // 更新频道
   userAgent?: string; // 客户端标识
-}
-
-/**
- * 向单个 API 基础 URL 发送更新检查请求
- */
-async function fetchUpdateFromBase(
-  apiBase: string,
-  resourceId: string,
-  params: URLSearchParams,
-): Promise<MirrorChyanApiResponse> {
-  const url = `${apiBase}/${resourceId}/latest?${params.toString()}`;
-  const response = await tauriFetch(url, {
-    signal: AbortSignal.timeout(10_000),
-    headers: {
-      'User-Agent': await buildUserAgent(),
-    },
-  });
-  return await response.json();
 }
 
 /**
@@ -273,53 +249,32 @@ export async function checkUpdate(options: CheckUpdateOptions): Promise<UpdateIn
     return null;
   }
 
-  const { resourceId, currentVersion, cdk, channel = 'stable', userAgent = 'MaaPetit' } = options;
+  const { resourceId, currentVersion, channel = 'stable', userAgent = 'MaaPetit' } = options;
 
   if (!resourceId) {
     log.warn('未配置 mirrorchyan_rid，跳过更新检查');
     return null;
   }
 
-  const params = new URLSearchParams();
-  // The supplied upload workflow uses v-prefixed release tags.
-  params.set('current_version', `v${currentVersion.replace(/^v/i, '')}`);
-  params.set('user_agent', userAgent);
-  params.set('channel', channel);
-
-  // 添加系统信息
-  const os = getOS();
-  const arch = await getArch();
-  if (os) params.set('os', os === 'windows' ? 'win' : os);
-  if (arch) params.set('arch', arch === 'amd64' ? 'x64' : arch);
-
-  // CDK 是可选的，无 CDK 时也可以检查版本（但无法获取下载链接）
-  if (cdk?.trim()) {
-    params.set('cdk', cdk.trim());
-  }
-
   log.info(`检查更新: ${resourceId}, 当前版本: ${currentVersion}, 频道: ${channel}`);
 
   let data: MirrorChyanApiResponse | null = null;
-  let lastError: unknown = null;
 
-  // 依次尝试主站和备用站
-  for (let i = 0; i < MIRRORCHYAN_API_BASES.length; i++) {
-    const apiBase = MIRRORCHYAN_API_BASES[i];
-    try {
-      data = await fetchUpdateFromBase(apiBase, resourceId, params);
-      // 请求成功且 code 为 0，直接使用结果
-      if (data.code === 0) {
-        break;
-      }
-      // code 非 0 视为 API 层面的错误，尝试备用站
-      log.warn(`${apiBase} 返回错误: code=${data.code}, msg=${data.msg}，尝试备用站...`);
-      lastError = new Error(`API error: code=${data.code}, msg=${data.msg}`);
-    } catch (error) {
-      // HTTP errors can contain the request URL, which includes the user's CDK.
-      log.warn(`${apiBase} 请求失败，尝试备用站`);
-      lastError = new Error('Mirror酱连接失败或超时');
-      // 网络错误，继续尝试备用站
+  // 请求由 Rust 侧发起：CDK 从操作系统凭据库读取，不经过前端，
+  // 也避免请求 URL 中的 CDK 出现在 WebView 网络日志 / 错误信息里。
+  try {
+    data = await invoke<MirrorChyanApiResponse>('check_mirrorchyan_update', {
+      resourceId,
+      currentVersion,
+      channel,
+      userAgent,
+    });
+    if (data.code !== 0) {
+      log.warn(`更新检查返回错误: code=${data.code}, msg=${data.msg}`);
     }
+  } catch (error) {
+    log.error('Mirror酱连接失败或超时:', error);
+    return null;
   }
 
   // 所有站点都失败或返回错误
@@ -354,7 +309,7 @@ export async function checkUpdate(options: CheckUpdateOptions): Promise<UpdateIn
         errorMessage: data.msg,
       };
     } else {
-      log.error('检查更新失败:', lastError);
+      log.error('检查更新失败');
     }
     return null;
   }
@@ -506,7 +461,6 @@ async function getGitHubReleaseByVersion(
   owner: string,
   repo: string,
   targetVersion: string,
-  githubPat?: string,
   proxyUrl?: string,
   customMirrors?: string[],
 ): Promise<GitHubRelease | null> {
@@ -515,7 +469,6 @@ async function getGitHubReleaseByVersion(
       owner,
       repo,
       targetVersion,
-      githubPat,
       proxyUrl: proxyUrl,
       customMirrors: configuredCustomMirrors(customMirrors),
       customMirrorsOnly: configuredCustomMirrorsOnly(),
@@ -683,7 +636,6 @@ async function matchGitHubAsset(assets: GitHubAsset[]): Promise<GitHubAsset | nu
 export interface GetGitHubDownloadUrlOptions {
   githubUrl: string;
   targetVersion: string; // Mirror酱返回的目标版本号
-  githubPat?: string; // GitHub Personal Access Token (支持 classic 和 fine-grained)
   projectName?: string; // 项目名称，用于拼接直接下载链接（来自 interface.name）
   proxyUrl?: string; // 代理 URL，用于 GitHub API 请求
 }
@@ -697,7 +649,7 @@ export interface GetGitHubDownloadUrlOptions {
 export async function getGitHubDownloadUrl(
   options: GetGitHubDownloadUrlOptions,
 ): Promise<{ url: string; size: number; filename: string } | null> {
-  const { githubUrl, targetVersion, githubPat, projectName, proxyUrl } = options;
+  const { githubUrl, targetVersion, projectName, proxyUrl } = options;
   const parsed = parseGitHubUrl(githubUrl);
   if (!parsed) {
     log.warn('无法解析 GitHub URL:', githubUrl);
@@ -706,8 +658,8 @@ export async function getGitHubDownloadUrl(
 
   const { owner, repo } = parsed;
 
-  // 根据 Mirror酱返回的版本号查找对应的 release（传递 PAT 和 proxyUrl）
-  const release = await getGitHubReleaseByVersion(owner, repo, targetVersion, githubPat, proxyUrl);
+  // 根据 Mirror酱返回的版本号查找对应的 release（PAT 由 Rust 从系统凭据库读取）
+  const release = await getGitHubReleaseByVersion(owner, repo, targetVersion, proxyUrl);
 
   if (release) {
     // API 请求成功，使用 assets 匹配
@@ -903,7 +855,6 @@ export async function downloadUpdate(
 
 export interface CheckAndDownloadOptions extends CheckUpdateOptions {
   githubUrl?: string;
-  githubPat?: string; // GitHub Personal Access Token
   proxyUrl?: string; // 代理 URL，用于 GitHub API 请求
   projectName?: string; // 项目名称，用于 GitHub API 失败时拼接直接下载链接
 }
@@ -918,7 +869,7 @@ async function checkGitHubUpdate(
   fallbackVersion?: string,
   fallbackReleaseNote?: string,
 ): Promise<UpdateInfo | null> {
-  const { githubUrl, currentVersion, githubPat, proxyUrl, channel = 'stable' } = options;
+  const { githubUrl, currentVersion, proxyUrl, channel = 'stable' } = options;
   const repository = githubUrl ? parseGitHubUrl(githubUrl) : null;
   if (!repository) return null;
 
@@ -926,7 +877,6 @@ async function checkGitHubUpdate(
   try {
     releases = await invoke<GitHubRelease[]>('get_github_releases', {
       ...repository,
-      githubPat,
       proxyUrl,
       customMirrors: configuredCustomMirrors(),
       customMirrorsOnly: configuredCustomMirrorsOnly(),
@@ -941,7 +891,6 @@ async function checkGitHubUpdate(
       repository.owner,
       repository.repo,
       versionForFallback,
-      githubPat,
       proxyUrl,
     );
     if (!fallbackRelease) {
@@ -1269,7 +1218,6 @@ async function installUpdatePackage(options: InstallUpdateOptions): Promise<bool
           full = await getGitHubDownloadUrl({
             githubUrl: state.projectInterface.github,
             targetVersion: newVersion,
-            githubPat: state.mirrorChyanSettings.githubPat || undefined,
             proxyUrl: state.proxySettings?.url,
             projectName: state.projectInterface.name,
           }) || undefined;

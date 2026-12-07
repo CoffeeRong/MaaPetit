@@ -35,7 +35,6 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
   const {
     updateInfo,
     proxySettings,
-    mirrorChyanSettings,
     downloadStatus,
     downloadProgress,
     downloadError,
@@ -67,7 +66,6 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
       const proxyForDownload = proxySettingsForUpdateDownload(
         updateInfo.downloadSource,
         proxySettings,
-        mirrorChyanSettings.cdk,
       );
 
       const result = await downloadUpdate({
@@ -110,7 +108,6 @@ export function UpdatePanel({ onClose, anchorRef }: UpdatePanelProps) {
   }, [
     updateInfo,
     proxySettings,
-    mirrorChyanSettings.cdk,
     setDownloadStatus,
     setDownloadProgress,
     setDownloadSavePath,

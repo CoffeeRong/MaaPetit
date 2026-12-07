@@ -490,7 +490,6 @@ function App() {
         const proxyForDownload = proxySettingsForUpdateDownload(
           updateResult.downloadSource,
           appState.proxySettings,
-          appState.mirrorChyanSettings.cdk,
         );
 
         const result = await downloadUpdate({
@@ -559,11 +558,9 @@ function App() {
       const result = await checkAndPrepareDownload({
         resourceId: project.mirrorchyan_rid || '',
         currentVersion: project.version,
-        cdk: state.mirrorChyanSettings.cdk || undefined,
         channel: state.mirrorChyanSettings.channel,
         userAgent: 'MaaPetit',
         githubUrl: project.github,
-        githubPat: state.mirrorChyanSettings.githubPat || undefined,
         proxyUrl: state.proxySettings?.url,
         projectName: project.name,
       });

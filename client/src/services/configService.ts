@@ -1,7 +1,7 @@
 import type { MxuConfig } from '@/types/config';
 import { defaultConfig, isValidMxuConfig } from '@/types/config';
 import { loggers } from '@/utils/logger';
-import { parseJsonc } from '@/utils/jsonc';
+import { parseJsonc, parseJsoncStrict } from '@/utils/jsonc';
 import { joinPath, isTauri, getCacheDir } from '@/utils/paths';
 import { apiGet, apiPut } from '@/utils/backendApi';
 
@@ -40,20 +40,26 @@ const BACKUP_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const BACKUP_KEEP_COUNT = 10;
 
 /**
- * 配置备份里不能保留 GitHub Token（明文或可逆密文），否则用户清空 Token 后
- * 仍可能从历史备份里恢复出来。CDK 是另一套独立凭据，暂不在此处理。
+ * 配置备份里不能保留 MirrorChyan CDK / GitHub Token（明文、可逆密文或末四位），
+ * 否则用户清空凭据后仍可能从历史备份里恢复出来。
+ * 完整凭据由 Rust `CredentialService` 存入操作系统凭据库，备份只保留普通设置。
  */
-const GITHUB_TOKEN_BACKUP_KEYS = new Set([
+const CREDENTIAL_BACKUP_KEYS = new Set([
+  'cdk',
+  'cdkEncrypted',
+  'cdkLast4',
+  'cdkConfigured',
   'githubPat',
   'githubPatEncrypted',
   'githubPatLast4',
+  'githubPatConfigured',
 ]);
 
-function stripGithubTokenFields(value: unknown): boolean {
+function stripCredentialFields(value: unknown): boolean {
   if (Array.isArray(value)) {
     let changed = false;
     for (const item of value) {
-      if (stripGithubTokenFields(item)) changed = true;
+      if (stripCredentialFields(item)) changed = true;
     }
     return changed;
   }
@@ -62,32 +68,42 @@ function stripGithubTokenFields(value: unknown): boolean {
   let changed = false;
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (GITHUB_TOKEN_BACKUP_KEYS.has(key)) {
+    if (CREDENTIAL_BACKUP_KEYS.has(key)) {
       delete record[key];
       changed = true;
-    } else if (stripGithubTokenFields(record[key])) {
+    } else if (stripCredentialFields(record[key])) {
       changed = true;
     }
   }
   return changed;
 }
 
-/** 返回脱敏后的备份 JSON；解析失败时原样返回，避免破坏未知格式。 */
-export function sanitizeGithubTokenBackup(content: string): string {
+/**
+ * 返回脱敏后的备份 JSON；无法解析（包括 JSONC 解析失败）时返回 null。
+ *
+ * 调用方必须把 null 视为“不能安全脱敏”，跳过该备份的写入/保留，而不是把
+ * 原始内容写回备份池——否则含注释的旧配置可能把 CDK/PAT 原样带进备份。
+ */
+export function sanitizeCredentialBackup(content: string): string | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
+    parsed = parseJsoncStrict(content, 'config backup');
   } catch {
-    return content;
+    return null;
   }
-  return stripGithubTokenFields(parsed) ? JSON.stringify(parsed, null, 2) : content;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+  stripCredentialFields(parsed);
+  // 重新序列化而不是返回原文：原文里的 JSONC 注释同样可能夹带 CDK/PAT，
+  // 备份只需要配置值，不需要注释。
+  return JSON.stringify(parsed, null, 2);
 }
 
 /**
- * 清理备份池中已有的 GitHub Token。启动时和保存配置后各执行一次，
- * 覆盖旧版本留下的明文/密文备份，以及用户刚清空 Token 的场景。
+ * 清理备份池中已有的凭据字段。启动时和保存配置后各执行一次，
+ * 覆盖旧版本留下的明文/密文备份，以及用户刚清空凭据的场景。
  */
-export async function scrubGithubTokenFromBackups(projectName?: string): Promise<void> {
+export async function scrubCredentialFieldsFromBackups(projectName?: string): Promise<void> {
   if (!isTauri()) return;
 
   try {
@@ -98,10 +114,14 @@ export async function scrubGithubTokenFromBackups(projectName?: string): Promise
     for (const backup of backups) {
       try {
         const content = await readTextFile(backup.path);
-        const sanitized = sanitizeGithubTokenBackup(content);
+        const sanitized = sanitizeCredentialBackup(content);
+        if (sanitized === null) {
+          log.warn(`备份配置无法安全脱敏，跳过清理: ${backup.name}`);
+          continue;
+        }
         if (sanitized !== content) {
           await writeTextFile(backup.path, sanitized);
-          log.info(`已清理备份中的 GitHub Token: ${backup.name}`);
+          log.info(`已清理备份中的凭据字段: ${backup.name}`);
         }
       } catch (err) {
         log.warn(`清理备份失败（忽略）: ${backup.path}`, err);
@@ -109,7 +129,7 @@ export async function scrubGithubTokenFromBackups(projectName?: string): Promise
     }
   } catch (err) {
     // 清理失败不能阻止配置加载或保存
-    log.warn('清理 GitHub Token 备份失败（忽略）:', err);
+    log.warn('清理配置备份中的凭据字段失败（忽略）:', err);
   }
 }
 
@@ -164,8 +184,8 @@ export async function loadConfig(basePath: string, projectName?: string): Promis
   if (isTauri()) {
     const configPath = getConfigPathSync(basePath, projectName);
 
-    // 旧版本备份可能含明文或可逆的 GitHub Token；启动时先清理，避免恢复时带回来。
-    await scrubGithubTokenFromBackups(projectName);
+    // 旧版本备份可能含明文或可逆的 CDK / GitHub Token；启动时先清理，避免恢复时带回来。
+    await scrubCredentialFieldsFromBackups(projectName);
 
     log.debug('加载配置, 路径:', configPath);
 
@@ -309,7 +329,7 @@ export async function saveConfig(
     // 滚动备份：把磁盘上的上一代配置存进备份池。
     // 内含 1 天间隔判定，绝大多数保存会在这里直接返回。
     await rollingBackup(basePath, projectName);
-    await scrubGithubTokenFromBackups(projectName);
+    await scrubCredentialFieldsFromBackups(projectName);
 
     const content = JSON.stringify(config, null, 2);
     // 原子写：先写到 .tmp，再 rename 覆盖正式文件。
@@ -432,9 +452,15 @@ async function listBackupsNewestFirst(projectName?: string): Promise<BackupEntry
   return backups;
 }
 
-/** 把内容写入备份池，返回备份文件名 */
-async function writeBackup(content: string, projectName?: string): Promise<string> {
+/** 把内容写入备份池，返回备份文件名；无法安全脱敏时返回 null 并跳过。 */
+async function writeBackup(content: string, projectName?: string): Promise<string | null> {
   const { exists, writeTextFile, mkdir } = await import('@tauri-apps/plugin-fs');
+
+  const sanitized = sanitizeCredentialBackup(content);
+  if (sanitized === null) {
+    log.warn('旧配置无法按 JSONC 安全脱敏，跳过本次备份');
+    return null;
+  }
 
   const backupDir = await getBackupDir();
   if (!(await exists(backupDir))) {
@@ -442,7 +468,7 @@ async function writeBackup(content: string, projectName?: string): Promise<strin
   }
 
   const backupFileName = `${getBackupPrefix(projectName)}${formatTimestamp(new Date())}.json`;
-  await writeTextFile(joinPath(backupDir, backupFileName), sanitizeGithubTokenBackup(content));
+  await writeTextFile(joinPath(backupDir, backupFileName), sanitized);
   return backupFileName;
 }
 
@@ -514,6 +540,7 @@ async function rollingBackup(basePath: string, projectName?: string): Promise<vo
     }
 
     const backupFileName = await writeBackup(content, projectName);
+    if (!backupFileName) return;
     nextBackupAllowedAt = Date.now() + BACKUP_MIN_INTERVAL_MS;
     log.info(`配置已滚动备份: ${backupFileName}`);
 
@@ -608,6 +635,7 @@ export async function backupConfigBeforeUpdate(
     }
 
     const backupFileName = await writeBackup(content, projectName);
+    if (!backupFileName) return;
     nextBackupAllowedAt = Date.now() + BACKUP_MIN_INTERVAL_MS;
     log.info(`配置文件已备份: ${backupFileName}`);
 

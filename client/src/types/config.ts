@@ -110,13 +110,24 @@ export type UpdateChannel = 'stable' | 'beta';
 export type ScreenshotFrameRate = 'unlimited' | '5' | '1' | '0.2' | '0.033';
 
 // MirrorChyan 设置
+//
+// 这里只保留非敏感元数据：完整 CDK / GitHub PAT 由 Rust `CredentialService`
+// 存入操作系统凭据库（Windows Credential Manager / macOS Keychain /
+// Linux Secret Service），不会出现在配置文件、备份或导出包中。
 export interface MirrorChyanSettings {
-  cdk: string; // MirrorChyan CDK（内存中为明文，仅用于运行时）
-  cdkEncrypted?: string; // 加密后的 CDK（持久化用，XOR + Base64）
   channel: UpdateChannel; // 更新频道：stable(正式版) / beta(公测版)
-  githubPat?: string; // GitHub Personal Access Token（仅内存明文，不持久化）
-  githubPatEncrypted?: string; // 加密后的 GitHub Token（持久化用，与 CDK 相同的 XOR + Base64）
-  githubPatLast4?: string; // GitHub Token 末四位（仅用于界面提示）
+  /** CDK 是否已写入系统凭据库（只用于 UI 状态展示） */
+  cdkConfigured?: boolean;
+  /** CDK 末四位（仅用于界面提示，不可还原完整 CDK） */
+  cdkLast4?: string;
+  /** GitHub PAT 是否已写入系统凭据库 */
+  githubPatConfigured?: boolean;
+  /** GitHub PAT 末四位（仅用于界面提示） */
+  githubPatLast4?: string;
+  /** 凭据存储类型；当前仅支持操作系统凭据库 */
+  credentialStorage?: 'os';
+  /** 凭据存储格式版本，便于后续迁移 */
+  credentialVersion?: number;
   /** 用户自定义的 GitHub 镜像前缀列表（持久化在用户配置中，更新软件不会被覆盖） */
   customMirrors?: string[];
   /** 关闭并发测速与 GitHub 直连，仅按顺序使用用户填写的自定义镜像站 */
@@ -231,7 +242,6 @@ export const defaultWindowSize: WindowSize = {
 
 // 默认 MirrorChyan 设置
 export const defaultMirrorChyanSettings: MirrorChyanSettings = {
-  cdk: '',
   channel: 'stable',
 };
 

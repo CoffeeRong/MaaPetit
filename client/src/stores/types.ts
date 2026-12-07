@@ -23,6 +23,7 @@ import type {
   GamescopeInstance,
 } from '@/types/maa';
 import type { AccentColor, CustomAccent } from '@/themes';
+import type { CredentialStatus } from '@/services/credentialService';
 
 /** 单个任务的运行状态 */
 export type TaskRunStatus = 'idle' | 'pending' | 'running' | 'succeeded' | 'failed';
@@ -394,9 +395,15 @@ export interface AppState {
   setWindowPosition: (position: WindowPosition | undefined) => void;
 
   // MirrorChyan 更新设置
+  // 完整 CDK / PAT 只存在于操作系统凭据库，前端仅保留非敏感元数据。
   mirrorChyanSettings: MirrorChyanSettings;
-  setMirrorChyanCdk: (cdk: string) => void;
-  setMirrorChyanGithubPat: (githubPat: string) => void;
+  /** 最近一次凭据状态查询结果（含存储可用性、末四位等） */
+  credentialStatus: CredentialStatus | null;
+  refreshCredentialStatus: () => Promise<void>;
+  saveMirrorChyanCdk: (cdk: string) => Promise<void>;
+  clearMirrorChyanCdk: () => Promise<void>;
+  saveMirrorChyanGithubPat: (githubPat: string) => Promise<void>;
+  clearMirrorChyanGithubPat: () => Promise<void>;
   setMirrorChyanChannel: (channel: UpdateChannel) => void;
   setMirrorChyanCustomMirrors: (mirrors: string[]) => void;
   setMirrorChyanCustomMirrorsOnly: (only: boolean) => void;

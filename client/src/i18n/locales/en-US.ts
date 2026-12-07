@@ -739,8 +739,18 @@ export default {
     githubToken: 'GitHub Token (optional)',
     githubTokenPlaceholder: 'ghp_... or github_pat_...',
     githubTokenHint:
-      'The GitHub Token is used only for GitHub update API requests and is stored locally. Local storage uses obfuscation, not strong encryption, so anyone with your config file and the program may still recover the token. Use the minimum read-only access needed for the target public repository, avoid tokens with write or admin permissions, and revoke it immediately on GitHub if you suspect exposure.',
+      'The GitHub Token is used only for GitHub update API requests and is managed by the operating system credential store (Windows Credential Manager / macOS Keychain / Linux Secret Service). MaaPetit no longer stores the full token or CDK in its config files, backups, or exports.',
     githubTokenSaved: 'Saved token (ends in {{last4}})',
+    cdkSaved: 'CDK saved (ends in {{last4}})',
+    credentialConfigured: 'Configured',
+    credentialNotConfigured: 'Not configured',
+    credentialStoreUnavailable:
+      'The system credential store is unavailable: {{error}}. Full credentials were refused to avoid leaking secrets.',
+    credentialDesktopOnly:
+      'Secure credential storage is available only in the desktop app, not in the Web interface.',
+    credentialLegacyPending:
+      'Legacy credentials were found in config. Automatic migration has not completed; the old fields remain until the system credential store write and read-back verification succeed.',
+    credentialSaveFailed: 'Failed to save credential: {{error}}',
     githubRateLimited:
       'The GitHub route is rate-limited. Please try again later; you can configure a GitHub Token.',
     githubTokenInvalid: 'The GitHub Token is invalid or expired. Please check your settings.',

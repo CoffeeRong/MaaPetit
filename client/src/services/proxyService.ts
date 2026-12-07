@@ -104,16 +104,10 @@ export function createProxySettings(url: string): ProxySettings | undefined {
 /**
  * 检查是否应该使用代理（简化版）
  * @param proxySettings 代理设置
- * @param mirrorChyanCdk MirrorChyan CDK
  * @returns 是否应该使用代理
  */
-export function shouldUseProxy(
-  proxySettings: ProxySettings | undefined,
-  _mirrorChyanCdk: string,
-): boolean {
-  return (
-    !!proxySettings?.url?.trim() && isValidProxyUrl(proxySettings.url)
-  );
+export function shouldUseProxy(proxySettings: ProxySettings | undefined): boolean {
+  return !!proxySettings?.url?.trim() && isValidProxyUrl(proxySettings.url);
 }
 
 /**
@@ -123,12 +117,11 @@ export function shouldUseProxy(
 export function proxySettingsForUpdateDownload(
   downloadSource: 'mirrorchyan' | 'github' | undefined,
   proxySettings: ProxySettings | undefined,
-  mirrorChyanCdk: string | undefined,
 ): ProxySettings | undefined {
   if (downloadSource !== 'github') {
     return undefined;
   }
-  return shouldUseProxy(proxySettings, mirrorChyanCdk || '') ? proxySettings : undefined;
+  return shouldUseProxy(proxySettings) ? proxySettings : undefined;
 }
 
 /**

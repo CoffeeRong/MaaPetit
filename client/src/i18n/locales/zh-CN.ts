@@ -717,8 +717,16 @@ export default {
     githubToken: 'GitHub Token（可选）',
     githubTokenPlaceholder: 'ghp_... 或 github_pat_...',
     githubTokenHint:
-      'GitHub Token 仅用于 GitHub 更新 API 请求，并保存在本地。当前本地存储采用混淆方式，不属于强加密，获得配置文件和程序的人仍可能还原 Token。建议仅使用目标公共仓库所需的最低读取权限，并避免使用具有写入或管理权限的 Token。怀疑泄露时，请立即在 GitHub 撤销。',
+      'GitHub Token 仅用于 GitHub 更新 API 请求，并由操作系统凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service）安全管理。MaaPetit 的配置文件、备份和导出中不再保存完整 Token 或 CDK。',
     githubTokenSaved: '已保存 Token（末四位 {{last4}}）',
+    cdkSaved: 'CDK 已保存（末四位 {{last4}}）',
+    credentialConfigured: '已配置',
+    credentialNotConfigured: '未配置',
+    credentialStoreUnavailable: '系统凭据库不可用：{{error}}。为避免凭据泄露，已拒绝保存或读取完整凭据。',
+    credentialDesktopOnly: '安全凭据存储仅支持桌面应用，当前 Web 界面不可用。',
+    credentialLegacyPending:
+      '检测到旧版配置中的凭据，自动迁移尚未完成；旧字段会保留到系统凭据库写入并回读验证成功。',
+    credentialSaveFailed: '保存凭据失败：{{error}}',
     githubRateLimited: 'GitHub 线路已限流，请稍后重试；可配置 GitHub Token 使用。',
     githubTokenInvalid: 'GitHub Token 无效或已过期，请检查设置。',
     openFolder: '打开目录',

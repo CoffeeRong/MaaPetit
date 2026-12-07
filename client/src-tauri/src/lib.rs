@@ -99,6 +99,21 @@ pub fn run() {
             match commands::utils::get_app_data_dir() {
                 Ok(data_dir) => {
                     app_config.load_config(&data_dir);
+
+                    // 把旧版 XOR+Base64 的 CDK / GitHub PAT 迁移到系统凭据库。
+                    // 迁移失败不会阻止启动，也不会删除旧字段（可回滚）。
+                    match commands::credential::migrate_legacy_at_startup(&app_config, &data_dir) {
+                        Ok(report) if !report.migrated.is_empty() => {
+                            log::info!("Credential migration: migrated {:?}", report.migrated);
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            log::error!(
+                                "Credential migration failed (legacy fields preserved): {}",
+                                error
+                            );
+                        }
+                    }
                 }
                 Err(e) => {
                     log::warn!("AppConfigState: could not get data dir: {}", e);
@@ -289,6 +304,11 @@ pub fn run() {
             commands::state::push_log,
             commands::state::get_all_logs,
             commands::state::clear_instance_logs,
+            // 凭据与 MirrorChyan 更新命令（secret 只存在系统凭据库）
+            commands::credential::set_credential,
+            commands::credential::delete_credential,
+            commands::credential::credential_status,
+            commands::mirrorchyan::check_mirrorchyan_update,
             // 更新安装命令
             commands::update::extract_zip,
             commands::update::check_changes_json,

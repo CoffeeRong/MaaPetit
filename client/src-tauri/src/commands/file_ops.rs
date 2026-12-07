@@ -65,6 +65,7 @@ fn is_sensitive_config_key(key: &str) -> bool {
             | "githubpatlast4"
             | "cdk"
             | "cdkencrypted"
+            | "cdklast4"
             | "token"
             | "accesstoken"
             | "refreshtoken"
@@ -1447,6 +1448,7 @@ mod config_redaction_tests {
                 "mirrorChyan": {
                     "cdk": "cdk-secret",
                     "cdkEncrypted": "cdk-cipher",
+                    "cdkLast4": "1234",
                     "githubPat": "ghp_secret",
                     "githubPatEncrypted": "pat-cipher",
                     "githubPatLast4": "7890",
@@ -1467,6 +1469,7 @@ mod config_redaction_tests {
         let mirror = &value["settings"]["mirrorChyan"];
         assert_eq!(mirror["cdk"], "[REDACTED]");
         assert_eq!(mirror["cdkEncrypted"], "[REDACTED]");
+        assert_eq!(mirror["cdkLast4"], "[REDACTED]");
         assert_eq!(mirror["githubPat"], "[REDACTED]");
         assert_eq!(mirror["githubPatEncrypted"], "[REDACTED]");
         assert_eq!(mirror["githubPatLast4"], "[REDACTED]");
@@ -1498,6 +1501,7 @@ mod config_redaction_tests {
       "githubPatLast4": "7890",
       "cdk": "cdk_secret",
       "cdkEncrypted": "cdk_cipher",
+      "cdkLast4": "1234",
       "channel": "beta"
     },
     "proxy": { "url": "http://127.0.0.1:7897" }
@@ -1513,6 +1517,7 @@ mod config_redaction_tests {
         assert!(!exported.contains("ghp_plain_secret"));
         assert!(!exported.contains("cipher_secret"));
         assert!(!exported.contains("7890"));
+        assert!(!exported.contains("1234"));
         assert!(!exported.contains("cdk_secret"));
         assert!(!exported.contains("cdk_cipher"));
         assert!(exported.contains("[REDACTED]"));

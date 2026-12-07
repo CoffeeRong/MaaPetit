@@ -19,6 +19,8 @@ pub mod utils;
 
 pub mod account_state;
 pub mod app_config;
+pub mod credential;
+pub(crate) mod credential_store;
 mod diagnostic_images;
 mod diagnostic_upload;
 pub mod download;
@@ -28,6 +30,7 @@ mod library_diagnostics;
 pub mod maa_agent;
 pub mod maa_core;
 pub mod maa_library;
+pub mod mirrorchyan;
 pub mod pearpal;
 pub mod project_patch;
 pub mod resonance;

@@ -745,8 +745,18 @@ export default {
     githubToken: 'GitHub Token（任意）',
     githubTokenPlaceholder: 'ghp_... または github_pat_...',
     githubTokenHint:
-      'GitHub Token は GitHub 更新 API リクエストにのみ使用され、ローカルに保存されます。ローカル保存は難読化であり強力な暗号化ではないため、設定ファイルとプログラムを入手した人は Token を復元できる可能性があります。対象の公開リポジトリに必要な最小限の読み取り専用権限のみを付与し、書き込み・管理権限を持つ Token は避けてください。漏洩が疑われる場合は GitHub で直ちに無効化してください。',
+      'GitHub Token は GitHub 更新 API リクエストにのみ使用され、OS の資格情報ストア（Windows 資格情報マネージャー / macOS キーチェーン / Linux Secret Service）で安全に管理されます。MaaPetit の設定ファイル・バックアップ・エクスポートには完全な Token や CDK を保存しません。',
     githubTokenSaved: '保存済み Token（末尾 {{last4}}）',
+    cdkSaved: 'CDK 保存済み（末尾 {{last4}}）',
+    credentialConfigured: '設定済み',
+    credentialNotConfigured: '未設定',
+    credentialStoreUnavailable:
+      'OS の資格情報ストアを利用できません：{{error}}。資格情報の漏洩を防ぐため、完全な資格情報の保存・読み取りを拒否しました。',
+    credentialDesktopOnly:
+      '安全な資格情報ストアはデスクトップアプリでのみ利用できます。現在の Web インターフェースでは使用できません。',
+    credentialLegacyPending:
+      '旧設定に資格情報が残っています。自動移行はまだ完了していません。OS の資格情報ストアへの書き込みと読み戻し検証が成功するまで旧フィールドは保持されます。',
+    credentialSaveFailed: '資格情報の保存に失敗しました：{{error}}',
     githubRateLimited:
       'GitHub 経路がレート制限されています。しばらくしてから再試行してください。GitHub Token を設定することもできます。',
     githubTokenInvalid: 'GitHub Token が無効または期限切れです。設定を確認してください。',

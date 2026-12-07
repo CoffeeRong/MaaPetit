@@ -1,5 +1,11 @@
 import i18n, { getInterfaceLangKey, setLanguage as setI18nLanguage } from '@/i18n';
-import { saveConfig, scrubGithubTokenFromBackups } from '@/services/configService';
+import { saveConfig } from '@/services/configService';
+import {
+  deleteCredential,
+  getCredentialStatus,
+  setCredential,
+  type CredentialStatus,
+} from '@/services/credentialService';
 import { maaService } from '@/services/maaService';
 import { isTaskAvailable } from '@/utils/developerTasks';
 import { isTelemetryBlockedByBuild, setTelemetryEnabled } from '@/services/telemetryService';
@@ -15,6 +21,7 @@ import {
 import type {
   HdrCaptureMode,
   LegacyActionConfig,
+  MirrorChyanSettings,
   MxuConfig,
   RecentlyClosedInstance,
   SavedTask,
@@ -46,8 +53,6 @@ import {
   getPretaskItem,
   resolveCompatTaskDef,
 } from '@/types/pretasks';
-import { decryptCdk, encryptCdk } from '@/utils/cdkCrypto';
-import { decryptGithubPat, encryptGithubPat } from '@/utils/githubPatCrypto';
 import {
   decryptPasswordOptionValues,
   encryptPasswordOptionValues,
@@ -328,6 +333,45 @@ const RETIRED_ACCENTS = new Set<string>([
   'rosegold', 'gold', 'celeste', 'meadow', 'starsea', 'dream', 'slate',
   'clover', 'lagoon', 'pebble',
 ]);
+
+/** 把 Rust 凭据状态转换成可持久化的非敏感元数据。 */
+function mirrorChyanMetadata(status: CredentialStatus): Partial<MirrorChyanSettings> {
+  return {
+    cdkConfigured: status.cdkConfigured,
+    cdkLast4: status.cdkLast4,
+    githubPatConfigured: status.githubPatConfigured,
+    githubPatLast4: status.githubPatLast4,
+    credentialStorage: status.storage === 'os' ? 'os' : undefined,
+    credentialVersion: status.credentialVersion,
+  };
+}
+
+/** 旧配置中的凭据字段。迁移失败时必须原样保留，供下次启动重试。 */
+const LEGACY_CREDENTIAL_KEYS = ['cdk', 'cdkEncrypted', 'githubPat', 'githubPatEncrypted'] as const;
+let legacyCredentialFields: Record<string, unknown> = {};
+
+/** 生成配置时只允许这些字段落盘，彻底杜绝旧明/密文字段被重新写回。 */
+function persistableMirrorChyanSettings(settings: MirrorChyanSettings): MirrorChyanSettings {
+  const persisted: Record<string, unknown> = {
+    channel: settings.channel,
+    cdkConfigured: settings.cdkConfigured,
+    cdkLast4: settings.cdkLast4,
+    githubPatConfigured: settings.githubPatConfigured,
+    githubPatLast4: settings.githubPatLast4,
+    credentialStorage: settings.credentialStorage,
+    credentialVersion: settings.credentialVersion,
+    customMirrors: settings.customMirrors,
+    customMirrorsOnly: settings.customMirrorsOnly,
+  };
+  // 迁移失败（例如系统凭据库不可用）时，旧字段必须保留在配置里，
+  // 否则一次自动保存就会把用户尚未迁移的凭据抹掉。
+  for (const key of LEGACY_CREDENTIAL_KEYS) {
+    if (key in legacyCredentialFields) {
+      persisted[key] = legacyCredentialFields[key];
+    }
+  }
+  return persisted as unknown as MirrorChyanSettings;
+}
 
 export const useAppStore = create<AppState>()(
   subscribeWithSelector((set, get) => ({
@@ -1493,27 +1537,20 @@ export const useAppStore = create<AppState>()(
         windowSize: localLayout?.windowSize ?? config.settings.windowSize ?? defaultWindowSize,
         windowPosition: localLayout ? localLayout.windowPosition : config.settings.windowPosition,
         mirrorChyanSettings: (() => {
-          const saved = config.settings.mirrorChyan || defaultMirrorChyanSettings;
-          const piName = get().projectInterface?.name;
-          const next = { ...saved };
-          if (next.cdk) {
-            next.cdkEncrypted = encryptCdk(next.cdk, piName);
-          } else if (next.cdkEncrypted) {
-            next.cdk = decryptCdk(next.cdkEncrypted, piName);
+          legacyCredentialFields = {};
+          const saved = config.settings.mirrorChyan;
+          if (!saved) return { ...defaultMirrorChyanSettings };
+          // 迁移失败时旧配置里可能仍残留明/密文字段；绝不把它们放进 Zustand，
+          // 只保留非敏感元数据，具体状态通过 credential_status 命令查询。
+          const savedRaw = saved as unknown as Record<string, unknown>;
+          const safe: Record<string, unknown> = { ...savedRaw };
+          for (const key of LEGACY_CREDENTIAL_KEYS) {
+            if (savedRaw[key] !== undefined) {
+              legacyCredentialFields[key] = savedRaw[key];
+            }
+            delete safe[key];
           }
-          // 兼容旧版本以明文 githubPat 保存的配置：读入后立即生成密文，
-          // 下一次保存时 generateConfig 会清空明文字段。
-          const legacyPat = next.githubPat?.trim();
-          if (legacyPat) {
-            next.githubPat = legacyPat;
-            next.githubPatEncrypted = encryptGithubPat(legacyPat, piName);
-            next.githubPatLast4 = legacyPat.slice(-4);
-          } else if (next.githubPatEncrypted) {
-            const pat = decryptGithubPat(next.githubPatEncrypted, piName).trim();
-            next.githubPat = pat;
-            if (pat) next.githubPatLast4 = pat.slice(-4);
-          }
-          return next;
+          return safe as unknown as typeof defaultMirrorChyanSettings;
         })(),
         proxySettings: config.settings.proxy,
         showOptionPreview:
@@ -1964,26 +2001,76 @@ export const useAppStore = create<AppState>()(
     },
 
     // MirrorChyan 更新设置
+    // 完整 CDK / PAT 只写入操作系统凭据库；这里仅保存状态与末四位等元数据。
     mirrorChyanSettings: defaultMirrorChyanSettings,
-    setMirrorChyanCdk: (cdk) =>
-      set((state) => ({
-        mirrorChyanSettings: { ...state.mirrorChyanSettings, cdk },
-      })),
-    setMirrorChyanGithubPat: (githubPat) => {
-      const trimmed = githubPat.trim();
-      set((state) => ({
-        mirrorChyanSettings: {
-          ...state.mirrorChyanSettings,
-          githubPat: trimmed,
-          // 用户清空输入时同时丢弃旧密文，否则保存逻辑会回退到旧 Token。
-          githubPatEncrypted: trimmed ? state.mirrorChyanSettings.githubPatEncrypted : undefined,
-          githubPatLast4: trimmed ? trimmed.slice(-4) : undefined,
-        },
-      }));
-      // 立即清掉历史备份，不等 500ms 的防抖保存，避免用户马上退出时留下可还原 Token。
-      if (!trimmed) {
-        void scrubGithubTokenFromBackups(get().projectInterface?.name);
+    credentialStatus: null,
+    refreshCredentialStatus: async () => {
+      try {
+        const status = await getCredentialStatus();
+        set((state) => ({
+          credentialStatus: status,
+          mirrorChyanSettings: {
+            ...state.mirrorChyanSettings,
+            ...mirrorChyanMetadata(status),
+          },
+        }));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        loggers.app.warn('读取系统凭据状态失败', error);
+        set((state) => ({
+          credentialStatus: {
+            storage: 'unavailable',
+            available: false,
+            cdkConfigured: state.mirrorChyanSettings.cdkConfigured ?? false,
+            cdkLast4: state.mirrorChyanSettings.cdkLast4,
+            githubPatConfigured: state.mirrorChyanSettings.githubPatConfigured ?? false,
+            githubPatLast4: state.mirrorChyanSettings.githubPatLast4,
+            credentialVersion: state.mirrorChyanSettings.credentialVersion ?? 0,
+            legacyPending: false,
+            error: message,
+          },
+        }));
       }
+    },
+    saveMirrorChyanCdk: async (cdk) => {
+      const trimmed = cdk.trim();
+      if (!trimmed) throw new Error('CDK 不能为空');
+      const status = await setCredential('cdk', trimmed);
+      delete legacyCredentialFields.cdk;
+      delete legacyCredentialFields.cdkEncrypted;
+      set((state) => ({
+        credentialStatus: status,
+        mirrorChyanSettings: { ...state.mirrorChyanSettings, ...mirrorChyanMetadata(status) },
+      }));
+    },
+    clearMirrorChyanCdk: async () => {
+      const status = await deleteCredential('cdk');
+      delete legacyCredentialFields.cdk;
+      delete legacyCredentialFields.cdkEncrypted;
+      set((state) => ({
+        credentialStatus: status,
+        mirrorChyanSettings: { ...state.mirrorChyanSettings, ...mirrorChyanMetadata(status) },
+      }));
+    },
+    saveMirrorChyanGithubPat: async (githubPat) => {
+      const trimmed = githubPat.trim();
+      if (!trimmed) throw new Error('GitHub Token 不能为空');
+      const status = await setCredential('githubPat', trimmed);
+      delete legacyCredentialFields.githubPat;
+      delete legacyCredentialFields.githubPatEncrypted;
+      set((state) => ({
+        credentialStatus: status,
+        mirrorChyanSettings: { ...state.mirrorChyanSettings, ...mirrorChyanMetadata(status) },
+      }));
+    },
+    clearMirrorChyanGithubPat: async () => {
+      const status = await deleteCredential('githubPat');
+      delete legacyCredentialFields.githubPat;
+      delete legacyCredentialFields.githubPatEncrypted;
+      set((state) => ({
+        credentialStatus: status,
+        mirrorChyanSettings: { ...state.mirrorChyanSettings, ...mirrorChyanMetadata(status) },
+      }));
     },
     setMirrorChyanChannel: (channel) =>
       set((state) => ({
@@ -2458,8 +2545,6 @@ function generateConfig(): MxuConfig {
   const state = useAppStore.getState();
   const pi = state.projectInterface;
   const projectName = pi?.name;
-  const { githubPat: runtimeGithubPat, ...mirrorChyanPersisted } = state.mirrorChyanSettings;
-  const persistedGithubPat = runtimeGithubPat?.trim();
   const persistTasks = (tasks: SavedTask[]): SavedTask[] =>
     tasks.map((t) => ({
       ...t,
@@ -2524,19 +2609,9 @@ function generateConfig(): MxuConfig {
           connectionPanelExpanded: bl?.connectionPanelExpanded ?? state.connectionPanelExpanded,
           screenshotPanelExpanded: bl?.screenshotPanelExpanded,
           screenshotFrameRate: bl?.screenshotFrameRate,
-          mirrorChyan: {
-            ...mirrorChyanPersisted,
-            cdk: '',
-            cdkEncrypted: encryptCdk(state.mirrorChyanSettings.cdk, projectName),
-            // 不落盘明文 Token；旧版本遗留的 githubPat 也在这里被清空。
-            githubPat: '',
-            githubPatEncrypted: persistedGithubPat
-              ? encryptGithubPat(persistedGithubPat, projectName)
-              : state.mirrorChyanSettings.githubPatEncrypted,
-            githubPatLast4: persistedGithubPat
-              ? persistedGithubPat.slice(-4)
-              : state.mirrorChyanSettings.githubPatLast4,
-          },
+          // 只持久化非敏感元数据；完整 CDK/PAT 存放在操作系统凭据库。
+          // 这里使用白名单复制，确保旧版 cdk/cdkEncrypted/githubPat/... 不会回流。
+          mirrorChyan: persistableMirrorChyanSettings(state.mirrorChyanSettings),
           proxy: state.proxySettings,
           welcomeShownHash: state.welcomeShownHash,
           devMode: state.devMode,

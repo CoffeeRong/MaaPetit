@@ -8,8 +8,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tauri::Emitter;
+use tauri::{Emitter, State};
 
+use super::app_config::AppConfigState;
+use super::credential::{self, CredentialKind};
 use super::types::GitHubRelease;
 use super::update_mirrors::{self, AssetIntegrity};
 use reqwest::header::{ACCEPT, AUTHORIZATION};
@@ -333,10 +335,7 @@ fn host_matches_proxy_override(host: &str, override_list: &str) -> bool {
             continue;
         }
         // Strip optional scheme and port from override entry.
-        let without_scheme = rule
-            .split_once("://")
-            .map(|(_, rest)| rest)
-            .unwrap_or(rule);
+        let without_scheme = rule.split_once("://").map(|(_, rest)| rest).unwrap_or(rule);
         let pattern = without_scheme
             .split('/')
             .next()
@@ -465,12 +464,47 @@ fn build_github_routes(
     routes
 }
 
-/// 获取 GitHub Release 列表，支持可选的 PAT、手动代理、自动系统代理和镜像站。
+/// 获取 GitHub Release 列表。
+///
+/// PAT 由 Rust 侧从系统凭据库读取，前端不再传递明文 Token。
 #[tauri::command]
 pub async fn get_github_releases(
+    state: State<'_, Arc<AppConfigState>>,
     owner: String,
     repo: String,
-    github_pat: Option<String>,
+    proxy_url: Option<String>,
+    custom_mirrors: Option<Vec<String>>,
+    custom_mirrors_only: Option<bool>,
+) -> Result<Vec<GitHubRelease>, GitHubFetchError> {
+    let github_pat = resolve_github_pat(&state)?;
+    get_github_releases_with_pat(
+        owner,
+        repo,
+        github_pat.as_deref(),
+        proxy_url,
+        custom_mirrors,
+        custom_mirrors_only,
+    )
+    .await
+}
+
+/// 从系统凭据库解析 GitHub PAT。
+///
+/// 未配置 PAT 时返回 `None`（匿名请求）；只有“配置过但凭据库不可用”才报错，
+/// 避免 Linux 没有 Secret Service 时连匿名查更新都被阻断。
+fn resolve_github_pat(state: &AppConfigState) -> Result<Option<String>, GitHubFetchError> {
+    credential::get_credential_if_configured(state, CredentialKind::GithubPat).map_err(|message| {
+        GitHubFetchError::Network {
+            message: format!("GitHub Token 读取失败：{message}"),
+        }
+    })
+}
+
+/// 内部实现：允许调用方显式传入 PAT（或 None 表示匿名）。
+pub(crate) async fn get_github_releases_with_pat(
+    owner: String,
+    repo: String,
+    github_pat: Option<&str>,
     proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
@@ -506,7 +540,7 @@ pub async fn get_github_releases(
         let result = fetch_releases(
             &route.url,
             if route.is_github_direct {
-                github_pat.as_deref()
+                github_pat
             } else {
                 None
             },
@@ -542,7 +576,7 @@ pub async fn get_github_releases(
     })
 }
 
-fn build_http_client(
+pub(crate) fn build_http_client(
     proxy_url: Option<&str>,
     connect_timeout: std::time::Duration,
     timeout: std::time::Duration,
@@ -757,12 +791,36 @@ async fn fetch_release_from_sha256sums(
 
 /// 根据版本号获取 GitHub Release，供 Mirror酱查询版本后的下载流程复用。
 /// 当 GitHub API 触发限流或不可用时，自动回退读取官方发布的 `SHA256SUMS.txt` 清单。
+/// PAT 由 Rust 侧从系统凭据库读取，前端不再传递明文 Token。
 #[tauri::command]
 pub async fn get_github_release_by_version(
+    state: State<'_, Arc<AppConfigState>>,
     owner: String,
     repo: String,
     target_version: String,
-    github_pat: Option<String>,
+    proxy_url: Option<String>,
+    custom_mirrors: Option<Vec<String>>,
+    custom_mirrors_only: Option<bool>,
+) -> Result<Option<GitHubRelease>, GitHubFetchError> {
+    let github_pat = resolve_github_pat(&state)?;
+    get_github_release_by_version_with_pat(
+        owner,
+        repo,
+        target_version,
+        github_pat.as_deref(),
+        proxy_url,
+        custom_mirrors,
+        custom_mirrors_only,
+    )
+    .await
+}
+
+/// 内部实现：允许调用方显式传入 PAT（或 None 表示匿名）。
+pub(crate) async fn get_github_release_by_version_with_pat(
+    owner: String,
+    repo: String,
+    target_version: String,
+    github_pat: Option<&str>,
     proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
@@ -773,7 +831,7 @@ pub async fn get_github_release_by_version(
     };
     let target_normalized = normalize(&target_version);
 
-    let api_result = get_github_releases(
+    let api_result = get_github_releases_with_pat(
         owner.clone(),
         repo.clone(),
         github_pat,
@@ -899,7 +957,7 @@ pub async fn download_file(
         }
         if expected.is_none() {
             let (owner, repo) = update_mirrors::CONFIG.repository.split_once('/').unwrap();
-            let lookup = get_github_releases(
+            let lookup = get_github_releases_with_pat(
                 owner.into(),
                 repo.into(),
                 None,
@@ -935,7 +993,11 @@ pub async fn download_file(
     } else {
         let mut all = Vec::new();
         let direct_host = host_of_url(&url);
-        if let Some(proxy) = proxy_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(proxy) = proxy_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             all.push(DownloadSource {
                 url: url.clone(),
                 proxy: Some(proxy.to_string()),
@@ -1001,9 +1063,7 @@ pub async fn download_file(
         }
         all
     };
-    let probe_count = candidates
-        .len()
-        .saturating_sub(usize::from(has_sf_backup));
+    let probe_count = candidates.len().saturating_sub(usize::from(has_sf_backup));
     if !use_custom_only
         && official_asset.is_some()
         && expected
@@ -1088,15 +1148,13 @@ struct DownloadSource {
 }
 
 /// Compare only GitHub and the free GH-Proxy nodes; paid-capacity backups stay last.
-async fn rank_download_sources(
-    sources: &mut [DownloadSource],
-    size: u64,
-    probe_count: usize,
-) {
+async fn rank_download_sources(sources: &mut [DownloadSource], size: u64, probe_count: usize) {
     let count = probe_count.min(sources.len());
-    let speeds = futures_util::future::join_all(sources[..count].iter().map(|source| {
-        probe_download_speed(&source.url, source.proxy.as_deref(), size)
-    }))
+    let speeds = futures_util::future::join_all(
+        sources[..count]
+            .iter()
+            .map(|source| probe_download_speed(&source.url, source.proxy.as_deref(), size)),
+    )
     .await;
     for (source, speed) in sources[..count].iter_mut().zip(speeds) {
         info!(
@@ -1703,8 +1761,11 @@ mod tests {
             Some("http://127.0.0.1:7890")
         );
         assert_eq!(
-            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891;ftp=127.0.0.1:7892", "https")
-                .as_deref(),
+            parse_windows_proxy_server(
+                "http=127.0.0.1:7890;https=127.0.0.1:7891;ftp=127.0.0.1:7892",
+                "https"
+            )
+            .as_deref(),
             Some("http://127.0.0.1:7891")
         );
         assert_eq!(
@@ -1729,8 +1790,14 @@ mod tests {
         assert!(host_matches_proxy_override("localhost", override_list));
         assert!(host_matches_proxy_override("127.0.0.1", override_list));
         assert!(host_matches_proxy_override("intranet", override_list));
-        assert!(host_matches_proxy_override("mirror.example.cn", override_list));
-        assert!(!host_matches_proxy_override("api.github.com", override_list));
+        assert!(host_matches_proxy_override(
+            "mirror.example.cn",
+            override_list
+        ));
+        assert!(!host_matches_proxy_override(
+            "api.github.com",
+            override_list
+        ));
         assert!(!host_matches_proxy_override("github.com", override_list));
 
         assert!(host_matches_no_proxy("api.github.com", "github.com"));

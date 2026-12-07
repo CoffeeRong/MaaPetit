@@ -734,8 +734,18 @@ export default {
     githubToken: 'GitHub Token(선택)',
     githubTokenPlaceholder: 'ghp_... 또는 github_pat_...',
     githubTokenHint:
-      'GitHub Token은 GitHub 업데이트 API 요청에만 사용되며 로컬에 저장됩니다. 로컬 저장은 난독화 방식이며 강력한 암호화가 아니므로, 설정 파일과 프로그램을 가진 사람은 Token을 복원할 수 있습니다. 대상 공개 저장소에 필요한 최소 읽기 전용 권한만 부여하고 쓰기/관리 권한이 있는 Token은 사용하지 마세요. 유출이 의심되면 GitHub에서 즉시 폐기하세요.',
+      'GitHub Token은 GitHub 업데이트 API 요청에만 사용되며 운영체제 자격 증명 저장소(Windows 자격 증명 관리자 / macOS 키체인 / Linux Secret Service)에서 안전하게 관리됩니다. MaaPetit 설정 파일, 백업, 내보내기에는 전체 Token 또는 CDK를 저장하지 않습니다.',
     githubTokenSaved: '저장된 Token(끝자리 {{last4}})',
+    cdkSaved: 'CDK 저장됨(끝자리 {{last4}})',
+    credentialConfigured: '설정됨',
+    credentialNotConfigured: '설정되지 않음',
+    credentialStoreUnavailable:
+      '시스템 자격 증명 저장소를 사용할 수 없습니다: {{error}}. 자격 증명 유출을 막기 위해 전체 자격 증명 저장/읽기를 거부했습니다.',
+    credentialDesktopOnly:
+      '보안 자격 증명 저장소는 데스크톱 앱에서만 지원됩니다. 현재 Web 인터페이스에서는 사용할 수 없습니다.',
+    credentialLegacyPending:
+      '이전 설정에 자격 증명이 남아 있으며 자동 마이그레이션이 아직 완료되지 않았습니다. 시스템 자격 증명 저장소에 쓰고 다시 읽어 검증이 성공할 때까지 이전 필드를 유지합니다.',
+    credentialSaveFailed: '자격 증명 저장 실패: {{error}}',
     githubRateLimited:
       'GitHub 경로가 속도 제한되었습니다. 잠시 후 다시 시도하세요. GitHub Token을 설정할 수 있습니다.',
     githubTokenInvalid: 'GitHub Token이 유효하지 않거나 만료되었습니다. 설정을 확인하세요.',

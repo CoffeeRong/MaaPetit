@@ -493,7 +493,10 @@ fn list_backups_newest_first(data_path: &Path, config_filename: &str) -> Vec<Bac
     backups
 }
 
-/// 把内容写入备份池，返回备份文件名
+/// 把内容写入备份池，返回备份文件名。
+///
+/// 备份是凭据泄露的高风险路径：写入前统一删除 CDK/PAT 明文、密文与末四位元数据，
+/// 恢复配置时不会把旧凭据重新带回配置文件。
 fn write_backup(
     data_path: &Path,
     config_filename: &str,
@@ -507,8 +510,22 @@ fn write_backup(
         make_backup_prefix(config_filename),
         Local::now().format(BACKUP_TIMESTAMP_FORMAT)
     );
-    std::fs::write(dir.join(&name), content)?;
+    std::fs::write(dir.join(&name), sanitize_backup_content(content))?;
     Ok(name)
+}
+
+/// 备份脱敏：解析失败时原样返回（调用方已有有效性校验，正常不会走到这里）。
+fn sanitize_backup_content(content: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(content) {
+        Ok(mut value) => {
+            if super::credential::strip_credential_fields(&mut value) > 0 {
+                serde_json::to_string_pretty(&value).unwrap_or_else(|_| content.to_string())
+            } else {
+                content.to_string()
+            }
+        }
+        Err(_) => content.to_string(),
+    }
 }
 
 /// 按份数裁剪备份池，只保留最近 `BACKUP_KEEP_COUNT` 份
@@ -776,4 +793,44 @@ fn strip_jsonc_comments(content: &str) -> String {
     }
 
     result
+}
+
+#[cfg(test)]
+mod backup_sanitize_tests {
+    use super::sanitize_backup_content;
+
+    #[test]
+    fn backup_sanitize_removes_all_credential_fields() {
+        let content = r#"{
+          "settings": {
+            "mirrorChyan": {
+              "channel": "beta",
+              "cdk": "cdk-secret",
+              "cdkEncrypted": "cdk-cipher",
+              "cdkLast4": "1234",
+              "cdkConfigured": true,
+              "githubPat": "ghp_secret",
+              "githubPatEncrypted": "pat-cipher",
+              "githubPatLast4": "7890",
+              "githubPatConfigured": true
+            },
+            "proxy": { "url": "http://127.0.0.1:7897" }
+          }
+        }"#;
+
+        let sanitized = sanitize_backup_content(content);
+        assert!(!sanitized.contains("cdk-secret"));
+        assert!(!sanitized.contains("cdk-cipher"));
+        assert!(!sanitized.contains("1234"));
+        assert!(!sanitized.contains("ghp_secret"));
+        assert!(!sanitized.contains("pat-cipher"));
+        assert!(!sanitized.contains("7890"));
+        assert!(sanitized.contains("\"channel\": \"beta\""));
+        assert!(sanitized.contains("http://127.0.0.1:7897"));
+    }
+
+    #[test]
+    fn backup_sanitize_keeps_unparsable_content() {
+        assert_eq!(sanitize_backup_content("not json"), "not json");
+    }
 }
