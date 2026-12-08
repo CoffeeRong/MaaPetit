@@ -356,8 +356,12 @@ pub fn run() {
             commands::download::get_github_releases,
             commands::download::download_file,
             commands::download::cancel_download,
+            // 外部通知命令
+            commands::notification::send_external_notifications,
+            commands::notification::test_external_notification,
+            commands::notification::qq_bind_start,
+            commands::notification::qq_bind_poll,
             // 系统相关命令
-            commands::system::send_run_webhook,
             commands::system::set_mouse_hotkeys,
             commands::system::is_elevated,
             commands::system::is_workstation_locked,

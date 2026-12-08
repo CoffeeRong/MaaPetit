@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Globe,
   Bot,
+  Bell,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -23,12 +24,14 @@ import { getInterfaceLangKey } from '@/i18n';
 import type { CustomAccent } from '@/themes';
 import type { InterfaceSettingSection, ProjectInterface } from '@/types/interface';
 import { loadIconAsDataUrl } from '@/services/contentResolver';
+import { isTauri } from '@/utils/paths';
 import { ConfirmDialog } from './ConfirmDialog';
 import { OptionEditor } from './OptionEditor';
 import {
   AppearanceSection,
   HotkeySection,
   GeneralSection,
+  NotificationSection,
   UpdateSection,
   DebugSection,
   AboutSection,
@@ -270,6 +273,10 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
       items.push({ id: 'task-settings', icon: LayoutGrid, labelKey: 'settings.taskSettings' });
     }
     items.push({ id: 'general', icon: Settings2, labelKey: 'settings.general' });
+    // 通知发送依赖桌面端命令，Web UI 下不显示分区与导航项
+    if (isTauri()) {
+      items.push({ id: 'notification', icon: Bell, labelKey: 'notification.title' });
+    }
     items.push({ id: 'hotkeys', icon: Keyboard, labelKey: 'settings.hotkeys' });
     items.push({ id: 'ai-assistant', icon: Bot, labelKey: 'settings.aiAssistant' });
     items.push({ id: 'webserver', icon: Globe, labelKey: 'webserver.title' });
@@ -492,6 +499,9 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
 
             {/* 通用设置 */}
             <GeneralSection />
+
+            {/* 外部通知设置 */}
+            <NotificationSection />
 
             {/* 快捷键设置 */}
             <HotkeySection />

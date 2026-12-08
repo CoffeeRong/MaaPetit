@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
   AppWindowMac,
-  Bell,
   BrushCleaning,
   Check,
   ChevronDown,
@@ -51,8 +50,6 @@ export function GeneralSection() {
     helpImproveSoftware,
     helpImproveRouteTelemetry,
     helpImproveCoastalSamples,
-    runResultWebhook,
-    setRunResultWebhook,
     setHelpImproveSoftware,
     setHelpImproveRouteTelemetry,
     setHelpImproveCoastalSamples,
@@ -433,27 +430,6 @@ export function GeneralSection() {
           />
         </div>
       </div>
-
-      {/* 运行结果推送 */}
-      {isTauri() && (
-        <div className="bg-bg-secondary rounded-xl p-4 border border-border">
-          <label htmlFor="run-result-webhook" className="flex items-center gap-3">
-            <Bell className="w-5 h-5 text-accent" />
-            <span className="font-medium text-text-primary">{t('extraSettings.runResultWebhook')}</span>
-          </label>
-          <p className="text-xs text-text-muted mt-1 ml-8 leading-5">
-            {t('extraSettings.runResultWebhookHint')}
-          </p>
-          <input
-            id="run-result-webhook"
-            type="url"
-            value={runResultWebhook}
-            onChange={(event) => setRunResultWebhook(event.target.value)}
-            placeholder="https://"
-            className="mt-2 ml-8 w-[calc(100%-2rem)] rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent"
-          />
-        </div>
-      )}
 
       {/* HDR 画面兼容（Windows WGC FP16 + GPU 色调映射，Issue #50） */}
       {isTauri() && (

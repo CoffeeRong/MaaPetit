@@ -32,6 +32,7 @@ pub mod maa_agent;
 pub mod maa_core;
 pub mod maa_library;
 pub mod mirrorchyan;
+pub mod notification;
 pub mod pearpal;
 pub mod project_patch;
 pub mod resonance;

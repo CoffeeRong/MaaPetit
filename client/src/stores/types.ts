@@ -14,6 +14,9 @@ import type {
   ProxySettings,
   RecentlyClosedInstance,
   HotkeySettings,
+  ExternalNotificationConfig,
+  ExternalNotificationDeliverySettings,
+  ExternalNotificationSettings,
 } from '@/types/config';
 import type {
   ConnectionStatus,
@@ -495,9 +498,12 @@ export interface AppState {
   preflightAcks: string[];
   acknowledgePreflight: (id: string) => void;
 
-  // 运行结果推送
-  runResultWebhook: string;
-  setRunResultWebhook: (url: string) => void;
+  // 外部通知（多渠道 + 投递条件）
+  externalNotification: ExternalNotificationSettings;
+  setExternalNotificationDelivery: (patch: Partial<ExternalNotificationDeliverySettings>) => void;
+  addExternalNotificationConfig: (config: ExternalNotificationConfig) => void;
+  updateExternalNotificationConfig: (id: string, config: ExternalNotificationConfig) => void;
+  removeExternalNotificationConfig: (id: string) => void;
 
   /** 前置动作轮询设备就绪后、连接前的额外延迟秒数（默认 5，仅通过编辑 mxu.json 修改） */
   preActionConnectDelaySec: number;

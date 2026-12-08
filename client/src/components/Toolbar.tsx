@@ -66,7 +66,8 @@ import {
   startGlobalCallbackListener,
   waitForResResult,
 } from '@/components/connection/callbackCache';
-import { scheduleService } from '@/services/scheduleService';
+import { recordScheduleTrigger, scheduleService } from '@/services/scheduleService';
+import { dispatchExternalNotification } from '@/utils/sendExternalNotification';
 import { stopInstanceTasks } from '@/services/taskStopService';
 import {
   taskStartService,
@@ -1509,8 +1510,25 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
 
       if (started) {
         log.info(`定时任务启动成功: 实例 "${inst.name}"`);
+        // 供运行结果通知在报告中标注触发来源
+        recordScheduleTrigger(inst.id, policyName, slotLabel);
       } else {
         log.warn(`定时任务启动失败或跳过: 实例 "${inst.name}"`);
+        // 启动失败意味着这一轮不会有任何运行结果通知，属于每日汇报的盲区：
+        // 单独发一条失败通知（按「有任务失败时发送」门控），让用户在手机上能区分
+        // 「没执行」与「执行了但没出问题」。
+        const { externalNotification } = useAppStore.getState();
+        if (externalNotification.delivery.enable && externalNotification.delivery.sendWhenError) {
+          void dispatchExternalNotification(
+            externalNotification.configs,
+            currentT('taskRuntime.notifyScheduleStartFailedTitle'),
+            currentT('taskRuntime.notifyScheduleStartFailedContent', {
+              name: inst.name,
+              policy: policyName,
+              time: slotLabel,
+            }),
+          );
+        }
       }
 
       return started;

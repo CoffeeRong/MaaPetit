@@ -151,6 +151,63 @@ export interface HotkeySettings {
   globalEnabled?: boolean;
 }
 
+// 外部通知渠道配置（移植自 MAA 的外部通知设置模型：多渠道列表 + 投递条件）
+// 运行时为明文；持久化时敏感字段由 utils/notificationConfig 做 XOR 混淆（非强加密）。
+export interface CustomWebhookNotificationConfig {
+  id: string;
+  type: 'customWebhook';
+  url: string;
+  /** 每行一个 "名称: 值" 形式的请求头，可为空 */
+  headers: string;
+  /** 请求体模板，支持 {title} / {content} / {time} 占位符 */
+  body: string;
+}
+
+/**
+ * QQ 官方机器人（OpenClaw 扫码绑定的个人机器人）：绑定流程回填 appId / appSecret /
+ * userOpenid（扫码用户本人的 openid），任务结束时向该用户私聊主动发送。
+ * 仅支持 C2C 私聊；群聊需网关事件发现 group_openid，后续实现。
+ */
+export interface QqBotNotificationConfig {
+  id: string;
+  type: 'qqBot';
+  appId: string;
+  /** 机器人 ClientSecret（落盘混淆存储） */
+  appSecret: string;
+  /** 扫码绑定用户的 openid，即通知接收人 */
+  userOpenid: string;
+}
+
+/** 旧版「运行结果推送」迁移而来的 GET 模板地址，保留 {title} / {content} 占位符语义 */
+export interface LegacyWebhookNotificationConfig {
+  id: string;
+  type: 'legacyWebhook';
+  url: string;
+}
+
+export type ExternalNotificationConfig =
+  | CustomWebhookNotificationConfig
+  | QqBotNotificationConfig
+  | LegacyWebhookNotificationConfig;
+
+// 外部通知投递条件
+export interface ExternalNotificationDeliverySettings {
+  enable: boolean; // 总开关
+  sendWhenComplete: boolean; // 全部任务成功时发送
+  sendWhenError: boolean; // 有任务失败时发送
+}
+
+// 外部通知设置
+export interface ExternalNotificationSettings {
+  delivery: ExternalNotificationDeliverySettings;
+  configs: ExternalNotificationConfig[];
+}
+
+export const defaultExternalNotificationSettings: ExternalNotificationSettings = {
+  delivery: { enable: false, sendWhenComplete: true, sendWhenError: true },
+  configs: [],
+};
+
 /** Windows HDR 画面兼容采集模式（仅影响助手内部采集，不修改系统或游戏 HDR）。 */
 export type HdrCaptureMode = 'auto' | 'force' | 'off';
 
@@ -191,7 +248,9 @@ export interface AppSettings {
   onboardingCompleted?: boolean; // 新用户引导是否已完成
   setupVersion?: number; // 已完成的首次设置和使用须知版本
   preflightAcks?: string[]; // 运行前检查中选择不再提示的项目
-  runResultWebhook?: string; // 运行结束后推送结果的地址
+  /** @deprecated 旧版运行结果推送地址，仅用于向后兼容读取并迁移为 externalNotification 中的 legacyWebhook 配置 */
+  runResultWebhook?: string;
+  externalNotification?: ExternalNotificationSettings; // 外部通知设置（多渠道 + 投递条件）
   hotkeys?: HotkeySettings; // 快捷键设置
   tcpCompatMode?: boolean; // 通信兼容模式，强制使用 TCP 而非 IPC
   webServerEnabled?: boolean; // Web 服务器是否启用（默认 false，重启生效）
