@@ -119,77 +119,87 @@ export function useRunResultNotifier(): void {
 
       for (const instance of previous) {
         if (!instance.isRunning || instances.find((item) => item.id === instance.id)?.isRunning) continue;
-        // 定时标记先于一切发送判断消费：无论本轮最终是否发送（通知关闭、手动停止、
-        // 无结果），标记都不能留到下一轮被手动运行错误继承。
-        const scheduleMark = consumeScheduleTrigger(instance.id);
-        const result = results.get(instance.id);
-        results.delete(instance.id);
-        const startedAt = runStartedAt.get(instance.id);
-        runStartedAt.delete(instance.id);
-        const { externalNotification, instanceTaskStatus } = useAppStore.getState();
-        const { delivery, configs } = externalNotification;
-        if (!delivery.enable || configs.length === 0 || !result || instanceTaskStatus[instance.id] === null) continue;
-        const hasFailed = result.failed.length > 0;
-        if (hasFailed ? !delivery.sendWhenError : !delivery.sendWhenComplete) continue;
-        const signature = `${instance.id}|${startedAt ?? 'unknown'}|${result.succeeded.join('\u0000')}|${result.failed.map((f) => f.name).join('\u0000')}`;
-        if (settled.has(signature)) continue;
-        settled.set(signature, Date.now());
-        // 清理 24 小时前的旧签名，避免长时间运行无界增长
-        for (const [key, at] of settled) {
-          if (Date.now() - at > 24 * 60 * 60 * 1000) settled.delete(key);
-        }
+        const instanceId = instance.id;
+        // 停止链路（taskStopService.cleanupTaskState、Toolbar 启动失败分支）先置
+        // isRunning=false、随后才置 instanceTaskStatus=null，两次 set 同步发生在同一
+        // 任务内。结算必须等这些同步更新全部落地后再读状态，否则读到停止前的
+        // 'Running'，会把手动停止误判为自然结束而多发一条通知。
+        queueMicrotask(() => {
+          if (cancelled) return;
+          if (useAppStore.getState().instances.find((item) => item.id === instanceId)?.isRunning) return;
+          // 定时标记先于一切发送判断消费：无论本轮最终是否发送（通知关闭、手动停止、
+          // 无结果），标记都不能留到下一轮被手动运行错误继承。
+          const scheduleMark = consumeScheduleTrigger(instanceId);
+          const result = results.get(instanceId);
+          results.delete(instanceId);
+          const startedAt = runStartedAt.get(instanceId);
+          runStartedAt.delete(instanceId);
+          const { externalNotification, instanceTaskStatus } = useAppStore.getState();
+          const { delivery, configs } = externalNotification;
+          if (!delivery.enable || configs.length === 0 || !result || instanceTaskStatus[instanceId] === null)
+            return;
+          const hasFailed = result.failed.length > 0;
+          if (hasFailed ? !delivery.sendWhenError : !delivery.sendWhenComplete) return;
+          const signature = `${instanceId}|${startedAt ?? 'unknown'}|${result.succeeded.join('\u0000')}|${result.failed.map((f) => f.name).join('\u0000')}`;
+          if (settled.has(signature)) return;
+          settled.set(signature, Date.now());
+          // 清理 24 小时前的旧签名，避免长时间运行无界增长
+          for (const [key, at] of settled) {
+            if (Date.now() - at > 24 * 60 * 60 * 1000) settled.delete(key);
+          }
 
-        const endedAt = Date.now();
-        void (async () => {
-          const separator = i18n.t('residentAssist.itemSeparator');
-          const lines = [i18n.t('taskRuntime.notifyConfig', { name: instance.name })];
-          if (scheduleMark) {
-            lines.push(
-              i18n.t('taskRuntime.notifySourceSchedule', {
-                policy: scheduleMark.policyName,
-                time: scheduleMark.slotLabel,
-              }),
-            );
-          }
-          if (startedAt) {
-            lines.push(
-              i18n.t('taskRuntime.notifyTimeRange', {
-                start: formatTimeOfDay(startedAt, endedAt),
-                end: formatTimeOfDay(endedAt, endedAt),
-                duration: formatDuration(startedAt, endedAt),
-              }),
-            );
-          }
-          if (result.succeeded.length > 0) {
-            lines.push(
-              i18n.t('taskRuntime.notifySucceededList', {
-                count: result.succeeded.length,
-                tasks: result.succeeded.join(separator),
-              }),
-            );
-          } else {
-            lines.push(i18n.t('taskRuntime.notifySucceeded', { count: 0 }));
-          }
-          for (const failed of result.failed) {
-            const hint =
-              buildTaskFailureHint({ entryName: failed.entry ?? '', taskLabel: failed.name }) ??
-              failed.error;
-            lines.push(
-              i18n.t('taskRuntime.notifyFailedItem', {
-                task: hint ? `${failed.name}（${hint}）` : failed.name,
-              }),
-            );
-          }
-          // 挂机钓鱼场景：本轮有钓鱼场次时附渔获小结（读取失败自动跳过）
-          if (startedAt) {
-            const fishingSummary = await buildFishingSummary(startedAt, endedAt);
-            if (fishingSummary) lines.push('', fishingSummary);
-          }
-          const title = hasFailed
-            ? i18n.t('taskRuntime.notifyFailedTitle', { count: result.failed.length })
-            : i18n.t('taskRuntime.notifySuccessTitle');
-          await dispatchExternalNotification(configs, title, lines.join('\n'));
-        })();
+          const endedAt = Date.now();
+          void (async () => {
+            const separator = i18n.t('residentAssist.itemSeparator');
+            const lines = [i18n.t('taskRuntime.notifyConfig', { name: instance.name })];
+            if (scheduleMark) {
+              lines.push(
+                i18n.t('taskRuntime.notifySourceSchedule', {
+                  policy: scheduleMark.policyName,
+                  time: scheduleMark.slotLabel,
+                }),
+              );
+            }
+            if (startedAt) {
+              lines.push(
+                i18n.t('taskRuntime.notifyTimeRange', {
+                  start: formatTimeOfDay(startedAt, endedAt),
+                  end: formatTimeOfDay(endedAt, endedAt),
+                  duration: formatDuration(startedAt, endedAt),
+                }),
+              );
+            }
+            if (result.succeeded.length > 0) {
+              lines.push(
+                i18n.t('taskRuntime.notifySucceededList', {
+                  count: result.succeeded.length,
+                  tasks: result.succeeded.join(separator),
+                }),
+              );
+            } else {
+              lines.push(i18n.t('taskRuntime.notifySucceeded', { count: 0 }));
+            }
+            for (const failed of result.failed) {
+              const hint =
+                buildTaskFailureHint({ entryName: failed.entry ?? '', taskLabel: failed.name }) ??
+                failed.error;
+              lines.push(
+                i18n.t('taskRuntime.notifyFailedItem', {
+                  task: hint ? `${failed.name}（${hint}）` : failed.name,
+                }),
+              );
+            }
+            // 挂机钓鱼场景：本轮有钓鱼场次时附渔获小结（读取失败自动跳过）
+            if (startedAt) {
+              const fishingSummary = await buildFishingSummary(startedAt, endedAt);
+              if (fishingSummary) lines.push('', fishingSummary);
+            }
+            const title = hasFailed
+              ? i18n.t('taskRuntime.notifyFailedTitle', { count: result.failed.length })
+              : i18n.t('taskRuntime.notifySuccessTitle');
+            await dispatchExternalNotification(configs, title, lines.join('\n'));
+          })();
+        });
       }
     });
 
