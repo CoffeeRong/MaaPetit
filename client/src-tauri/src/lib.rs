@@ -303,6 +303,7 @@ pub fn run() {
             commands::maa_core::maa_run_task,
             commands::maa_core::maa_get_task_status,
             commands::maa_core::maa_stop_task,
+            commands::maa_core::maa_take_stop_request,
             commands::maa_core::maa_override_pipeline,
             commands::maa_core::maa_is_running,
             commands::maa_core::maa_post_click,

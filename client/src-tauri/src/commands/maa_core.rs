@@ -2192,6 +2192,42 @@ pub fn maa_get_task_status(
     Ok(result)
 }
 
+/// 显式停止请求（实例 id → 请求时刻）。
+/// 桌面端与 Web 端共用同一后端进程：把「用户主动停止」的事实放在这里，
+/// 通知结算时读取即可，不再依赖某一侧前端的内存标记。
+static STOP_REQUESTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, Instant>>,
+> = std::sync::OnceLock::new();
+
+/// 停止请求的有效期：正常结算在秒级完成，超过这个时间视为残留。
+const STOP_REQUEST_TTL: Duration = Duration::from_secs(300);
+
+fn stop_requests() -> &'static std::sync::Mutex<std::collections::HashMap<String, Instant>> {
+    STOP_REQUESTS.get_or_init(Default::default)
+}
+
+fn record_stop_request(instance_id: &str) {
+    if let Ok(mut map) = stop_requests().lock() {
+        let now = Instant::now();
+        map.retain(|_, at| now.duration_since(*at) < STOP_REQUEST_TTL);
+        map.insert(instance_id.to_string(), now);
+        info!("[stop-request#{}] 记录用户主动停止", instance_id);
+    }
+}
+
+/// 取走一次停止请求标记：返回 true 表示本轮由用户主动停止。
+#[tauri::command]
+pub fn maa_take_stop_request(instance_id: String) -> bool {
+    if let Ok(mut map) = stop_requests().lock() {
+        let now = Instant::now();
+        map.retain(|_, at| now.duration_since(*at) < STOP_REQUEST_TTL);
+        if let Some(at) = map.remove(&instance_id) {
+            return now.duration_since(at) < STOP_REQUEST_TTL;
+        }
+    }
+    false
+}
+
 /// 停止任务
 /// 停止任务的内部实现（可从 Tauri 命令和 HTTP 处理器共享调用）
 pub fn stop_task_impl(state: &MaaState, instance_id: &str) -> Result<(), String> {
@@ -2236,6 +2272,9 @@ pub fn stop_task_impl(state: &MaaState, instance_id: &str) -> Result<(), String>
 
     // 遥测：用户取消，以 cancelled 结束当前运行的 Transaction（幂等，仅首次生效）
     super::telemetry::on_run_cancelled(instance_id);
+
+    // 记录取消意图：Web 端与桌面端都从这里读取，保证「手动停止不通知」跨端一致
+    record_stop_request(instance_id);
 
     tasker.post_stop().map_err(|e| e.to_string())?;
     Ok(())

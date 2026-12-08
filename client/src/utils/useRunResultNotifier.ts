@@ -6,9 +6,12 @@ import { consumeScheduleTrigger } from '@/services/scheduleService';
 import { clearManualStopRequested, consumeManualStopRequested } from '@/services/taskStopService';
 import { useAppStore } from '@/stores/appStore';
 import { buildFishingSummary } from '@/utils/fishingSummary';
+import { loggers } from '@/utils/logger';
 import { dispatchExternalNotification } from '@/utils/sendExternalNotification';
 import { buildTaskFailureHint } from '@/utils/taskFailureHints';
 import { isTauri } from '@/utils/paths';
+
+const log = loggers.task;
 
 interface FailedTask {
   name: string;
@@ -24,10 +27,14 @@ interface RunResult {
 interface TaskCallbackEvent {
   message: string;
   details: MaaCallbackDetails;
+  at: number;
 }
 
 /** 回调先于 maaTaskIdMapping 同步到达时的缓存上限，避免长时间运行无界增长。 */
 const MAX_PENDING_CALLBACKS = 200;
+
+/** 待回放回调的有效期：超过后视为无法归属的残留（如常驻辅助任务）。 */
+const PENDING_TTL_MS = 10 * 60 * 1000;
 
 /** 停止后等待回调回放的上限：后端状态回填有 300ms 防抖，1.5s 足够。 */
 const PENDING_REPLAY_GRACE_MS = 1_500;
@@ -74,16 +81,13 @@ function formatDuration(startMs: number, endMs: number): string {
  * - 任务结果只来自 Tasker.Task.Succeeded / Failed 回调；被取消、跳过或未知状态的任务
  *   不产生这两种回调，不计入成功 / 失败数。
  * - 回调到达时 maaTaskIdMapping 可能尚未同步（后端状态有 300ms 防抖），此时先按
- *   task_id 缓存，映射就绪后回放；若运行已经停止但回调还没到齐，结算会挂起等待
- *   回放（上限 1.5s），避免短任务的结果被丢弃而漏报或误报成功。
- * - 实例由运行转停止时结算一次：聚合结果先从缓存移除，再加一次性结算标记，
- *   重复的停止事件、订阅重建都不会对同一轮结果重复发送。
- * - 手动停止由停止入口显式打标（taskStopService），结算时消费该标记后不发；
- *   不能再依赖 instanceTaskStatus 的时序——后端状态刷新可能先于 cleanupTaskState
- *   把 isRunning 置 false，此时状态字段仍是非空旧值。
- * - 没有任何任务结果时不发送。
- * - 混合结果（部分成功、部分失败）按「有失败」处理：看 sendWhenError；
- *   全部成功看 sendWhenComplete。
+ *   task_id 缓存，映射就绪后**批量**回放（同一批可能含成功与失败），回放完成后再结算，
+ *   避免逐条回放时提前用不完整的结果发送。
+ * - 实例停止后若仍有未归属回调，结算挂起最多 1.5s；回放到的结果会并入本轮。
+ * - 手动停止以后端记录为准：`stop_task_impl` 统一打标（桌面端与 Web UI 的停止都会经过），
+ *   结算时 consume，命中即不发；前端的 isRunning / instanceTaskStatus 只作兜底。
+ * - 结算过的实例记入 finishedSettlements，之后的迟到回调直接丢弃，不再污染下一轮。
+ * - 没有任何任务结果时不发送；混合结果（部分成功、部分失败）按「有失败」处理。
  * - 发送失败只记日志，不影响任务执行结果与状态结算。
  */
 export function useRunResultNotifier(): void {
@@ -99,6 +103,8 @@ export function useRunResultNotifier(): void {
     const pendingCallbacks = new Map<number, TaskCallbackEvent>();
     // 已停止但回调还没到齐的实例：暂不结算，等回放或超时兜底。
     const stoppedAwaitingSettle = new Set<string>();
+    // 已结算过的实例：迟到回调据此丢弃，避免"已停止就丢"误伤尚未结算的轮次。
+    const finishedSettlements = new Set<string>();
     const settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
     let cancelled = false;
     let unlisten: (() => void) | undefined;
@@ -143,14 +149,36 @@ export function useRunResultNotifier(): void {
       return true;
     };
 
+    const cachePending = (taskId: number, event: TaskCallbackEvent) => {
+      const now = Date.now();
+      // 过期清理：常驻辅助等任务的回调可能永远对不上实例，不能无限占用缓存。
+      for (const [id, item] of pendingCallbacks) {
+        if (now - item.at > PENDING_TTL_MS) pendingCallbacks.delete(id);
+      }
+      if (pendingCallbacks.size >= MAX_PENDING_CALLBACKS) {
+        let oldestId: number | undefined;
+        let oldestAt = Number.POSITIVE_INFINITY;
+        for (const [id, item] of pendingCallbacks) {
+          if (item.at < oldestAt) {
+            oldestAt = item.at;
+            oldestId = id;
+          }
+        }
+        if (oldestId !== undefined) {
+          pendingCallbacks.delete(oldestId);
+          log.warn(
+            `[notifier] 待回放回调缓存已满（${MAX_PENDING_CALLBACKS}），淘汰最旧任务 task_id=${oldestId}`,
+          );
+        }
+      }
+      pendingCallbacks.set(taskId, { ...event, at: now });
+    };
+
     const applyCallback = (message: string, details: MaaCallbackDetails) => {
       if (message !== 'Tasker.Task.Succeeded' && message !== 'Tasker.Task.Failed') return;
       if (details.task_id === undefined || details.entry === 'MaaTaskerPostStop') return;
       if (recordCallback(message, details)) return;
-      const taskId = details.task_id;
-      if (pendingCallbacks.size < MAX_PENDING_CALLBACKS) {
-        pendingCallbacks.set(taskId, { message, details });
-      }
+      cachePending(details.task_id, { message, details, at: Date.now() });
     };
 
     const clearSettleTimer = (instanceId: string) => {
@@ -161,23 +189,29 @@ export function useRunResultNotifier(): void {
       }
     };
 
-    /** 结算一次运行；定时来源与手动停止标记在这里消费，保证不会留到下一轮。 */
-    const trySettle = (instanceId: string) => {
+    /** 结算一次运行；定时来源、手动停止与后端取消标记都在这里消费，不留给下一轮。 */
+    const trySettle = async (instanceId: string) => {
       clearSettleTimer(instanceId);
       stoppedAwaitingSettle.delete(instanceId);
       if (cancelled) return;
       const state = useAppStore.getState();
-      const instance = state.instances.find((item) => item.id === instanceId);
-      if (instance?.isRunning) return;
+      if (state.instances.find((item) => item.id === instanceId)?.isRunning) return;
       const scheduleMark = consumeScheduleTrigger(instanceId);
       const manualStop = consumeManualStopRequested(instanceId);
+      // 后端标记覆盖 Web UI 发起的停止：浏览器侧的停止不会经过桌面端前端的内存标记。
+      const backendStop = await maaService.takeStopRequest(instanceId);
       const result = results.get(instanceId);
       results.delete(instanceId);
       const startedAt = runStartedAt.get(instanceId);
       runStartedAt.delete(instanceId);
-      const { externalNotification, instanceTaskStatus } = state;
+      finishedSettlements.add(instanceId);
+      if (cancelled) return;
+
+      const latest = useAppStore.getState();
+      if (latest.instances.find((item) => item.id === instanceId)?.isRunning) return;
+      const { externalNotification, instanceTaskStatus } = latest;
       const { delivery, configs } = externalNotification;
-      if (manualStop || instanceTaskStatus[instanceId] === null) return;
+      if (manualStop || backendStop || instanceTaskStatus[instanceId] === null) return;
       if (!delivery.enable || configs.length === 0 || !result) return;
       const hasFailed = result.failed.length > 0;
       if (hasFailed ? !delivery.sendWhenError : !delivery.sendWhenComplete) return;
@@ -189,57 +223,57 @@ export function useRunResultNotifier(): void {
         if (Date.now() - at > 24 * 60 * 60 * 1000) settled.delete(key);
       }
 
+      const instanceName =
+        latest.instances.find((item) => item.id === instanceId)?.name ?? instanceId;
       const endedAt = Date.now();
-      void (async () => {
-        const separator = i18n.t('residentAssist.itemSeparator');
-        const lines = [i18n.t('taskRuntime.notifyConfig', { name: instance?.name ?? instanceId })];
-        if (scheduleMark) {
-          lines.push(
-            i18n.t('taskRuntime.notifySourceSchedule', {
-              policy: scheduleMark.policyName,
-              time: scheduleMark.slotLabel,
-            }),
-          );
-        }
-        if (startedAt) {
-          lines.push(
-            i18n.t('taskRuntime.notifyTimeRange', {
-              start: formatTimeOfDay(startedAt, endedAt),
-              end: formatTimeOfDay(endedAt, endedAt),
-              duration: formatDuration(startedAt, endedAt),
-            }),
-          );
-        }
-        if (result.succeeded.length > 0) {
-          lines.push(
-            i18n.t('taskRuntime.notifySucceededList', {
-              count: result.succeeded.length,
-              tasks: result.succeeded.join(separator),
-            }),
-          );
-        } else {
-          lines.push(i18n.t('taskRuntime.notifySucceeded', { count: 0 }));
-        }
-        for (const failed of result.failed) {
-          const hint =
-            buildTaskFailureHint({ entryName: failed.entry ?? '', taskLabel: failed.name }) ??
-            failed.error;
-          lines.push(
-            i18n.t('taskRuntime.notifyFailedItem', {
-              task: hint ? `${failed.name}（${hint}）` : failed.name,
-            }),
-          );
-        }
-        // 挂机钓鱼场景：本轮有钓鱼场次时附渔获小结（读取失败自动跳过）
-        if (startedAt) {
-          const fishingSummary = await buildFishingSummary(startedAt, endedAt);
-          if (fishingSummary) lines.push('', fishingSummary);
-        }
-        const title = hasFailed
-          ? i18n.t('taskRuntime.notifyFailedTitle', { count: result.failed.length })
-          : i18n.t('taskRuntime.notifySuccessTitle');
-        await dispatchExternalNotification(configs, title, lines.join('\n'));
-      })();
+      const separator = i18n.t('residentAssist.itemSeparator');
+      const lines = [i18n.t('taskRuntime.notifyConfig', { name: instanceName })];
+      if (scheduleMark) {
+        lines.push(
+          i18n.t('taskRuntime.notifySourceSchedule', {
+            policy: scheduleMark.policyName,
+            time: scheduleMark.slotLabel,
+          }),
+        );
+      }
+      if (startedAt) {
+        lines.push(
+          i18n.t('taskRuntime.notifyTimeRange', {
+            start: formatTimeOfDay(startedAt, endedAt),
+            end: formatTimeOfDay(endedAt, endedAt),
+            duration: formatDuration(startedAt, endedAt),
+          }),
+        );
+      }
+      if (result.succeeded.length > 0) {
+        lines.push(
+          i18n.t('taskRuntime.notifySucceededList', {
+            count: result.succeeded.length,
+            tasks: result.succeeded.join(separator),
+          }),
+        );
+      } else {
+        lines.push(i18n.t('taskRuntime.notifySucceeded', { count: 0 }));
+      }
+      for (const failed of result.failed) {
+        const hint =
+          buildTaskFailureHint({ entryName: failed.entry ?? '', taskLabel: failed.name }) ??
+          failed.error;
+        lines.push(
+          i18n.t('taskRuntime.notifyFailedItem', {
+            task: hint ? `${failed.name}（${hint}）` : failed.name,
+          }),
+        );
+      }
+      // 挂机钓鱼场景：本轮有钓鱼场次时附渔获小结（读取失败自动跳过）
+      if (startedAt) {
+        const fishingSummary = await buildFishingSummary(startedAt, endedAt);
+        if (fishingSummary) lines.push('', fishingSummary);
+      }
+      const title = hasFailed
+        ? i18n.t('taskRuntime.notifyFailedTitle', { count: result.failed.length })
+        : i18n.t('taskRuntime.notifySuccessTitle');
+      await dispatchExternalNotification(configs, title, lines.join('\n'));
     };
 
     /** 停止事件入口：还有回调没归属时先挂起，等回放或超时后再结算。 */
@@ -252,30 +286,39 @@ export function useRunResultNotifier(): void {
         if (!settleTimers.has(instanceId)) {
           settleTimers.set(
             instanceId,
-            setTimeout(() => trySettle(instanceId), PENDING_REPLAY_GRACE_MS),
+            setTimeout(() => {
+              void trySettle(instanceId);
+            }, PENDING_REPLAY_GRACE_MS),
           );
         }
         return;
       }
-      trySettle(instanceId);
+      void trySettle(instanceId);
     };
 
-    /** 映射更新后回放缓存：只回放到仍在运行、在等待结算或尚未结算的实例。 */
+    /** 映射更新后批量回放缓存；回放完再统一结算，避免逐条结算用不完整结果发报告。 */
     const replayPending = () => {
       if (pendingCallbacks.size === 0) return;
-      const state = useAppStore.getState();
+      const touched = new Set<string>();
       for (const [taskId, event] of Array.from(pendingCallbacks.entries())) {
         const target = resolveCallbackTarget(taskId);
         if (!target) continue;
         const instanceId = target.instanceId;
-        const running = state.instances.find((item) => item.id === instanceId)?.isRunning;
-        if (!running && !stoppedAwaitingSettle.has(instanceId) && !results.has(instanceId)) {
+        const running = useAppStore
+          .getState()
+          .instances.find((item) => item.id === instanceId)?.isRunning;
+        // 只有"已停止且已结算过"的实例才丢弃迟到回调；
+        // 已停止但还在等待结算（或还没进入结算）的必须收下，否则短任务会漏报。
+        if (!running && !stoppedAwaitingSettle.has(instanceId) && finishedSettlements.has(instanceId)) {
           pendingCallbacks.delete(taskId);
           continue;
         }
         pendingCallbacks.delete(taskId);
         recordCallback(event.message, event.details);
-        if (stoppedAwaitingSettle.has(instanceId)) trySettle(instanceId);
+        touched.add(instanceId);
+      }
+      for (const instanceId of touched) {
+        if (stoppedAwaitingSettle.has(instanceId)) maybeSettle(instanceId);
       }
     };
 
@@ -297,11 +340,12 @@ export function useRunResultNotifier(): void {
       (state) => state.instances,
       (instances, previous) => {
         // 记录运行开始时刻（开始时间以状态翻转为准，回调到达时兜底补记）；
-        // 新一轮开始时清掉上一轮可能残留的手动停止标记。
+        // 新一轮开始时清掉上一轮可能残留的手动停止标记与结算记录。
         for (const instance of instances) {
           if (!instance.isRunning) continue;
           if (previous.find((item) => item.id === instance.id)?.isRunning) continue;
           clearManualStopRequested(instance.id);
+          finishedSettlements.delete(instance.id);
           if (!runStartedAt.has(instance.id)) runStartedAt.set(instance.id, Date.now());
         }
 
