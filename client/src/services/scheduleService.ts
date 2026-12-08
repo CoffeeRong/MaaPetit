@@ -46,6 +46,11 @@ export function consumeScheduleTrigger(instanceId: string): ScheduleTriggerMark 
   return Date.now() - mark.at < 24 * 60 * 60 * 1000 ? mark : null;
 }
 
+/** 启动失败或取消时清除标记，避免被下一次运行错误继承。 */
+export function clearScheduleTrigger(instanceId: string): void {
+  lastScheduleTriggers.delete(instanceId);
+}
+
 function formatSlotKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');

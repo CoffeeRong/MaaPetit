@@ -13,6 +13,22 @@ const STOP_POLL_INTERVAL_MS = 100;
 
 const stopPromises = new Map<string, Promise<boolean>>();
 
+/**
+ * 用户主动停止的标记：停止是异步链路（等后端确认、关闭 agent），期间后端状态刷新
+ * 可能先于 cleanupTaskState 把 isRunning 置 false，此时 instanceTaskStatus 仍是旧值。
+ * 运行结果通知在结算时消费该标记，据此明确区分「自然结束」与「手动停止」，
+ * 不再依赖状态字段的更新时序。
+ */
+const manualStopRequests = new Set<string>();
+
+export function consumeManualStopRequested(instanceId: string): boolean {
+  return manualStopRequests.delete(instanceId);
+}
+
+export function clearManualStopRequested(instanceId: string): void {
+  manualStopRequests.delete(instanceId);
+}
+
 async function waitForTaskStop(instanceId: string) {
   const start = Date.now();
   let lastPost = start;
@@ -54,12 +70,14 @@ export async function stopInstanceTasks(instanceId: string): Promise<boolean> {
 
   const stopPromise = (async () => {
     log.info(`[task-stop#${instanceId}] 停止任务`);
+    manualStopRequests.add(instanceId);
 
     try {
       await maaService.stopTask(instanceId);
     } catch (error) {
       const stillRunning = await maaService.isRunning(instanceId).catch(() => false);
       if (stillRunning) {
+        manualStopRequests.delete(instanceId);
         throw error;
       }
       log.info(`[task-stop#${instanceId}] Tasker 已停止，跳过首次 stop 错误`);
@@ -68,6 +86,7 @@ export async function stopInstanceTasks(instanceId: string): Promise<boolean> {
     const stopped = await waitForTaskStop(instanceId);
     if (!stopped) {
       log.warn(`[task-stop#${instanceId}] 等待任务停止超时，保留运行状态`);
+      manualStopRequests.delete(instanceId);
       return false;
     }
 

@@ -66,12 +66,13 @@ import {
   startGlobalCallbackListener,
   waitForResResult,
 } from '@/components/connection/callbackCache';
-import { recordScheduleTrigger, scheduleService } from '@/services/scheduleService';
+import { clearScheduleTrigger, recordScheduleTrigger, scheduleService } from '@/services/scheduleService';
 import { dispatchExternalNotification } from '@/utils/sendExternalNotification';
 import { stopInstanceTasks } from '@/services/taskStopService';
 import {
   taskStartService,
   type TaskStartOptions,
+  type TaskStartOutcome,
   type AutoConnectPhase,
 } from '@/services/taskStartService';
 import { reserveDailyWindow } from '@/services/explorationService';
@@ -166,6 +167,12 @@ interface ToolbarProps {
   onToggleAddPanel: () => void;
   className?: string;
 }
+
+/**
+ * 启动任务的三种结果：成功提交、失败、被用户取消（前置动作取消等）。
+ * 定时触发依赖它区分「真失败」与「用户中断」——后者不应发送失败通知。
+ */
+type StartOutcome = TaskStartOutcome;
 
 export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarProps) {
   const { t } = useTranslation();
@@ -381,18 +388,18 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
    * @returns 是否成功启动
    */
   const startTasksForInstance = useCallback(
-    async (targetInstance: Instance, options?: TaskStartOptions): Promise<boolean> => {
+    async (targetInstance: Instance, options?: TaskStartOptions): Promise<StartOutcome> => {
       const { schedulePolicyName, onPhaseChange, startFromTaskId, singleTaskId } = options || {};
       const targetId = targetInstance.id;
       const targetTasks = targetInstance.selectedTasks || [];
       lastStartCancelledRef.current = false;
 
-      const failStart = (reason: string): false => {
+      const failStart = (reason: string): StartOutcome => {
         const message = `${t('taskList.autoConnect.startFailed')}: ${reason}`;
         log.warn(`实例 ${targetInstance.name}: ${message}`);
         addLog(targetId, { type: 'error', message });
         onPhaseChange?.('idle');
-        return false;
+        return 'failed';
       };
 
       if (wardrobeBusy()) return failStart(t('taskRuntime.wardrobeBusy'));
@@ -494,7 +501,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
           log.warn(`实例 ${targetInstance.name}: ${message}`);
           addLog(targetId, { type: 'error', message });
         }
-        return false;
+        return 'failed';
       }
 
       const inputViolations = validateInstanceInputOptions(
@@ -516,7 +523,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
           log.warn(`实例 ${targetInstance.name}: ${message}`);
           addLog(targetId, { type: 'error', message });
         }
-        return false;
+        return 'failed';
       }
 
       const controller = projectInterface?.controller.find((c) => c.name === controllerName);
@@ -1389,7 +1396,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
         // 开始任务时折叠所有任务
         collapseAllTasks(targetId, false);
 
-        return true;
+        return 'started';
       } catch (err) {
         log.error(`实例 ${targetInstance.name}: 任务启动异常:`, err);
 
@@ -1445,7 +1452,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
           setIsStopping(false);
         }
 
-        return false;
+        return cancelled ? 'cancelled' : 'failed';
       } finally {
         releaseExploration?.();
       }
@@ -1504,34 +1511,42 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
         }),
       });
 
-      const started = await scheduleTriggerRef.current(inst, {
+      // 来源标记先于启动写入：极短的任务可能在 trigger 返回前就结束并结算，
+      // 结算必须能看到来源；启动失败或取消时再清除，避免被下一次运行继承。
+      recordScheduleTrigger(inst.id, policyName, slotLabel);
+
+      const outcome = await scheduleTriggerRef.current(inst, {
         schedulePolicyName: policyName,
       });
 
-      if (started) {
+      if (outcome === 'started') {
         log.info(`定时任务启动成功: 实例 "${inst.name}"`);
-        // 供运行结果通知在报告中标注触发来源
-        recordScheduleTrigger(inst.id, policyName, slotLabel);
       } else {
-        log.warn(`定时任务启动失败或跳过: 实例 "${inst.name}"`);
-        // 启动失败意味着这一轮不会有任何运行结果通知，属于每日汇报的盲区：
+        clearScheduleTrigger(inst.id);
+        log.warn(
+          `定时任务${outcome === 'cancelled' ? '被用户取消' : '启动失败'}: 实例 "${inst.name}"`,
+        );
+        // 用户取消前置动作不是失败：按「手动停止不通知」规则跳过。
+        // 真启动失败意味着这一轮不会有任何运行结果通知，属于每日汇报的盲区：
         // 单独发一条失败通知（按「有任务失败时发送」门控），让用户在手机上能区分
         // 「没执行」与「执行了但没出问题」。
-        const { externalNotification } = useAppStore.getState();
-        if (externalNotification.delivery.enable && externalNotification.delivery.sendWhenError) {
-          void dispatchExternalNotification(
-            externalNotification.configs,
-            currentT('taskRuntime.notifyScheduleStartFailedTitle'),
-            currentT('taskRuntime.notifyScheduleStartFailedContent', {
-              name: inst.name,
-              policy: policyName,
-              time: slotLabel,
-            }),
-          );
+        if (outcome === 'failed') {
+          const { externalNotification } = useAppStore.getState();
+          if (externalNotification.delivery.enable && externalNotification.delivery.sendWhenError) {
+            void dispatchExternalNotification(
+              externalNotification.configs,
+              currentT('taskRuntime.notifyScheduleStartFailedTitle'),
+              currentT('taskRuntime.notifyScheduleStartFailedContent', {
+                name: inst.name,
+                policy: policyName,
+                time: slotLabel,
+              }),
+            );
+          }
         }
       }
 
-      return started;
+      return outcome === 'started';
     });
 
     scheduleService.start();
@@ -1654,11 +1669,11 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
 
         try {
           // 调用统一入口启动任务，传入进度回调以更新 UI 状态
-          const success = await startTasksForInstance(instance, {
+          const outcome = await startTasksForInstance(instance, {
             onPhaseChange: setAutoConnectPhase,
           });
 
-          if (!success && !lastStartCancelledRef.current) {
+          if (outcome === 'failed') {
             throw new Error(t('taskList.autoConnect.startFailed'));
           }
         } catch (err) {
@@ -1718,16 +1733,16 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
       // 直接使用从 store 获取的最新 instance 和最新启动闭包，避免闭包捕获旧状态
       hotkeyStartingRef.current = true;
       try {
-        const success = await scheduleTriggerRef.current(currentInstance, {
+        const outcome = await scheduleTriggerRef.current(currentInstance, {
           onPhaseChange: setAutoConnectPhase,
         });
-        if (isHotkey && success) {
+        if (isHotkey && outcome === 'started') {
           currentAddLog(currentInstance.id, {
             type: 'success',
             message: currentT('logs.messages.hotkeyStartSuccess'),
           });
         }
-        notifySettled(success);
+        notifySettled(outcome === 'started');
       } finally {
         hotkeyStartingRef.current = false;
         notifySettled(false);

@@ -35,7 +35,7 @@ function parseTime(value?: string | null): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** 挑出与 [runStartMs, runEndMs] 重叠的已结束场次（前后各放宽一点，吸收时钟与落盘延迟）。 */
+/** 挑出与 [runStartMs, runEndMs] 真正重叠的已结束场次（不做前后放宽，避免相邻运行串场）。 */
 export function collectFishingSessions(
   stats: FishingStatsResponse,
   runStartMs: number,
@@ -49,7 +49,7 @@ export function collectFishingSessions(
       if (started === null) continue;
       const ended =
         parseTime(session.ended_at) ?? parseTime(session.updated_at) ?? started;
-      if (started <= runEndMs + 120_000 && ended >= runStartMs - 60_000) {
+      if (started <= runEndMs && ended >= runStartMs) {
         sessions.push(session);
       }
     }
