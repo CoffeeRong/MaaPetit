@@ -2700,3 +2700,23 @@ mod dual_monitor_window_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod stop_request_tests {
+    use super::*;
+
+    #[test]
+    fn stop_request_is_single_use() {
+        let id = "unit-test-single-use";
+        record_stop_request(id);
+        assert!(maa_take_stop_request(id.to_string()));
+        assert!(!maa_take_stop_request(id.to_string()));
+    }
+
+    #[test]
+    fn stop_request_is_per_instance() {
+        record_stop_request("unit-test-a");
+        assert!(!maa_take_stop_request("unit-test-b".to_string()));
+        assert!(maa_take_stop_request("unit-test-a".to_string()));
+    }
+}

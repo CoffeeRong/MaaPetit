@@ -39,6 +39,15 @@ const PENDING_TTL_MS = 10 * 60 * 1000;
 /** 停止后等待回调回放的上限：后端状态回填有 300ms 防抖，1.5s 足够。 */
 const PENDING_REPLAY_GRACE_MS = 1_500;
 
+/**
+ * 结算约定：一轮运行只结算一次，闸门是「本轮是否由用户主动停止」（后端标记 + 失败条件）。
+ *
+ * 未来若引入自动重试，回调上下文需携带 run_id / selected_task_id / attempt：
+ * 以 run_id 判定是否已结算，attempt 只用于展示，等待重试期间不得结算、不得发送。
+ * 当前实现用实例级停止标记与回调时间戳做最小近似，重试功能落地时请据此扩展，
+ * 不要在其之上再叠加新的时间窗口逻辑。
+ */
+
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
