@@ -8,6 +8,12 @@ Solutions for the most common startup, window capture, simulated input, HDR, fis
 - **Verify you extracted the full package**: Errors mentioning missing runtime files, files in use, or `changes.json` usually mean an incremental `.patch.zip` was extracted standalone, or an antivirus tool quarantined part of the folder. Download the full `MaaPetit-v*-win-x86_64.zip` package, extract all files into a dedicated non-system folder (such as `D:\Apps\MaaPetit\`, never a bare drive root or `Program Files`), and add that folder to your antivirus exclusions.
 - **Immediate crash when starting tasks**: Open **Settings -> Debug** and test **Communication Compat Mode** if a local security hook interferes with default IPC.
 
+## Tasks Stay on "Starting" Forever After Clicking Start
+
+- **Check the bundled Python runtime yourself**: In the install folder run `.\python\python.exe -c "import sys;print(sys.version)"`. It should print a `3.12.x` version string. If a console window appears with no output, or Windows reports a missing DLL, the package was not extracted completely or your antivirus quarantined files such as `python312.dll`.
+- **Re-extract the full package**: Rename or delete the current install folder, extract the complete release archive again (never overlay an incremental `.patch.zip`), and add the folder to your antivirus exclusions first.
+- **Still stuck?** Export logs via **Settings -> Debug -> Export Logs** and report the issue. Recent builds probe the bundled runtime before starting the agent, and connection failures now record the child exit code and recent output in the log.
+
 ## "No windows found" or Black Screen Capture
 
 - **Keep the game unminimized**: Make sure the *Petit Planet* client itself (not just the launcher) is open on your current virtual desktop and **not minimized** to the taskbar. Windows stops rendering minimized windows, resulting in black or frozen frames.

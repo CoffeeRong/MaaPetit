@@ -3,9 +3,9 @@
 //! 提供 MaaFramework Agent 启动和管理功能
 
 use log::{debug, error, info, warn};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::OpenOptions;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -350,6 +350,245 @@ fn agent_spawn_hint_tag(error: &std::io::Error) -> Option<&'static str> {
     None
 }
 
+/// Agent 连接默认超时（毫秒）。MaaFramework 里 `-1` 表示无限等待，会让任务永久卡在启动阶段。
+const DEFAULT_AGENT_CONNECT_TIMEOUT_MS: i64 = 60_000;
+
+/// 运行时自检超时：加载依赖 DLL 是毫秒级操作，10 秒足以覆盖冷启动与安全软件首次扫描。
+const AGENT_RUNTIME_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// 仅在连接失败时随错误一起带出的「最近输出」行数。
+const RECENT_OUTPUT_LINES: usize = 6;
+
+type RecentOutput = Arc<Mutex<VecDeque<String>>>;
+
+/// 把 `agent.timeout` 收敛成有限值：未配置（`None`）、无限等待（`-1`）以及 `0`/其他非正值
+/// 一律回落到默认超时，避免把非法配置直接透传给底层变成无限等待。
+fn effective_connect_timeout(configured: Option<i64>) -> i64 {
+    match configured {
+        Some(ms) if ms > 0 => ms,
+        _ => DEFAULT_AGENT_CONNECT_TIMEOUT_MS,
+    }
+}
+
+/// 只有内置 Python（`python.exe` / `python3.12.exe`）才做运行时自检，自定义 `child_exec` 不干预。
+fn is_python_executable(exec_path: &Path) -> bool {
+    let Some(name) = exec_path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("python") && lower.ends_with(".exe")
+}
+
+/// 按字符数截断，避免把整段堆栈写进错误提示或日志。
+fn truncate_for_log(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let truncated: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{}…", truncated)
+    } else {
+        truncated
+    }
+}
+
+fn recent_output_new() -> RecentOutput {
+    Arc::new(Mutex::new(VecDeque::new()))
+}
+
+fn push_recent_output(recent: &RecentOutput, stream: &str, line: &str) {
+    if let Ok(mut guard) = recent.lock() {
+        guard.push_back(format!("[{}] {}", stream, truncate_for_log(line, 200)));
+        while guard.len() > RECENT_OUTPUT_LINES {
+            guard.pop_front();
+        }
+    }
+}
+
+fn recent_output_tail(recent: &RecentOutput) -> String {
+    match recent.lock() {
+        Ok(guard) => guard.iter().cloned().collect::<Vec<_>>().join(" | "),
+        Err(_) => String::new(),
+    }
+}
+
+/// 把一行诊断写进 agent 日志文件（文件不存在则创建），保证「子进程零输出」时也留下现场。
+fn append_agent_log(log_file: &Arc<Mutex<Option<std::fs::File>>>, path: &Path, line: &str) {
+    if let Ok(mut guard) = log_file.lock() {
+        if guard.is_none() {
+            *guard = OpenOptions::new().create(true).append(true).open(path).ok();
+        }
+        if let Some(file) = guard.as_mut() {
+            let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S");
+            let _ = writeln!(file, "{} {}", timestamp, line);
+        }
+    }
+}
+
+/// 自检失败时单独落一份日志，避免与子进程输出日志互相覆盖。
+fn write_runtime_probe_log(agent_index: usize, exec_path: &Path, cwd: &str, detail: &str) {
+    let log_dir = get_logs_dir();
+    // 首次启动（尚未创建过任何日志）时目录可能不存在，先确保可写再落盘。
+    let _ = std::fs::create_dir_all(&log_dir);
+    let path = log_dir.join(format!("mxu-agent-{}-probe.log", agent_index));
+    let mut content = String::new();
+    content.push_str(&format!("exec={:?} cwd={}\n", exec_path, cwd));
+    content.push_str(detail);
+    content.push('\n');
+    let _ = std::fs::write(&path, content);
+}
+
+/// 对内置解释器做一次最小探活：`python -c "import sys;sys.stdout.write(sys.version)"`。
+///
+/// 依赖 DLL 缺失时 `CreateProcess` 仍会成功返回，但子进程随即以加载器错误退出（常见 `0xC0000135`），
+/// stdout / stderr 都是空的；若继续 `AgentClient::connect`，只会无限等待且日志里一个字都没有。
+fn probe_agent_runtime(exec_path: &Path, cwd: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    let mut probe = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let mut command = Command::new(exec_path);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    };
+
+    #[cfg(not(windows))]
+    let mut probe = Command::new(exec_path);
+
+    probe
+        .args(["-c", "import sys;sys.stdout.write(sys.version)"])
+        .current_dir(cwd)
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONUTF8", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = probe
+        .spawn()
+        .map_err(|err| format!("无法执行 {}：{}", exec_path.display(), err))?;
+
+    // 先并发排空两条管道：如果等子进程结束再读取，损坏环境在初始化 site 时向 stderr
+    // 刷出大量警告/堆栈会写满管道缓冲区，让子进程卡在写入上，最终被误判为「被安全软件拦截」。
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_reader = thread::spawn(move || read_probe_pipe(stdout_pipe));
+    let stderr_reader = thread::spawn(move || read_probe_pipe(stderr_pipe));
+
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if started.elapsed() >= AGENT_RUNTIME_PROBE_TIMEOUT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_reader.join();
+                    let _ = stderr_reader.join();
+                    return Err(format!(
+                        "内置 Python 自检超时（{} 秒无响应），可能被安全软件拦截",
+                        AGENT_RUNTIME_PROBE_TIMEOUT.as_secs()
+                    ));
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(format!("内置 Python 自检失败：{}", err));
+            }
+        }
+    };
+
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    classify_runtime_probe(status.code(), status.success(), &stdout, &stderr)
+}
+
+/// 读完一条子进程管道：进程退出后写端关闭，`read_to_end` 自然返回。
+fn read_probe_pipe<R: Read>(pipe: Option<R>) -> String {
+    let Some(mut pipe) = pipe else {
+        return String::new();
+    };
+    let mut buffer = Vec::new();
+    let _ = pipe.read_to_end(&mut buffer);
+    String::from_utf8_lossy(&buffer).into_owned()
+}
+
+/// `Option<i32>` 的 `{:?}` 会打印成 `Some(1)`，面向用户统一成纯数字或「未知」。
+fn describe_exit_code(exit_code: Option<i32>) -> String {
+    exit_code.map_or_else(|| "未知".to_string(), |code| code.to_string())
+}
+
+/// stderr 常以 `Traceback (most recent call last):` 开头，真正的结论在最后一行；
+/// 优先取最后一条像异常的行（`XxxError: ...`），否则退回最后一行非空内容。
+fn summarize_probe_stderr(stderr: &str, stdout: &str) -> String {
+    let last_non_empty = |text: &str| {
+        text.lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_string)
+    };
+
+    if let Some(line) = stderr
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .find(|line| looks_like_exception(line))
+    {
+        return line.to_string();
+    }
+    if let Some(line) = last_non_empty(stderr) {
+        return line;
+    }
+    stdout.trim().to_string()
+}
+
+/// 判断一行是否形如 `ImportError: No module named 'maa'` / `SystemExit: 1`。
+fn looks_like_exception(line: &str) -> bool {
+    let Some((kind, _)) = line.split_once(':') else {
+        return false;
+    };
+    let kind = kind.trim();
+    kind.chars().next().is_some_and(|ch| ch.is_ascii_uppercase())
+        && (kind.ends_with("Error") || kind.ends_with("Exception") || kind.ends_with("Exit"))
+}
+
+/// 解释器自检结果判定，单独拆出便于单测覆盖。
+fn classify_runtime_probe(
+    exit_code: Option<i32>,
+    success: bool,
+    stdout: &str,
+    stderr: &str,
+) -> Result<(), String> {
+    let stdout = stdout.trim();
+    let stderr = stderr.trim();
+
+    // 零输出 + 非 0 退出码 = 典型的 DLL 加载失败，读不到任何 Python 层报错。
+    if stdout.is_empty() && stderr.is_empty() {
+        return Err(match exit_code {
+            Some(code) => format!(
+                "内置 Python 运行时无法启动（退出码 {}，十六进制 0x{:08X}），常见原因是解压不完整或依赖 DLL 被安全软件隔离",
+                code, code as u32
+            ),
+            None => "内置 Python 运行时无法启动，且没有任何输出".to_string(),
+        });
+    }
+
+    if !success {
+        let detail = summarize_probe_stderr(stderr, stdout);
+        return Err(format!(
+            "内置 Python 运行时自检失败（退出码 {}）：{}",
+            describe_exit_code(exit_code),
+            truncate_for_log(&detail, 300)
+        ));
+    }
+
+    Ok(())
+}
+
 /// 启动单个 Agent 子进程并完成连接
 async fn start_single_agent(
     app: tauri::AppHandle,
@@ -404,6 +643,22 @@ async fn start_single_agent(
         }
 
         let exec_path = resolve_child_exec_path(child_exec, &cwd);
+
+        // 内置 Python 缺依赖 DLL 时，CreateProcess 会“成功”但子进程立刻退出且零输出，
+        // 后续 socket 握手只能无限等待。这里先探活一次，把「不可用」变成可读错误。
+        if is_python_executable(&exec_path) {
+            if let Err(detail) = probe_agent_runtime(&exec_path, &cwd) {
+                write_runtime_probe_log(agent_index, &exec_path, &cwd, &detail);
+                return Err(format!(
+                    "启动任务失败：{}。请重新解压完整安装包（不要用增量包覆盖），并确认安全软件没有隔离 python 目录。",
+                    detail
+                ));
+            }
+            debug!(
+                "[agent#{}] Built-in Python runtime probe passed",
+                agent_index
+            );
+        }
 
         info!(
             "[agent#{}] Spawning process: {:?} {:?} in {}",
@@ -482,12 +737,14 @@ async fn start_single_agent(
         let agent_log_path = Arc::new(get_logs_dir().join(&log_filename));
         let log_file: Arc<Mutex<Option<std::fs::File>>> = Arc::new(Mutex::new(None));
         let output_batcher = AgentOutputBatcher::new(app.clone(), instance_id.clone());
+        let recent_output = recent_output_new();
 
         // 在单独线程中读取 stdout
         if let Some(stdout) = child.stdout.take() {
             let lf = log_file.clone();
             let lf_path = agent_log_path.clone();
             let batcher = output_batcher.clone();
+            let recent = recent_output.clone();
             thread::spawn(move || {
                 let mut reader = BufReader::new(stdout);
                 let mut buffer = Vec::new();
@@ -513,6 +770,7 @@ async fn start_single_agent(
                             }
                             info!(target: "agent", "[agent#{}][stdout] {}", agent_index, clean_line);
                             batcher.enqueue("stdout", clean_line);
+                            push_recent_output(&recent, "stdout", clean_line);
                         }
                         Err(_) => break,
                     }
@@ -525,6 +783,7 @@ async fn start_single_agent(
             let lf = log_file.clone();
             let lf_path = agent_log_path.clone();
             let batcher = output_batcher.clone();
+            let recent = recent_output.clone();
             thread::spawn(move || {
                 let mut reader = BufReader::new(stderr);
                 let mut buffer = Vec::new();
@@ -550,6 +809,7 @@ async fn start_single_agent(
                             }
                             warn!(target: "agent", "[agent#{}][stderr] {}", agent_index, clean_line);
                             batcher.enqueue("stderr", clean_line);
+                            push_recent_output(&recent, "stderr", clean_line);
                         }
                         Err(_) => break,
                     }
@@ -557,22 +817,68 @@ async fn start_single_agent(
             });
         }
 
-        // 设置连接超时
-        let timeout = agent.timeout.unwrap_or(-1);
-        if let Err(e) = client.set_timeout(timeout) {
-            warn!("Failed to set timeout for agent #{}: {}", agent_index, e);
+        // 设置连接超时：`-1` 在 MaaFramework 中等于无限等待，会让任务永久卡在启动阶段。
+        let connect_timeout = effective_connect_timeout(agent.timeout);
+        if let Err(e) = client.set_timeout(connect_timeout) {
+            error!(
+                "[agent#{}] Failed to set connect timeout ({}ms): {}",
+                agent_index, connect_timeout, e
+            );
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "无法为 agent 设置连接超时（{}ms）：{}",
+                connect_timeout, e
+            ));
         }
 
-        info!("[agent#{}] Connecting to agent...", agent_index);
+        info!(
+            "[agent#{}] Connecting to agent... (timeout={}ms)",
+            agent_index, connect_timeout
+        );
 
         if let Err(e) = client.connect() {
-             error!("[agent#{}] Connection failed: {}", agent_index, e);
-             let _ = child.kill();
-             let _ = child.wait();
-             return Err(e.to_string());
+            let exit_hint = match child.try_wait() {
+                Ok(Some(status)) => match status.code() {
+                    Some(code) => format!(
+                        "；agent 子进程已退出（退出码 {}，十六进制 0x{:08X}），说明它在建立连接前就结束了",
+                        code, code as u32
+                    ),
+                    None => "；agent 子进程已退出（无退出码）".to_string(),
+                },
+                Ok(None) => "；agent 子进程仍在运行，但未能完成 socket 握手".to_string(),
+                Err(err) => format!("；无法查询 agent 子进程状态：{}", err),
+            };
+            let tail = recent_output_tail(&recent_output);
+            error!(
+                "[agent#{}] Connection failed: {}{}",
+                agent_index, e, exit_hint
+            );
+            if !tail.is_empty() {
+                warn!(
+                    "[agent#{}] Recent agent output before failure: {}",
+                    agent_index, tail
+                );
+            }
+            append_agent_log(
+                &log_file,
+                agent_log_path.as_ref(),
+                &format!(
+                    "[connect-failure] error={} timeout_ms={}{} recent_output={}",
+                    e, connect_timeout, exit_hint, tail
+                ),
+            );
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("{}{}", e, exit_hint));
         }
 
         info!("[agent#{}] Connected successfully!", agent_index);
+        append_agent_log(
+            &log_file,
+            agent_log_path.as_ref(),
+            &format!("[connected] pid={} timeout_ms={}", pid, connect_timeout),
+        );
 
         // 先绑定 ManagedController RAII 守卫再注册 sink，确保即使半途失败也严格先销毁 client。
         let mut bound_client = BoundAgentClient::new(client, controller.clone());
@@ -1128,5 +1434,116 @@ mod agent_job_tests {
             std::thread::sleep(Duration::from_millis(25));
         };
         assert!(exited, "child process should be terminated when job closes");
+    }
+}
+
+#[cfg(test)]
+mod agent_runtime_tests {
+    use super::*;
+
+    #[test]
+    fn connect_timeout_defaults_to_bounded_value() {
+        assert_eq!(
+            effective_connect_timeout(None),
+            DEFAULT_AGENT_CONNECT_TIMEOUT_MS
+        );
+        // 显式 `-1`（MaaFramework 的无限等待）也必须被收敛。
+        assert_eq!(
+            effective_connect_timeout(Some(-1)),
+            DEFAULT_AGENT_CONNECT_TIMEOUT_MS
+        );
+        // 误配的 `0` / 其他非正值同样不能透传给底层。
+        assert_eq!(
+            effective_connect_timeout(Some(0)),
+            DEFAULT_AGENT_CONNECT_TIMEOUT_MS
+        );
+        assert_eq!(
+            effective_connect_timeout(Some(-5)),
+            DEFAULT_AGENT_CONNECT_TIMEOUT_MS
+        );
+        assert_eq!(effective_connect_timeout(Some(5_000)), 5_000);
+    }
+
+    #[test]
+    fn probes_only_python_executables() {
+        assert!(is_python_executable(Path::new(
+            r"C:\app\python\python.exe"
+        )));
+        assert!(is_python_executable(Path::new("./python/PYTHON.EXE")));
+        assert!(!is_python_executable(Path::new("./python/python3.dll")));
+        assert!(!is_python_executable(Path::new("./node/node.exe")));
+    }
+
+    #[test]
+    fn missing_dll_exit_code_becomes_readable_error() {
+        let error = classify_runtime_probe(Some(-1073741515), false, "", "").unwrap_err();
+        assert!(error.contains("0xC0000135"), "unexpected: {error}");
+        assert!(error.contains("解压不完整"));
+    }
+
+    #[test]
+    fn zero_output_without_exit_code_is_reported() {
+        let error = classify_runtime_probe(None, false, "", "").unwrap_err();
+        assert!(error.contains("没有任何输出"));
+    }
+
+    #[test]
+    fn python_traceback_is_kept_for_humans() {
+        let stderr = "Traceback (most recent call last):\n  File \"main.py\", line 3, in <module>\nImportError: no maa\n";
+        let error = classify_runtime_probe(Some(1), false, "", stderr).unwrap_err();
+        // 面向用户的是最后一行的真实原因，而不是 `Traceback (most recent call last):`。
+        assert!(error.contains("ImportError: no maa"), "unexpected: {error}");
+        assert!(!error.contains("Traceback (most recent call last):"));
+        assert!(error.contains("退出码 1"));
+        assert!(!error.contains("Some("), "unexpected: {error}");
+    }
+
+    #[test]
+    fn exception_line_wins_over_trailing_warning() {
+        let stderr = "Traceback (most recent call last):\n  File \"x.py\", line 1, in <module>\nModuleNotFoundError: No module named 'maa'\n  warnings.warn(\"deprecated\")\n";
+        let error = classify_runtime_probe(Some(1), false, "", stderr).unwrap_err();
+        assert!(
+            error.contains("ModuleNotFoundError: No module named 'maa'"),
+            "unexpected: {error}"
+        );
+    }
+
+    #[test]
+    fn probe_stderr_without_traceback_falls_back_to_last_line() {
+        let error = classify_runtime_probe(Some(2), false, "", "fatal: cannot init\n").unwrap_err();
+        assert!(error.contains("fatal: cannot init"), "unexpected: {error}");
+        assert!(error.contains("退出码 2"));
+    }
+
+    #[test]
+    fn missing_exit_code_is_reported_as_unknown() {
+        let error = classify_runtime_probe(None, false, "", "boom\n").unwrap_err();
+        assert!(error.contains("退出码 未知"), "unexpected: {error}");
+    }
+
+    #[test]
+    fn healthy_version_output_passes() {
+        assert!(classify_runtime_probe(Some(0), true, "3.12.10 (main)", "").is_ok());
+    }
+
+    #[test]
+    fn recent_output_keeps_only_the_tail() {
+        let recent = recent_output_new();
+        for index in 0..(RECENT_OUTPUT_LINES + 3) {
+            push_recent_output(&recent, "stdout", &format!("line-{index}"));
+        }
+        let tail = recent_output_tail(&recent);
+        assert!(!tail.contains("line-0"));
+        assert!(tail.contains(&format!("line-{}", RECENT_OUTPUT_LINES + 2)));
+        assert_eq!(tail.matches('|').count(), RECENT_OUTPUT_LINES - 1);
+    }
+
+    #[test]
+    fn probe_output_is_truncated_for_display() {
+        let long = "x".repeat(1000);
+        let truncated = truncate_for_log(&long, 10);
+        assert_eq!(truncated.chars().count(), 11);
+        assert!(truncated.ends_with('…'));
+        assert_eq!(truncate_for_log("short", 10), "short");
     }
 }

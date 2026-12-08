@@ -865,18 +865,50 @@ fn has_incremental_patch_manifest(exe_dir: &Path) -> bool {
             || value.get("modified").is_some())
 }
 
+/// 检查内置 Python 目录里是否真的带了版本化的解释器 DLL（如 `python312.dll`）。
+///
+/// 只有 `python.exe` 而没有解释器 DLL，是「解压不完整 / 被安全软件隔离」的典型半残状态：
+/// 此时 `python.exe` 会被 `CreateProcess` 成功创建，但随即以 `0xC0000135` 退出且零输出，
+/// 任务只会永久卡在 Agent 连接阶段，所以必须在这里提前判定。
+fn has_python_interpreter_dll(python_dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(python_dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        // 同名的目录（如 `python312.dll` 文件夹）不算运行时文件。
+        if !entry.path().is_file() {
+            return false;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            return false;
+        };
+        let lower = name.to_ascii_lowercase();
+        let Some(version) = lower
+            .strip_prefix("python3")
+            .and_then(|rest| rest.strip_suffix(".dll"))
+        else {
+            return false;
+        };
+        // `python3.dll` 只是转发层，必须有 `python312.dll` 这类版本化 DLL 才能真正启动解释器。
+        !version.is_empty() && version.chars().all(|ch| ch.is_ascii_digit())
+    })
+}
+
 /// 检查便携运行目录是否误解压增量包或缺失核心运行环境
 /// 返回:
 /// - `Some("patch")`: 存在 `changes.json` 且缺少框架或 Python 运行时（直接解压了 `.patch.zip`）
-/// - `Some("incomplete")`: 缺少框架或 Python 运行时（解压不完整或被安全软件删除）
+/// - `Some("incomplete")`: 缺少框架、Python 运行时或解释器 DLL（解压不完整或被安全软件删除）
 /// - `Some("patch_overlay")`: 运行时齐全但残留 `changes.json`（手动覆盖解压了增量包）
 #[allow(dead_code)]
 fn check_install_integrity(exe_dir: &Path) -> Option<&'static str> {
     let has_patch = has_incremental_patch_manifest(exe_dir);
     let has_maafw = exe_dir.join("maafw").join("MaaFramework.dll").is_file()
         || exe_dir.join("MaaFramework.dll").is_file();
-    let has_python = exe_dir.join("python").join("python.exe").is_file();
-    let runtime_missing = !has_maafw || !has_python;
+    let python_dir = exe_dir.join("python");
+    let has_python = python_dir.join("python.exe").is_file();
+    let runtime_missing =
+        !has_maafw || !has_python || !has_python_interpreter_dll(&python_dir);
 
     if has_patch && runtime_missing {
         return Some("patch");
@@ -1393,12 +1425,29 @@ mod install_integrity_tests {
     }
 
     #[test]
+    fn detects_python_launcher_without_interpreter_dll() {
+        let dir = make_temp_dir("no_interpreter_dll");
+        fs::create_dir_all(dir.join("maafw")).unwrap();
+        fs::create_dir_all(dir.join("python")).unwrap();
+        fs::write(dir.join("maafw").join("MaaFramework.dll"), b"").unwrap();
+        fs::write(dir.join("python").join("python.exe"), b"").unwrap();
+        // 只有转发层 python3.dll，没有 python312.dll：python.exe 会被创建成功但立刻退出。
+        fs::write(dir.join("python").join("python3.dll"), b"").unwrap();
+        assert_eq!(check_install_integrity(&dir), Some("incomplete"));
+
+        fs::write(dir.join("python").join("python312.dll"), b"").unwrap();
+        assert_eq!(check_install_integrity(&dir), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn detects_patch_overlay_and_healthy_install() {
         let dir = make_temp_dir("healthy");
         fs::create_dir_all(dir.join("maafw")).unwrap();
         fs::create_dir_all(dir.join("python")).unwrap();
         fs::write(dir.join("maafw").join("MaaFramework.dll"), b"").unwrap();
         fs::write(dir.join("python").join("python.exe"), b"").unwrap();
+        fs::write(dir.join("python").join("python312.dll"), b"").unwrap();
         assert_eq!(check_install_integrity(&dir), None);
 
         fs::write(
