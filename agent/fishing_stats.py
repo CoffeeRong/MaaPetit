@@ -16,6 +16,7 @@ Design highlights (aligned with MaaNikki's adventure report architecture):
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime
 import os
@@ -567,18 +568,23 @@ class FishingSessionTracker:
         meta: dict | None = None,
         root: Path | None = None,
         min_flush_interval_s: float = 2.0,
+        clock: Callable[[], float] | None = None,
     ) -> None:
         self.mode = mode if mode in VALID_MODES else "spot"
         self.record_harvest = bool(record_harvest)
         self.meta: dict = dict(meta or {})
         self.root = root
         self.min_flush_interval_s = max(0.0, float(min_flush_interval_s))
+        # Active running-time clock: callers inside a task session pass
+        # `task_control.active_clock()` so pauses are excluded from duration.
+        # The resident assist and ad-hoc callers keep the plain monotonic clock.
+        self._clock = clock if clock is not None else time.monotonic
 
         now_dt = datetime.now().astimezone()
         self.day_key = server_day_key(now_dt)
         self.started_at = now_dt.isoformat(timespec="seconds")
         self.session_id = f"{self.mode}-{uuid4().hex[:10]}"
-        self._start_mono = time.monotonic()
+        self._start_clock = self._clock()
         self._last_flush_mono = 0.0
         self._flushed_once = False
         self._finished = False
@@ -599,7 +605,7 @@ class FishingSessionTracker:
         self.radiant_fish: Counter[str] = Counter()
 
     def _elapsed_secs(self) -> int:
-        return max(1, int(round(time.monotonic() - self._start_mono)))
+        return max(1, int(round(self._clock() - self._start_clock)))
 
     def note_catch_radiant(self, fish_name: str | None = None) -> None:
         """Record one radiant (`焕彩`) catch, optionally attributed to `fish_name`."""

@@ -52,3 +52,4 @@ Click **Statistics & Fishing Report** (bar-chart icon in the top-right title bar
 
 - **06:00 Game-Day Calendar & Trends**: Monthly catch heatmaps, rarity dots, and daily haul charts across Spot, Coastal Patrol, Bazaar Bridge, and Resident Auto-Reel sessions.
 - **Rarity & Radiant Filtering**: Dedicated badges, pinned tags, and leaderboard filters for purple-quality, gold-quality, golden-rim, and **Radiant** fish, plus local JSON/CSV export and reset controls.
+- **Session Duration Semantics**: New records use active runtime, covering patrol, waiting for a bite, and eating while excluding time the program spent paused by focus loss, background minimized waiting, or a stop issued during a pause; real `started_at` / `ended_at` wall-clock timestamps are still kept. Older records did not store complete pause intervals and may still include paused time, so cumulative summaries and efficiency (fish/hour) viewed across versions can mix both definitions.

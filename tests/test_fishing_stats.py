@@ -3,11 +3,13 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -20,6 +22,7 @@ ensure_runtime_stubs()
 import fish_rarity as fr_mod  # noqa: E402
 import fishing_stats as fs_mod  # noqa: E402
 import fishing_vision as fv_mod  # noqa: E402
+import task_control as tc_mod  # noqa: E402
 
 
 @dataclass
@@ -412,6 +415,247 @@ class FishingStatsLedgerTests(unittest.TestCase):
             self.assertEqual(doc["totals"]["fish"]["东星斑"]["radiant_count"], 1)
             self.assertEqual(doc["totals"]["by_mode"]["spot"]["radiant_catches"], 3)
             self.assertEqual(doc["totals"]["by_mode"]["coastal"]["radiant_catches"], 1)
+
+
+class _FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.on_sleep = None
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        if self.on_sleep is not None:
+            self.on_sleep()
+
+
+class _FakeWindow:
+    def __init__(self, clock: _FakeClock) -> None:
+        self.clock = clock
+        self.foreground = False
+        self.minimized = False
+        self.closed_at: float | None = None
+
+    def IsWindow(self, hwnd) -> bool:  # noqa: N802 - mirrors the Win32 name
+        return self.closed_at is None or self.clock.now < self.closed_at
+
+
+class _FakeTasker:
+    def __init__(self) -> None:
+        self.stopping = False
+        self.post_stop_calls = 0
+
+    def post_stop(self) -> None:
+        self.post_stop_calls += 1
+
+
+class _FakeContext:
+    def __init__(self) -> None:
+        self.tasker = _FakeTasker()
+
+    def run_task(self, *args, **kwargs) -> None:
+        pass
+
+    def get_node_data(self, name: str) -> dict:
+        return {}
+
+
+class _FakeAdapter:
+    capture_requires_foreground = False
+
+    def __init__(self, window: _FakeWindow, context: _FakeContext) -> None:
+        self.user32 = window
+        self.context = context
+        self.hwnd = 1
+        self.controller = None
+
+    def foreground(self) -> bool:
+        return self.user32.foreground
+
+    def minimized(self) -> bool:
+        return self.user32.minimized
+
+    def stopped(self) -> bool:
+        return self.context.tasker.stopping
+
+
+class ForegroundSessionClockTests(unittest.TestCase):
+    @contextmanager
+    def _fake_time(self, clock: _FakeClock):
+        with patch.object(tc_mod.wall_time, "monotonic", clock.monotonic), \
+                patch.object(tc_mod.wall_time, "sleep", clock.sleep):
+            yield
+
+    def _session(self):
+        context = _FakeContext()
+        session = tc_mod.ForegroundSession(context)
+        session.started = True
+        return context, session
+
+    def test_foreground_pause_is_excluded_from_active_seconds(self) -> None:
+        clock = _FakeClock()
+        context, session = self._session()
+        window = _FakeWindow(clock)
+        adapter = _FakeAdapter(window, context)
+        clock.now = 10.0
+        window.foreground = False
+        clock.on_sleep = lambda: setattr(window, "foreground", clock.now >= 70)
+
+        with self._fake_time(clock):
+            wall_start = clock.now
+            session.wait(adapter)
+            paused = session.paused_seconds
+            clock.now = 80.0
+            active = session.active_seconds()
+
+        self.assertFalse(session.waiting)
+        self.assertAlmostEqual(paused, 60.2, delta=0.5)
+        self.assertAlmostEqual(clock.now-wall_start, 70.0, delta=0.5)
+        self.assertAlmostEqual(active, 20.0, delta=0.5)
+
+    def test_live_snapshot_during_pause_is_continuous(self) -> None:
+        clock = _FakeClock()
+        _, session = self._session()
+        clock.now = 10.0
+        with self._fake_time(clock):
+            self.assertTrue(session._begin_pause())
+            self.assertFalse(session._begin_pause())
+            clock.now = 70.0
+            self.assertEqual(session.active_seconds(), 10.0)
+            self.assertTrue(session.waiting)
+            session._end_pause()
+            self.assertAlmostEqual(session.paused_seconds, 60.0)
+            self.assertEqual(session.active_seconds(), 10.0)
+            self.assertFalse(session.waiting)
+            clock.now = 80.0
+            self.assertEqual(session.active_seconds(), 20.0)
+
+    def test_multiple_pauses_accumulate_once_each(self) -> None:
+        clock = _FakeClock()
+        _, session = self._session()
+        with self._fake_time(clock):
+            clock.now = 5.0
+            session._begin_pause()
+            clock.now = 15.0
+            session._end_pause()
+            clock.now = 25.0
+            session._begin_pause()
+            clock.now = 35.0
+            session._end_pause()
+            self.assertAlmostEqual(session.paused_seconds, 20.0)
+            clock.now = 40.0
+            self.assertEqual(session.active_seconds(), 20.0)
+
+    def test_stop_during_pause_settles_interval(self) -> None:
+        clock = _FakeClock()
+        context, session = self._session()
+        window = _FakeWindow(clock)
+        window.foreground = False
+        adapter = _FakeAdapter(window, context)
+        clock.on_sleep = lambda: setattr(context.tasker, "stopping", clock.now >= 5)
+
+        with self._fake_time(clock):
+            with self.assertRaises(tc_mod.TaskStopped):
+                session.wait(adapter)
+            self.assertAlmostEqual(session.active_seconds(), clock.now-session.paused_seconds)
+
+        self.assertFalse(session.waiting)
+        self.assertGreaterEqual(session.paused_seconds, 5.0)
+
+    def test_window_close_during_pause_settles_and_stops_queue(self) -> None:
+        clock = _FakeClock()
+        context, session = self._session()
+        window = _FakeWindow(clock)
+        window.foreground = False
+        window.closed_at = 5.0
+        adapter = _FakeAdapter(window, context)
+
+        with self._fake_time(clock), self.assertRaises(tc_mod.GameWindowClosed):
+            session.wait(adapter)
+
+        self.assertFalse(session.waiting)
+        self.assertGreaterEqual(session.paused_seconds, 5.0)
+        self.assertEqual(context.tasker.post_stop_calls, 1)
+
+    def test_background_minimized_waits_pause_but_focus_loss_does_not(self) -> None:
+        clock = _FakeClock()
+        context, session = self._session()
+        window = _FakeWindow(clock)
+        window.minimized = True
+        adapter = _FakeAdapter(window, context)
+        clock.on_sleep = lambda: setattr(window, "minimized", clock.now < 30)
+
+        with self._fake_time(clock):
+            session.wait(adapter, allow_background=True)
+            paused = session.paused_seconds
+            window.minimized = False
+            window.foreground = False
+            session.wait(adapter, allow_background=True)
+
+        self.assertAlmostEqual(paused, 30.08, delta=0.3)
+        self.assertAlmostEqual(session.paused_seconds, paused)
+        self.assertFalse(session.waiting)
+
+    def test_active_clock_falls_back_without_session(self) -> None:
+        with patch.object(tc_mod, "active_session", return_value=None):
+            self.assertIs(tc_mod.active_clock(), tc_mod.wall_time.monotonic)
+        session = tc_mod.ForegroundSession(_FakeContext())
+        with patch.object(tc_mod, "active_session", return_value=session):
+            self.assertIs(tc_mod.active_clock().__self__, session)
+
+
+class FishingStatsPauseClockTests(unittest.TestCase):
+    def test_duration_uses_injected_clock_baseline(self) -> None:
+        clock = _FakeClock()
+        clock.now = 100.0
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tracker = fs_mod.FishingSessionTracker(
+                "spot", root=root, min_flush_interval_s=0.0, clock=clock.monotonic,
+            )
+            clock.now = 130.0
+            tracker.record_catch("红衫鱼", casts=1)
+            session = next(iter(json.loads(
+                fs_mod.stats_path(root).read_text(encoding="utf-8"))["days"].values()
+            ))["sessions"][0]
+            self.assertEqual(session["duration_secs"], 30)
+
+            clock.now = 145.0
+            self.assertTrue(tracker.finish(status="completed", casts=1, catches=1))
+            session = next(iter(json.loads(
+                fs_mod.stats_path(root).read_text(encoding="utf-8"))["days"].values()
+            ))["sessions"][0]
+            self.assertEqual(session["duration_secs"], 45)
+
+    def test_live_flush_and_finish_exclude_pause(self) -> None:
+        clock = _FakeClock()
+        _, session = ForegroundSessionClockTests()._session()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(tc_mod.wall_time, "monotonic", clock.monotonic):
+                tracker = fs_mod.FishingSessionTracker(
+                    "coastal", root=root, min_flush_interval_s=0.0,
+                    clock=session.active_seconds,
+                )
+                clock.now = 10.0
+                tracker.record_catch("沙丁鱼", casts=1)
+                session._begin_pause()
+                clock.now = 70.0
+                tracker.flush(force=True)
+                mid_doc = json.loads(fs_mod.stats_path(root).read_text(encoding="utf-8"))
+                mid_session = next(iter(mid_doc["days"].values()))["sessions"][0]
+                self.assertEqual(mid_session["duration_secs"], 10)
+                session._end_pause()
+                clock.now = 80.0
+                self.assertTrue(tracker.finish(status="completed", casts=1, catches=1))
+                self.assertFalse(tracker.finish(status="completed"))
+
+            doc = json.loads(fs_mod.stats_path(root).read_text(encoding="utf-8"))
+            day_doc = next(iter(doc["days"].values()))
+            self.assertEqual(len(day_doc["sessions"]), 1)
+            self.assertEqual(day_doc["sessions"][0]["duration_secs"], 20)
 
 
 if __name__ == "__main__":

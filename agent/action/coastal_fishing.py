@@ -123,7 +123,7 @@ from navigation.controller import ForegroundInput, relative_camera
 from navigation.map_return import return_to_coast_via_map
 from navigation.smooth_turn import SmoothTurnConfig, SmoothTurnServo
 from registration import agent_action
-from task_control import task_time
+from task_control import active_clock, task_time
 
 
 def _cancel_fish_cooldown_s(cancel_reason: str | None) -> float:
@@ -3516,6 +3516,7 @@ class CoastalFishingAction(CustomAction):
                 "coastal",
                 record_harvest=record_harvest,
                 meta={"target_quality": target_quality},
+                clock=active_clock(),
             )
         )
 

@@ -97,7 +97,7 @@ from game_keys import Binding
 from navigation.beacon_nav import VK_LSHIFT, _is_sprinting
 from navigation.controller import ForegroundInput, relative_camera
 from registration import agent_action
-from task_control import task_time
+from task_control import active_clock, task_time
 
 
 _MAX_CATCHES_PER_SPOT = 8
@@ -1730,6 +1730,7 @@ class BazaarBridgeFishingAction(CustomAction):
             "bazaar_bridge",
             record_harvest=record_harvest,
             meta={"avoid_competition": avoid_competition},
+            clock=active_clock(),
         )
 
         def _summary(ending: str) -> str:

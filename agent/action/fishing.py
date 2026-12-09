@@ -85,7 +85,7 @@ from fishing_vision import (
 )
 from food_vision import FoodVision, dismiss_overeat_confirm, perform_safe_eat
 from registration import agent_action
-from task_control import task_time
+from task_control import active_clock, task_time
 
 
 @agent_action("maapetit.fishing")
@@ -255,6 +255,7 @@ class FishingAction(CustomAction):
             "spot",
             record_harvest=record_harvest,
             meta={"auto_aim": aim_enabled, "target_quality": target_quality},
+            clock=active_clock(),
         )
         max_loop_guards = max_casts * 2 + 8
         loop_steps = 0
