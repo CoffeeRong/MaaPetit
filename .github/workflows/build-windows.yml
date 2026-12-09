@@ -147,7 +147,15 @@ jobs:
         shell: pwsh
         env:
           CARGO_INCREMENTAL: '0'
-        run: ./scripts/build.ps1 -Action Package -ClientCache .build/client-cache -SaveClientCache .build/client-cache -PnpmStore .build/pnpm-store
+        run: |
+          $compiler = python -c "import sys; sys.path.insert(0, 'scripts'); import release; print(release.find_makensis() or '')"
+          if ($compiler) {
+            & $compiler /VERSION
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS compiler verification failed' }
+          } else {
+            Write-Warning 'NSIS 3 makensis.exe is unavailable; Auto mode will skip the optional setup package.'
+          }
+          ./scripts/build.ps1 -Action Package -InstallerMode Auto -ClientCache .build/client-cache -SaveClientCache .build/client-cache -PnpmStore .build/pnpm-store
       - name: Upload npm diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v6

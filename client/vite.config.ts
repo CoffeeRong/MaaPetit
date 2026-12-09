@@ -67,6 +67,7 @@ export default defineConfig(async () => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "@resource-data": path.resolve(__dirname, "../resource/data"),
     },
   },
   define: {
@@ -143,6 +144,9 @@ export default defineConfig(async () => ({
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
+    },
+    fs: {
+      allow: [path.resolve(__dirname), path.resolve(__dirname, "../resource/data")],
     },
     // 开发时将 /api 代理到 axum 后端（port 12701）
     // 用于浏览器直接打开 localhost:1420 时访问后端 API

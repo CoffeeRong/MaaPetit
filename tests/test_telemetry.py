@@ -59,6 +59,14 @@ class TestStructuredTelemetry(unittest.TestCase):
         self.assertEqual(tm._classify_aspect(1720, 720), "21:9+")
         self.assertEqual(tm._classify_aspect(960, 720), "4:3")
 
+        # get_perf_summary reads process-wide ring buffers; earlier tests that
+        # exercise the real capture path leave near-zero samples behind, which
+        # can drag the median to 0.0. Clear them so this assertion does not
+        # depend on test execution order.
+        with tm._PERF_LOCK:
+            tm._CAPTURE_MS.clear()
+            tm._OCR_MS.clear()
+
         for ms in (12.0, 15.0, 18.0, 22.0, 40.0):
             tm.record_perf_sample("capture", ms, frame_wh=(1280, 720))
         tm.record_perf_sample("ocr", 85.0)

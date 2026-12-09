@@ -1,6 +1,6 @@
 # Overview & Main Interface
 
-MaaPetit is a desktop automation and planning assistant for the *Petit Planet* PC client on Windows. It brings daily reward claims, 3D beacon navigation, three auto-fishing modes, safe auto-cooking, 11 background exploration helpers, and three offline planning workbenches into a single portable app.
+MaaPetit is a desktop automation and planning assistant for the *Petit Planet* PC client on Windows. It brings daily reward claims, 3D beacon navigation, three auto-fishing modes, auto-cooking, 11 background exploration helpers, and three offline planning workbenches into a single portable app.
 
 > [!IMPORTANT]
 > **Free & Open-Source Statement**: MaaPetit is 100% free and open-source under `AGPL-3.0-only`. The authors never sell it on any marketplace or charge for activation keys. If you paid a third-party seller for this software, request a refund immediately and report the listing. MirrorChyan is only an optional third-party high-speed download mirror; MaaPetit itself is completely free.
@@ -33,7 +33,7 @@ Read the first two pages once during initial setup, then jump straight to the fe
 | [Features & Task Queue](features/README.md) | Built-in presets, single-task controls, special actions, auto launch/close, scheduled runs, and webhooks |
 | [Daily Claims & Auto-Navigation](features/daily.md) | Mailbox, Event Center, Loomi Footprints, Encyclopedia, Galactic Bazaar daily social, gift codes, and 3D navigation |
 | [Auto-Fishing](features/fishing.md) | Coastal patrol, Bazaar bridge, and spot fishing modes, golden-rim filtering, radiant catches, and auto-eat |
-| [Safe Auto-Cooking](features/cooking.md) | Continuous stovetop cooking with two-frame slot quality checks and high-quality prompt cancellation |
+| [Auto-Cooking](features/cooking.md) | Continuous stovetop cooking with configurable ingredient quality ranges and confirmation handling |
 | [Resident Assist (11 Items)](features/resident-assist.md) | Background helpers for manual play, global hotkeys, Neighbor menu protection, and 3-toggle pickup filters |
 | [Planning Workbenches](features/workbenches.md) | 17 crops & N-P-K compost calculator, 13 flower families & layout solver, and 165 cooking recipes & pantry matcher |
 | [Settings, Themes & Updates](settings.md) | UI languages, 8 accent colors, game keybinds, local web server (`12701`), incremental updates, and diagnostics |

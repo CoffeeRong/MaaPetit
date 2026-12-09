@@ -32,6 +32,7 @@ import {
   defaultAddTaskPanelHeight,
   defaultExternalNotificationSettings,
   defaultMirrorChyanSettings,
+  normalizeAutoUpdateInterval,
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
 } from '@/types/config';
@@ -322,6 +323,7 @@ function forwardLogToStdout(message: string) {
 export type {
   DownloadProgress,
   DownloadStatus,
+  ImportConfigOptions,
   InstallStatus,
   JustUpdatedInfo,
   Language,
@@ -364,6 +366,8 @@ let legacyCredentialFields: Record<string, unknown> = {};
 function persistableMirrorChyanSettings(settings: MirrorChyanSettings): MirrorChyanSettings {
   const persisted: Record<string, unknown> = {
     channel: settings.channel,
+    autoUpdate: settings.autoUpdate !== false,
+    autoCheckIntervalMinutes: normalizeAutoUpdateInterval(settings.autoCheckIntervalMinutes),
     cdkConfigured: settings.cdkConfigured,
     cdkLast4: settings.cdkLast4,
     githubPatConfigured: settings.githubPatConfigured,
@@ -382,6 +386,13 @@ function persistableMirrorChyanSettings(settings: MirrorChyanSettings): MirrorCh
   }
   return persisted as unknown as MirrorChyanSettings;
 }
+
+/** 标记当前是否正在应用 importConfig，防止配置导入反向触发自动保存造成多端乒乓死循环 */
+let _isImportingConfig = false;
+/** 上一次已加载或已成功持久化的 MxuConfig 序列化快照，用于拦截无持久化变更的无效保存 */
+let _lastPersistedConfigJson: string | null = null;
+/** 防抖保存定时器句柄（仅在有待触发定时器时非空） */
+let saveTimeout: ReturnType<typeof setTimeout> | null = null;
 
 export const useAppStore = create<AppState>()(
   subscribeWithSelector((set, get) => ({
@@ -672,6 +683,7 @@ export const useAppStore = create<AppState>()(
           selectedResource: newSelectedResource,
         };
       });
+      if (!isTauri()) patchWebUILayout({ lastActiveInstanceId: id });
 
       return id;
     },
@@ -736,9 +748,15 @@ export const useAppStore = create<AppState>()(
           ...autoStartUpdate,
         };
       });
+      if (!isTauri()) {
+        patchWebUILayout({ lastActiveInstanceId: get().activeInstanceId ?? undefined });
+      }
     },
 
-    setActiveInstance: (id) => set({ activeInstanceId: id }),
+    setActiveInstance: (id) => {
+      set({ activeInstanceId: id });
+      if (!isTauri()) patchWebUILayout({ lastActiveInstanceId: id ?? undefined });
+    },
 
     updateInstance: (id, updates) =>
       set((state) => ({
@@ -1178,6 +1196,7 @@ export const useAppStore = create<AppState>()(
         selectedController: newSelectedController,
         selectedResource: newSelectedResource,
       });
+      if (!isTauri()) patchWebUILayout({ lastActiveInstanceId: newId });
 
       return newId;
     },
@@ -1256,24 +1275,33 @@ export const useAppStore = create<AppState>()(
     },
 
     // 配置导入
-    importConfig: (config) => {
-      const pi = get().projectInterface;
+    importConfig: (config, options) => {
+      // 若此前仅因非持久化运行态（如 isRunning）挂起了防抖定时器，在导入前先行清理
+      if (saveTimeout && !hasPendingConfigSave()) {
+        clearTimeout(saveTimeout);
+        saveTimeout = null;
+      }
+      const currentState = get();
+      const preserveLocal = options?.preserveLocalState ?? false;
+      const pi = currentState.projectInterface;
       const oldExploration = [...config.instances].sort((a, b) =>
         Number(b.id === config.lastActiveInstanceId) - Number(a.id === config.lastActiveInstanceId))
         .flatMap((instance) => instance.tasks).find((task) => task.taskName === 'exploration');
       const explorationSettings = normalizeExplorationSettings(config.settings.exploration, oldExploration?.optionValues);
 
-      // 折叠状态本地优先：其他客户端修改配置触发 importConfig 时沿用内存中的值，
+      // 折叠与运行期瞬态本地优先：其他客户端修改配置触发 importConfig 时沿用内存中的值，
       // 只有冷启动（内存为空）才回落到配置里持久化的值，避免别的端把当前正在看的面板收起来。
       // 运行状态则纯属本地，不随配置同步。
       const prevRunningByInstance = new Map<string, boolean>();
       const prevExpandedByTask = new Map<string, boolean>();
       const prevCollapsedByTask = new Map<string, Record<string, boolean> | undefined>();
-      for (const inst of get().instances) {
+      const prevRunOnceByTask = new Map<string, boolean>();
+      for (const inst of currentState.instances) {
         prevRunningByInstance.set(inst.id, inst.isRunning);
         for (const t of inst.selectedTasks) {
           prevExpandedByTask.set(t.id, t.expanded);
           prevCollapsedByTask.set(t.id, t.collapsedOptions);
+          if (t.runOnce) prevRunOnceByTask.set(t.id, true);
         }
       }
 
@@ -1331,6 +1359,7 @@ export const useAppStore = create<AppState>()(
                 optionValues: t.optionValues,
                 expanded: prevExpandedByTask.get(t.id) ?? t.expanded ?? false,
                 collapsedOptions: prevCollapsedByTask.get(t.id) ?? t.collapsedOptions,
+                ...(preserveLocal && prevRunOnceByTask.get(t.id) ? { runOnce: true } : {}),
               };
             }
 
@@ -1359,6 +1388,7 @@ export const useAppStore = create<AppState>()(
                 optionValues: mergedValues,
                 expanded: prevExpandedByTask.get(t.id) ?? t.expanded ?? false,
                 collapsedOptions: prevCollapsedByTask.get(t.id) ?? t.collapsedOptions,
+                ...(preserveLocal && prevRunOnceByTask.get(t.id) ? { runOnce: true } : {}),
               };
             }
 
@@ -1387,6 +1417,7 @@ export const useAppStore = create<AppState>()(
               optionValues: mergedValues,
               expanded: prevExpandedByTask.get(t.id) ?? t.expanded ?? false,
               collapsedOptions: prevCollapsedByTask.get(t.id) ?? t.collapsedOptions,
+              ...(preserveLocal && prevRunOnceByTask.get(t.id) ? { runOnce: true } : {}),
             };
           });
 
@@ -1474,7 +1505,7 @@ export const useAppStore = create<AppState>()(
       const isWebUI = !isTauri();
       if (isWebUI) {
         cacheBackendAppearance(config.settings, config.customAccents);
-        cacheBackendLayout(config.settings);
+        cacheBackendLayout(config.settings, config.lastActiveInstanceId);
       }
 
       // 确定实际使用的外观设置
@@ -1496,15 +1527,23 @@ export const useAppStore = create<AppState>()(
         registerCustomAccent(accent);
       });
 
-      // 恢复最后激活的实例
-      // ID，如果保存的实例仍存在则使用它，否则回退到第一个实例
+      // 恢复激活实例 ID：
+      // 1. 外部热同步（preserveLocalState）且本端当前选中的实例仍存在时保持不变，防止切 Tab 闪回或被对端切走；
+      // 2. WebUI 冷启动优先使用浏览器本地保存的 lastActiveInstanceId；
+      // 3. 回退到后端配置的 lastActiveInstanceId，最后回退到第一个实例。
+      const localActiveId = isWebUI ? localLayout?.lastActiveInstanceId : undefined;
       const savedActiveId = config.lastActiveInstanceId;
+      const currentActiveId = currentState.activeInstanceId;
       const activeInstanceId =
-        savedActiveId && instances.some((i) => i.id === savedActiveId)
-          ? savedActiveId
-          : instances.length > 0
-            ? instances[0].id
-            : null;
+        preserveLocal && currentActiveId && instances.some((i) => i.id === currentActiveId)
+          ? currentActiveId
+          : localActiveId && instances.some((i) => i.id === localActiveId)
+            ? localActiveId
+            : savedActiveId && instances.some((i) => i.id === savedActiveId)
+              ? savedActiveId
+              : instances.length > 0
+                ? instances[0].id
+                : null;
 
       const syncedInstances = syncPresetInstanceNames(
         instances,
@@ -1513,7 +1552,7 @@ export const useAppStore = create<AppState>()(
         getInterfaceLangKey(effectiveLanguage),
       );
 
-      set({
+      const nextStoreState: Partial<AppState> = {
         instances: syncedInstances,
         activeInstanceId,
         explorationSettings,
@@ -1568,7 +1607,8 @@ export const useAppStore = create<AppState>()(
             }
             delete safe[key];
           }
-          return safe as unknown as typeof defaultMirrorChyanSettings;
+          return { ...defaultMirrorChyanSettings, ...safe, autoUpdate: safe.autoUpdate !== false,
+            autoCheckIntervalMinutes: normalizeAutoUpdateInterval(safe.autoCheckIntervalMinutes as number | undefined) } as typeof defaultMirrorChyanSettings;
         })(),
         proxySettings: config.settings.proxy,
         showOptionPreview:
@@ -1619,9 +1659,11 @@ export const useAppStore = create<AppState>()(
                 },
           ),
         })),
-        // 记录新增任务，并在有新增时自动展开添加任务面板
+        // 记录新增任务；仅冷启动检测到新增任务时自动展开面板，外部热同步保持本端当前开关状态不变
         newTaskNames: detectedNewTaskNames,
-        showAddTaskPanel: detectedNewTaskNames.length > 0,
+        showAddTaskPanel: preserveLocal
+          ? currentState.showAddTaskPanel
+          : detectedNewTaskNames.length > 0,
         // v2.3.0: 恢复预设初始化标记
         presetInitialized: config.presetInitialized ?? false,
         nikkiPresetVersion: config.nikkiPresetVersion ?? 0,
@@ -1638,7 +1680,17 @@ export const useAppStore = create<AppState>()(
             ...restoreOptionValuesFromConfig({ ...legacyFishingOptions(config.instances), ...config.globalOptionValues }, pi, projectName),
           };
         })(),
-      });
+      };
+
+      _isImportingConfig = true;
+      try {
+        set(nextStoreState);
+        _lastPersistedConfigJson = get().projectInterface?.name
+          ? JSON.stringify(generateConfig())
+          : null;
+      } finally {
+        _isImportingConfig = false;
+      }
 
       // 应用主题（包括强调色）
       const mode = resolveThemeMode(effectiveTheme);
@@ -2097,6 +2149,8 @@ export const useAppStore = create<AppState>()(
         mirrorChyanSettings: { ...state.mirrorChyanSettings, ...mirrorChyanMetadata(status) },
       }));
     },
+    setMirrorChyanAutoUpdate: (autoUpdate) => set((state) => ({ mirrorChyanSettings: { ...state.mirrorChyanSettings, autoUpdate } })),
+    setMirrorChyanAutoCheckInterval: (minutes) => set((state) => ({ mirrorChyanSettings: { ...state.mirrorChyanSettings, autoCheckIntervalMinutes: normalizeAutoUpdateInterval(minutes) } })),
     setMirrorChyanChannel: (channel) =>
       set((state) => ({
         mirrorChyanSettings: { ...state.mirrorChyanSettings, channel },
@@ -2300,12 +2354,15 @@ export const useAppStore = create<AppState>()(
         downloadSavePath: null,
         downloadError: null,
         slowDownloadSince: null,
+        installError: null,
+        installFallbackDir: null,
       }),
 
     // 安装状态
     showInstallConfirmModal: false,
     installStatus: 'idle',
     installError: null,
+    installFallbackDir: null,
     justUpdatedInfo: null,
     setShowInstallConfirmModal: (show) =>
       set({
@@ -2315,6 +2372,7 @@ export const useAppStore = create<AppState>()(
       }),
     setInstallStatus: (status) => set({ installStatus: status }),
     setInstallError: (error) => set({ installError: error }),
+    setInstallFallbackDir: (dir) => set({ installFallbackDir: dir }),
     setJustUpdatedInfo: (info) => set({ justUpdatedInfo: info }),
     autoInstallPending: false,
     setAutoInstallPending: (pending) => set({ autoInstallPending: pending }),
@@ -2322,6 +2380,7 @@ export const useAppStore = create<AppState>()(
       set({
         installStatus: 'idle',
         installError: null,
+        installFallbackDir: null,
         autoInstallPending: false,
       }),
 
@@ -2376,6 +2435,7 @@ export const useAppStore = create<AppState>()(
         selectedController: newSelectedController,
         selectedResource: newSelectedResource,
       });
+      if (!isTauri()) patchWebUILayout({ lastActiveInstanceId: newId });
 
       return newId;
     },
@@ -2583,8 +2643,6 @@ export const useAppStore = create<AppState>()(
   })),
 );
 
-const _isWebUI = !isTauri();
-
 function canPersistConfig(state: AppState): state is AppState & { projectInterface: ProjectInterface } {
   return Boolean(
     state.configPersistenceReady &&
@@ -2599,6 +2657,7 @@ function generateConfig(): MxuConfig {
   const state = useAppStore.getState();
   const pi = state.projectInterface;
   const projectName = pi?.name;
+  const isWebUI = !isTauri();
   const persistTasks = (tasks: SavedTask[]): SavedTask[] =>
     tasks.map((t) => ({
       ...t,
@@ -2635,8 +2694,8 @@ function generateConfig(): MxuConfig {
     })),
     // WebUI 模式下保留后端原始的外观 & 布局设置，避免覆盖桌面端偏好
     ...(() => {
-      const ba = _isWebUI ? getBackendAppearance() : undefined;
-      const bl = _isWebUI ? getBackendLayout() : undefined;
+      const ba = isWebUI ? getBackendAppearance() : undefined;
+      const bl = isWebUI ? getBackendLayout() : undefined;
       return {
         settings: {
           theme: ba?.theme ?? state.theme,
@@ -2703,99 +2762,173 @@ function generateConfig(): MxuConfig {
     })),
     interfaceTaskSnapshot: state.projectInterface?.task.map((t) => t.name) || [],
     newTaskNames: state.newTaskNames,
-    lastActiveInstanceId: state.activeInstanceId || undefined,
+    lastActiveInstanceId: (() => {
+      if (isWebUI) {
+        const backendActiveId = getBackendLayout()?.lastActiveInstanceId;
+        if (backendActiveId && state.instances.some((i) => i.id === backendActiveId)) {
+          return backendActiveId;
+        }
+      }
+      return state.activeInstanceId || undefined;
+    })(),
     // 保存预设初始化标记
     presetInitialized: state.presetInitialized || undefined,
     nikkiPresetVersion: state.nikkiPresetVersion || undefined,
   };
 }
 
-// 防抖保存配置
-let saveTimeout: ReturnType<typeof setTimeout> | null = null;
+async function persistConfigIfDirty(
+  state: AppState & { projectInterface: ProjectInterface },
+): Promise<boolean> {
+  const config = generateConfig();
+  const serialized = JSON.stringify(config);
+  if (serialized === _lastPersistedConfigJson) {
+    return false;
+  }
+  const previousSnapshot = _lastPersistedConfigJson;
+  _lastPersistedConfigJson = serialized;
+  try {
+    const ok = await saveConfig(state.dataPath, config, state.projectInterface.name);
+    if (ok === false && _lastPersistedConfigJson === serialized) {
+      _lastPersistedConfigJson = previousSnapshot;
+    }
+    return ok !== false;
+  } catch (err) {
+    if (_lastPersistedConfigJson === serialized) {
+      _lastPersistedConfigJson = previousSnapshot;
+    }
+    throw err;
+  }
+}
 
+// 防抖保存配置
 function debouncedSaveConfig() {
   if (saveTimeout) {
     clearTimeout(saveTimeout);
   }
   saveTimeout = setTimeout(() => {
+    saveTimeout = null;
     const state = useAppStore.getState();
     // 仅在初始化完成后持久化，避免启动早期误覆盖用户配置
     if (!canPersistConfig(state)) return;
 
-    const config = generateConfig();
-    saveConfig(state.dataPath, config, state.projectInterface.name);
+    void persistConfigIfDirty(state);
   }, 500);
 }
 
-// 订阅需要保存的状态变化
-// WebUI 模式下外观 & 布局字段已独立存 localStorage，不参与 config 保存订阅
 useAppStore.subscribe(
-  (state) => ({
-    instances: state.instances,
-    activeInstanceId: state.activeInstanceId,
-    globalOptionValues: state.globalOptionValues,
-    ...(!_isWebUI && {
-      theme: state.theme,
-      accentColor: state.accentColor,
-      language: state.language,
-      backgroundImage: state.backgroundImage,
-      backgroundOpacity: state.backgroundOpacity,
-      customAccents: state.customAccents,
-      windowSize: state.windowSize,
-      windowPosition: state.windowPosition,
-      showOptionPreview: state.showOptionPreview,
-      sidePanelExpanded: state.sidePanelExpanded,
-      rightPanelWidth: state.rightPanelWidth,
-      rightPanelCollapsed: state.rightPanelCollapsed,
-      addTaskPanelHeight: state.addTaskPanelHeight,
-      connectionPanelExpanded: state.connectionPanelExpanded,
-    }),
-    confirmBeforeDelete: state.confirmBeforeDelete,
-    maxLogsPerInstance: state.maxLogsPerInstance,
-    autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
-    logRetentionDays: state.logRetentionDays,
-    logRetentionConfigured: state.logRetentionConfigured,
-    lastLogCleanupAt: state.lastLogCleanupAt,
-    lastCacheCleanupAt: state.lastCacheCleanupAt,
-    helpImproveSoftware: state.helpImproveSoftware,
-    helpImproveRouteTelemetry: state.helpImproveRouteTelemetry,
-    helpImproveCoastalSamples: state.helpImproveCoastalSamples,
-    helpImproveBlessingStats: state.helpImproveBlessingStats,
-    mirrorChyanSettings: state.mirrorChyanSettings,
-    proxySettings: state.proxySettings,
-    welcomeShownHash: state.welcomeShownHash,
-    devMode: state.devMode,
-    tcpCompatMode: state.tcpCompatMode,
-    explorationEnabled: state.explorationEnabled,
-    explorationSettings: state.explorationSettings,
-    allowLanAccess: state.allowLanAccess,
-    webServerEnabled: state.webServerEnabled,
-    webServerPort: state.webServerPort,
-    autoStartInstanceId: state.autoStartInstanceId,
-    autoRunOnLaunch: state.autoRunOnLaunch,
-    autoStartRemovedInstanceName: state.autoStartRemovedInstanceName,
-    minimizeToTray: state.minimizeToTray,
-    hdrCaptureMode: state.hdrCaptureMode,
-    hdrBrightness: state.hdrBrightness,
-    onboardingCompleted: state.onboardingCompleted,
-    setupVersion: state.setupVersion,
-    preflightAcks: state.preflightAcks,
-    externalNotification: state.externalNotification,
-    hotkeys: state.hotkeys,
-    recentlyClosed: state.recentlyClosed,
-    newTaskNames: state.newTaskNames,
-    presetInitialized: state.presetInitialized,
-    nikkiPresetVersion: state.nikkiPresetVersion,
-  }),
+  (state) => state.configPersistenceReady,
+  (ready) => {
+    if (!ready) {
+      if (saveTimeout) {
+        clearTimeout(saveTimeout);
+        saveTimeout = null;
+      }
+      _lastPersistedConfigJson = null;
+    }
+  },
+);
+
+// 订阅需要保存的状态变化
+// WebUI 模式下外观、布局及当前选中的 Tab 已独立存 localStorage，不参与 config 保存订阅
+useAppStore.subscribe(
+  (state) => {
+    const isWebUI = !isTauri();
+    return {
+      instances: state.instances,
+      globalOptionValues: state.globalOptionValues,
+      ...(!isWebUI && {
+        activeInstanceId: state.activeInstanceId,
+        theme: state.theme,
+        accentColor: state.accentColor,
+        language: state.language,
+        backgroundImage: state.backgroundImage,
+        backgroundOpacity: state.backgroundOpacity,
+        customAccents: state.customAccents,
+        windowSize: state.windowSize,
+        windowPosition: state.windowPosition,
+        showOptionPreview: state.showOptionPreview,
+        sidePanelExpanded: state.sidePanelExpanded,
+        rightPanelWidth: state.rightPanelWidth,
+        rightPanelCollapsed: state.rightPanelCollapsed,
+        addTaskPanelHeight: state.addTaskPanelHeight,
+        connectionPanelExpanded: state.connectionPanelExpanded,
+      }),
+      confirmBeforeDelete: state.confirmBeforeDelete,
+      maxLogsPerInstance: state.maxLogsPerInstance,
+      autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
+      logRetentionDays: state.logRetentionDays,
+      logRetentionConfigured: state.logRetentionConfigured,
+      lastLogCleanupAt: state.lastLogCleanupAt,
+      lastCacheCleanupAt: state.lastCacheCleanupAt,
+      helpImproveSoftware: state.helpImproveSoftware,
+      helpImproveRouteTelemetry: state.helpImproveRouteTelemetry,
+      helpImproveCoastalSamples: state.helpImproveCoastalSamples,
+      helpImproveBlessingStats: state.helpImproveBlessingStats,
+      mirrorChyanSettings: state.mirrorChyanSettings,
+      proxySettings: state.proxySettings,
+      welcomeShownHash: state.welcomeShownHash,
+      devMode: state.devMode,
+      tcpCompatMode: state.tcpCompatMode,
+      explorationEnabled: state.explorationEnabled,
+      explorationSettings: state.explorationSettings,
+      allowLanAccess: state.allowLanAccess,
+      webServerEnabled: state.webServerEnabled,
+      webServerPort: state.webServerPort,
+      autoStartInstanceId: state.autoStartInstanceId,
+      autoRunOnLaunch: state.autoRunOnLaunch,
+      autoStartRemovedInstanceName: state.autoStartRemovedInstanceName,
+      minimizeToTray: state.minimizeToTray,
+      hdrCaptureMode: state.hdrCaptureMode,
+      hdrBrightness: state.hdrBrightness,
+      onboardingCompleted: state.onboardingCompleted,
+      setupVersion: state.setupVersion,
+      preflightAcks: state.preflightAcks,
+      externalNotification: state.externalNotification,
+      hotkeys: state.hotkeys,
+      recentlyClosed: state.recentlyClosed,
+      newTaskNames: state.newTaskNames,
+      presetInitialized: state.presetInitialized,
+      nikkiPresetVersion: state.nikkiPresetVersion,
+    };
+  },
   () => {
+    if (_isImportingConfig) return;
     debouncedSaveConfig();
   },
   { equalityFn: shallow },
 );
 
 /**
+ * 当前是否存在防抖窗口内尚未落盘的有效配置改动（排除仅 isRunning 等非持久化变动）。
+ */
+export function hasPendingConfigSave(): boolean {
+  if (!saveTimeout) return false;
+  const state = useAppStore.getState();
+  if (!canPersistConfig(state)) return false;
+  return JSON.stringify(generateConfig()) !== _lastPersistedConfigJson;
+}
+
+/**
+ * 取消待执行的防抖定时器并返回待落盘的脏配置快照；无待保存脏改动时返回 null。
+ * 供浏览器 beforeunload 使用，避免无改动刷新/关闭网页时覆盖后端配置。
+ */
+export function flushPendingConfig(): MxuConfig | null {
+  if (!saveTimeout) return null;
+  clearTimeout(saveTimeout);
+  saveTimeout = null;
+  const state = useAppStore.getState();
+  if (!canPersistConfig(state)) return null;
+  const config = generateConfig();
+  const serialized = JSON.stringify(config);
+  if (serialized === _lastPersistedConfigJson) return null;
+  _lastPersistedConfigJson = serialized;
+  return config;
+}
+
+/**
  * 立即将当前状态序列化为 MxuConfig（不触发防抖保存）。
- * 供 beforeunload 等需要同步获取快照的场景使用。
+ * 供需要同步获取完整快照的场景使用。
  * 返回 null 表示当前状态不满足保存条件。
  */
 export function flushConfig(): MxuConfig | null {
@@ -2815,11 +2948,11 @@ async function flushPendingConfigBeforeCredentialChange(): Promise<void> {
   saveTimeout = null;
   const state = useAppStore.getState();
   if (!canPersistConfig(state)) return;
-  await saveConfig(state.dataPath, generateConfig(), state.projectInterface.name);
+  await persistConfigIfDirty(state);
 }
 
 /**
- * 取消待执行的防抖保存并立即执行一次保存。
+ * 取消待执行的防抖保存并立即执行一次保存（仅在存在未落盘脏改动时写入）。
  * 供 beforeunload 等需要确保最新状态落盘的场景使用。
  */
 export function flushSaveConfig(): void {
@@ -2829,8 +2962,7 @@ export function flushSaveConfig(): void {
   }
   const state = useAppStore.getState();
   if (!canPersistConfig(state)) return;
-  const config = generateConfig();
-  saveConfig(state.dataPath, config, state.projectInterface.name);
+  void persistConfigIfDirty(state);
 }
 
 /**
@@ -2844,6 +2976,5 @@ export async function flushSaveConfigAsync(): Promise<void> {
   }
   const state = useAppStore.getState();
   if (!canPersistConfig(state)) return;
-  const config = generateConfig();
-  await saveConfig(state.dataPath, config, state.projectInterface.name);
+  await persistConfigIfDirty(state);
 }

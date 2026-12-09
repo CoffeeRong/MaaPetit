@@ -11,6 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { loggers } from '@/utils/logger';
 import { marked, Marked, type RendererObject } from 'marked';
 import DOMPurify from 'dompurify';
+import { PURIFY_CONFIG } from '@/utils/htmlPurify';
 import { cachedFetch } from './cacheService';
 import { isTauri, joinPath } from '@/utils/paths';
 import { getApiBase } from '@/utils/backendApi';
@@ -539,14 +540,6 @@ const inlineMarked = new Marked({
 interface MarkdownParser {
   parse(src: string, options: { async: false }): string;
 }
-
-/**
- * DOMPurify 配置：集中一处，避免不同调用点的白名单漂移。
- *
- * 各调用点直接写 `DOMPurify.sanitize(..., PURIFY_CONFIG)`，不额外包本地 helper：
- * 让「这段 HTML 已清理」在每个调用点上都显式可见。
- */
-const PURIFY_CONFIG = { ADD_ATTR: ['target', 'rel', 'style'] };
 
 /**
  * 将 Markdown 转换为安全的 HTML

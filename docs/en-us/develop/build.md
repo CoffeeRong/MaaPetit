@@ -27,7 +27,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Action Package
 2. Verifies Node `v24.13.0`, bootstraps `pnpm@10.28.0` into `.build/build-tools/`, runs `pnpm install --frozen-lockfile`, and compiles the frontend (`client/dist`) plus Tauri release executable (`client/src-tauri/target/release/mxu.exe`) via `pnpm build:app`.
 3. Downloads CPython `3.12.10`, MaaFramework SDK `5.14.2`, and all pinned Windows x64 wheels into `.build/downloads/`, checking every SHA-256 digest against `build/runtime.lock.json`.
 4. Assembles a clean runtime staging tree, generates `maafw/integrity.json`, collects third-party npm and Cargo dependency licenses, and runs two isolated embedded-Python verification subprocesses (MaaFramework CPU bundle load + `agent/main.py` custom action/recognition registration).
-5. Emits three release files under `artifacts/` (where `{version}` comes from `interface.json`):
+5. Emits release archives, optional installer and checksums under `artifacts/` (where `{version}` comes from `interface.json`):
    - `artifacts/MaaPetit-v{version}-win-x86_64.zip`: portable Windows x64 runtime package.
    - `artifacts/MaaPetit-v{version}-source.zip`: corresponding public source tree and build scripts.
    - `artifacts/MaaPetit-v{version}-SHA256SUMS.txt`: SHA-256 checksums for the archives above.
@@ -101,3 +101,15 @@ Personal local AI editor files (such as `AGENTS*.md`, `CLAUDE*.md`, `GEMINI*.md`
 MaaPetit source code is licensed under `AGPL-3.0-only` (root `LICENSE`), with upstream licenses stored under `licenses/` and `THIRD_PARTY_NOTICES.md`. Game assets and OCR models carry their own respective terms separate from the code license.
 
 For automated GitHub Releases, incremental `.patch.zip` generation, and mirror synchronization, continue to [Testing, CI & Release](testing-and-ci.md).
+
+## NSIS 3 Installer and Silent Updates
+
+Use `./scripts/build.ps1 -Action Package -InstallerMode Required` to require NSIS 3. `Auto` (default) creates the installer when available and reports a skip otherwise; `Skip` creates archives only. The Python equivalent is `python scripts/release.py package --installer auto|required|skip`.
+
+> Uninstall uses a static file whitelist generated at install time. Files added by later in-app ZIP or incremental updates may remain after uninstall; this avoids deleting user files outside the manifest.
+
+To wrap an existing portable ZIP or staged directory, run `python scripts/release.py installer --input artifacts/MaaPetit-v<version>-win-x86_64.zip`. Compiler discovery checks `MAAPETIT_MAKENSIS`, PATH, `NSISDIR`, Program Files and `.build/nsis/*/makensis.exe`. No global software is installed. Windows 2022 CI uses `Auto`: it logs the compiler version and builds the setup package when NSIS is available, and skips that optional package otherwise. A generated setup executable is included in SHA256SUMS.
+
+The Unicode NSIS wizard supports Simplified Chinese and English. It installs per user at `%LOCALAPPDATA%\Programs\MaaPetit`, rejecting drive roots, Temp, Program Files and Windows folders. Close MaaPetit before installing. Upgrades preserve `config/`, `cache/`, `logs/` and `debug/`. Uninstall keeps user data by default, including silent `/S` removal.
+
+Background update checks are enabled by default every 30 minutes. Settings offer 15/30/60/360 minutes or disable automatic updates. The top bar shows a progress ring, then a download arrow. Only clicking the ready arrow while tasks are idle applies the update and restarts. In-app updates prefer the runtime ZIP and incremental patches over setup.exe. Release notes open in a centered dialog after an interactive upgrade launch, never on first install or unattended autostart.

@@ -4,7 +4,9 @@ param(
     [string]$Python = 'python',
     [string]$ClientCache = '',
     [string]$SaveClientCache = '',
-    [string]$PnpmStore = ''
+    [string]$PnpmStore = '',
+    [ValidateSet('Auto', 'Required', 'Skip')]
+    [string]$InstallerMode = 'Auto'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +86,7 @@ try {
     if ($Action -eq 'Package' -and $ClientCache) {
         & $Python 'scripts/release.py' 'check-client-cache' '--dir' $ClientCache
         if ($LASTEXITCODE -eq 0) {
-            Invoke-BuildStep $Python @('scripts/release.py', 'package', '--client-cache', $ClientCache)
+            Invoke-BuildStep $Python @('scripts/release.py', 'package', '--client-cache', $ClientCache, '--installer', $InstallerMode.ToLowerInvariant())
             return
         }
         Write-Host "Prebuilt client cache unavailable; building desktop client from source."
@@ -208,7 +210,7 @@ try {
         Update-LocalClient
     }
     if ($Action -eq 'Package') {
-        $packageArgs = @('scripts/release.py', 'package')
+        $packageArgs = @('scripts/release.py', 'package', '--installer', $InstallerMode.ToLowerInvariant())
         if ($SaveClientCache) {
             $packageArgs += @('--save-client-cache', $SaveClientCache)
         }

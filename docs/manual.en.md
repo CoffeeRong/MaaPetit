@@ -10,7 +10,7 @@ The English User Manual is organized by topic under [`docs/en-us/manual/`](en-us
 - [Features & Task Queue](en-us/manual/features/README.md)
   - [Daily Claims & Auto-Navigation](en-us/manual/features/daily.md)
   - [Auto-Fishing](en-us/manual/features/fishing.md)
-  - [Safe Auto-Cooking](en-us/manual/features/cooking.md)
+  - [Auto-Cooking](en-us/manual/features/cooking.md)
   - [Resident Assist (11 Items)](en-us/manual/features/resident-assist.md)
   - [Planning Workbenches](en-us/manual/features/workbenches.md)
 - [Settings, Themes & Updates](en-us/manual/settings.md)

@@ -8,6 +8,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 TRANSLATABLE_FIELDS = {"welcome", "description", "contact", "label", "pattern_msg", "min_filled_msg"}
+LOCALE_ENTRY_RE = re.compile(
+    r"""^[ \t]*(?:(?P<key>[\w$]+|"[\w$]+"|'[\w$]+'):\s*"""
+    r"""(?:(?P<object>\{)|(?P<value>'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"))"""
+    r"""|(?P<end>\}),?[ \t]*$)""",
+    re.MULTILINE,
+)
+INTERPOLATION_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+
+
+def _client_locale_placeholders(locale: str) -> dict[str, list[str]]:
+    source = (ROOT / f"client/src/i18n/locales/{locale}.ts").read_text(encoding="utf-8")
+    path: list[str] = []
+    translations: dict[str, list[str]] = {}
+    # The locale modules contain nested objects with string leaves.
+    for entry in LOCALE_ENTRY_RE.finditer(source):
+        if entry["end"]:
+            if path:
+                path.pop()
+            continue
+        key = entry["key"].strip("'\"")
+        if entry["object"]:
+            path.append(key)
+        else:
+            translations[".".join([*path, key])] = sorted(INTERPOLATION_RE.findall(entry["value"]))
+    return translations
 
 
 def _read_json(path: Path):
@@ -31,6 +56,16 @@ def _collect_dollar_keys(node, found: set[str], raw_cjk: list[tuple[str, str]], 
 
 
 class I18nIntegrityTests(unittest.TestCase):
+    def test_client_locales_match_keys_and_interpolations(self):
+        reference = _client_locale_placeholders("zh-CN")
+        self.assertIn("logs.messages.scheduleStarted", reference)
+        for locale in ("en-US", "zh-TW", "ja-JP", "ko-KR"):
+            with self.subTest(locale=locale):
+                actual = _client_locale_placeholders(locale)
+                self.assertSetEqual(set(actual), set(reference))
+                differences = {key: actual[key] for key in reference if actual[key] != reference[key]}
+                self.assertEqual(differences, {}, "Interpolation placeholders differ from zh-CN")
+
     def test_interface_languages_complete_and_clean(self):
         interface = _read_json(ROOT / "interface.json")
         languages = interface.get("languages")
@@ -101,9 +136,9 @@ class I18nIntegrityTests(unittest.TestCase):
             "All recipes should have confirmed stamina values",
         )
         self.assertEqual(
-            [r["name"] for r in recipes if not isinstance(r.get("price"), int) or r["price"] <= 0],
+            [r["name"] for r in recipes if "price" in r],
             [],
-            "All recipes should have positive base sell prices",
+            "Recipes should derive material cost dynamically instead of hardcoding static price",
         )
         self.assertEqual(
             [
@@ -115,7 +150,6 @@ class I18nIntegrityTests(unittest.TestCase):
             [],
             "Buff chances must be null or integer percentages between 1 and 100",
         )
-
 
 if __name__ == "__main__":
     unittest.main()

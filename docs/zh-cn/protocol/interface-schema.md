@@ -21,7 +21,7 @@ MaaPetit 采用 MaaFramework ProjectInterface v2 规范（`interface_version: 2`
 | `tasks/StartGame.json` | `pretask`, `option` | 队列前置预任务 `start_game`（启动官方启动器并进入主界面） |
 | `tasks/Routine.json` | `option`, `task` | 飞件箱、活动中心、足迹手册、万象收藏、星空街市交游、自动寻路、兑换码共 7 项日常任务 |
 | `tasks/Fishing.json` | `option`, `task` | 定点钓鱼、海岸巡逻钓鱼、星空街市绕桥钓鱼，以及开发任务 `coastal_patrol_test` 与 `inspect_daily_ui` |
-| `tasks/Cooking.json` | `option`, `task` | 安全自动做菜任务 `auto_cook` 及最大烹饪轮数选项 |
+| `tasks/Cooking.json` | `option`, `task` | 自动做菜任务 `auto_cook` 及品质范围、最大烹饪轮数选项 |
 | `tasks/CloseGame.json` | `option`, `task` | 队列收尾关闭游戏任务 `close_game` |
 | `tasks/Daily.json` | `option`, `task` | 开发中占位任务（`daily_routine`、`crop_market_check`、`galactic_bazaar_daily`）及其子模块选项 |
 | `tasks/Exploration.json` | `global_option`, `setting`, `option` | 11 项常驻辅助开关与自动拾取过滤规则（通过设置项与 `MaaPetit_Exploration` 会话生效，不含队列 `task`） |
@@ -133,7 +133,7 @@ MaaPetit 仅声明一个名为 `petit_windows` 的 Win32 控制器：
 | `fishing_spot` | 定点自动钓鱼 | `tasks/Fishing.json` | `periodic` | `true` | 否 | `MaaPetit_Fishing` | `Fishing_MaxCasts`, `Fishing_CustomStop`, `Fishing_CastHold`, `Fishing_AutoAim`, `Fishing_TargetQuality`, `Fishing_AutoEat`, `Fishing_RecordHarvest` |
 | `fishing_coastal` | 海岸巡逻自动钓鱼 | `tasks/Fishing.json` | `periodic` | `false` | 否 | `MaaPetit_CoastalFishing` | `CoastalFishing_MaxCatches`, `CoastalFishing_CustomStop`, `CoastalFishing_TargetQuality`, `CoastalFishing_AutoEat`, `CoastalFishing_RecordHarvest` |
 | `fishing_bazaar_bridge` | 星空街市绕桥自动钓鱼 | `tasks/Fishing.json` | `periodic` | `false` | 否 | `MaaPetit_BazaarBridgeFishing` | `BazaarFishing_MaxCatches`, `BazaarFishing_AvoidCompetition`, `BazaarFishing_AutoEat`, `BazaarFishing_RecordHarvest` |
-| `auto_cook` | 安全自动做菜 | `tasks/Cooking.json` | `periodic` | `false` | 否 | `MaaPetit_AutoCook` | `AutoCook_MaxRounds` |
+| `auto_cook` | 自动做菜 | `tasks/Cooking.json` | `periodic` | `false` | 否 | `MaaPetit_AutoCook` | `AutoCook_MaxQuality`, `AutoCook_MaxRounds` |
 | `close_game` | 关闭游戏 | `tasks/CloseGame.json` | `game_control` | `false` | 否 | `MaaPetit_CloseGame` | `CloseGame_Mode` |
 | `coastal_patrol_test` | 海岸巡逻跑图测试（不钓鱼） | `tasks/Fishing.json` | `developer` | `false` | 是 | `MaaPetit_CoastalPatrolTest` | 无 |
 | `inspect_daily_ui` | 一键采图与 OCR 校准导出 | `tasks/Fishing.json` | `developer` | `false` | 是 | `MaaPetit_InspectUI` | `Inspect_Tag` |
@@ -227,6 +227,7 @@ MaaPetit 仅声明一个名为 `petit_windows` 的 Win32 控制器：
 | `BazaarFishing_AvoidCompetition` | 抢鱼回避 | `switch` | `"Yes"` | `Yes`, `No` |
 | `BazaarFishing_AutoEat` | 饥饿值为 0 时自动吃食物 | `switch` | `"Yes"` | `Yes`, `No` |
 | `BazaarFishing_RecordHarvest` | 统计钓获鱼类名称 | `switch` | `"Yes"` | `Yes`, `No` |
+| `AutoCook_MaxQuality` | 食材品质范围 | `select` | `"blue"` | `blue`（蓝色及以下）、`purple`（紫色及以下）、`gold`（金色及以下） |
 | `AutoCook_MaxRounds` | 最大烹饪轮数 | `select` | `"unlimited"` | `unlimited`（映射 `0`）、`5`, `10`, `20`, `50` |
 | `Inspect_Tag` | 采样标签 | `input` | `"fishing"` | 字段 `tag` |
 

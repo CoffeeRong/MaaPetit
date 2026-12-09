@@ -16,10 +16,12 @@ import subprocess
 import sys
 import tarfile
 import time
+import tempfile
 import tomllib
 import urllib.request
 import uuid
 import zipfile
+from typing import Literal
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".build" / "downloads"
@@ -41,9 +43,9 @@ LOCAL_HELPER_PATTERNS = (
 LOCAL_GITHUB_HELPERS = {"copilot-instructions.md", "instructions", "prompts", "agents"}
 
 
-def is_local_helper(path: Path) -> bool:
+def is_local_helper(path: Path, *, root: Path | None = None) -> bool:
     # Archives may be built from an extracted source tree without Git metadata.
-    parts = path.relative_to(ROOT).parts
+    parts = path.relative_to(root or ROOT).parts
     # ai/ is the published standard for users' own AI tools, not personal material.
     if parts[:1] == ("ai",):
         return False
@@ -478,7 +480,110 @@ def save_client_cache(cache_dir: Path, executable: Path, licenses_dir: Path):
         raise
 
 
-def package(executable: Path, *, client_cache: Path | None = None, save_cache: Path | None = None):
+def find_makensis() -> Path | None:
+    candidates = [os.environ.get("MAAPETIT_MAKENSIS"), shutil.which("makensis.exe"), shutil.which("makensis")]
+    if nsisdir := os.environ.get("NSISDIR"):
+        candidates.append(str(Path(nsisdir) / "makensis.exe"))
+    candidates.extend([r"C:\Program Files (x86)\NSIS\makensis.exe", r"C:\Program Files\NSIS\makensis.exe"])
+    candidates.extend(str(p) for p in sorted((ROOT / ".build/nsis").glob("*/makensis.exe")))
+    return next((Path(p).resolve() for p in candidates if p and Path(p).is_file()), None)
+
+
+def installer_files(stage_dir: Path) -> list[Path]:
+    return sorted(p for p in stage_dir.rglob("*") if p.is_file() and not p.is_symlink()
+                  and p.relative_to(stage_dir).parts[0].lower() not in {"debug", "cache", "config", "logs"}
+                  and "__pycache__" not in p.relative_to(stage_dir).parts
+                  and p.resolve().is_relative_to(stage_dir.resolve())
+                  and p.suffix.lower() not in GENERATED_SUFFIXES and not is_local_helper(p, root=stage_dir))
+
+
+def nsis_string(value: str) -> str:
+    if any(ord(c) < 32 for c in value):
+        raise ValueError("Control character in installer path")
+    return value.replace("$", "$$").replace('"', '$\\"')
+
+
+def build_installer(stage_dir: Path, version: str, output_exe: Path, *, makensis_path: Path | None = None) -> Path:
+    compiler = makensis_path or find_makensis()
+    if compiler is None:
+        raise FileNotFoundError("NSIS 3 makensis.exe not found; set MAAPETIT_MAKENSIS or use --installer skip")
+    if not re_version(version):
+        raise ValueError("Invalid installer version")
+    stage_dir = stage_dir.resolve()
+    if not (stage_dir / "MaaPetit.exe").is_file():
+        raise ValueError("Installer input must contain MaaPetit.exe at its root")
+    output_exe = output_exe.resolve()
+    output_exe.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="maapetit-installer-") as temp:
+        clean = Path(temp) / "runtime"
+        files = installer_files(stage_dir)
+        install_lines, uninstall_lines, directories = [], [], set()
+        previous_parent = None
+        for source in files:
+            rel = source.relative_to(stage_dir)
+            destination = clean / rel
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+            parent = "" if rel.parent == Path(".") else str(rel.parent).replace("/", "\\")
+            if parent != previous_parent:
+                output_path = "$INSTDIR" + ("\\" + nsis_string(parent) if parent else "")
+                install_lines.append(f'SetOutPath "{output_path}"')
+                previous_parent = parent
+            install_lines.append(f'File "/oname={nsis_string(rel.name)}" "{nsis_string(str(destination))}"')
+            uninstall_lines.append(f'Delete "$INSTDIR\\{nsis_string(str(rel).replace(chr(47), chr(92)))}"')
+            directories.update(p for p in rel.parents if p != Path("."))
+        uninstall_lines.extend(f'RMDir "$INSTDIR\\{nsis_string(str(p).replace(chr(47), chr(92)))}"'
+                               for p in sorted(directories, key=lambda p: (-len(p.parts), str(p))))
+        install_include, uninstall_include = Path(temp) / "install-files.nsh", Path(temp) / "uninstall-files.nsh"
+        install_include.write_text("\n".join(install_lines) + "\n", encoding="utf-8-sig")
+        uninstall_include.write_text("\n".join(uninstall_lines) + "\n", encoding="utf-8-sig")
+        command = [str(compiler), "/INPUTCHARSET", "UTF8", f"/DAPP_VERSION={version}",
+                   f"/DOUTPUT_FILE={output_exe}", f"/DINSTALL_FILES={install_include}",
+                   f"/DUNINSTALL_FILES={uninstall_include}",
+                   f"/DAPP_ICON={ROOT / 'client/src-tauri/icons/icon.ico'}",
+                   f"/DAPP_SIZE_KIB={(sum(p.stat().st_size for p in files) + 1023) // 1024}",
+                   str(ROOT / "build/installer/maapetit.nsi")]
+        subprocess.run(command, cwd=ROOT, check=True)
+    if not output_exe.is_file() or not output_exe.stat().st_size:
+        raise ValueError("NSIS did not produce an installer")
+    return output_exe
+
+
+def re_version(version: str) -> bool:
+    import re
+    return re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version) is not None
+
+
+def installer_from_input(input_path: Path, output: Path | None = None) -> Path:
+    with tempfile.TemporaryDirectory(prefix="maapetit-installer-input-") as temp:
+        if input_path.is_dir():
+            stage = input_path.resolve()
+        elif zipfile.is_zipfile(input_path):
+            stage = Path(temp)
+            with zipfile.ZipFile(input_path) as archive:
+                for entry in archive.infolist():
+                    relative = PurePosixPath(entry.filename.replace("\\", "/"))
+                    if relative.is_absolute() or ".." in relative.parts or any(":" in p for p in relative.parts):
+                        raise ValueError("Unsafe installer ZIP path")
+                    archive.extract(entry, stage)
+            if not (stage / "MaaPetit.exe").is_file():
+                roots = [p.parent for p in stage.glob("*/MaaPetit.exe")]
+                if len(roots) != 1:
+                    raise ValueError("ZIP must contain one MaaPetit runtime")
+                stage = roots[0]
+        else:
+            raise ValueError("Installer --input must be a portable ZIP or runtime directory")
+        version = read_json(stage / "interface.json")["version"]
+        return build_installer(stage, version, output or ROOT / "artifacts" / f"MaaPetit-v{version}-win-x86_64-setup.exe")
+
+
+def package(executable: Path, *, client_cache: Path | None = None, save_cache: Path | None = None,
+            installer_mode: Literal["auto", "required", "skip"] = "auto"):
+    if installer_mode not in {"auto", "required", "skip"}:
+        raise ValueError("Invalid installer mode")
+    compiler = None if installer_mode == "skip" else find_makensis()
+    if installer_mode == "required" and compiler is None:
+        raise FileNotFoundError("NSIS 3 makensis.exe is required for this package build")
     cached_licenses: Path | None = None
     if client_cache is not None:
         executable, cached_licenses = validate_client_cache(client_cache)
@@ -498,15 +603,23 @@ def package(executable: Path, *, client_cache: Path | None = None, save_cache: P
             print(f"Saved prebuilt desktop client cache: {save_cache}", flush=True)
     # Runtime checks produce logs; only selected release files enter the archive.
     release_files = [path for path in stage.rglob("*") if path.is_file()
-                     and path.relative_to(stage).parts[0] not in ("debug", "cache", "config")
+                     and path.relative_to(stage).parts[0] not in ("debug", "cache", "config", "logs")
                      and "__pycache__" not in path.parts and path.suffix not in GENERATED_SUFFIXES]
     out = ROOT / "artifacts"
     binary_zip = out / f"MaaPetit-v{version}-win-x86_64.zip"
     source_zip = out / f"MaaPetit-v{version}-source.zip"
     write_zip(binary_zip, release_files, stage)
     write_zip(source_zip, files, ROOT)
+    packages = [binary_zip, source_zip]
+    installer_exe = out / f"MaaPetit-v{version}-win-x86_64-setup.exe"
+    if compiler is not None:
+        packages.append(build_installer(stage, version, installer_exe, makensis_path=compiler))
+    else:
+        print("Installer skipped (--installer skip or NSIS unavailable); portable and source archives are unchanged.", flush=True)
+        # Do not accidentally upload a stale installer from a prior package run.
+        installer_exe.unlink(missing_ok=True)
     checksum_path = out / f"MaaPetit-v{version}-SHA256SUMS.txt"
-    checksum_path.write_text("".join(f"{sha256(path)}  {path.name}\n" for path in (binary_zip, source_zip)), encoding="utf-8")
+    checksum_path.write_text("".join(f"{sha256(path)}  {path.name}\n" for path in packages), encoding="utf-8")
     print(f"Release package: {binary_zip}\nCorresponding source: {source_zip}\nChecksums: {checksum_path}", flush=True)
 
 
@@ -522,6 +635,10 @@ def main():
     check_cache.add_argument("--dir", type=Path, required=True)
     release = sub.add_parser("package", help="Package a newly built executable with a clean runtime")
     release.add_argument("--executable", type=Path, default=ROOT / "client/src-tauri/target/release/mxu.exe")
+    release.add_argument("--installer", choices=("auto", "required", "skip"), default="auto")
+    installer = sub.add_parser("installer", help="Build an NSIS installer from a portable ZIP or clean staged runtime")
+    installer.add_argument("--input", type=Path, required=True)
+    installer.add_argument("--output", type=Path)
     release.add_argument("--client-cache", type=Path, default=None,
                          help="Reuse a verified prebuilt client cache directory (mxu.exe + dependency licenses)")
     release.add_argument("--save-client-cache", type=Path, default=None,
@@ -544,11 +661,14 @@ def main():
             print(f"Client cache unavailable: {error}", flush=True)
             sys.exit(1)
         print(f"Client cache verified: {exe_path} ({expected_client_version()})", flush=True)
+    elif args.command == "installer":
+        print(f"Installer: {installer_from_input(args.input, args.output)}", flush=True)
     else:
         package(
             args.executable.resolve(),
             client_cache=args.client_cache.resolve() if args.client_cache else None,
             save_cache=args.save_client_cache.resolve() if args.save_client_cache else None,
+            installer_mode=args.installer,
         )
 
 

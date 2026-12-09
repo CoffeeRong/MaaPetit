@@ -1,5 +1,6 @@
 import type { LogEntry } from '@/stores/types';
 import { DEFAULT_MAX_LOGS_PER_INSTANCE } from '@/types/config';
+import { purifyHtml } from './htmlPurify';
 
 const RUNTIME_LOG_STORAGE_KEY = 'mxu.runtime-logs.v1';
 const STORAGE_VERSION = 1;
@@ -24,7 +25,11 @@ interface PersistedRuntimeLogs {
 }
 
 function canUseLocalStorage(): boolean {
-  return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+  try {
+    return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+  } catch {
+    return false;
+  }
 }
 
 function clearPendingPersistedLogsWrite(): void {
@@ -43,13 +48,12 @@ function clearPendingPersistedLogsWrite(): void {
   }
 }
 
-function flushPersistedLogsWrite(): void {
+export function flushPersistedRuntimeLogs(): void {
   if (!canUseLocalStorage() || pendingPersistedLogsPayload === null) return;
 
   const payload = pendingPersistedLogsPayload;
+  clearPendingPersistedLogsWrite();
   pendingPersistedLogsPayload = null;
-  pendingPersistedLogsTimeout = null;
-  pendingPersistedLogsIdleCallback = null;
 
   try {
     window.localStorage.setItem(RUNTIME_LOG_STORAGE_KEY, payload);
@@ -71,12 +75,13 @@ function schedulePersistedLogsWrite(payload: PersistedRuntimeLogs): void {
 
     if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
       pendingPersistedLogsIdleCallback = window.requestIdleCallback(() => {
-        flushPersistedLogsWrite();
+        pendingPersistedLogsIdleCallback = null;
+        flushPersistedRuntimeLogs();
       });
       return;
     }
 
-    flushPersistedLogsWrite();
+    flushPersistedRuntimeLogs();
   }, STORAGE_WRITE_DEBOUNCE_MS);
 }
 
@@ -85,39 +90,53 @@ function normalizeLimit(limit: number): number {
   return Math.min(10000, Math.max(100, Math.floor(limit)));
 }
 
+function isLogType(value: unknown): value is LogEntry['type'] {
+  return value === 'info' || value === 'success' || value === 'warning' ||
+    value === 'error' || value === 'agent' || value === 'focus';
+}
+
 function sanitizeLogEntries(
-  entries: readonly (LogEntry | PersistedLogEntry)[],
+  entries: readonly unknown[],
   limit: number,
+  fromStorage: boolean,
 ): LogEntry[] {
   const deduped = new Map<string, LogEntry>();
 
   for (const entry of entries) {
-    const timestamp = entry.timestamp instanceof Date ? entry.timestamp : new Date(entry.timestamp);
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const { id, message, type, timestamp: rawTimestamp, html } =
+      entry as Partial<Record<keyof LogEntry, unknown>>;
+    if (typeof id !== 'string' || typeof message !== 'string' || !isLogType(type)) continue;
+    if (!(rawTimestamp instanceof Date) && typeof rawTimestamp !== 'string') continue;
+    const timestamp = rawTimestamp instanceof Date ? rawTimestamp : new Date(rawTimestamp);
     if (Number.isNaN(timestamp.getTime())) continue;
 
-    deduped.set(entry.id, {
-      id: entry.id,
-      timestamp,
-      type: entry.type,
-      message: entry.message,
-      html: entry.html,
-    });
+    deduped.set(id, { id, timestamp, type, message, html: typeof html === 'string' ? html : undefined });
   }
 
-  return [...deduped.values()]
+  const retained = [...deduped.values()]
     .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())
     .slice(-limit);
+  if (!fromStorage) return retained;
+
+  return retained.map(({ html, ...entry }) => {
+    const cleanHtml = html ? purifyHtml(html) : '';
+    return cleanHtml ? { ...entry, html: cleanHtml } : entry;
+  });
 }
 
 function sanitizeRuntimeLogs(
-  logs: Record<string, readonly (LogEntry | PersistedLogEntry)[]>,
+  logs: Record<string, unknown>,
   maxLogsPerInstance: number,
+  fromStorage = false,
 ): Record<string, LogEntry[]> {
   const limit = normalizeLimit(maxLogsPerInstance);
   return Object.fromEntries(
-    Object.entries(logs)
-      .map(([instanceId, entries]) => [instanceId, sanitizeLogEntries(entries, limit)] as const)
-      .filter(([, entries]) => entries.length > 0),
+    Object.entries(logs).flatMap(([instanceId, entries]) => {
+      if (!Array.isArray(entries)) return [];
+      const valid = sanitizeLogEntries(entries, limit, fromStorage);
+      return valid.length > 0 ? [[instanceId, valid] as const] : [];
+    }),
   );
 }
 
@@ -128,13 +147,18 @@ export function loadPersistedRuntimeLogs(maxLogsPerInstance: number): Record<str
     const raw = window.localStorage.getItem(RUNTIME_LOG_STORAGE_KEY);
     if (!raw) return {};
 
-    const parsed = JSON.parse(raw) as PersistedRuntimeLogs;
-    if (parsed.version !== STORAGE_VERSION || !parsed.logs || typeof parsed.logs !== 'object') {
+    const parsed = JSON.parse(raw) as Partial<PersistedRuntimeLogs> | null;
+    if (
+      parsed?.version !== STORAGE_VERSION ||
+      !parsed.logs ||
+      typeof parsed.logs !== 'object' ||
+      Array.isArray(parsed.logs)
+    ) {
       clearPersistedRuntimeLogs();
       return {};
     }
 
-    const sanitized = sanitizeRuntimeLogs(parsed.logs, maxLogsPerInstance);
+    const sanitized = sanitizeRuntimeLogs(parsed.logs, maxLogsPerInstance, true);
     if (Object.keys(sanitized).length === 0) {
       clearPersistedRuntimeLogs();
       return {};

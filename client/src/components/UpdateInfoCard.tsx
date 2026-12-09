@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, RefreshCw, PackageCheck, Globe, Zap } from 'lucide-react';
+import { ChevronRight, RefreshCw, PackageCheck, Globe, Zap, FolderOpen, Copy } from 'lucide-react';
 import {
   useAppStore,
   SLOW_DOWNLOAD_DURATION_MS,
@@ -9,6 +9,105 @@ import {
 } from '@/stores/appStore';
 import { simpleMarkdownToHtml } from '@/services/contentResolver';
 import clsx from 'clsx';
+import { toast } from 'sonner';
+import { openPath } from '@tauri-apps/plugin-opener';
+import { isTauri } from '@/utils/paths';
+import { applyUpdateAndRestart } from '@/services/silentUpdater';
+
+export function InstallErrorAlert({
+  error,
+  fallbackDir,
+  onRedownload,
+  onRetryInstall = () => {
+    void applyUpdateAndRestart();
+  },
+}: {
+  error: string;
+  fallbackDir: string | null;
+  onRedownload: () => void;
+  onRetryInstall?: () => void;
+}) {
+  const { t } = useTranslation();
+
+  const copyPath = async () => {
+    if (!fallbackDir) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(fallbackDir);
+      toast.success(t('silentUpdate.pathCopied'));
+    } catch {
+      toast.error(t('silentUpdate.copyPathFailed'));
+    }
+  };
+
+  const openDirectory = async () => {
+    if (!fallbackDir || !isTauri()) {
+      return;
+    }
+
+    try {
+      await openPath(fallbackDir);
+    } catch {
+      toast.error(t('silentUpdate.openPathFailed'));
+    }
+  };
+
+  return (
+    <div
+      role="alert"
+      data-testid="install-error-alert"
+      className="space-y-3 rounded-lg border border-error/30 bg-error/10 p-3 text-sm text-error"
+    >
+      <p className="select-text break-all leading-relaxed">{error}</p>
+      {fallbackDir ? (
+        <>
+          <p className="select-text break-all rounded-md bg-bg-primary/60 p-2 font-mono text-xs">
+            {fallbackDir}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {isTauri() && (
+              <button
+                type="button"
+                onClick={() => void openDirectory()}
+                className="flex items-center gap-1.5 rounded-md bg-bg-tertiary px-2.5 py-1.5 text-xs text-text-secondary hover:bg-bg-hover"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                {t('silentUpdate.openDirectory')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void copyPath()}
+              className="flex items-center gap-1.5 rounded-md bg-bg-tertiary px-2.5 py-1.5 text-xs text-text-secondary hover:bg-bg-hover"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              {t('silentUpdate.copyPath')}
+            </button>
+            <button
+              type="button"
+              onClick={onRedownload}
+              className="flex items-center gap-1.5 rounded-md bg-bg-tertiary px-2.5 py-1.5 text-xs text-text-secondary hover:bg-bg-hover"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {t('silentUpdate.redownload')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={onRetryInstall}
+          className="flex items-center gap-1.5 rounded-md bg-bg-tertiary px-2.5 py-1.5 text-xs text-text-secondary hover:bg-bg-hover"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          {t('silentUpdate.retryInstall')}
+        </button>
+      )}
+    </div>
+  );
+}
 
 // 格式化文件大小
 function formatSize(bytes: number): string {

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Palette, X, AlertCircle } from 'lucide-react';
 
 import { onAccentColor, type CustomAccent } from '@/themes';
+import { randomUUID } from '@/utils/randomUUID';
 import { ColorPickerPopover } from '../ColorPickerPopover';
 import { HexColorTextInput } from '../HexColorTextInput';
 
@@ -137,7 +138,7 @@ export function CustomAccentModal({
       return;
     }
 
-    const accentId = editingAccent?.id ?? crypto.randomUUID();
+    const accentId = editingAccent?.id ?? randomUUID();
     const accentInternalName = editingAccent?.name ?? `custom-${accentId}`;
     const newAccent: CustomAccent = {
       id: accentId,

@@ -16,6 +16,7 @@ import type {
 import { loggers } from '@/utils/logger';
 import { redactSecretsInText } from '@/utils/passwordOptionValues';
 import { isTauri } from '@/utils/paths';
+import { randomUUID } from '@/utils/randomUUID';
 import i18n from '@/i18n';
 import { apiDelete, apiGet, apiPost, apiPut, getApiBase } from '@/utils/backendApi';
 import * as wsService from '@/services/wsService';
@@ -582,7 +583,7 @@ export const maaService = {
       PI_MAAPETIT_BLESSING_STATS: helpImproveBlessingStats ? '1' : '0',
       PI_MAAPETIT_RUN_PLAN: JSON.stringify({
         schema_version: 1,
-        id: crypto.randomUUID(),
+        id: randomUUID(),
         instance: instanceId,
         entries: tasks.map(task => task.entry),
       }),

@@ -143,9 +143,10 @@ def verify_packages(version: str) -> dict[str, str]:
         if match is None or match[2] in entries:
             raise ValueError("Invalid or duplicate SHA256SUMS entry")
         entries[match[2]] = match[1]
-    if set(entries) != set(names):
-        raise ValueError("SHA256SUMS must contain exactly the runtime and source archives")
-    for name in names:
+    optional = f"{prefix}-win-x86_64-setup.exe"
+    if not set(names).issubset(entries) or not set(entries).issubset({*names, optional}):
+        raise ValueError("SHA256SUMS must contain runtime/source archives and only the optional NSIS installer")
+    for name in entries:
         if digest(ROOT / "artifacts" / name) != entries[name]:
             raise ValueError(f"Package checksum mismatch: {name}")
     entries[sums.name] = digest(sums)
@@ -190,7 +191,7 @@ def release_notes(version: str, tag: str, sha: str) -> str:
     body = re.sub(r"(\]\()(docs/[^)]+)(\))", lambda m: m[1] + base + m[2] + m[3], body)
     download_notice = (
         "> [!IMPORTANT]\n"
-        f"> **下载指引**：首次使用或手动安装请下载完整包 **`MaaPetit-v{version}-win-x86_64.zip`** 并完整解压到独立文件夹运行。\n"
+        f"> **下载指引**：推荐传统安装包 **`MaaPetit-v{version}-win-x86_64-setup.exe`**（向导安装，默认支持后台静默下载更新）；也可下载绿色便携包 **`MaaPetit-v{version}-win-x86_64.zip`**，完整解压到独立文件夹运行。\n"
         "> 带 `*.patch.zip`、`*-update.json` 后缀的文件仅供软件内自动更新使用，**请勿手动下载直接解压**。\n\n"
     )
     return download_notice + body

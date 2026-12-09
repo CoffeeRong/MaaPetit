@@ -10,7 +10,7 @@ const STORAGE_KEY_TRIGGERED = 'mxu_schedule_triggeredSlots';
 const CHECK_INTERVAL_MS = 30_000; // 每 30 秒轮询一次（分钟精度下降低到点延迟）
 const SLOT_TTL_MS = 48 * 60 * 60 * 1000; // 触发记录保留 48 小时
 const MINUTE_MS = 60_000;
-const DEBOUNCE_MS = 2_000; // 事件触发后 2 秒内去重
+const EVENT_COOLDOWN_MS = 2_000;
 
 export type ScheduleTriggerCallback = (
   instance: Instance,
@@ -67,8 +67,13 @@ function formatSlotTime(date: Date): string {
 }
 
 function matchingPolicy(instance: Instance, date: Date, time: string) {
-  return instance.schedulePolicies?.find(
-    (policy) => policy.enabled && policy.weekdays.includes(date.getDay()) && policy.times?.includes(time),
+  const { schedulePolicies } = instance;
+  if (!Array.isArray(schedulePolicies)) return undefined;
+  return schedulePolicies.find(
+    (policy) => policy?.enabled === true &&
+      typeof policy.name === 'string' &&
+      Array.isArray(policy.weekdays) && policy.weekdays.includes(date.getDay()) &&
+      Array.isArray(policy.times) && policy.times.includes(time),
   );
 }
 
@@ -103,12 +108,13 @@ class ScheduleService {
   private sessionSlots = new Set<string>();
   private storedSnapshot: string | null = null;
   private triggerFn: ScheduleTriggerCallback | null = null;
-  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private eventCooldownTimer: ReturnType<typeof setTimeout> | null = null;
 
   private getTriggeredSlots(now: number): Set<string> {
     const slots = new Set(this.sessionSlots);
     try {
-      const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY_TRIGGERED) ?? '[]');
+      this.storedSnapshot = localStorage.getItem(STORAGE_KEY_TRIGGERED);
+      const stored: unknown = JSON.parse(this.storedSnapshot ?? '[]');
       if (Array.isArray(stored)) {
         for (const item of stored) {
           if (typeof item !== 'string') continue;
@@ -122,8 +128,11 @@ class ScheduleService {
 
     const cutoff = now - SLOT_TTL_MS;
     for (const key of slots) {
-      const [y, mo, d, h, mi] = key.slice(key.lastIndexOf(':') + 1).split('-').map(Number);
-      if (new Date(y, mo - 1, d, h, mi).getTime() < cutoff) slots.delete(key);
+      const slot = key.slice(key.lastIndexOf(':') + 1);
+      const [y, mo, d, h, mi] = slot.split('-').map(Number);
+      const date = new Date(y, mo - 1, d, h, mi);
+      // Date normalizes out-of-range components, so check that the slot round-trips.
+      if (date.getTime() < cutoff || formatSlotKey(date) !== slot) slots.delete(key);
     }
     return slots;
   }
@@ -168,9 +177,9 @@ class ScheduleService {
       clearInterval(this.intervalId);
       this.intervalId = null;
     }
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
+    if (this.eventCooldownTimer !== null) {
+      clearTimeout(this.eventCooldownTimer);
+      this.eventCooldownTimer = null;
     }
 
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
@@ -183,27 +192,26 @@ class ScheduleService {
   private handleVisibilityChange = () => {
     if (document.visibilityState === 'visible') {
       log.info('[调度器] 窗口可见，触发检查');
-      this.debouncedCheck();
+      this.checkOnForeground();
     }
   };
 
   private handleFocus = () => {
     log.info('[调度器] 窗口获得焦点，触发检查');
-    this.debouncedCheck();
+    this.checkOnForeground();
   };
 
-  private debouncedCheck() {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-    }
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
-      this.check();
-    }, DEBOUNCE_MS);
+  private checkOnForeground() {
+    if (this.eventCooldownTimer !== null) return;
+    this.eventCooldownTimer = setTimeout(() => {
+      this.eventCooldownTimer = null;
+    }, EVENT_COOLDOWN_MS);
+    // Check immediately: a trailing delay can move a :59 wake-up into the next slot.
+    void this.check();
   }
 
   async check(now = Date.now()) {
-    if (this.checking || !this.triggerFn) return;
+    if (this.checking || !this.triggerFn || !Number.isFinite(new Date(now).getTime())) return;
     this.checking = true;
     const trigger = this.triggerFn;
 

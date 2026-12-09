@@ -44,7 +44,7 @@ Solutions for the most common startup, window capture, simulated input, HDR, fis
 
 - **Slot food onto `Z` beforehand**: Equip stamina dishes in the in-game quick food slot (`Z`) before starting. When the slot is empty or runs out at `0` stamina, MaaPetit stops by design instead of dry-casting indefinitely.
 - **Keep HUD overlays closed**: Before pressing `Z`, MaaPetit checks that no tool is mid-use and no map, dialogue, or popup covers the HUD so `Z` inputs are never swallowed.
-- **Batch-cook easy rations**: Open **Cooking Recipe Workbench -> Pantry Matcher -> Fishing Loop** (`Normal Only (No Purple/Gold)`) to pick a zero-rare stamina dish, then batch-cook it with [Safe Auto-Cooking](features/cooking.md).
+- **Batch-cook easy rations**: Open **Cooking Recipe Workbench -> Pantry Matcher -> Fishing Loop** (`Normal Only (No Purple/Gold)`) to pick a zero-rare stamina dish, then batch-cook it with [Auto-Cooking](features/cooking.md).
 
 ## Antivirus Alerts or Windows Smart App Control Blocks the Agent
 

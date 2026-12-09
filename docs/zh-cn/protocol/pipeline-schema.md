@@ -56,7 +56,7 @@ MaaPetit 的流水线文件与推理模型存放在 `resource/` 目录下。与�
 | `maapetit.fishing` | `agent/action/fishing.py:76` | `False` | `MaaPetit_Fishing` | 定点自动钓鱼：鱼影检测、自动瞄准抛竿、拉鱼控竿、焕彩对话解析与饥饿进食 |
 | `maapetit.coastal_fishing` | `agent/action/coastal_fishing.py:302` | `False` | `MaaPetit_CoastalFishing`, `MaaPetit_CoastalPatrolTest` | 海岸巡逻钓鱼：水岸分割沿线奔跑、礁石尽头平滑掉头、`M` 图内陆定位返海与品质筛选（支持 `patrol_only: true` 纯巡逻测试） |
 | `maapetit.bazaar_bridge_fishing` | `agent/action/bazaar_bridge_fishing.py:120` | `False` | `MaaPetit_BazaarBridgeFishing` | 星空街市 H 形双桥面巡回寻鱼、多人抢鱼回避与连续垂钓 |
-| `maapetit.auto_cook` | `agent/action/cooking.py:393` | `False` | `MaaPetit_AutoCook` | 灶台连续烹饪，内置槽位双帧品质核验与高品质食材确认弹窗自动取消双保险 |
+| `maapetit.auto_cook` | `agent/action/cooking.py` | `False` | `MaaPetit_AutoCook` | 灶台连续烹饪，内置槽位双帧品质范围校验（蓝色/紫色/金色及以下）与高品质食材确认弹窗自动取消/确认 |
 | `maapetit.exploration` | `agent/action/exploration.py:9` | `False` | `MaaPetit_Exploration` | 手操探索期间的常驻后台轮询入口，按开关调度 11 项轻量辅助 |
 | `maapetit.feature_settings` | `agent/action/daily_config.py:19` | `False` | `MaaPetit_FocusLost`, `MaaPetit_Assist_*` | 静态遥测豁免的配置载体动作，供运行时查询 `pipeline_override` 参数 |
 | `maapetit.daily_module` | `agent/action/daily_tasks.py:116` | `False` | `MaaPetit_CropMarket`, `MaaPetit_GalacticBazaar` | 单独运行 `MODULE_REGISTRY` 中的指定开发中日常子模块 |

@@ -1,4 +1,30 @@
 export default {
+  silentUpdate: {
+      "attention": "更新確認が必要です。下記の理由をご確認ください。",
+      "installComplete": "アップデートが完了しました。",
+      "installFailed": "アップデートをインストールできませんでした。",
+      "openDirectory": "フォルダーを開く",
+      "openPathFailed": "フォルダーを開けませんでした",
+      "copyPath": "パスをコピー",
+      "pathCopied": "パスをコピーしました",
+      "copyPathFailed": "パスをコピーできませんでした",
+      "redownload": "アップデートを再ダウンロード",
+      "retryInstall": "インストールを再試行",
+      "recheck": "再確認",
+      "autoUpdate": "バックグラウンド自動更新",
+      "autoUpdateHint": "静かに確認・ダウンロードします。上部の矢印で適用して再起動します。",
+      "interval": "確認間隔",
+      "minutes": "{{count}} 分",
+      "listening": "次の更新確認を待機中",
+      "downloading": "{{version}} をバックグラウンドでダウンロード中（{{percent}}%）",
+      "ready": "{{version}} の準備完了。クリックして更新・再起動",
+      "applying": "更新を適用して再起動中…",
+      "failed": "更新に失敗しました。再試行または設定を確認してください。",
+      "busy": "タスクを実行中です。停止してから更新してください。",
+      "settings": "更新設定を開く",
+      "updated": "{{version}} に更新しました",
+      "gotIt": "確認しました"
+  },
   aggregator: {
     "tabTitle": "コミュニティ市場",
     "channelsLabel": "市場チャンネル",
@@ -124,6 +150,7 @@ export default {
 },
   // 共通
   common: {
+    workbenchSaveFailed: 'コレクションの進捗を保存できませんでした。アプリを閉じると今回の変更が失われる可能性があります。',
     confirm: '確定',
     cancel: 'キャンセル',
     undo: '元に戻す',
@@ -550,6 +577,10 @@ export default {
 
   // コントローラー
   controller: {
+    noWindowCandidates: 'ゲームのタイトルまたはウィンドウクラスに一致するウィンドウが見つかりません。ゲームのメインウィンドウを開いて、もう一度お試しください。',
+    windowClassMismatch: 'ゲームのタイトルは一致しましたが、ウィンドウクラスが一致しません。ゲームのメインウィンドウが開いているか確認してください。',
+    windowTitleMismatch: 'ウィンドウクラスは一致しましたが、タイトルが一致しません。ゲームのメインウィンドウが表示されているか確認してください。',
+    windowFiltersMismatch: 'タイトルとウィンドウクラスがそれぞれ別のウィンドウに一致しました。ゲームのメインウィンドウが開いているか確認してください。',
     title: 'コントローラー',
     selectController: 'コントローラーを選択',
     adb: 'Android デバイス',
@@ -654,6 +685,10 @@ export default {
       taskFailed: 'タスクが失敗しました: {{name}}',
       stopTask: 'タスクを停止',
       // スケジュールメッセージ
+      scheduleMissed: '予定時刻を過ぎたためタスクを実行できませんでした [{{policy}}] {{time}}',
+      scheduleBusy: 'このタブは実行中のため、スケジュールされたタスクをスキップしました [{{policy}}] {{time}}',
+      scheduleStarted: 'スケジュールされたタスクを開始しました [{{policy}}] {{time}}',
+      scheduleFailed: 'スケジュールされたタスクを開始できませんでした [{{policy}}] {{time}}',
       scheduleStarting: 'スケジュール実行を開始 [{{policy}}] {{time}}',
       // Agent メッセージ
       agentStarting: 'Agent を起動中...',
@@ -1625,6 +1660,8 @@ export default {
 
   // 作物・堆肥プランナーワークベンチ
   cropWorkbench: {
+    exactFertilizerTier: '目標の袋数にぴったり一致',
+    fertilizerTierDiffers: '実際の袋数が目標の {{count}} 袋と異なります',
     title: '作物・堆肥プランナーワークベンチ',
     subtitle: '68 種の輝くフルーツキング誘発検索 · 肥料バケツ N-P-K 配合計算 · グレンの市場収益 · 153 種図鑑＆Lv.1〜12 ロードマップ',
     closeAria: '作物・堆肥ワークベンチを閉じる',
@@ -1687,7 +1724,7 @@ export default {
     customInputTitle: '手持ち素材をカスタム投入（分類 × 品質で調整）',
     clearAll: 'クリア',
     scoreShort: '並={{val}}pt',
-    recommendedCombosTitle: '低コストぴったり配合おすすめ（目標 {{bags}} 袋）',
+    recommendedCombosTitle: 'おすすめの低コスト肥料配合（目標 {{bags}} 袋）',
     applyCombo: '一括入力',
     overflowShort: '余剰 {{val}} pt',
     fertPitfallsTitle: '3 種の肥料の隠し条件と注意点',
@@ -1728,9 +1765,15 @@ export default {
     pureStamina: 'スタミナ回復のみ · 追加効果なし',
     buffGuaranteed: '確定',
     priceLabel: '{{price}} コイン',
+    priceBreakdownTitle: '★1 最安素材価格の合計（括弧後は該当素材）：\n{{detail}}',
+    slotPickerSearchPlaceholder: '素材を検索（中国語名・ピンイン・頭文字）',
+    slotPickerUnspecified: '指定しない（デフォルト最安）',
+    slotPickerCustomized: '指定済み',
+    slotPickerEmpty: '一致する素材がありません',
+    slotPickerOpenAria: '{{slot}} の素材を選択',
     purpleShort: '紫',
     goldShort: '金',
-    staminaPerItem: '{{ratio}} スタミナ/材',
+    staminaPerCoin: '{{ratio}} スタミナ/コイン',
     staminaTbd: 'スタミナ未確認',
     noFixedIngredients: '固定食材なし（特殊条件で獲得）',
     staminaTooltip: '+{{stamina}} スタミナ',
@@ -1743,7 +1786,7 @@ export default {
     sortDefault: '標準順',
     sortStamina: 'スタミナ順',
     sortEfficiency: 'コスパ順',
-    sortPrice: '売価順',
+    sortPrice: '素材価格順',
     zeroRareTooltip: '通常品質の食材だけで作れるレシピのみ表示（放置時の自動食事用に最適）',
     zeroRareOnly: '通常食材のみ',
     unownedOnlyTooltip: '図鑑でまだ解放済みにチェックしていないレシピのみ表示',
@@ -1772,7 +1815,7 @@ export default {
     qualityIgnore: '品質不問',
     sortStaminaFirst: 'スタミナ優先',
     sortEfficiencyFirst: 'コスパ優先',
-    sortPriceFirst: '売価優先',
+    sortPriceFirst: '素材価格優先',
     craftableTitle: '今すぐ作れる料理（{{count}} 品）',
     normalSupplyNote: '紫・金のレア食材を使わないため、放置時の自動食事補給に最適です',
     pantryEmptyPrompt: '手持ちの食材を選択するか、上の「釣り巡回自給 / 潮干狩り巡回自給」などのクイックプリセットを押して作れるレシピを確認してください。',

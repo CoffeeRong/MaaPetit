@@ -15,12 +15,14 @@ Detects:
 3. Dish showcase & proficiency animation (`菜品名 / 熟练度 / Lv.`):
    matches the static bottom-left decorative leaf vignette that persists across
    both animation phases regardless of dish name, proficiency cap, or level.
-4. Cooking main-screen controls & fail-closed safety guards for auto-cooking:
+4. Cooking main-screen controls & fail-closed quality guards for auto-cooking:
    - Bottom-right `开始烹饪` button presence and active yellow state.
    - Dynamic right-column circular ingredient slot discovery & outer-ring
-     rarity classification (`normal` grey vs `purple` vs `gold`, fail-closed).
+     rarity classification (`normal` grey / `blue` / `purple` / `gold`, fail-closed)
+     evaluated against the user-selected quality cap (`blue`, `purple`, `gold`).
    - High-quality ingredient confirmation modal (`本次烹饪会使用高品质的食材，是否确认？`)
-     with exact `取消` button localization as the final safety net.
+     with exact `取消` and `开始烹饪` button localization (auto-cancel under `blue`,
+     auto-confirm under `purple`/`gold`).
 """
 from __future__ import annotations
 
@@ -44,6 +46,23 @@ COOK_START_BTN_ROI = (1030, 632, 230, 72)
 HQ_TITLE_ROI = (410, 118, 460, 62)
 HQ_CANCEL_ROI = (400, 548, 260, 78)
 HQ_CANCEL_FALLBACK = (531, 588)
+HQ_CONFIRM_FALLBACK = (753, 588)
+HQ_CONFIRM_BUTTON_DX = 224
+
+COOK_MAX_QUALITY_ALLOWED: dict[str, frozenset[str]] = {
+    "blue": frozenset(("normal", "blue")),
+    "purple": frozenset(("normal", "blue", "purple")),
+    "gold": frozenset(("normal", "blue", "purple", "gold")),
+}
+DEFAULT_COOK_MAX_QUALITY = "blue"
+
+
+def normalize_cook_max_quality(value: object) -> str:
+    """Normalize user-selected auto-cook ingredient quality cap, defaulting fail-closed to `blue`."""
+    text = str(value or "").strip().lower()
+    if text in COOK_MAX_QUALITY_ALLOWED:
+        return text
+    return DEFAULT_COOK_MAX_QUALITY
 # Neutral empty-floor point on the 1280x720 cooking screen (between recipe grid x<=421 and
 # quantity slider x>=650, below dish card y<=468, and below HQ modal buttons y<=613).
 # Advances Stage 2 showcase & Stage 3 `点击屏幕继续` without ever risking closing the
@@ -146,13 +165,20 @@ class IngredientSlotInspection:
 @dataclass(frozen=True)
 class SlotSafetyReport:
     slots: tuple[IngredientSlotInspection, ...]
-    safe_normal_only: bool
+    allowed: bool
     blocked_reason: str  # "" | "no_slots" | "purple_slot" | "gold_slot" | "unknown_slot"
+    max_quality: str = DEFAULT_COOK_MAX_QUALITY
+
+    @property
+    def safe_normal_only(self) -> bool:
+        """Backward-compatible alias for `allowed`."""
+        return self.allowed
 
 
 @dataclass(frozen=True)
 class HighQualityWarningHit:
     cancel_point: tuple[int, int]
+    confirm_point: tuple[int, int]
     title_score: float
     cancel_score: float
     structural_match: bool
@@ -602,10 +628,10 @@ class CookingVision:
         blue_ratio = float(is_blue.mean())
         normal_ratio = float(is_normal.mean())
 
-        if purple_ratio >= SLOT_RARE_BLOCK_RATIO:
-            rarity = "purple"
-        elif gold_ratio >= SLOT_RARE_BLOCK_RATIO:
+        if gold_ratio >= SLOT_RARE_BLOCK_RATIO:
             rarity = "gold"
+        elif purple_ratio >= SLOT_RARE_BLOCK_RATIO:
+            rarity = "purple"
         elif (
             blue_ratio >= SLOT_NORMAL_MIN_RATIO
             and purple_ratio < SLOT_RARE_CONTAMINATION_MAX
@@ -622,10 +648,17 @@ class CookingVision:
             rarity = "unknown"
         return (rarity, normal_ratio, purple_ratio, gold_ratio, blue_ratio)
 
-    def inspect_slots(self, frame: np.ndarray | None) -> SlotSafetyReport:
-        """Locate all right-column circular ingredient slots and verify all are normal or blue rarity."""
+    def inspect_slots(
+        self,
+        frame: np.ndarray | None,
+        *,
+        max_quality: str = DEFAULT_COOK_MAX_QUALITY,
+    ) -> SlotSafetyReport:
+        """Locate all right-column circular ingredient slots and verify all are within `max_quality`."""
+        tier = normalize_cook_max_quality(max_quality)
+        allowed_rarities = COOK_MAX_QUALITY_ALLOWED[tier]
         if frame is None or frame.ndim != 3 or frame.shape[0] < 720 or frame.shape[1] < 1280:
-            return SlotSafetyReport(slots=(), safe_normal_only=False, blocked_reason="no_slots")
+            return SlotSafetyReport(slots=(), allowed=False, blocked_reason="no_slots", max_quality=tier)
 
         f = frame.astype(np.float32)
         rad = SLOT_PATCH_RADIUS
@@ -679,14 +712,14 @@ class CookingVision:
             )
 
         if not inspected:
-            return SlotSafetyReport(slots=(), safe_normal_only=False, blocked_reason="no_slots")
-        if any(s.rarity == "gold" for s in inspected):
-            return SlotSafetyReport(slots=tuple(inspected), safe_normal_only=False, blocked_reason="gold_slot")
-        if any(s.rarity == "purple" for s in inspected):
-            return SlotSafetyReport(slots=tuple(inspected), safe_normal_only=False, blocked_reason="purple_slot")
-        if any(s.rarity not in ("normal", "blue") for s in inspected):
-            return SlotSafetyReport(slots=tuple(inspected), safe_normal_only=False, blocked_reason="unknown_slot")
-        return SlotSafetyReport(slots=tuple(inspected), safe_normal_only=True, blocked_reason="")
+            return SlotSafetyReport(slots=(), allowed=False, blocked_reason="no_slots", max_quality=tier)
+        if "gold" not in allowed_rarities and any(s.rarity == "gold" for s in inspected):
+            return SlotSafetyReport(slots=tuple(inspected), allowed=False, blocked_reason="gold_slot", max_quality=tier)
+        if "purple" not in allowed_rarities and any(s.rarity == "purple" for s in inspected):
+            return SlotSafetyReport(slots=tuple(inspected), allowed=False, blocked_reason="purple_slot", max_quality=tier)
+        if any(s.rarity not in allowed_rarities for s in inspected):
+            return SlotSafetyReport(slots=tuple(inspected), allowed=False, blocked_reason="unknown_slot", max_quality=tier)
+        return SlotSafetyReport(slots=tuple(inspected), allowed=True, blocked_reason="", max_quality=tier)
 
     @staticmethod
     def _match_hq_modal_structure(frame: np.ndarray) -> bool:
@@ -734,6 +767,7 @@ class CookingVision:
 
         cancel_cc = 0.0
         cancel_point = HQ_CANCEL_FALLBACK
+        confirm_point = HQ_CONFIRM_FALLBACK
         if self._hq_cancel_gray is not None:
             cx, cy, cw, ch = HQ_CANCEL_ROI
             c_gray = cv2.cvtColor(frame[cy : cy + ch, cx : cx + cw], cv2.COLOR_BGR2GRAY)
@@ -741,6 +775,10 @@ class CookingVision:
             if cancel_cc >= HQ_STRUCTURAL_CANCEL_CC:
                 cth, ctw = self._hq_cancel_gray.shape[:2]
                 cancel_point = (int(cx + lx + ctw // 2), int(cy + ly + cth // 2))
+                confirm_point = (
+                    int(min(840, max(665, cancel_point[0] + HQ_CONFIRM_BUTTON_DX))),
+                    int(cancel_point[1]),
+                )
 
         structural = self._match_hq_modal_structure(frame)
         matched = (
@@ -753,6 +791,7 @@ class CookingVision:
 
         return HighQualityWarningHit(
             cancel_point=cancel_point,
+            confirm_point=confirm_point,
             title_score=title_cc,
             cancel_score=cancel_cc,
             structural_match=structural,

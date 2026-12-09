@@ -43,14 +43,17 @@ export function NotificationSection() {
   const [testStates, setTestStates] = useState<Record<string, TestState>>({});
   const [bindStates, setBindStates] = useState<Record<string, BindState>>({});
   const pollTimers = useRef<Record<string, ReturnType<typeof setInterval>>>({});
+  const mountedRef = useRef(true);
+  const bindSeqRef = useRef<Record<string, number>>({});
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       Object.values(pollTimers.current).forEach(clearInterval);
       pollTimers.current = {};
-    },
-    [],
-  );
+    };
+  }, []);
 
   const enableDeliveryOnFirstAdd = () => {
     // 首次添加渠道时顺带打开总开关，避免配完却没生效
@@ -82,6 +85,7 @@ export function NotificationSection() {
   };
 
   const stopBindPolling = (id: string) => {
+    bindSeqRef.current[id] = (bindSeqRef.current[id] ?? 0) + 1;
     const timer = pollTimers.current[id];
     if (timer) {
       clearInterval(timer);
@@ -92,22 +96,32 @@ export function NotificationSection() {
   /** 发起 QQ 扫码绑定：拿到二维码后每 2.5 秒轮询，绑定成功即回填凭据到渠道配置。 */
   const startBind = async (config: QqBotNotificationConfig) => {
     stopBindPolling(config.id);
+    const seq = bindSeqRef.current[config.id];
     let start: { sessionId: string; qrUrl: string; qrImage: string };
     try {
       start = await invoke('qq_bind_start');
     } catch (error) {
+      if (!mountedRef.current || bindSeqRef.current[config.id] !== seq) return;
       setBindStates((prev) => ({
         ...prev,
         [config.id]: { phase: 'error', qrImage: '', qrUrl: '', message: String(error) },
       }));
       return;
     }
+    const stillPresent = useAppStore
+      .getState()
+      .externalNotification.configs.some((c) => c.id === config.id);
+    if (!mountedRef.current || bindSeqRef.current[config.id] !== seq || !stillPresent) return;
     setBindStates((prev) => ({
       ...prev,
       [config.id]: { phase: 'waiting', qrImage: start.qrImage, qrUrl: start.qrUrl },
     }));
     let polling = false;
     const timer = setInterval(() => {
+      if (!mountedRef.current || bindSeqRef.current[config.id] !== seq) {
+        clearInterval(timer);
+        return;
+      }
       // 上一轮轮询未返回时跳过本轮，避免慢网络下请求重叠、旧响应覆盖新状态
       if (polling) return;
       polling = true;
@@ -125,6 +139,7 @@ export function NotificationSection() {
           // 单次轮询失败不中断绑定流程，等下一轮
           return;
         }
+        if (!mountedRef.current || bindSeqRef.current[config.id] !== seq) return;
         if (result.state === 'bound' && result.appId && result.appSecret && result.userOpenid) {
           stopBindPolling(config.id);
           const latest = useAppStore

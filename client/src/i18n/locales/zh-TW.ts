@@ -1,4 +1,30 @@
 export default {
+  silentUpdate: {
+      "attention": "更新檢查需要處理，請查看下方原因。",
+      "installComplete": "更新已安裝完成。",
+      "installFailed": "更新安裝失敗。",
+      "openDirectory": "開啟資料夾",
+      "openPathFailed": "無法開啟資料夾",
+      "copyPath": "複製路徑",
+      "pathCopied": "路徑已複製",
+      "copyPathFailed": "複製路徑失敗",
+      "redownload": "重新下載更新",
+      "retryInstall": "重試安裝",
+      "recheck": "重新檢查",
+      "autoUpdate": "背景自動更新",
+      "autoUpdateHint": "靜默檢查並下載，點擊頂欄箭頭後套用並重新啟動",
+      "interval": "檢查週期",
+      "minutes": "{{count}} 分鐘",
+      "listening": "等待背景檢查更新",
+      "downloading": "正在背景下載 {{version}}（{{percent}}%）",
+      "ready": "{{version}} 已下載，點擊重新啟動並更新",
+      "applying": "正在套用更新並重新啟動…",
+      "failed": "更新失敗，點擊重試或查看設定",
+      "busy": "任務正在執行，請先停止任務再點擊更新。",
+      "settings": "開啟更新設定",
+      "updated": "已更新至 {{version}}",
+      "gotIt": "知道了"
+  },
   aggregator: {
     "tabTitle": "聚合站",
     "channelsLabel": "聚合站頻道",
@@ -124,6 +150,7 @@ export default {
 },
   // 通用
   common: {
+    workbenchSaveFailed: '收藏進度儲存失敗。本次變更可能在關閉用戶端後遺失。',
     confirm: '確定',
     cancel: '取消',
     undo: '復原',
@@ -540,6 +567,10 @@ export default {
 
   // 控制器
   controller: {
+    noWindowCandidates: '找不到類別名稱或標題符合條件的遊戲視窗，請開啟遊戲主視窗後再試一次。',
+    windowClassMismatch: '找到了遊戲標題，但視窗類別名稱不符，請確認開啟的是遊戲主視窗。',
+    windowTitleMismatch: '找到了類別名稱相符的視窗，但遊戲標題不符，請確認遊戲已進入主視窗。',
+    windowFiltersMismatch: '類別名稱和標題分別符合不同視窗，請確認遊戲主視窗已開啟。',
     title: '控制器',
     selectController: '選擇控制器',
     adb: 'Android 裝置',
@@ -636,6 +667,10 @@ export default {
       taskFailed: '任務失敗: {{name}}',
       stopTask: '停止任務',
       // 定時任務訊息
+      scheduleMissed: '錯過定時任務 [{{policy}}] {{time}}',
+      scheduleBusy: '目前設定正在執行，跳過定時任務 [{{policy}}] {{time}}',
+      scheduleStarted: '定時任務已啟動 [{{policy}}] {{time}}',
+      scheduleFailed: '定時任務未能啟動 [{{policy}}] {{time}}',
       scheduleStarting: '定時執行開始 [{{policy}}] {{time}}',
       // Agent 訊息
       agentStarting: 'Agent 正在啟動...',
@@ -1588,6 +1623,8 @@ export default {
 
   // 農作物與堆肥規劃工作台
   cropWorkbench: {
+    exactFertilizerTier: '恰好達到目標檔位',
+    fertilizerTierDiffers: '實際產量與目標 {{count}} 袋不同',
     title: '農作物與堆肥規劃工作台',
     subtitle: '68 種煥彩果王誘變速查 · 肥料桶 N-P-K 精準配比 · 格連菜市收益 · 153 種圖鑑與 12 級路線',
     closeAria: '關閉農作物與堆肥工作台',
@@ -1650,7 +1687,7 @@ export default {
     customInputTitle: '自選背包原料（依品類 × 品質微調）',
     clearAll: '清空',
     scoreShort: '普={{val}}分',
-    recommendedCombosTitle: '一鍵低成本湊檔推薦（目標 {{bags}} 袋）',
+    recommendedCombosTitle: '一鍵套用低成本肥料配方（目標 {{bags}} 袋）',
     applyCombo: '一鍵填入',
     overflowShort: '溢出 {{val}} 分',
     fertPitfallsTitle: '3 種肥料隱藏門檻與使用避坑',
@@ -1691,9 +1728,15 @@ export default {
     pureStamina: '純回體 · 無附加詞條',
     buffGuaranteed: '必出',
     priceLabel: '{{price}} 碎錢',
+    priceBreakdownTitle: '1★ 最低材料價總和（括號後為該價可用材料）：\n{{detail}}',
+    slotPickerSearchPlaceholder: '搜尋材料（中文名／全拼／首字母）',
+    slotPickerUnspecified: '不指定（預設最低價）',
+    slotPickerCustomized: '已指定',
+    slotPickerEmpty: '沒有符合的材料',
+    slotPickerOpenAria: '為 {{slot}} 指定材料',
     purpleShort: '紫',
     goldShort: '金',
-    staminaPerItem: '{{ratio}} 力氣／材',
+    staminaPerCoin: '{{ratio}} 力氣／碎錢',
     staminaTbd: '體力待補充',
     noFixedIngredients: '無固定食材（依觸發條件取得）',
     staminaTooltip: '+{{stamina}} 力氣',
@@ -1706,7 +1749,7 @@ export default {
     sortDefault: '預設順序',
     sortStamina: '力氣降序',
     sortEfficiency: 'CP值降序',
-    sortPrice: '售價降序',
+    sortPrice: '材料價降序',
     zeroRareTooltip: '僅保留全部使用普通品質食材即可製作的食譜（適合日常掛機自動吃食物）',
     zeroRareOnly: '僅零稀有材料',
     unownedOnlyTooltip: '僅展示尚未在圖鑑中標記為已解鎖的食譜',
@@ -1735,7 +1778,7 @@ export default {
     qualityIgnore: '不限品質',
     sortStaminaFirst: '力氣優先',
     sortEfficiencyFirst: 'CP值優先',
-    sortPriceFirst: '售價優先',
+    sortPriceFirst: '材料價優先',
     craftableTitle: '立即可做的料理（{{count}} 道）',
     normalSupplyNote: '全部無需紫／金稀有材料，可直接用於日常掛機補給',
     pantryEmptyPrompt: '請先勾選手邊擁有的食材，或點擊上方「釣魚巡邏自給 / 趕海巡邏自給」一鍵預設查看可做食譜。',

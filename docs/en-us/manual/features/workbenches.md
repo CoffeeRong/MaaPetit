@@ -14,9 +14,9 @@ Open **Crop & Compost Workbench** from the Quick Assist card (or click the **Gle
   - Simulates the 6 adjacent `3x3` surrounding color tags (up to 8 neighbor tiles), shows each variant's share within the Radiant pool, and tracks the 5-step **Normal Dream King Streak** pity counter (`0` to `4` consecutive normal Dream Kings, reaching a guaranteed `100%` Radiant King on the 5th). Clicking any flower inducer chip opens its breeding tree in the Flower Hybrid Workbench.
 - **Compost N-P-K**:
   - Calculates hidden Nitrogen (`N >= 8` for Superior), Phosphorus (`P >= 6` for Fast-Grow), and Potassium (`K >= 2` required) thresholds alongside total quantity points across all **12 planting levels** (`Lv. 1` to `Lv. 12`).
-  - Offers one-click **Low-Cost Exact-Tier Presets** (such as zero-rare normal crop + weed combos or withered-seedling fills) and flags wasted overflow points and fermentation times per output bag tier.
+  - Offers one-click **Low-Cost Fertilizer Presets** (such as zero-rare normal crop + weed combos or withered-seedling fills) and shows the actual yield, fermentation time, and overflow points.
 
-![Compost N-P-K calculator and exact-tier presets](../../../images/crop-fertilizer.png)
+![Compost N-P-K calculator and recommended presets](../../../images/crop-fertilizer.png)
 
 - **Market Profit**:
   - Synced to **Glenn's Market** `12:00` and `20:00` server-time price refreshes across all 14 market crops.

@@ -116,6 +116,8 @@ export type ScreenshotFrameRate = 'unlimited' | '5' | '1' | '0.2' | '0.033';
 // Linux Secret Service），不会出现在配置文件、备份或导出包中。
 export interface MirrorChyanSettings {
   channel: UpdateChannel; // 更新频道：stable(正式版) / beta(公测版)
+  autoUpdate?: boolean;
+  autoCheckIntervalMinutes?: number;
   /** CDK 是否已写入系统凭据库（只用于 UI 状态展示） */
   cdkConfigured?: boolean;
   /** CDK 末四位（仅用于界面提示，不可还原完整 CDK） */
@@ -305,7 +307,14 @@ export const defaultWindowSize: WindowSize = {
 // 默认 MirrorChyan 设置
 export const defaultMirrorChyanSettings: MirrorChyanSettings = {
   channel: 'stable',
+  autoUpdate: true,
+  autoCheckIntervalMinutes: 30,
 };
+
+export const AUTO_UPDATE_INTERVALS = [15, 30, 60, 360] as const;
+export function normalizeAutoUpdateInterval(minutes: number | undefined): number {
+  return AUTO_UPDATE_INTERVALS.includes(minutes as typeof AUTO_UPDATE_INTERVALS[number]) ? minutes! : 30;
+}
 
 // 默认截图帧率
 export const defaultScreenshotFrameRate: ScreenshotFrameRate = '1';

@@ -203,6 +203,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Typecheck and build frontend
         run: pnpm run build
+      - name: Run frontend unit tests
+        run: pnpm test
 
   rust-checks:
     name: Rust Check & Unit Tests

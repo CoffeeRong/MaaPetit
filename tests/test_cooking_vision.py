@@ -22,6 +22,7 @@ from cooking_vision import (
     SLOT_SWATCH_GOLD_BGR,
     SLOT_SWATCH_NORMAL_BGR,
     SLOT_SWATCH_PURPLE_BGR,
+    normalize_cook_max_quality,
 )
 
 
@@ -314,6 +315,54 @@ class TestCookingVision(unittest.TestCase):
         self.assertFalse(rep_none.safe_normal_only)
         self.assertEqual(rep_none.blocked_reason, "no_slots")
 
+        # Purple-and-below allows normal/blue/purple, blocks gold/unknown/no_slots.
+        rep_p_ok = self.vision.inspect_slots(
+            self._make_main_screen([blue_bgr, purple_bgr]),
+            max_quality="purple",
+        )
+        self.assertTrue(rep_p_ok.allowed)
+        self.assertEqual(rep_p_ok.blocked_reason, "")
+        self.assertEqual(rep_p_ok.max_quality, "purple")
+
+        rep_p_gold = self.vision.inspect_slots(
+            self._make_main_screen([purple_bgr, gold_bgr]),
+            max_quality="purple",
+        )
+        self.assertFalse(rep_p_gold.allowed)
+        self.assertEqual(rep_p_gold.blocked_reason, "gold_slot")
+
+        rep_p_unk = self.vision.inspect_slots(
+            self._make_main_screen([purple_bgr, (80, 180, 80)]),
+            max_quality="purple",
+        )
+        self.assertFalse(rep_p_unk.allowed)
+        self.assertEqual(rep_p_unk.blocked_reason, "unknown_slot")
+
+        # Gold-and-below allows all known rarities, still fails closed on unknown/no_slots.
+        rep_g_ok = self.vision.inspect_slots(
+            self._make_main_screen([normal_bgr, purple_bgr, gold_bgr], y_positions=[276, 369, 462]),
+            max_quality="gold",
+        )
+        self.assertTrue(rep_g_ok.allowed)
+        self.assertEqual([s.rarity for s in rep_g_ok.slots], ["normal", "purple", "gold"])
+
+        rep_g_unk = self.vision.inspect_slots(
+            self._make_main_screen([gold_bgr, (80, 180, 80)]),
+            max_quality="gold",
+        )
+        self.assertFalse(rep_g_unk.allowed)
+        self.assertEqual(rep_g_unk.blocked_reason, "unknown_slot")
+
+        # Invalid/unknown quality parameter falls back fail-closed to `blue`.
+        self.assertEqual(normalize_cook_max_quality(None), "blue")
+        self.assertEqual(normalize_cook_max_quality("mythic"), "blue")
+        rep_invalid = self.vision.inspect_slots(
+            self._make_main_screen([normal_bgr, purple_bgr]),
+            max_quality="invalid",
+        )
+        self.assertFalse(rep_invalid.allowed)
+        self.assertEqual(rep_invalid.blocked_reason, "purple_slot")
+
     def test_high_quality_warning_modal_detection(self) -> None:
         modal = np.zeros((720, 1280, 3), dtype=np.uint8)
         _draw_hq_modal(modal, self.hq_title_bgr, self.hq_cancel_bgr)
@@ -325,6 +374,8 @@ class TestCookingVision(unittest.TestCase):
         self.assertGreaterEqual(hit.cancel_score, 0.95)
         self.assertTrue(510 <= hit.cancel_point[0] <= 550)
         self.assertTrue(570 <= hit.cancel_point[1] <= 605)
+        self.assertTrue(730 <= hit.confirm_point[0] <= 775)
+        self.assertTrue(570 <= hit.confirm_point[1] <= 605)
 
         # Normal cooking main screen must never trigger HQ warning even with structural fallback enabled.
         normal_bgr = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
@@ -382,18 +433,108 @@ class TestCookingVision(unittest.TestCase):
         self.assertTrue(500 <= rt.clicks[1][0] <= 560)
         self.assertTrue(565 <= rt.clicks[1][1] <= 610)
         self.assertEqual(rt.keys, [])
+        self.assertEqual(res.hq_confirms, 0)
+
+    def test_auto_cook_loop_purple_cap_confirms_hq_modal_and_stops_on_gold(self) -> None:
+        normal_bgr = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
+        purple_bgr = tuple(int(c) for c in SLOT_SWATCH_PURPLE_BGR)
+        gold_bgr = tuple(int(c) for c in SLOT_SWATCH_GOLD_BGR)
+        f_purple = self._make_main_screen([normal_bgr, purple_bgr])
+        f_gold = self._make_main_screen([normal_bgr, gold_bgr])
+        f_modal = np.zeros((720, 1280, 3), dtype=np.uint8)
+        _draw_hq_modal(f_modal, self.hq_title_bgr, self.hq_cancel_bgr)
+        f_skip = self._make_skip_screen()
+        f_reward = self._make_reward_screen()
+
+        rt = _FakeAutoCookRuntime([f_purple, f_purple, f_purple, f_modal, f_skip, f_reward, f_gold, f_gold])
+        res = run_auto_cook_loop(
+            rt,
+            self.vision,
+            max_quality="purple",
+            settle_sec=0.0,
+            double_check_sec=0.0,
+            poll_sec=0.0,
+            hq_confirm_retry_sec=0.0,
+        )
+        self.assertTrue(res.succeeded)
+        self.assertEqual(res.rounds, 1)
+        self.assertEqual(res.stop_reason, "gold_slot")
+        self.assertEqual(res.hq_confirms, 1)
+        self.assertEqual(res.hq_cancels, 0)
+        # First click: main Start Cook button; Second click: right Confirm button on HQ modal.
+        self.assertGreaterEqual(len(rt.clicks), 2)
+        self.assertGreater(rt.clicks[0][0], 1050)
+        self.assertTrue(730 <= rt.clicks[1][0] <= 775)
+        self.assertTrue(570 <= rt.clicks[1][1] <= 605)
+        self.assertEqual(rt.keys, [27])
+
+    def test_auto_cook_loop_gold_cap_cooks_gold_and_cancels_if_modal_stuck(self) -> None:
+        gold_bgr = tuple(int(c) for c in SLOT_SWATCH_GOLD_BGR)
+        f_gold = self._make_main_screen([gold_bgr, gold_bgr])
+        f_modal = np.zeros((720, 1280, 3), dtype=np.uint8)
+        _draw_hq_modal(f_modal, self.hq_title_bgr, self.hq_cancel_bgr)
+        f_skip = self._make_skip_screen()
+        f_reward = self._make_reward_screen()
+
+        rt = _FakeAutoCookRuntime([f_gold, f_gold, f_gold, f_modal, f_skip, f_reward, f_gold])
+        res = run_auto_cook_loop(
+            rt,
+            self.vision,
+            max_rounds=1,
+            max_quality="gold",
+            settle_sec=0.0,
+            double_check_sec=0.0,
+            poll_sec=0.0,
+            hq_confirm_retry_sec=0.0,
+        )
+        self.assertTrue(res.succeeded)
+        self.assertEqual(res.rounds, 1)
+        self.assertEqual(res.stop_reason, "max_rounds_reached")
+        self.assertEqual(res.hq_confirms, 1)
+        self.assertEqual(res.hq_cancels, 0)
+
+        # If the HQ confirmation modal refuses to close after retries, cancel and stop cleanly.
+        rt_stuck = _FakeAutoCookRuntime([f_gold, f_gold, f_gold, f_modal, f_modal, f_modal, f_gold])
+        res_stuck = run_auto_cook_loop(
+            rt_stuck,
+            self.vision,
+            max_quality="gold",
+            settle_sec=0.0,
+            double_check_sec=0.0,
+            poll_sec=0.0,
+            hq_confirm_retry_sec=0.0,
+        )
+        self.assertTrue(res_stuck.succeeded)
+        self.assertEqual(res_stuck.rounds, 0)
+        self.assertEqual(res_stuck.stop_reason, "hq_confirm_no_response")
+        self.assertEqual(res_stuck.hq_confirms, 2)
+        self.assertEqual(res_stuck.hq_cancels, 1)
+        # Last click must be the left Cancel button.
+        self.assertTrue(510 <= rt_stuck.clicks[-1][0] <= 550)
 
     def test_auto_cook_task_config_and_pipeline_wired(self) -> None:
         interface = json.loads((ROOT / "interface.json").read_text(encoding="utf-8-sig"))
         cooking_cfg = json.loads((ROOT / "tasks" / "Cooking.json").read_text(encoding="utf-8-sig"))
         common = json.loads((ROOT / "resource" / "pipeline" / "common.json").read_text(encoding="utf-8-sig"))
+        zh_i18n = json.loads((ROOT / "resource" / "i18n" / "zh_cn.json").read_text(encoding="utf-8-sig"))
+        en_i18n = json.loads((ROOT / "resource" / "i18n" / "en_us.json").read_text(encoding="utf-8-sig"))
 
         self.assertIn("tasks/Cooking.json", interface["import"])
-        task_names = [t["name"] for t in cooking_cfg["task"]]
-        self.assertIn("auto_cook", task_names)
+        task_map = {t["name"]: t for t in cooking_cfg["task"]}
+        self.assertIn("auto_cook", task_map)
+        self.assertIn("AutoCook_MaxQuality", cooking_cfg["option"])
         self.assertIn("AutoCook_MaxRounds", cooking_cfg["option"])
+        self.assertIn("AutoCook_MaxQuality", task_map["auto_cook"]["option"])
+        self.assertEqual(cooking_cfg["option"]["AutoCook_MaxQuality"]["default_case"], "blue")
+        quality_cases = [c["name"] for c in cooking_cfg["option"]["AutoCook_MaxQuality"]["cases"]]
+        self.assertEqual(quality_cases, ["blue", "purple", "gold"])
         self.assertIn("MaaPetit_AutoCook", common)
         self.assertEqual(common["MaaPetit_AutoCook"]["custom_action"], "maapetit.auto_cook")
+        self.assertEqual(common["MaaPetit_AutoCook"]["custom_action_param"]["max_quality"], "blue")
+        self.assertEqual(zh_i18n["task.auto_cook.label"], "自动做菜")
+        self.assertNotIn("安全", zh_i18n["task.auto_cook.label"])
+        self.assertEqual(en_i18n["task.auto_cook.label"], "Auto-Cooking")
+        self.assertNotIn("Safe", en_i18n["task.auto_cook.label"])
 
     def test_auto_cook_action_parses_custom_action_param_from_argv(self) -> None:
         from types import SimpleNamespace
@@ -401,14 +542,18 @@ class TestCookingVision(unittest.TestCase):
 
         from action.cooking import AutoCookAction, AutoCookResult
 
-        captured: dict[str, int] = {}
+        captured: dict[str, object] = {}
 
-        def _fake_loop(runtime, vision, *, max_rounds=0, **kwargs):
+        def _fake_loop(runtime, vision, *, max_rounds=0, max_quality="blue", **kwargs):
             del runtime, vision, kwargs
             captured["max_rounds"] = max_rounds
+            captured["max_quality"] = max_quality
             return AutoCookResult(True, 0, "max_rounds_reached", 0, 0)
 
-        argv = SimpleNamespace(custom_action_param='{"max_rounds": 10}', node_name="MaaPetit_AutoCook")
+        argv = SimpleNamespace(
+            custom_action_param='{"max_rounds": 10, "max_quality": "purple"}',
+            node_name="MaaPetit_AutoCook",
+        )
         action = AutoCookAction()
         with (
             patch("action.cooking.Runtime", return_value=SimpleNamespace()),
@@ -419,6 +564,7 @@ class TestCookingVision(unittest.TestCase):
             ok = AutoCookAction.run.__wrapped__(action, SimpleNamespace(), argv)
         self.assertTrue(ok)
         self.assertEqual(captured["max_rounds"], 10)
+        self.assertEqual(captured["max_quality"], "purple")
 
     def test_skip_controller_spams_any_stage2_and_stops_cleanly_at_reward(self) -> None:
         ctrl = CookingSkipController(self.vision)

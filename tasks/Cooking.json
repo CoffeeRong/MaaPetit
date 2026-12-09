@@ -1,5 +1,46 @@
 {
   "option": {
+    "AutoCook_MaxQuality": {
+      "type": "select",
+      "label": "$option.AutoCook_MaxQuality.label",
+      "description": "$option.AutoCook_MaxQuality.description",
+      "default_case": "blue",
+      "cases": [
+        {
+          "name": "blue",
+          "label": "$option.AutoCook_MaxQuality.case.blue",
+          "pipeline_override": {
+            "MaaPetit_AutoCook": {
+              "custom_action_param": {
+                "max_quality": "blue"
+              }
+            }
+          }
+        },
+        {
+          "name": "purple",
+          "label": "$option.AutoCook_MaxQuality.case.purple",
+          "pipeline_override": {
+            "MaaPetit_AutoCook": {
+              "custom_action_param": {
+                "max_quality": "purple"
+              }
+            }
+          }
+        },
+        {
+          "name": "gold",
+          "label": "$option.AutoCook_MaxQuality.case.gold",
+          "pipeline_override": {
+            "MaaPetit_AutoCook": {
+              "custom_action_param": {
+                "max_quality": "gold"
+              }
+            }
+          }
+        }
+      ]
+    },
     "AutoCook_MaxRounds": {
       "type": "select",
       "label": "$option.AutoCook_MaxRounds.label",
@@ -78,6 +119,7 @@
         "petit_windows"
       ],
       "option": [
+        "AutoCook_MaxQuality",
         "AutoCook_MaxRounds"
       ]
     }

@@ -22,19 +22,17 @@ import { useAppStore } from '@/stores/appStore';
 import {
   checkAndPrepareDownload,
   openMirrorChyanWebsite,
-  downloadUpdate,
-  getUpdateSavePath,
   cancelDownload,
-  savePendingUpdateInfo,
   MIRRORCHYAN_ERROR_CODES,
   isDebugVersion,
 } from '@/services/updateService';
-import { createProxySettings, proxySettingsForUpdateDownload } from '@/services/proxyService';
+import { createProxySettings } from '@/services/proxyService';
 import { resolveI18nText } from '@/services/contentResolver';
 import { getInterfaceLangKey } from '@/i18n';
-import { loggers } from '@/utils/logger';
 import { isTauri } from '@/utils/paths';
-import { ReleaseNotes, DownloadProgressBar } from '../UpdateInfoCard';
+import { InstallErrorAlert, ReleaseNotes, DownloadProgressBar } from '../UpdateInfoCard';
+import { startUpdateDownload, applyUpdateAndRestart, updateStatusTranslationKey } from '@/services/silentUpdater';
+import { AUTO_UPDATE_INTERVALS, normalizeAutoUpdateInterval } from '@/types/config';
 import { SwitchTrack } from '../ui/SwitchTrack';
 
 export function UpdateSection() {
@@ -51,6 +49,8 @@ export function UpdateSection() {
     saveMirrorChyanGithubPat,
     clearMirrorChyanGithubPat,
     setMirrorChyanChannel,
+    setMirrorChyanAutoUpdate,
+    setMirrorChyanAutoCheckInterval,
     setMirrorChyanCustomMirrors,
     setMirrorChyanCustomMirrorsOnly,
     proxySettings,
@@ -59,18 +59,13 @@ export function UpdateSection() {
     updateCheckLoading,
     setUpdateInfo,
     setUpdateCheckLoading,
-    setShowUpdateDialog,
     downloadStatus,
     downloadProgress,
     downloadError,
-    setDownloadStatus,
-    setDownloadProgress,
-    setDownloadSavePath,
-    setDownloadError,
     resetDownloadState,
     installStatus,
-    setInstallStatus,
-    setShowInstallConfirmModal,
+    installError,
+    installFallbackDir,
   } = useAppStore();
 
   const [showCdk, setShowCdk] = useState(false);
@@ -200,75 +195,7 @@ export function UpdateSection() {
   }, [mirrorsInput, setMirrorChyanCustomMirrors]);
 
   // 开始下载
-  const startDownload = useCallback(
-    async (targetUpdateInfo?: typeof updateInfo) => {
-      const info = targetUpdateInfo || updateInfo;
-      if (!info?.downloadUrl) return;
-
-      setDownloadError(null);
-      setDownloadStatus('downloading');
-      setDownloadProgress({
-        downloadedSize: 0,
-        totalSize: info.fileSize || 0,
-        speed: 0,
-        progress: 0,
-      });
-
-      try {
-        const savePath = await getUpdateSavePath(info.filename);
-        setDownloadSavePath(savePath);
-
-        const proxyForDownload = proxySettingsForUpdateDownload(
-          info.downloadSource,
-          proxySettings,
-        );
-
-        const result = await downloadUpdate({
-          url: info.downloadUrl,
-          savePath,
-          totalSize: info.fileSize,
-          sha256: info.sha256,
-          proxySettings: proxyForDownload,
-          onProgress: (progress) => {
-            setDownloadProgress(progress);
-          },
-        });
-
-        if (result.success) {
-          // 使用实际保存路径（可能与请求路径不同，如果从 302 重定向检测到正确文件名）
-          setDownloadSavePath(result.actualSavePath);
-          setDownloadError(null);
-          setDownloadStatus('completed');
-          savePendingUpdateInfo({
-            versionName: info.versionName,
-            releaseNote: info.releaseNote,
-            channel: info.channel,
-            downloadSavePath: result.actualSavePath,
-            fileSize: info.fileSize,
-            updateType: info.updateType,
-            downloadSource: info.downloadSource,
-            fullPackage: info.fullPackage,
-            timestamp: Date.now(),
-          });
-        } else {
-          setDownloadError(result.error || null);
-          setDownloadStatus('failed');
-        }
-      } catch (error) {
-        loggers.ui.error('下载失败:', error);
-        setDownloadError(error instanceof Error ? error.message : String(error));
-        setDownloadStatus('failed');
-      }
-    },
-    [
-      updateInfo,
-      setDownloadStatus,
-      setDownloadProgress,
-      setDownloadSavePath,
-      setDownloadError,
-      proxySettings,
-    ],
-  );
+  const startDownload = useCallback((info = useAppStore.getState().updateInfo) => startUpdateDownload(info), []);
 
   // CDK 首次写入系统凭据库后，沿用原有逻辑尝试切换到 Mirror酱下载。
   const tryMirrorChyanAfterCdkSaved = useCallback(async () => {
@@ -427,11 +354,7 @@ export function UpdateSection() {
     }
   }, [clearMirrorChyanGithubPat, t, credentialErrorMessage]);
 
-  // 打开模态框并自动开始安装
-  const handleInstallNow = useCallback(() => {
-    setShowInstallConfirmModal(true);
-    setInstallStatus('installing');
-  }, [setShowInstallConfirmModal, setInstallStatus]);
+  const handleInstallNow = () => { void applyUpdateAndRestart(); };
 
   // 慢速下载引导：本身已在更新分区内，把 CDK 输入框滚进视野即可，不抢焦点
   const handleScrollToCdkInput = useCallback(() => {
@@ -517,7 +440,6 @@ export function UpdateSection() {
           } else {
             addDebugLog('无可用下载链接');
           }
-          setShowUpdateDialog(true);
         } else if (
           result.githubError?.code === 'rate_limited' ||
           result.githubError?.code === 'unauthorized'
@@ -550,6 +472,39 @@ export function UpdateSection() {
       </h2>
 
       <div className="bg-bg-secondary rounded-xl p-4 border border-border space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-border">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input type="checkbox" role="switch" className="peer sr-only" checked={mirrorChyanSettings.autoUpdate !== false}
+              onChange={event => setMirrorChyanAutoUpdate(event.target.checked)} aria-label={t('silentUpdate.autoUpdate')} />
+            <SwitchTrack checked={mirrorChyanSettings.autoUpdate !== false} />
+            <span><span className="block text-sm font-medium text-text-primary">{t('silentUpdate.autoUpdate')}</span>
+              <span className="block text-xs text-text-muted mt-1">{t('silentUpdate.autoUpdateHint')}</span></span>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-text-secondary">{t('silentUpdate.interval')}
+            <select value={normalizeAutoUpdateInterval(mirrorChyanSettings.autoCheckIntervalMinutes)}
+              onChange={event => setMirrorChyanAutoCheckInterval(Number(event.target.value))}
+              disabled={mirrorChyanSettings.autoUpdate === false}
+              className="bg-bg-tertiary border border-border rounded-lg px-2 py-2 text-text-primary disabled:opacity-50">
+              {AUTO_UPDATE_INTERVALS.map(minutes => <option key={minutes} value={minutes}>{t('silentUpdate.minutes', { count: minutes })}</option>)}
+            </select>
+          </label>
+        </div>
+        <p className="text-xs text-text-secondary" role="status">
+          {t(updateStatusTranslationKey(installStatus, downloadStatus, updateInfo), {
+            version: updateInfo?.versionName ?? '',
+            percent: Math.round(downloadProgress?.progress ?? 0),
+          })}
+        </p>
+        {installStatus === 'failed' && installError && (
+          <InstallErrorAlert
+            error={installError}
+            fallbackDir={installFallbackDir}
+            onRedownload={() => {
+              resetDownloadState();
+              void startDownload();
+            }}
+          />
+        )}
         {/* 凭据存储错误：不可用时明确报错，绝不回退到配置文件明文/弱加密 */}
         {credentialError && (
           <div className="flex items-start gap-2 text-xs text-error">
@@ -997,6 +952,7 @@ export function UpdateSection() {
                       fileSize={updateInfo.fileSize}
                       downloadSource={updateInfo.downloadSource}
                       onInstallClick={handleInstallNow}
+                      showActions={installStatus !== 'failed'}
                       onRetryClick={() => {
                         resetDownloadState();
                         startDownload();

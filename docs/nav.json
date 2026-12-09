@@ -79,10 +79,10 @@
             {
               "slug": "manual/features/cooking",
               "file": "manual/features/cooking.md",
-              "title": { "zh-cn": "安全自动做菜", "en-us": "Safe Auto-Cooking" },
+              "title": { "zh-cn": "自动做菜", "en-us": "Auto-Cooking" },
               "description": {
-                "zh-cn": "灶台连做与紫/金高品质食材双保险拦截机制。",
-                "en-us": "Continuous stovetop cooking with two-layer protection against purple and gold ingredients."
+                "zh-cn": "灶台连做、食材品质范围自选与高品质确认弹窗处理。",
+                "en-us": "Continuous stovetop cooking with configurable ingredient quality ranges and confirmation handling."
               }
             },
             {
@@ -260,6 +260,7 @@
       "自动钓鱼": "manual/features/fishing",
       "三种模式如何选择": "manual/features/fishing",
       "通用钓鱼保护与选项": "manual/features/fishing",
+      "自动做菜": "manual/features/cooking",
       "安全自动做菜": "manual/features/cooking",
       "常驻辅助": "manual/features/resident-assist",
       "内置规划工作台": "manual/features/workbenches",
@@ -279,6 +280,7 @@
       "daily-claims--rewards": "manual/features/daily",
       "3d-auto-navigation": "manual/features/daily",
       "auto-fishing": "manual/features/fishing",
+      "auto-cooking": "manual/features/cooking",
       "safe-auto-cooking": "manual/features/cooking",
       "resident-assist": "manual/features/resident-assist",
       "built-in-planning-workbenches": "manual/features/workbenches",

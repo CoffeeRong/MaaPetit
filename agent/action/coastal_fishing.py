@@ -52,6 +52,7 @@ from coastal_pier_pose import (
 )
 from coastal_samples import CoastalSampleCollector, submit_aim_samples
 from coastal_vision import (
+    COASTAL_FISH_MAX_Y,
     COAST_RED_LINE_ROI,
     CoastalAdaptiveTracker,
     CoastalVision,
@@ -68,6 +69,7 @@ from coastal_vision import (
     detect_ocean_side,
     extend_ocean_with_surf,
     extract_shore_features,
+    match_fish_shadow,
     match_shore_progress,
     normalize_fish_target_quality,
     plan_coastal_contour_2d,
@@ -107,6 +109,7 @@ from fishing_vision import (
     is_map_overlay_frame,
     make_idle_hud_ready_fn,
     make_pre_eat_ready_fn,
+    finish_catch_dialogue,
     recognize_catch_info,
     recognize_catch_name,
     retract_cast_and_wait,
@@ -124,7 +127,7 @@ from task_control import task_time
 
 def _cancel_fish_cooldown_s(cancel_reason: str | None) -> float:
     """Return post-cancel patrol cooldown: fast rescan on transient reticle loss, walk past static misses."""
-    if cancel_reason == "no_reticle":
+    if cancel_reason in ("no_reticle", "target_lost"):
         return 0.35
     if cancel_reason == "on_target_miss":
         return 1.5
@@ -818,13 +821,14 @@ class CoastalFishingAction(CustomAction):
 
     @staticmethod
     def _is_reachable_fish(fish: FishShadow) -> bool:
-        return 115.0 <= fish.cy <= 575.0 and fish.dist_to_player <= 535.0
+        return 115.0 <= fish.cy <= COASTAL_FISH_MAX_Y and fish.dist_to_player <= 535.0
 
     def _verify_fish_multi_angle(
         self,
         runtime: Runtime,
         adapter: ForegroundInput,
         ocean_side: str,
+        candidate: FishShadow,
         *,
         target_quality: str = "all",
         tracker: CoastalAdaptiveTracker | None = None,
@@ -839,20 +843,19 @@ class CoastalFishingAction(CustomAction):
         # 1. Confirm after walking momentum settles.
         runtime.sleep(0.15)
         frame1 = runtime.capture()
-        raw_f1 = (
-            detect_fish_shadows(frame1, tracker=tracker)
-            if tracker is not None
-            else detect_fish_shadows(frame1)
-        )
+        raw_f1 = detect_fish_shadows(frame1, max_y=COASTAL_FISH_MAX_Y, tracker=tracker)
         f1 = select_fish_shadows(
             [
                 f
                 for f in raw_f1
-                if 125.0 <= f.cy <= 560.0 and f.dist_to_player <= 520.0
+                if 125.0 <= f.cy <= COASTAL_FISH_MAX_Y and f.dist_to_player <= 520.0
             ],
             target_quality=target_quality,
         )
-        if not f1:
+        first = match_fish_shadow(
+            f1, (candidate.cx, candidate.cy), max_distance=95.0, is_gold=candidate.is_gold,
+        )
+        if first is None:
             return (None, 0)
 
         # 2. Shift viewing angle slightly toward the ocean side to confirm from a second angle.
@@ -864,11 +867,7 @@ class CoastalFishingAction(CustomAction):
             if runtime.stopped:
                 return (None, yaw_dx)
             frame2 = runtime.capture()
-            raw_f2 = (
-                detect_fish_shadows(frame2, tracker=tracker)
-                if tracker is not None
-                else detect_fish_shadows(frame2)
-            )
+            raw_f2 = detect_fish_shadows(frame2, max_y=COASTAL_FISH_MAX_Y, tracker=tracker)
             f2 = select_fish_shadows(
                 [
                     f
@@ -877,8 +876,11 @@ class CoastalFishingAction(CustomAction):
                 ],
                 target_quality=target_quality,
             )
-            if f2:
-                return (f2[0], yaw_dx)
+            verified = match_fish_shadow(
+                f2, (first.cx, first.cy), max_distance=150.0, is_gold=first.is_gold,
+            )
+            if verified is not None:
+                return (verified, yaw_dx)
 
         # No fish confirmed at second angle -> restore original coastline yaw and keep patrolling.
         relative_camera(runtime.controller, -yaw_dx, 0)
@@ -1007,10 +1009,8 @@ class CoastalFishingAction(CustomAction):
                     if tracker is not None
                     else segment_open_ocean(frame)
                 )
-                detected_b = (
-                    detect_fish_shadows(frame, ocean_mask=ocean_b, tracker=tracker)
-                    if tracker is not None
-                    else detect_fish_shadows(frame, ocean_mask=ocean_b)
+                detected_b = detect_fish_shadows(
+                    frame, ocean_mask=ocean_b, max_y=COASTAL_FISH_MAX_Y, tracker=tracker,
                 )
                 nearby = [
                     f
@@ -1092,36 +1092,23 @@ class CoastalFishingAction(CustomAction):
         # 4. Dismiss new-catch dialogue & record harvest name.
         if reel_outcome == "new_catch":
             catch_rarity, catch_badge_bgr = inspect_catch_toast_rarity(toast_catch_frames)
-            caught_name = None
-            caught_radiant = False
-            if record_harvest:
-                catch_info = self._record_catch_info(
-                    runtime,
-                    harvest_counts,
-                    dialogue_frame=dialogue_catch_frame,
-                    toast_frames=toast_catch_frames,
-                    live_fallback=False,
-                )
-                caught_name = catch_info.name
-                caught_radiant = catch_info.is_radiant
+            catch_info = finish_catch_dialogue(
+                runtime,
+                vision,
+                detector.detect,
+                dialogue_frame=dialogue_catch_frame,
+                toast_frames=toast_catch_frames,
+                harvest_counts=harvest_counts if record_harvest else None,
+            )
+            if runtime.stopped:
+                return ("stopped", None)
+            caught_name, caught_radiant = catch_info.name, catch_info.is_radiant
             name_tag = f"「{caught_name}」" if caught_name else ""
             radiant_tag = "【焕彩】" if caught_radiant else ""
-            runtime.log(f"第 {cast_idx} 竿触发新图鉴/渔获气泡{name_tag}{radiant_tag}（红线控线 {red_pauses} 次）。", detail=True)
-            for _ in range(8):
-                if runtime.stopped:
-                    return ("stopped", None)
-                runtime.press_key("skip", post_delay=0.45)
-                after = runtime.capture()
-                if vision.tool_tab_ready and vision.is_tool_visible(after):
-                    break
-                if detector.detect(after) is None:
-                    runtime.sleep(0.35)
-                    if detector.detect(runtime.capture()) is None:
-                        break
-            if record_harvest and caught_name is None:
-                fb_info = self._record_catch_info(runtime, harvest_counts, live_fallback=True)
-                caught_name = fb_info.name
-                caught_radiant = caught_radiant or fb_info.is_radiant
+            runtime.log(
+                f"第 {cast_idx} 竿触发新图鉴/渔获气泡{name_tag}{radiant_tag}（红线控线 {red_pauses} 次）。",
+                detail=True,
+            )
             self._last_catch_info = (caught_name, catch_rarity, catch_badge_bgr)
             self._last_catch_radiant = caught_radiant
             self._last_catch_new = True
@@ -3352,8 +3339,8 @@ class CoastalFishingAction(CustomAction):
                     pass
 
         def retry_candidates(frame):
-            return (fish for fish in detect_fish_shadows(frame, tracker=adaptive_tracker)
-                    if self._is_reachable_fish(fish))
+            fishes = detect_fish_shadows(frame, max_y=COASTAL_FISH_MAX_Y, tracker=adaptive_tracker)
+            return (fish for fish in fishes if self._is_reachable_fish(fish))
 
         def _stop_walking() -> None:
             nonlocal walking
@@ -3653,6 +3640,7 @@ class CoastalFishingAction(CustomAction):
                     detect_fish_shadows(
                         frame,
                         ocean_mask=ocean,
+                        max_y=COASTAL_FISH_MAX_Y,
                         tracker=adaptive_tracker,
                         pier_mask=pier_mask,
                     )
@@ -3663,7 +3651,7 @@ class CoastalFishingAction(CustomAction):
                 castable = [
                     f
                     for f in fishes
-                    if 130.0 <= f.cy <= 565.0 and f.dist_to_player <= 515.0
+                    if 130.0 <= f.cy <= COASTAL_FISH_MAX_Y and f.dist_to_player <= 515.0
                 ]
                 if castable:
                     _sync_sprint(frame, now, want=False)
@@ -3693,6 +3681,7 @@ class CoastalFishingAction(CustomAction):
                                 runtime,
                                 adapter,
                                 ocean_side,
+                                best_fish,
                                 target_quality=target_quality,
                                 tracker=adaptive_tracker,
                             )

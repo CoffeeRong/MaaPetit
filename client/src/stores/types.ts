@@ -54,6 +54,11 @@ export interface ScheduleExecutionInfo {
   startTime: number; // timestamp
 }
 
+export interface ImportConfigOptions {
+  /** 外部配置同步（如收到其他客户端触发的 config-changed）时保留本端当前选中的 Tab 与瞬态面板状态 */
+  preserveLocalState?: boolean;
+}
+
 // 更新信息类型
 export interface FullUpdatePackage {
   url: string;
@@ -313,7 +318,7 @@ export interface AppState {
   resolveI18nText: (text: string | undefined, lang: string) => string;
 
   // 配置导入
-  importConfig: (config: MxuConfig) => void;
+  importConfig: (config: MxuConfig, options?: ImportConfigOptions) => void;
 
   // MaaFramework 状态
   maaInitialized: boolean;
@@ -425,6 +430,8 @@ export interface AppState {
   saveMirrorChyanGithubPat: (githubPat: string) => Promise<void>;
   clearMirrorChyanGithubPat: () => Promise<void>;
   setMirrorChyanChannel: (channel: UpdateChannel) => void;
+  setMirrorChyanAutoUpdate: (enabled: boolean) => void;
+  setMirrorChyanAutoCheckInterval: (minutes: number) => void;
   setMirrorChyanCustomMirrors: (mirrors: string[]) => void;
   setMirrorChyanCustomMirrorsOnly: (only: boolean) => void;
 
@@ -550,12 +557,14 @@ export interface AppState {
   showInstallConfirmModal: boolean;
   installStatus: InstallStatus;
   installError: string | null;
+  installFallbackDir: string | null;
   justUpdatedInfo: JustUpdatedInfo | null;
   /** 自动安装待执行标记（由 tryAutoInstallUpdate 设置，InstallConfirmModal 消费） */
   autoInstallPending: boolean;
   setShowInstallConfirmModal: (show: boolean) => void;
   setInstallStatus: (status: InstallStatus) => void;
   setInstallError: (error: string | null) => void;
+  setInstallFallbackDir: (dir: string | null) => void;
   setJustUpdatedInfo: (info: JustUpdatedInfo | null) => void;
   setAutoInstallPending: (pending: boolean) => void;
   resetInstallState: () => void;

@@ -244,3 +244,23 @@ describe('appStore credential migration', () => {
     assert.equal(status?.error, 'keyring unavailable');
   });
 });
+
+
+describe('silent update settings remain non-sensitive and backward compatible', () => {
+  it('defaults old configs, normalizes intervals, and persists only the allowlist', () => {
+    useAppStore.getState().importConfig(asConfig({ channel: 'stable' }));
+    assert.equal(useAppStore.getState().mirrorChyanSettings.autoUpdate, true);
+    assert.equal(useAppStore.getState().mirrorChyanSettings.autoCheckIntervalMinutes, 30);
+    useAppStore.getState().setMirrorChyanAutoUpdate(false);
+    useAppStore.getState().setMirrorChyanAutoCheckInterval(15);
+    markReady();
+    const config = flushConfig();
+    assert.equal(config?.settings.mirrorChyan?.autoUpdate, false);
+    assert.equal(config?.settings.mirrorChyan?.autoCheckIntervalMinutes, 15);
+    useAppStore.getState().setMirrorChyanAutoCheckInterval(7);
+    assert.equal(useAppStore.getState().mirrorChyanSettings.autoCheckIntervalMinutes, 30);
+    useAppStore.getState().importConfig(asConfig({ channel: 'beta', autoUpdate: false, autoCheckIntervalMinutes: 360 }));
+    assert.equal(useAppStore.getState().mirrorChyanSettings.autoUpdate, false);
+    assert.equal(useAppStore.getState().mirrorChyanSettings.autoCheckIntervalMinutes, 360);
+  });
+});

@@ -3,12 +3,18 @@
  *
  * 收录全量 165 道料理（简单菜 / 招牌菜 / 宴客菜 / 自由烹饪 / 秘制菜 / 奇迹盛宴 / 神秘料理），涵盖：
  * - 厨具分类：煮锅、烤箱、榨汁机及随原菜/特殊触发
- * - 恢复力气（体力）与单食材回复性价比
+ * - 恢复力气（体力）、按各槽位合规候选最低价之和计算的菜品材料价及力气/碎钱性价比
  * - 劳作与探索增益 Buff：钓鱼之力、轻盈潜行、大力敲伐、大力播洒、快速翻土、快乐传递及神秘的味道
  * - 手头食材反查（支持父类隐含匹配与普通/特优/顶级品质模式）
  */
 
 import i18n from '@/i18n';
+import {
+  calculateRecipeMaterialCost,
+  type RecipeSlotSelections,
+  type SlotPriceDetail,
+  type SlotSelections,
+} from './materialPrices';
 import {
   EN_APPLIANCE_LABELS,
   EN_BUFF_FAMILIES,
@@ -127,8 +133,6 @@ export interface CuisineRecipe {
   quality: DishQuality;
   /** 恢复力气数值 */
   stamina: number | null;
-  /** 基础售价（碎钱） */
-  price: number;
   ingredients: IngredientSlot[];
   tags: string[];
   buffFamily: BuffFamilyId;
@@ -164,6 +168,8 @@ export interface RecipeFilterOptions {
   quality?: DishQuality | 'all';
   zeroRareOnly?: boolean;
   sortBy?: RecipeSortMode;
+  /** 用户自定义槽位选择（影响材料价与性价比排序） */
+  slotSelections?: RecipeSlotSelections;
 }
 
 export interface PantryMatchResult {
@@ -362,7 +368,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -398,7 +403,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -433,7 +437,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -469,7 +472,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -505,7 +507,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -540,7 +541,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -575,7 +575,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -611,7 +610,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -646,7 +644,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -682,7 +679,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -718,7 +714,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 10,
     "buffChance": 25
   },
   {
@@ -754,7 +749,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 10,
     "buffChance": 25
   },
   {
@@ -790,7 +784,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -825,7 +818,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "",
-    "price": 10,
     "buffChance": 25
   },
   {
@@ -861,7 +853,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -896,7 +887,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -932,7 +922,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -967,7 +956,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1003,7 +991,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1039,7 +1026,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1075,7 +1061,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1111,7 +1096,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -1147,7 +1131,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -1182,7 +1165,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -1217,7 +1199,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -1252,7 +1233,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -1288,7 +1268,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -1323,7 +1302,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "轻盈潜行一阶",
     "note": "",
-    "price": 20,
     "buffChance": 30
   },
   {
@@ -1358,7 +1336,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1393,7 +1370,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1428,7 +1404,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1463,7 +1438,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1499,7 +1473,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1534,7 +1507,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1569,7 +1541,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -1605,7 +1576,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1640,7 +1610,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "",
-    "price": 10,
     "buffChance": 25
   },
   {
@@ -1676,7 +1645,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1711,7 +1679,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1747,7 +1714,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1783,7 +1749,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1818,7 +1783,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1854,7 +1818,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -1889,7 +1852,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "轻盈潜行一阶",
     "note": "",
-    "price": 20,
     "buffChance": 30
   },
   {
@@ -1932,7 +1894,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快乐传递一阶",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -1975,7 +1936,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -2019,7 +1979,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2063,7 +2022,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "轻盈潜行一阶",
     "note": "",
-    "price": 20,
     "buffChance": 30
   },
   {
@@ -2107,7 +2065,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2150,7 +2107,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2194,7 +2150,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2237,7 +2192,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2280,7 +2234,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2323,7 +2276,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2367,7 +2319,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2411,7 +2362,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2455,7 +2405,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2499,7 +2448,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2542,7 +2490,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2585,7 +2532,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "钓鱼之力二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2629,7 +2575,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "轻盈潜行二阶",
     "note": "",
-    "price": 20,
     "buffChance": 30
   },
   {
@@ -2672,7 +2617,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -2716,7 +2660,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "钓鱼之力三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -2760,7 +2703,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -2803,7 +2745,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -2846,7 +2787,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -2889,7 +2829,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -2932,7 +2871,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -2975,7 +2913,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -3018,7 +2955,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快乐传递一阶",
     "note": "",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -3061,7 +2997,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3104,7 +3039,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快乐传递一阶",
     "note": "",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -3147,7 +3081,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3191,7 +3124,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -3235,7 +3167,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -3278,7 +3209,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -3321,7 +3251,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快乐传递一阶",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -3364,7 +3293,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快乐传递一阶",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -3407,7 +3335,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 10,
     "buffChance": 25
   },
   {
@@ -3450,7 +3377,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 10,
     "buffChance": 25
   },
   {
@@ -3493,7 +3419,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3537,7 +3462,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "轻盈潜行一阶",
     "note": "",
-    "price": 20,
     "buffChance": 30
   },
   {
@@ -3580,7 +3504,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3623,7 +3546,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3667,7 +3589,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3710,7 +3631,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3754,7 +3674,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "轻盈潜行三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -3805,7 +3724,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "",
-    "price": 10,
     "buffChance": 25
   },
   {
@@ -3856,7 +3774,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "云果最爱料理",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -3907,7 +3824,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快乐传递二阶",
     "note": "",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -3959,7 +3875,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "钓鱼之力二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -4003,7 +3918,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "钓鱼之力三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4054,7 +3968,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "轻盈潜行二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4105,7 +4018,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "钓鱼之力三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4157,7 +4069,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "轻盈潜行三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4209,7 +4120,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "快速翻土三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4261,7 +4171,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力敲伐三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4312,7 +4221,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "快速翻土三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4363,7 +4271,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "轻盈潜行三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4414,7 +4321,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力播洒三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4465,7 +4371,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "钓鱼之力三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4516,7 +4421,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力播洒三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4567,7 +4471,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "快速翻土三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4619,7 +4522,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "轻盈潜行三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4670,7 +4572,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -4721,7 +4622,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4772,7 +4672,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "大力播洒二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -4823,7 +4722,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "大力播洒二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -4875,7 +4773,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -4926,7 +4823,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "大力播洒二阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -4970,7 +4866,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "轻盈潜行二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5021,7 +4916,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力敲伐三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5073,7 +4967,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "轻盈潜行三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5124,7 +5017,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力敲伐三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5176,7 +5068,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "轻盈潜行三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5227,7 +5118,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力播洒三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5278,7 +5168,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力播洒三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5329,7 +5218,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力播洒三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5380,7 +5268,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 3,
     "buffLabel": "大力播洒三阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5418,7 +5305,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5456,7 +5342,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 20,
     "buffChance": 25
   },
   {
@@ -5494,7 +5379,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "轻盈潜行二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5531,7 +5415,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5568,7 +5451,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -5605,7 +5487,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "大力播洒二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5643,7 +5524,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5681,7 +5561,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "钓鱼之力一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -5719,7 +5598,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "",
-    "price": 50,
     "buffChance": 100
   },
   {
@@ -5754,7 +5632,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "任务「最重要的消费者」获得",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5789,7 +5666,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "任务「花灯寄福」获得",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5824,7 +5700,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "任务「大年初四，起灶来」获得",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5860,7 +5735,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "任务「星球团圆宴」获得",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5895,7 +5769,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "任务「星球团圆宴」获得",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -5930,7 +5803,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "通过云果获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -5974,7 +5846,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "通过多杰朗获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6018,7 +5889,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "通过鹤玉获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6053,7 +5923,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "快速翻土一阶",
     "note": "通过蛮蛮获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6088,7 +5957,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "通过蛮蛮获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6123,7 +5991,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "通过伊佐奇获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6158,7 +6025,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "通过蛮蛮获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6194,7 +6060,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "通过哈佩诺获得食谱；荤菜可用特优(紫)虾、蟹或鱼类",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6230,7 +6095,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "大力敲伐二阶",
     "note": "通过热贝尔获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6265,7 +6129,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快速翻土二阶",
     "note": "通过纳蕾娜获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6308,7 +6171,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "星礼节任务获得",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -6343,7 +6205,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "",
-    "price": 10,
     "buffChance": null
   },
   {
@@ -6378,7 +6239,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快乐传递二阶",
     "note": "通过绵朵莉获得食谱",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -6421,7 +6281,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力敲伐一阶",
     "note": "",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6456,7 +6315,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "快乐传递二阶",
     "note": "通过缇卡获得食谱",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -6491,7 +6349,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 1,
     "buffLabel": "大力播洒一阶",
     "note": "通过蛮蛮获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6542,7 +6399,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "莫白生日赠礼获得",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -6593,7 +6449,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "格连生日赠礼获得",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -6629,7 +6484,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": 2,
     "buffLabel": "钓鱼之力二阶",
     "note": "通过萨飞里获得食谱",
-    "price": 20,
     "buffChance": 40
   },
   {
@@ -6680,7 +6534,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "艾莎莎尼生日赠礼获得",
-    "price": 20,
     "buffChance": null
   },
   {
@@ -6698,7 +6551,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意主食概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6716,7 +6568,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意烧烤概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6734,7 +6585,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意炖菜概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6752,7 +6602,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意炒菜概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6770,7 +6619,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意炸物概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6788,7 +6636,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意汤羹概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6806,7 +6653,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意甜点概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6824,7 +6670,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "烹饪 Lv.4 后制作任意饮品概率触发",
-    "price": 200,
     "buffChance": null
   },
   {
@@ -6840,7 +6685,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "神秘的味道",
     "note": "无固定食材，异常或特殊搭配产出",
-    "price": 10,
     "buffChance": 100
   },
   {
@@ -6856,7 +6700,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "神秘的味道",
     "note": "无固定食材，异常或特殊搭配产出",
-    "price": 10,
     "buffChance": 100
   },
   {
@@ -6872,7 +6715,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "神秘的味道",
     "note": "无固定食材，异常或特殊搭配产出",
-    "price": 10,
     "buffChance": 100
   },
   {
@@ -6888,7 +6730,6 @@ export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = [
     "buffTier": null,
     "buffLabel": "",
     "note": "无固定食材，异常或特殊搭配产出",
-    "price": 10,
     "buffChance": null
   }
 ];
@@ -6987,10 +6828,75 @@ export function getMaxIngredientQuality(recipe: CuisineRecipe): IngredientQualit
   return 'normal';
 }
 
-/** 单份食材平均恢复的力气值（用于性价比排序） */
-export function getStaminaPerIngredient(recipe: CuisineRecipe): number | null {
-  if (recipe.stamina === null || recipe.ingredients.length === 0) return null;
-  return Math.round((recipe.stamina / recipe.ingredients.length) * 10) / 10;
+export type { SlotPriceDetail, SlotSelections, RecipeSlotSelections } from './materialPrices';
+
+const RECIPE_COST_CACHE_LIMIT = 512;
+const recipeCostCache = new Map<string, ReturnType<typeof calculateRecipeMaterialCost>>();
+
+/** 规范化选择键：槽位下标升序，避免对象键顺序不同产生重复缓存项 */
+function selectionCacheKey(selections?: SlotSelections): string {
+  if (!selections) return '';
+  return Object.keys(selections)
+    .sort((a, b) => Number(a) - Number(b))
+    .map((slotIndex) => `${slotIndex}:${selections[slotIndex]}`)
+    .join(',');
+}
+
+function getRecipeMaterialCostResult(recipe: CuisineRecipe, selections?: SlotSelections) {
+  const cacheKey = `${recipe.id}|${selectionCacheKey(selections)}`;
+  let cached = recipeCostCache.get(cacheKey);
+  if (!cached) {
+    cached = calculateRecipeMaterialCost(recipe.ingredients, selections);
+    // 简单的 FIFO 上限：正常使用组合数远小于该值，防止极端交互下无限增长
+    if (recipeCostCache.size >= RECIPE_COST_CACHE_LIMIT) {
+      const oldestKey = recipeCostCache.keys().next().value;
+      if (oldestKey !== undefined) recipeCostCache.delete(oldestKey);
+    }
+    recipeCostCache.set(cacheKey, cached);
+  }
+  return cached;
+}
+
+/**
+ * 按所有槽位最低材料价之和计算的菜品材料价（碎钱）。
+ * selections 为用户自定义槽位选择（槽位下标 -> 材料 ID），被指定的槽位取该材料单价。
+ * 神秘料理、奇迹盛宴等无固定配方槽位的料理返回 null。
+ */
+export function getRecipeMaterialCost(
+  recipe: CuisineRecipe,
+  selections?: SlotSelections,
+): number | null {
+  return getRecipeMaterialCostResult(recipe, selections).total;
+}
+
+/** 获取各槽位的材料价明细（用于悬浮说明与校验）；被指定的槽位候选仅含指定材料 */
+export function getRecipeMaterialCostBreakdown(
+  recipe: CuisineRecipe,
+  selections?: SlotSelections,
+): readonly SlotPriceDetail[] {
+  return getRecipeMaterialCostResult(recipe, selections).slots;
+}
+
+/** 格式化材料价显示（保留最多 1 位小数，整数省略 .0） */
+export function formatMaterialCost(cost: number): string {
+  const rounded = Math.round(cost * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
+}
+
+/** 单位碎钱恢复的力气值（恢复体力 / 材料价之和，用于性价比排序） */
+export function getStaminaPerCoin(
+  recipe: CuisineRecipe,
+  selections?: SlotSelections,
+): number | null {
+  if (recipe.stamina === null) return null;
+  const cost = getRecipeMaterialCost(recipe, selections);
+  if (cost === null || cost <= 0) return null;
+  return recipe.stamina / cost;
+}
+
+/** 格式化性价比显示（保留 2 位小数） */
+export function formatStaminaPerCoin(ratio: number): string {
+  return ratio.toFixed(2);
 }
 
 /** 展开用户勾选的手头食材集合，包含所有隐含父类标签（如海鱼 -> 鱼类 + 荤菜） */
@@ -7008,11 +6914,19 @@ export function expandPantrySelection(selected: Iterable<IngredientId>): Set<Ing
   return expanded;
 }
 
-function sortRecipes(list: CuisineRecipe[], sortBy: RecipeSortMode): CuisineRecipe[] {
+function sortRecipes(
+  list: CuisineRecipe[],
+  sortBy: RecipeSortMode,
+  slotSelections?: RecipeSlotSelections,
+): CuisineRecipe[] {
   if (sortBy === 'default') return list;
   return [...list].sort((a, b) => {
+    const selA = slotSelections?.[a.id];
+    const selB = slotSelections?.[b.id];
     if (sortBy === 'price_desc') {
-      if (b.price !== a.price) return b.price - a.price;
+      const pa = getRecipeMaterialCost(a, selA) ?? Number.NEGATIVE_INFINITY;
+      const pb = getRecipeMaterialCost(b, selB) ?? Number.NEGATIVE_INFINITY;
+      if (pa !== pb && Math.abs(pb - pa) > 1e-9) return pb - pa;
       return (b.stamina ?? -1) - (a.stamina ?? -1);
     }
     if (sortBy === 'stamina_desc') {
@@ -7021,9 +6935,9 @@ function sortRecipes(list: CuisineRecipe[], sortBy: RecipeSortMode): CuisineReci
       if (sb !== sa) return sb - sa;
       return a.ingredients.length - b.ingredients.length;
     }
-    const ea = getStaminaPerIngredient(a) ?? -1;
-    const eb = getStaminaPerIngredient(b) ?? -1;
-    if (eb !== ea) return eb - ea;
+    const ea = getStaminaPerCoin(a, selA) ?? Number.NEGATIVE_INFINITY;
+    const eb = getStaminaPerCoin(b, selB) ?? Number.NEGATIVE_INFINITY;
+    if (ea !== eb && Math.abs(eb - ea) > 1e-9) return eb - ea;
     return (b.stamina ?? -1) - (a.stamina ?? -1);
   });
 }
@@ -7072,7 +6986,7 @@ export function filterRecipes(options: RecipeFilterOptions): CuisineRecipe[] {
     return true;
   });
 
-  return sortRecipes(filtered, options.sortBy ?? 'default');
+  return sortRecipes(filtered, options.sortBy ?? 'default', options.slotSelections);
 }
 
 function matchesQualityMode(recipe: CuisineRecipe, mode: PantryQualityMode): boolean {
@@ -7088,6 +7002,7 @@ export function findCraftableRecipes(
   qualityMode: PantryQualityMode = 'ignore',
   sortBy: RecipeSortMode = 'stamina_desc',
   appliance: CookingApplianceId | 'all' = 'all',
+  slotSelections?: RecipeSlotSelections,
 ): PantryMatchResult {
   const expanded = expandPantrySelection(selected);
   if (expanded.size === 0) {
@@ -7117,7 +7032,7 @@ export function findCraftableRecipes(
     }
   }
 
-  const sortedCraftable = sortRecipes(craftable, sortBy);
+  const sortedCraftable = sortRecipes(craftable, sortBy, slotSelections);
   const sortedAlmost = [...almostReady].sort((a, b) => {
     const sa = a.recipe.stamina ?? -1;
     const sb = b.recipe.stamina ?? -1;

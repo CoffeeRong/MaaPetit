@@ -28,6 +28,8 @@ import {
   QUICK_PANTRY_PRESETS,
   filterRecipes,
   findCraftableRecipes,
+  formatMaterialCost,
+  formatStaminaPerCoin,
   getApplianceLabel,
   getBuffFamilyLabel,
   getBuffFamilySummary,
@@ -39,11 +41,13 @@ import {
   getPantryPresetLabel,
   getQualityLabel,
   getRecipeBuffLabel,
+  getRecipeMaterialCost,
+  getRecipeMaterialCostBreakdown,
   getRecipeName,
   getRecipeNote,
   getRecipeTagLabel,
   getSlotLabel,
-  getStaminaPerIngredient,
+  getStaminaPerCoin,
   isZeroRareRecipe,
   type BuffFamilyId,
   type CookingApplianceId,
@@ -55,6 +59,14 @@ import {
   type PantryQualityMode,
   type RecipeSortMode,
 } from '@/utils/cuisineRecipes';
+import { useCuisineCustomStore } from '@/stores/cuisineCustomStore';
+import {
+  getMaterialCookingCost,
+  getSlotCandidateMaterials,
+  type MaterialPriceEntry,
+  type SlotSelections,
+} from '@/utils/materialPrices';
+import { CookingSlotPicker } from './CookingSlotPicker';
 
 const OWNED_STORAGE_KEY = 'maapetit-cuisine-owned-v1';
 
@@ -142,58 +154,56 @@ function BuffBadge({ recipe }: { recipe: CuisineRecipe }) {
   );
 }
 
-function IngredientChip({
-  slot,
-  missing = false,
-}: {
-  slot: IngredientSlot;
-  missing?: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <span
-      className={clsx(
-        'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium',
-        missing
-          ? 'border-warning/55 bg-warning/15 text-warning font-semibold'
-          : slot.quality === 'gold'
-            ? 'border-amber-500/40 bg-amber-500/10 text-text-primary'
-            : slot.quality === 'purple'
-              ? 'border-purple-500/35 bg-purple-500/10 text-text-primary'
-              : 'border-border/80 bg-bg-secondary text-text-primary',
-      )}
-    >
-      <span>{getSlotLabel(slot)}</span>
-      {slot.quality === 'purple' && (
-        <span className="rounded bg-purple-500/20 px-1 py-0.5 text-[10px] font-bold leading-none text-purple-700 dark:text-purple-300">
-          {t('cookingWorkbench.purpleShort')}
-        </span>
-      )}
-      {slot.quality === 'gold' && (
-        <span className="rounded bg-amber-500/25 px-1 py-0.5 text-[10px] font-bold leading-none text-amber-700 dark:text-amber-300">
-          {t('cookingWorkbench.goldShort')}
-        </span>
-      )}
-    </span>
-  );
-}
-
 function RecipeCard({
   recipe,
   isOwned,
   onToggleOwned,
   missingSlots,
+  slotSelections,
+  onSlotSelect,
 }: {
   recipe: CuisineRecipe;
   isOwned: boolean;
   onToggleOwned: (id: string) => void;
   missingSlots?: IngredientSlot[];
+  slotSelections: SlotSelections;
+  onSlotSelect: (slotIndex: number, materialId: number | null) => void;
 }) {
   const { t } = useTranslation();
-  const ratio = getStaminaPerIngredient(recipe);
+  const materialCost = getRecipeMaterialCost(recipe, slotSelections);
+  const costBreakdown = useMemo(
+    () => getRecipeMaterialCostBreakdown(recipe, slotSelections),
+    [recipe, slotSelections],
+  );
+  const efficiency = getStaminaPerCoin(recipe, slotSelections);
+  const slotCandidates = useMemo(
+    () => recipe.ingredients.map((slot) => getSlotCandidateMaterials(slot) as readonly MaterialPriceEntry[]),
+    [recipe],
+  );
   const missingSet = useMemo(() => new Set(missingSlots ?? []), [missingSlots]);
   const displayName = getRecipeName(recipe);
   const displayNote = getRecipeNote(recipe);
+  const priceTooltip = useMemo(() => {
+    if (materialCost === null || costBreakdown.length === 0) return undefined;
+    const detail = costBreakdown
+      .map((d) => {
+        const qSuffix =
+          d.slot.quality === 'purple'
+            ? `·${t('cookingWorkbench.purpleShort')}`
+            : d.slot.quality === 'gold'
+              ? `·${t('cookingWorkbench.goldShort')}`
+              : '';
+        if (d.price === null || d.minPrice === null) {
+          return `${getSlotLabel(d.slot)}${qSuffix}: ?`;
+        }
+        const cheapestNames = d.candidates
+          .filter((c) => getMaterialCookingCost(c) === d.minPrice)
+          .map((c) => c.name);
+        return `${getSlotLabel(d.slot)}${qSuffix}(${formatMaterialCost(d.price)})：${cheapestNames.join('、')}`;
+      })
+      .join('\n');
+    return t('cookingWorkbench.priceBreakdownTitle', { detail });
+  }, [costBreakdown, materialCost, t]);
 
   return (
     <div className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-bg-primary p-4 transition-colors hover:border-accent/40">
@@ -215,10 +225,15 @@ function RecipeCard({
               <span className="rounded-md bg-bg-secondary px-2 py-0.5 border border-border/60">
                 {getCategoryLabel(recipe.category)}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300 tabular-nums">
-                <Coins className="h-3 w-3 shrink-0" />
-                {t('cookingWorkbench.priceLabel', { price: recipe.price })}
-              </span>
+              {materialCost !== null && (
+                <span
+                  title={priceTooltip}
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300 tabular-nums"
+                >
+                  <Coins className="h-3 w-3 shrink-0" />
+                  {t('cookingWorkbench.priceLabel', { price: formatMaterialCost(materialCost) })}
+                </span>
+              )}
               {recipe.tags.map((tag) => (
                 <span key={tag} className="text-text-muted">
                   #{getRecipeTagLabel(tag)}
@@ -235,9 +250,11 @@ function RecipeCard({
                     <Zap className="h-3.5 w-3.5 shrink-0" />
                     +{recipe.stamina}
                   </div>
-                  {ratio !== null && (
+                  {efficiency !== null && (
                     <div className="mt-0.5 text-[11px] text-text-muted tabular-nums">
-                      {t('cookingWorkbench.staminaPerItem', { ratio })}
+                      {t('cookingWorkbench.staminaPerCoin', {
+                        ratio: formatStaminaPerCoin(efficiency),
+                      })}
                     </div>
                   )}
                 </>
@@ -273,13 +290,19 @@ function RecipeCard({
           </div>
         </div>
 
-        {/* 食材行 */}
+        {/* 食材行：槽位可点击指定具体材料 */}
         <div className="flex flex-wrap items-center gap-1.5">
           {recipe.ingredients.length > 0 ? (
             recipe.ingredients.map((slot, idx) => (
               <div key={`${recipe.id}-slot-${idx}`} className="inline-flex items-center gap-1.5">
                 {idx > 0 && <span className="text-xs font-bold text-text-muted">+</span>}
-                <IngredientChip slot={slot} missing={missingSet.has(slot)} />
+                <CookingSlotPicker
+                  slot={slot}
+                  candidates={slotCandidates[idx]}
+                  selectedId={slotSelections[String(idx)] ?? null}
+                  missing={missingSet.has(slot)}
+                  onSelect={(materialId) => onSlotSelect(idx, materialId)}
+                />
               </div>
             ))
           ) : (
@@ -334,6 +357,15 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
   const [collectionCategory, setCollectionCategory] = useState<DishCategoryId | 'all'>('all');
   const [collectionUnownedOnly, setCollectionUnownedOnly] = useState(false);
 
+  // 用户自定义槽位材料（config/cuisine-custom.json，全 Tab 共享）
+  // 应用启动后由常驻的模态预热一次，卡片渲染时同步取 store，不再异步读盘
+  const cuisineCustom = useCuisineCustomStore((state) => state.data);
+  const selectCuisineMaterial = useCuisineCustomStore((state) => state.selectMaterial);
+
+  useEffect(() => {
+    void useCuisineCustomStore.getState().initialize();
+  }, []);
+
   const saveFailed = useSaveWorkbenchProgress(OWNED_STORAGE_KEY, owned, open);
 
   useEffect(() => {
@@ -362,9 +394,21 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
       quality,
       zeroRareOnly,
       sortBy,
+      slotSelections: cuisineCustom.dishes,
     });
     return unownedOnly ? base.filter((r) => !owned.has(r.id)) : base;
-  }, [query, appliance, category, buffFamily, quality, zeroRareOnly, unownedOnly, sortBy, owned]);
+  }, [
+    query,
+    appliance,
+    category,
+    buffFamily,
+    quality,
+    zeroRareOnly,
+    unownedOnly,
+    sortBy,
+    owned,
+    cuisineCustom.dishes,
+  ]);
 
   const hasActiveCatalogFilter =
     query.trim().length > 0 ||
@@ -393,8 +437,15 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
   );
 
   const pantryResult = useMemo(
-    () => findCraftableRecipes(selectedPantry, pantryQualityMode, pantrySort, pantryAppliance),
-    [selectedPantry, pantryQualityMode, pantrySort, pantryAppliance],
+    () =>
+      findCraftableRecipes(
+        selectedPantry,
+        pantryQualityMode,
+        pantrySort,
+        pantryAppliance,
+        cuisineCustom.dishes,
+      ),
+    [selectedPantry, pantryQualityMode, pantrySort, pantryAppliance, cuisineCustom.dishes],
   );
 
   const togglePantryItem = (id: IngredientId) => {
@@ -841,6 +892,10 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
                       recipe={recipe}
                       isOwned={owned.has(recipe.id)}
                       onToggleOwned={toggleOwned}
+                      slotSelections={cuisineCustom.dishes[recipe.id] ?? {}}
+                      onSlotSelect={(slotIndex, materialId) =>
+                        selectCuisineMaterial(recipe.id, slotIndex, materialId)
+                      }
                     />
                   ))}
                 </div>
@@ -1063,6 +1118,10 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
                             recipe={recipe}
                             isOwned={owned.has(recipe.id)}
                             onToggleOwned={toggleOwned}
+                            slotSelections={cuisineCustom.dishes[recipe.id] ?? {}}
+                            onSlotSelect={(slotIndex, materialId) =>
+                              selectCuisineMaterial(recipe.id, slotIndex, materialId)
+                            }
                           />
                         ))}
                       </div>
@@ -1110,6 +1169,10 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
                             isOwned={owned.has(recipe.id)}
                             onToggleOwned={toggleOwned}
                             missingSlots={missingSlots}
+                            slotSelections={cuisineCustom.dishes[recipe.id] ?? {}}
+                            onSlotSelect={(slotIndex, materialId) =>
+                              selectCuisineMaterial(recipe.id, slotIndex, materialId)
+                            }
                           />
                         ))}
                       </div>

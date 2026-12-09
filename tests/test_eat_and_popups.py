@@ -238,6 +238,27 @@ class TestSafeEatingAndOvereatRecovery(unittest.TestCase):
         self.assertFalse(st_empty.food_configured)
         self.assertFalse(st_empty.should_eat)
 
+        for offset_y in (-5, 36):
+            with self.subTest(offset_y=offset_y):
+                for configured_food in (True, False):
+                    frame = _make_frame(with_toast=True, configured_food=configured_food)
+                    shifted = cv2.warpAffine(
+                        frame,
+                        np.float32([[1, 0, 0], [0, 0.9, offset_y]]),
+                        (1280, 720),
+                        borderMode=cv2.BORDER_REPLICATE,
+                    )
+                    # The toast and the food slot are anchored to different parts of the HUD.
+                    frame[:240] = shifted[:240]
+                    status = fv.inspect(frame)
+                    self.assertTrue(status.low_stamina_toast)
+                    self.assertEqual(status.should_eat, configured_food)
+
+        unrelated = _make_frame(with_toast=False, configured_food=True)
+        unrelated[148:185, 585:695] = (66, 72, 79)
+        unrelated[197:221, 432:498] = fv._no_stamina_gray[:, :, None]
+        self.assertFalse(fv.inspect(unrelated).should_eat)
+
         # Dark toast pill WITHOUT "没有力气" text (e.g. another toast) -> rejected!
         other_toast = _make_frame(with_toast=False, configured_food=True)
         other_toast[162:208, 410:872] = (66, 72, 79)
@@ -246,6 +267,44 @@ class TestSafeEatingAndOvereatRecovery(unittest.TestCase):
         st_other = fv.inspect(other_toast)
         self.assertFalse(st_other.low_stamina_toast)
         self.assertFalse(st_other.should_eat)
+
+    def test_shifted_watering_and_fullscreen_food_hud(self) -> None:
+        vision = FoodVision()
+        self.assertTrue(vision.ready)
+
+        def frame_for(key_xy, *, scale_y, empty=False, extra_digit=False, noise=False):
+            frame = np.full((720, 1280, 3), (184, 145, 79), dtype=np.uint8)
+            key = vision._z_tpl
+            zero = vision._zero_mask
+            zx, zy = key_xy
+            ki = cv2.resize(key, (key.shape[1], round(key.shape[0] * scale_y)))
+            h, w = ki.shape[:2]
+            frame[zy:zy + h, zx:zx + w] = ki
+            zero = cv2.resize(zero, (16, round(zero.shape[0] * scale_y)), interpolation=cv2.INTER_NEAREST)
+            dy, dx = zy - 31, zx - 61
+            dh, dw = zero.shape[:2]
+            patch = frame[dy:dy + dh, dx:dx + dw]
+            patch[zero > 127] = (45, 125, 240)
+            if extra_digit:
+                frame[dy + 3:dy + dh - 2, dx - 4:dx - 1] = (45, 125, 240)
+            if noise:
+                frame[dy - 12:dy - 8, dx + 9:dx + 20] = (45, 125, 240)
+            if empty:
+                image = vision._empty_gray
+                ih, iw = image.shape
+                frame[zy - 35:zy - 35 + ih, zx - 5:zx - 5 + iw] = image[:, :, None]
+            return frame
+
+        for key_xy, scale_y in (((1080, 590), 1.0), ((1097, 599), 1.05), ((1080, 606), 0.9)):
+            with self.subTest(key_xy=key_xy, scale_y=scale_y):
+                frame = frame_for(key_xy, scale_y=scale_y, noise=True)
+                self.assertTrue(vision.is_hud_visible(frame))
+                self.assertTrue(vision.inspect(frame).should_eat)
+                status = vision.inspect(frame_for(key_xy, scale_y=scale_y, empty=True))
+                self.assertTrue(status.hunger_zero)
+                self.assertFalse(status.food_configured)
+                self.assertFalse(status.should_eat)
+                self.assertFalse(vision.inspect(frame_for(key_xy, scale_y=scale_y, extra_digit=True)).should_eat)
 
     def test_perform_safe_eat_waits_for_slow_animation_without_double_z(self) -> None:
         # Hunger stays 0 for 3 polls while chewing (~1.5-2.0s), then updates to >0 on poll 4.

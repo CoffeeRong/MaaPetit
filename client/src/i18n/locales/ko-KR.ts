@@ -1,4 +1,30 @@
 export default {
+  silentUpdate: {
+      "attention": "업데이트 확인이 필요합니다. 아래 이유를 확인하세요.",
+      "installComplete": "업데이트가 설치되었습니다.",
+      "installFailed": "업데이트를 설치하지 못했습니다.",
+      "openDirectory": "폴더 열기",
+      "openPathFailed": "폴더를 열 수 없었습니다",
+      "copyPath": "경로 복사",
+      "pathCopied": "경로를 복사했습니다",
+      "copyPathFailed": "경로를 복사하지 못했습니다",
+      "redownload": "업데이트 다시 다운로드",
+      "retryInstall": "설치 다시 시도",
+      "recheck": "다시 확인",
+      "autoUpdate": "백그라운드 자동 업데이트",
+      "autoUpdateHint": "조용히 확인하고 다운로드합니다. 상단 화살표를 누르면 적용 후 다시 시작합니다.",
+      "interval": "확인 주기",
+      "minutes": "{{count}}분",
+      "listening": "다음 업데이트 확인 대기 중",
+      "downloading": "{{version}} 백그라운드 다운로드 중 ({{percent}}%)",
+      "ready": "{{version}} 준비 완료. 눌러서 업데이트하고 다시 시작하세요.",
+      "applying": "업데이트 적용 및 다시 시작 중…",
+      "failed": "업데이트 실패. 다시 시도하거나 설정을 확인하세요.",
+      "busy": "작업이 실행 중입니다. 중지한 후 업데이트하세요.",
+      "settings": "업데이트 설정 열기",
+      "updated": "{{version}} 업데이트 완료",
+      "gotIt": "확인"
+  },
   aggregator: {
     "tabTitle": "커뮤니티 마켓",
     "channelsLabel": "마켓 채널",
@@ -124,6 +150,7 @@ export default {
 },
   // 공통
   common: {
+    workbenchSaveFailed: '수집 진행 상황을 저장하지 못했습니다. 앱을 닫으면 변경 사항이 사라질 수 있습니다.',
     confirm: '확인',
     cancel: '취소',
     undo: '실행 취소',
@@ -546,6 +573,10 @@ export default {
 
   // 컨트롤러
   controller: {
+    noWindowCandidates: '게임 제목이나 창 클래스가 일치하는 창을 찾지 못했습니다. 게임의 메인 창을 열고 다시 시도하세요.',
+    windowClassMismatch: '게임 제목은 일치하지만 창 클래스가 일치하지 않습니다. 게임의 메인 창이 열려 있는지 확인하세요.',
+    windowTitleMismatch: '창 클래스는 일치하지만 게임 제목이 일치하지 않습니다. 게임의 메인 창이 표시되는지 확인하세요.',
+    windowFiltersMismatch: '제목과 창 클래스가 서로 다른 창과 일치합니다. 게임의 메인 창이 열려 있는지 확인하세요.',
     title: '컨트롤러',
     selectController: '컨트롤러 선택',
     adb: 'Android 기기',
@@ -646,6 +677,10 @@ export default {
       taskFailed: '작업 실패: {{name}}',
       stopTask: '작업 중지',
       // 예약 메시지
+      scheduleMissed: '예약 시간이 지나 작업을 실행하지 못했습니다 [{{policy}}] {{time}}',
+      scheduleBusy: '이 탭에서 작업이 실행 중이므로 예약 작업을 건너뛰었습니다 [{{policy}}] {{time}}',
+      scheduleStarted: '예약 작업을 시작했습니다 [{{policy}}] {{time}}',
+      scheduleFailed: '예약 작업을 시작하지 못했습니다 [{{policy}}] {{time}}',
       scheduleStarting: '예약 실행 시작 [{{policy}}] {{time}}',
       // Agent 메시지
       agentStarting: 'Agent 시작 중...',
@@ -1611,6 +1646,8 @@ export default {
 
   // 작물·퇴비 플래닝 워크벤치
   cropWorkbench: {
+    exactFertilizerTier: '목표 생산량과 정확히 일치',
+    fertilizerTierDiffers: '실제 생산량이 목표 {{count}}포대와 다릅니다',
     title: '작물·퇴비 플래닝 워크벤치',
     subtitle: '빛나는 과일왕 68종 변이 조회 · 퇴비통 N-P-K 정밀 배합 · 글렌의 시장 수익 · 도감 153종 및 12레벨 로드맵',
     closeAria: '작물·퇴비 워크벤치 닫기',
@@ -1673,7 +1710,7 @@ export default {
     customInputTitle: '가방 재료 직접 선택 (품목 × 등급별 미세 조정)',
     clearAll: '비우기',
     scoreShort: '일반={{val}}점',
-    recommendedCombosTitle: '저비용 정밀 등급 추천 조합 (목표 {{bags}}포대)',
+    recommendedCombosTitle: '저비용 비료 추천 조합 (목표 {{bags}}포대)',
     applyCombo: '적용',
     overflowShort: '초과 {{val}}점',
     fertPitfallsTitle: '비료 3종 숨은 조건 및 주의사항',
@@ -1714,9 +1751,15 @@ export default {
     pureStamina: '순수 회복 · 추가 버프 없음',
     buffGuaranteed: '확정',
     priceLabel: '{{price}} 코인',
+    priceBreakdownTitle: '1★ 최저 재료가 합계 (괄호 뒤 해당 가격 재료):\n{{detail}}',
+    slotPickerSearchPlaceholder: '재료 검색 (중국어명/병음/이니셜)',
+    slotPickerUnspecified: '지정 안 함(기본 최저가)',
+    slotPickerCustomized: '지정됨',
+    slotPickerEmpty: '일치하는 재료가 없습니다',
+    slotPickerOpenAria: '{{slot}} 재료 선택',
     purpleShort: '보라',
     goldShort: '골드',
-    staminaPerItem: '{{ratio}} 스태/재',
+    staminaPerCoin: '{{ratio}} 스태/코인',
     staminaTbd: '스태미나 미상',
     noFixedIngredients: '고정 식재료 없음 (특수 조건 획득)',
     staminaTooltip: '+{{stamina}} 스태미나',
@@ -1729,7 +1772,7 @@ export default {
     sortDefault: '기본순',
     sortStamina: '스태미나 ↓',
     sortEfficiency: '가성비 ↓',
-    sortPrice: '판매가 ↓',
+    sortPrice: '재료가 ↓',
     zeroRareTooltip: '일반 등급 식재료만으로 만들 수 있는 레시피만 표시 (일상 자동 음식 섭취에 적합)',
     zeroRareOnly: '일반 재료만',
     unownedOnlyTooltip: '도감에 아직 해금으로 표시하지 않은 레시피만 표시',
@@ -1758,7 +1801,7 @@ export default {
     qualityIgnore: '등급 무관',
     sortStaminaFirst: '스태미나 우선',
     sortEfficiencyFirst: '가성비 우선',
-    sortPriceFirst: '판매가 우선',
+    sortPriceFirst: '재료가 우선',
     craftableTitle: '지금 바로 만들 수 있는 요리 ({{count}}종)',
     normalSupplyNote: '보라/골드 희귀 재료 없이 제작 가능해 자동 사냥·채집 보급에 적합합니다',
     pantryEmptyPrompt: '위에서 보유 식재료를 선택하거나 \'낚시 순찰 자급 / 갯벌 순찰 자급\' 빠른 프리셋을 눌러 제작 가능한 요리를 확인하세요.',

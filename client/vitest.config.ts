@@ -38,6 +38,7 @@ export default defineConfig({
         replacement: fromRoot('./tests/stubs/developerTasks.ts'),
       },
       { find: /^@\/utils\/logStdout$/, replacement: fromRoot('./tests/stubs/logStdout.ts') },
+      { find: /^@resource-data\//, replacement: fromRoot('../resource/data/') },
       { find: /^@\//, replacement: fromRoot('./src/') },
     ],
   },

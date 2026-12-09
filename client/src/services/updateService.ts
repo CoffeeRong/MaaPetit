@@ -115,7 +115,7 @@ interface GitHubRelease {
   assets: GitHubAsset[];
 }
 
-interface GitHubAsset {
+export interface GitHubAsset {
   name: string;
   size: number;
   browser_download_url: string;
@@ -390,7 +390,7 @@ export function isDebugVersion(version: string | undefined): boolean {
  * 比较版本号（使用 semver 库处理预发布版本）
  * @returns 正数表示 v1 > v2，负数表示 v1 < v2，0 表示相等
  */
-function compareVersions(v1: string, v2: string): number {
+export function compareVersions(v1: string, v2: string): number {
   // 移除 v 前缀
   const normalize = (v: string) => v.replace(/^v/i, '');
 
@@ -589,7 +589,7 @@ async function tryDirectDownloadUrls(
  * 根据 OS 和架构匹配合适的 GitHub Asset
  * 优先匹配 OS + 架构，多个匹配时优先选择名字带 mxu 的，否则选体积最大的
  */
-async function matchGitHubAsset(assets: GitHubAsset[]): Promise<GitHubAsset | null> {
+export async function matchGitHubAsset(assets: GitHubAsset[]): Promise<GitHubAsset | null> {
   const osAliases = getOSAliases();
   const arch = await getArch();
   const archAliases = getArchAliases(arch);
@@ -616,20 +616,21 @@ async function matchGitHubAsset(assets: GitHubAsset[]): Promise<GitHubAsset | nu
     return null;
   }
 
-  // 如果只有一个匹配，直接返回
-  if (candidates.length === 1) {
-    return candidates[0];
-  }
+  // Archives are the in-app updater input. Installers are only a last resort,
+  // including SHA256SUMS fallback assets whose size is always zero.
+  const archives = candidates.filter(asset => /\.(zip|tar\.gz)$/i.test(asset.name));
+  const ranked = archives.length ? archives : candidates;
+  if (ranked.length === 1) return ranked[0];
 
   // 多个匹配时，优先选择名字带 "mxu" 的
-  const mxuCandidate = candidates.find((asset) => asset.name.toLowerCase().includes('-mxu'));
+  const mxuCandidate = ranked.find((asset) => asset.name.toLowerCase().includes('-mxu'));
   if (mxuCandidate) {
     log.info(`多个匹配，选择带 mxu 的文件: ${mxuCandidate.name}`);
     return mxuCandidate;
   }
 
   // 没有 mxu 的，选择体积最大的
-  const largest = candidates.reduce((max, asset) => (asset.size > max.size ? asset : max));
+  const largest = ranked.reduce((max, asset) => (asset.size > max.size ? asset : max));
   log.info(`多个匹配，选择体积最大的文件: ${largest.name} (${largest.size} bytes)`);
   return largest;
 }
@@ -959,7 +960,7 @@ function parseGitHubError(error: unknown): GitHubFetchError | undefined {
   return undefined;
 }
 
-function isActionableGitHubError(error?: GitHubFetchError): boolean {
+export function isActionableGitHubError(error?: GitHubFetchError): boolean {
   return error?.code === 'rate_limited' || error?.code === 'unauthorized';
 }
 
@@ -1374,22 +1375,98 @@ export function saveUpdateCompleteInfo(info: UpdateCompleteInfo): void {
 /**
  * 读取并清除更新完成信息
  */
-export function consumeUpdateCompleteInfo(): UpdateCompleteInfo | null {
+export function peekUpdateCompleteInfo(): UpdateCompleteInfo | null {
   try {
-    const data = localStorage.getItem(UPDATE_COMPLETE_STORAGE_KEY);
-    if (!data) return null;
+    const raw = localStorage.getItem(UPDATE_COMPLETE_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
 
-    // 读取后立即清除
-    localStorage.removeItem(UPDATE_COMPLETE_STORAGE_KEY);
-
-    const info = JSON.parse(data) as UpdateCompleteInfo;
-    log.info('已读取更新完成信息:', info.newVersion);
-    return info;
-  } catch (error) {
-    log.warn('读取更新完成信息失败:', error);
-    localStorage.removeItem(UPDATE_COMPLETE_STORAGE_KEY);
+    const info = JSON.parse(raw) as UpdateCompleteInfo;
+    return typeof info.previousVersion === 'string'
+      && typeof info.newVersion === 'string'
+      && typeof info.releaseNote === 'string'
+      ? info
+      : null;
+  } catch {
     return null;
   }
+}
+
+export function clearUpdateCompleteInfo(): void {
+  try {
+    localStorage.removeItem(UPDATE_COMPLETE_STORAGE_KEY);
+  } catch {
+    /* storage may be disabled */
+  }
+}
+
+export function consumeUpdateCompleteInfo(): UpdateCompleteInfo | null {
+  const info = peekUpdateCompleteInfo();
+  clearUpdateCompleteInfo();
+  return info;
+}
+
+export function getLastSeenAppVersion(): string | null {
+  try {
+    return localStorage.getItem('mxu-last-seen-version');
+  } catch {
+    return null;
+  }
+}
+
+export function setLastSeenAppVersion(version: string): void {
+  if (!version || isDebugVersion(version)) {
+    return;
+  }
+
+  try {
+    localStorage.setItem('mxu-last-seen-version', version);
+  } catch {
+    /* storage may be disabled */
+  }
+}
+
+export function extractChangelogForVersion(markdown: string, version: string): string {
+  const target = version.replace(/^v/i, '').toLowerCase();
+  const sections = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split(/^## /m);
+  for (const section of sections.slice(1)) {
+    const heading = section.match(/^\[v?([^\]]+)\][^\n]*(?:\n|$)/i);
+    if (heading && heading[1].toLowerCase() === target) {
+      return section.slice(heading[0].length).trim();
+    }
+  }
+  return '';
+}
+
+export function resolveUpdateCompletion(
+  currentVersion: string,
+  lastSeenVersion: string | null,
+  pending: UpdateCompleteInfo | null,
+  changelog: string,
+  autoStart: boolean,
+): UpdateCompleteInfo | null {
+  if (autoStart || !currentVersion || isDebugVersion(currentVersion)) {
+    return null;
+  }
+
+  if (pending && (!pending.requireVersionCheck || compareVersions(currentVersion, pending.newVersion) === 0)) {
+    return {
+      ...pending,
+      releaseNote: pending.releaseNote || extractChangelogForVersion(changelog, currentVersion),
+    };
+  }
+
+  if (lastSeenVersion && compareVersions(currentVersion, lastSeenVersion) > 0) {
+    return {
+      previousVersion: lastSeenVersion,
+      newVersion: currentVersion,
+      releaseNote: extractChangelogForVersion(changelog, currentVersion),
+      timestamp: Date.now(),
+    };
+  }
+
+  return null;
 }
 
 /**

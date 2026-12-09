@@ -64,6 +64,7 @@ const LAYOUT_KEY = 'mxu-webui-layout';
 export interface WebUILayout {
   windowSize?: WindowSize;
   windowPosition?: WindowPosition;
+  lastActiveInstanceId?: string;
   sidePanelExpanded: boolean;
   rightPanelWidth: number;
   rightPanelCollapsed: boolean;
@@ -142,19 +143,22 @@ export function getBackendAppearance(): Partial<WebUIAppearance> {
   return _backendAppearance;
 }
 
-export function cacheBackendLayout(settings: {
-  windowSize?: WindowSize;
-  windowPosition?: WindowPosition;
-  sidePanelExpanded?: boolean;
-  rightPanelWidth?: number;
-  rightPanelCollapsed?: boolean;
-  addTaskPanelHeight?: number;
-  connectionPanelExpanded?: boolean;
-  screenshotPanelExpanded?: boolean;
-  showOptionPreview?: boolean;
-  screenshotFrameRate?: ScreenshotFrameRate;
-}): void {
-  _backendLayout = { ...settings } as Partial<WebUILayout>;
+export function cacheBackendLayout(
+  settings: {
+    windowSize?: WindowSize;
+    windowPosition?: WindowPosition;
+    sidePanelExpanded?: boolean;
+    rightPanelWidth?: number;
+    rightPanelCollapsed?: boolean;
+    addTaskPanelHeight?: number;
+    connectionPanelExpanded?: boolean;
+    screenshotPanelExpanded?: boolean;
+    showOptionPreview?: boolean;
+    screenshotFrameRate?: ScreenshotFrameRate;
+  },
+  lastActiveInstanceId?: string,
+): void {
+  _backendLayout = { ...settings, lastActiveInstanceId } as Partial<WebUILayout>;
 }
 
 export function getBackendLayout(): Partial<WebUILayout> {

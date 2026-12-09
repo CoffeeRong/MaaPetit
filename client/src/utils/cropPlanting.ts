@@ -431,7 +431,7 @@ export interface RecommendedFertilizerCombo {
   evalResult: FertilizerBlendEvaluation;
 }
 
-/** 针对目标肥料与目标档位袋数，生成 2~3 套「精准踩线零浪费 + 吃满隐藏 +20%」的低成本配肥方案 */
+/** 针对目标肥料与目标档位袋数，生成低成本配肥方案，并计算实际产量和溢出分 */
 export function recommendFertilizerCombos(
   plantingLevel: number,
   targetFertilizer: FertilizerId,
@@ -471,8 +471,8 @@ export function recommendFertilizerCombos(
       'sup-withered',
       '枯萎苗万能省心法',
       'Withered Seedling Combo',
-      '2 棵枯萎苗直接拉满 N=10 & K=10（触发提质 +20%），剩余分数用普通作物或碎木刚好补齐不溢出。',
-      '2 Withered Seedlings give N=10 & K=10 (+20% Superior), then fill exact score with basic crops or wood.',
+      '2 棵枯萎苗直接拉满 N=10 & K=10（触发提质 +20%），可用普通作物补分。',
+      '2 Withered Seedlings give N=10 & K=10 (+20% Superior), then use basic crops to raise the score.',
       [
         { materialId: 'withered', rank: 0, count: witheredCnt },
         { materialId: 'crop_fruit', rank: 0, count: Math.ceil(remA) },
@@ -571,7 +571,7 @@ export function recommendFertilizerCombos(
       '碎木/普通花朵/杂草纯凑分法',
       'Wood / Flowers Only (Zero K)',
       '不混入 K≥2 的草木，直接用普通碎木、多余花朵或普通作物凑满分数，稳享 50% 硕果基础占比。',
-      'Avoid adding K≥2 so neither bonus dilutes Prolific’s 50% base share; fill exact score with wood/flowers.',
+      'Avoid adding K≥2 so neither bonus dilutes Prolific’s 50% base share; use wood or flowers to raise the score.',
       [{ materialId: 'wood_flower_ore', rank: 0, count: Math.max(1, Math.ceil(bar)) }],
     );
 
@@ -585,7 +585,12 @@ export function recommendFertilizerCombos(
     );
   }
 
-  return combos;
+  return combos.sort((a, b) => {
+    const distance = (result: FertilizerBlendEvaluation) =>
+      Math.abs(result.outputBags - chosenTier.bags);
+    return distance(a.evalResult) - distance(b.evalResult)
+      || a.evalResult.overflowScore - b.evalResult.overflowScore;
+  });
 }
 
 // ── 3. 格连菜市行情与出货收益计算 ──────────────────────────────────────────
@@ -667,7 +672,11 @@ export function evaluateCropMarketPlan(params: {
   let adviceEn: string;
   let adviceTone: 'success' | 'warning' | 'info' = 'info';
 
-  if (!isCurrentPeriod) {
+  if (dailyRemain === 0) {
+    adviceZh = '今日菜市出货额度已用完，剩余作物可留待额度刷新后再出售。';
+    adviceEn = "Today's market selling limit has been reached. Sell the remaining crops after the limit resets.";
+    adviceTone = 'warning';
+  } else if (!isCurrentPeriod) {
     adviceZh = '非当期收获作物会直接打 5 折，不建议现在卖给菜市（留作烹饪/堆肥原料更划算）。';
     adviceEn = 'Off-period harvest suffers a 50% penalty; better keep for cooking or compost instead of selling.';
     adviceTone = 'warning';
