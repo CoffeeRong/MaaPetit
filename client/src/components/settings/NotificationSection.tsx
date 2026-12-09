@@ -23,6 +23,12 @@ const inputClassName =
   'w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary outline-none focus:border-accent';
 const labelClassName = 'block text-sm font-medium text-text-primary mb-1';
 
+function formatClock(timestamp: number): string {
+  const date = new Date(timestamp);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
 export function NotificationSection() {
   const { t } = useTranslation();
   const {
@@ -31,6 +37,7 @@ export function NotificationSection() {
     addExternalNotificationConfig,
     updateExternalNotificationConfig,
     removeExternalNotificationConfig,
+    lastNotificationDispatch,
   } = useAppStore();
   const { delivery, configs } = externalNotification;
   const [testStates, setTestStates] = useState<Record<string, TestState>>({});
@@ -177,22 +184,38 @@ export function NotificationSection() {
         content: t('notification.testContent'),
       });
       setTestStates((prev) => ({ ...prev, [config.id]: { status: 'success' } }));
+      useAppStore.getState().setLastNotificationDispatch({
+        at: Date.now(),
+        ok: 1,
+        total: 1,
+        failures: [],
+        source: 'test',
+      });
     } catch (error) {
       setTestStates((prev) => ({
         ...prev,
         [config.id]: { status: 'failed', error: String(error) },
       }));
+      useAppStore.getState().setLastNotificationDispatch({
+        at: Date.now(),
+        ok: 0,
+        total: 1,
+        failures: [{ id: config.id, type: config.type, error: String(error) }],
+        source: 'test',
+      });
     }
   };
 
-  const channelName = (config: ExternalNotificationConfig) =>
+  const channelLabelByType = (type: string) =>
     t(
-      config.type === 'customWebhook'
+      type === 'customWebhook'
         ? 'notification.channelCustomWebhook'
-        : config.type === 'qqBot'
+        : type === 'qqBot'
           ? 'notification.channelQqBot'
           : 'notification.channelLegacyWebhook',
     );
+
+  const channelName = (config: ExternalNotificationConfig) => channelLabelByType(config.type);
 
   // 通知发送依赖桌面端命令，Web UI 下整个分区不渲染（导航项在 SettingsPage 同步门控）
   if (!isTauri()) return null;
@@ -237,6 +260,51 @@ export function NotificationSection() {
               />
             </div>
           </div>
+
+          {/* 最近一次发送结果（内存态，重启后清空） */}
+          {lastNotificationDispatch && (
+            <div className="bg-bg-secondary rounded-xl px-4 py-3 border border-border text-xs space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-text-muted">{t('notification.lastSend')}</span>
+                <span
+                  className={
+                    lastNotificationDispatch.ok === lastNotificationDispatch.total
+                      ? 'text-green-600 dark:text-green-400 font-medium'
+                      : lastNotificationDispatch.ok > 0
+                        ? 'text-amber-500 font-medium'
+                        : 'text-red-500 font-medium'
+                  }
+                >
+                  {lastNotificationDispatch.ok === lastNotificationDispatch.total
+                    ? t('notification.lastSendSuccess')
+                    : lastNotificationDispatch.ok > 0
+                      ? t('notification.lastSendPartial')
+                      : t('notification.lastSendFailed')}
+                </span>
+                <span className="text-text-muted">
+                  {t('notification.lastSendDetail', {
+                    ok: lastNotificationDispatch.ok,
+                    total: lastNotificationDispatch.total,
+                    time: formatClock(lastNotificationDispatch.at),
+                  })}
+                </span>
+                {lastNotificationDispatch.source === 'test' && (
+                  <span className="text-text-muted">
+                    · {t('notification.lastSendTest')}
+                  </span>
+                )}
+              </div>
+              {lastNotificationDispatch.failures.slice(0, 3).map((failure) => (
+                <div
+                  key={failure.id}
+                  className="text-text-muted truncate"
+                  title={failure.error ?? ''}
+                >
+                  {channelLabelByType(failure.type)}：{failure.error ?? ''}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* 渠道卡片 */}
           {configs.map((config) => {

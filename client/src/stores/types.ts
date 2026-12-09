@@ -129,6 +129,20 @@ export interface GlobalHotkeyError {
   message: string;
 }
 
+// 最近一次外部通知发送结果（仅保存在内存，用于设置页展示）
+export interface LastNotificationDispatch {
+  /** 发送时间戳（毫秒） */
+  at: number;
+  /** 成功渠道数 */
+  ok: number;
+  /** 参与发送的渠道总数 */
+  total: number;
+  /** 失败渠道及原因 */
+  failures: { id: string; type: string; error?: string | null }[];
+  /** 触发来源：运行结束通知 / 渠道测试发送 */
+  source: 'run' | 'test';
+}
+
 export interface AppState {
   // 配置持久化保护（防止启动早期空状态覆盖用户配置）
   configPersistenceReady: boolean;
@@ -504,6 +518,9 @@ export interface AppState {
   addExternalNotificationConfig: (config: ExternalNotificationConfig) => void;
   updateExternalNotificationConfig: (id: string, config: ExternalNotificationConfig) => void;
   removeExternalNotificationConfig: (id: string) => void;
+  /** 最近一次发送结果（内存态，不落盘） */
+  lastNotificationDispatch: LastNotificationDispatch | null;
+  setLastNotificationDispatch: (value: LastNotificationDispatch | null) => void;
 
   /** 前置动作轮询设备就绪后、连接前的额外延迟秒数（默认 5，仅通过编辑 mxu.json 修改） */
   preActionConnectDelaySec: number;

@@ -2254,6 +2254,8 @@ export const useAppStore = create<AppState>()(
           configs: state.externalNotification.configs.filter((c) => c.id !== id),
         },
       })),
+    lastNotificationDispatch: null,
+    setLastNotificationDispatch: (value) => set({ lastNotificationDispatch: value }),
 
     // 前置动作连接延迟（默认 5 秒）
     preActionConnectDelaySec: 5,
