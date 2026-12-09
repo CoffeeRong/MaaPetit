@@ -96,6 +96,8 @@ function formatDuration(startMs: number, endMs: number): string {
  * - 手动停止以后端记录为准：`stop_task_impl` 统一打标（桌面端与 Web UI 的停止都会经过），
  *   结算时 consume，命中即不发；前端的 isRunning / instanceTaskStatus 只作兜底。
  * - 结算过的实例记入 finishedSettlements，之后的迟到回调直接丢弃，不再污染下一轮。
+ * - 每轮运行有独立的代次（runGeneration）：新一轮启动会作废上一轮未结算的缓存与计时器，
+ *   结算过程中若代次变化则放弃旧轮，绝不删除新一轮已积累的结果。
  * - 没有任何任务结果时不发送；混合结果（部分成功、部分失败）按「有失败」处理。
  * - 发送失败只记日志，不影响任务执行结果与状态结算。
  */
@@ -115,6 +117,8 @@ export function useRunResultNotifier(): void {
     // 已结算过的实例：迟到回调据此丢弃，避免"已停止就丢"误伤尚未结算的轮次。
     const finishedSettlements = new Set<string>();
     const settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    // 每个实例的运行代次：新一轮启动时 +1，用于判定一次结算是否还属于同一轮。
+    const runGeneration = new Map<string, number>();
     let cancelled = false;
     let unlisten: (() => void) | undefined;
 
@@ -205,19 +209,28 @@ export function useRunResultNotifier(): void {
       if (cancelled) return;
       const state = useAppStore.getState();
       if (state.instances.find((item) => item.id === instanceId)?.isRunning) return;
-      const scheduleMark = consumeScheduleTrigger(instanceId);
-      const manualStop = consumeManualStopRequested(instanceId);
+      const generation = runGeneration.get(instanceId) ?? 0;
       // 后端标记覆盖 Web UI 发起的停止：浏览器侧的停止不会经过桌面端前端的内存标记。
       const backendStop = await maaService.takeStopRequest(instanceId);
+      if (cancelled) return;
+
+      const latest = useAppStore.getState();
+      // 等待后端标记期间可能已经启动了新一轮，此时代次已变，旧轮直接放弃。
+      // 必须在删除缓存之前判断：否则会把新一轮刚开始积累的结果一并清掉（漏报）。
+      if ((runGeneration.get(instanceId) ?? 0) !== generation) {
+        log.info(`[notifier] 实例 ${instanceId} 在结算等待期间启动新一轮，放弃旧轮结算`);
+        return;
+      }
+      if (latest.instances.find((item) => item.id === instanceId)?.isRunning) return;
+
+      const scheduleMark = consumeScheduleTrigger(instanceId);
+      const manualStop = consumeManualStopRequested(instanceId);
       const result = results.get(instanceId);
       results.delete(instanceId);
       const startedAt = runStartedAt.get(instanceId);
       runStartedAt.delete(instanceId);
       finishedSettlements.add(instanceId);
-      if (cancelled) return;
 
-      const latest = useAppStore.getState();
-      if (latest.instances.find((item) => item.id === instanceId)?.isRunning) return;
       const { externalNotification, instanceTaskStatus } = latest;
       const { delivery, configs } = externalNotification;
       if (manualStop || backendStop || instanceTaskStatus[instanceId] === null) return;
@@ -353,9 +366,27 @@ export function useRunResultNotifier(): void {
         for (const instance of instances) {
           if (!instance.isRunning) continue;
           if (previous.find((item) => item.id === instance.id)?.isRunning) continue;
-          clearManualStopRequested(instance.id);
-          finishedSettlements.delete(instance.id);
-          if (!runStartedAt.has(instance.id)) runStartedAt.set(instance.id, Date.now());
+          const instanceId = instance.id;
+          clearManualStopRequested(instanceId);
+          finishedSettlements.delete(instanceId);
+          // 新一轮开始：上一轮若还挂在等待结算（宽限计时器 + 残留结果）必须整体作废。
+          // 否则旧计时器发现实例"正在运行"会直接返回，残留结果会并入新一轮的汇总。
+          if (results.has(instanceId) || settleTimers.has(instanceId)) {
+            log.info(`[notifier] 实例 ${instanceId} 在上一轮未结算时重新启动，丢弃上一轮残留`);
+          }
+          clearSettleTimer(instanceId);
+          stoppedAwaitingSettle.delete(instanceId);
+          results.delete(instanceId);
+          runStartedAt.delete(instanceId);
+          // 待回放里属于本实例的回调来自上一轮，回放到新一轮会串轮，直接丢弃。
+          const mapping = useAppStore.getState().maaTaskIdMapping[instanceId];
+          if (mapping) {
+            for (const taskId of Object.keys(mapping)) {
+              pendingCallbacks.delete(Number(taskId));
+            }
+          }
+          runGeneration.set(instanceId, (runGeneration.get(instanceId) ?? 0) + 1);
+          runStartedAt.set(instanceId, Date.now());
         }
 
         for (const instance of previous) {
