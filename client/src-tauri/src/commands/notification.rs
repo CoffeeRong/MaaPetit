@@ -958,6 +958,8 @@ struct QqSendFailure {
     code: Option<i64>,
     message: String,
     kind: QqSendFailureKind,
+    /// `.send()` 超时只说明未收到响应，消息可能已被服务端处理，不能提示用户直接重试。
+    is_timeout: bool,
 }
 
 impl QqSendFailure {
@@ -967,6 +969,14 @@ impl QqSendFailure {
             code: None,
             message,
             kind: QqSendFailureKind::RequestSend,
+            is_timeout: false,
+        }
+    }
+
+    fn request_send_timeout(message: String) -> Self {
+        Self {
+            is_timeout: true,
+            ..Self::request_send(message)
         }
     }
 
@@ -976,6 +986,7 @@ impl QqSendFailure {
             code: None,
             message,
             kind: QqSendFailureKind::ResponseRead,
+            is_timeout: false,
         }
     }
 
@@ -985,7 +996,22 @@ impl QqSendFailure {
             code,
             message,
             kind: QqSendFailureKind::HttpResponse,
+            is_timeout: false,
         }
+    }
+}
+
+fn qq_request_send_failure(error: &reqwest::Error) -> QqSendFailure {
+    let message = report_reqwest_error(
+        NotificationOperation::QqSend,
+        RequestStage::RequestSend,
+        error,
+        None,
+    );
+    if error.is_timeout() {
+        QqSendFailure::request_send_timeout(message)
+    } else {
+        QqSendFailure::request_send(message)
     }
 }
 
@@ -1008,14 +1034,7 @@ async fn qq_send_once(
         .json(body)
         .send()
         .await
-        .map_err(|error| {
-            QqSendFailure::request_send(report_reqwest_error(
-                NotificationOperation::QqSend,
-                RequestStage::RequestSend,
-                &error,
-                None,
-            ))
-        })?;
+        .map_err(|error| qq_request_send_failure(&error))?;
     let status = response.status();
     let text = response.text().await.map_err(|error| {
         QqSendFailure::response_read(
@@ -1076,6 +1095,9 @@ fn qq_send_recovery(
 
 fn qq_send_failure_message(failure: &QqSendFailure) -> String {
     match failure.kind {
+        QqSendFailureKind::RequestSend if failure.is_timeout => {
+            "QQ 官方机器人发送结果可能不确定：请求超时，尚未收到服务端响应。请先确认是否已收到消息，避免重复发送。".to_string()
+        }
         QqSendFailureKind::RequestSend => failure.message.clone(),
         QqSendFailureKind::ResponseRead if (200..300).contains(&failure.status) => {
             "QQ 官方机器人发送结果不确定：服务端已返回成功状态，但读取响应失败。请先确认消息是否已发送，避免重复发送。".to_string()
@@ -1486,6 +1508,22 @@ mod tests {
     }
 
     #[test]
+    fn request_send_timeout_is_uncertain_and_not_retried() {
+        let failure = QqSendFailure::request_send_timeout("请求发送失败".to_string());
+        assert_eq!(failure.kind, QqSendFailureKind::RequestSend);
+        assert!(failure.is_timeout);
+        assert_eq!(
+            qq_send_recovery(&failure, false, false),
+            QqSendRecovery::Return
+        );
+        let message = qq_send_failure_message(&failure);
+        assert!(message.contains("发送结果可能不确定"));
+        assert!(message.contains("请先确认是否已收到消息"));
+        assert!(message.contains("避免重复发送"));
+        assert!(!message.contains("请检查网络后重试"));
+    }
+
+    #[test]
     fn http_error_recovery_still_refreshes_token_and_strips_url_once() {
         let auth = QqSendFailure::http(401, None, "unauthorized".to_string());
         assert_eq!(
@@ -1546,6 +1584,33 @@ mod tests {
                 Err(_) => return None,
             }
         }
+    }
+
+    /// 读取完整 HTTP 请求（含按 Content-Length 声明的正文），用于确认服务端已收到请求。
+    fn read_full_http_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+        use std::io::Read;
+
+        let mut data = Vec::new();
+        let mut buffer = [0u8; 1024];
+        loop {
+            let read = stream.read(&mut buffer).expect("读取请求失败");
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buffer[..read]);
+            if let Some(header_end) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                let headers = String::from_utf8_lossy(&data[..header_end]).to_ascii_lowercase();
+                let content_length = headers
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if data.len() >= header_end + 4 + content_length {
+                    break;
+                }
+            }
+        }
+        data
     }
 
     fn test_diagnostic(
@@ -1771,6 +1836,67 @@ mod tests {
         let line = diagnostic.log_line(0);
         assert!(line.contains("operation=qq_token"));
         assert!(!line.contains("super-secret-token"));
+    }
+
+    #[test]
+    fn qq_send_timeout_after_full_request_is_uncertain() {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("绑定本地端口失败");
+        let addr = listener.local_addr().expect("读取本地端口失败");
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let accepted_server = accepted.clone();
+        let server = std::thread::spawn(move || {
+            if let Some(mut stream) = accept_with_timeout(listener) {
+                accepted_server.fetch_add(1, Ordering::SeqCst);
+                let request = read_full_http_request(&mut stream);
+                assert!(
+                    String::from_utf8_lossy(&request).contains("super-secret-body"),
+                    "服务端应在超时前收到完整请求"
+                );
+                // 已收到完整请求，但延迟返回响应头：此时客户端无法判断消息是否已处理。
+                std::thread::sleep(Duration::from_millis(1000));
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                let _ = stream.flush();
+            }
+        });
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(300))
+            .no_proxy()
+            .build()
+            .expect("构建客户端失败");
+        let error = run_async(async {
+            client
+                .post(format!("http://{addr}/v2/users/secret-openid/messages"))
+                .header("Authorization", "QQBot super-secret-token")
+                .json(&serde_json::json!({ "content": "super-secret-body" }))
+                .send()
+                .await
+        })
+        .expect_err("服务端延迟响应应超时");
+        server.join().expect("服务线程失败");
+        assert_eq!(accepted.load(Ordering::SeqCst), 1, "超时后不得自动重发");
+
+        let failure = qq_request_send_failure(&error);
+        assert_eq!(failure.kind, QqSendFailureKind::RequestSend);
+        assert!(failure.is_timeout);
+        assert_eq!(
+            qq_send_recovery(&failure, false, false),
+            QqSendRecovery::Return
+        );
+        let message = qq_send_failure_message(&failure);
+        assert!(message.contains("发送结果可能不确定"));
+        assert!(message.contains("请先确认是否已收到消息"));
+        assert!(!message.contains("请检查网络后重试"));
+        for secret in ["super-secret-token", "super-secret-body", "secret-openid"] {
+            assert!(!message.contains(secret), "提示不应包含 {secret}");
+            assert!(!failure.message.contains(secret), "诊断不应包含 {secret}");
+        }
     }
 
     #[test]
