@@ -28,6 +28,212 @@ const CHANNEL_TIMEOUT_SECS: u64 = 15;
 const TOTAL_TIMEOUT_SECS: u64 = 60;
 /// QQ 分段发送的渠道内部截止（秒）：须小于批量总超时，超限的分段直接放弃
 const QQ_SEND_DEADLINE_SECS: u64 = 45;
+/// 绑定轮询失败日志的最小间隔（秒）：轮询每 2.5 秒一次，持续失败时只保留首条与
+/// 周期性摘要，避免刷屏；恢复或重新发起绑定会重置，保证后续失败仍可诊断。
+const QQ_BIND_POLL_ERROR_LOG_INTERVAL: Duration = Duration::from_secs(30);
+/// 错误链遍历上限：避免异常 source 链成环时阻塞（标准错误链通常只有几层）。
+const ERROR_SOURCE_CHAIN_LIMIT: usize = 16;
+
+/// 网络诊断日志里的操作白名单。只记录固定枚举，不把 URL、会话 id 等运行期数据带进日志。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotificationOperation {
+    QqBindStart,
+    QqBindPoll,
+    QqToken,
+    QqSend,
+    CustomWebhook,
+    LegacyWebhook,
+}
+
+impl NotificationOperation {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::QqBindStart => "qq_bind_start",
+            Self::QqBindPoll => "qq_bind_poll",
+            Self::QqToken => "qq_token",
+            Self::QqSend => "qq_send",
+            Self::CustomWebhook => "custom_webhook",
+            Self::LegacyWebhook => "legacy_webhook",
+        }
+    }
+}
+
+/// 请求所处阶段：用于区分「连接都没建立」与「已收到响应但读取失败」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RequestStage {
+    ClientBuild,
+    RequestSend,
+    ResponseRead,
+}
+
+impl RequestStage {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ClientBuild => "client_build",
+            Self::RequestSend => "request_send",
+            Self::ResponseRead => "response_read",
+        }
+    }
+}
+
+/// 从 reqwest 错误中提取的结构化诊断信息。
+///
+/// 安全约束：不保存 / 输出 `reqwest::Error` 的 Debug、Display 或完整 source 链。
+/// 只保留固定枚举与布尔标记；io 错误仅取 `ErrorKind`（固定枚举）和数字 errno。
+/// `request_send` 阶段可能包含 DNS、TCP、TLS、代理等任何一种失败，因此不能仅凭
+/// `is_connect` 推断为证书问题；本结构刻意不提供该结论。
+#[derive(Debug, Clone)]
+struct NetworkDiagnostic {
+    operation: NotificationOperation,
+    stage: RequestStage,
+    is_timeout: bool,
+    is_connect: bool,
+    is_request: bool,
+    io_kind: Option<String>,
+    os_error: Option<i32>,
+    http_status: Option<u16>,
+}
+
+impl NetworkDiagnostic {
+    fn from_reqwest(
+        operation: NotificationOperation,
+        stage: RequestStage,
+        error: &reqwest::Error,
+        http_status: Option<u16>,
+    ) -> Self {
+        let (io_kind, os_error) = io_error_fields(error);
+        Self {
+            operation,
+            stage,
+            is_timeout: error.is_timeout(),
+            is_connect: error.is_connect(),
+            is_request: error.is_request(),
+            io_kind,
+            os_error,
+            http_status,
+        }
+    }
+
+    /// 面向用户的提示：可操作、不泄露底层文本，也不把连接失败推断成 TLS/证书错误。
+    fn user_message(&self) -> &'static str {
+        if self.is_timeout {
+            return "请求超时，请检查网络后重试。";
+        }
+        if self.is_connect {
+            return "无法建立网络连接，请检查网络或代理设置。";
+        }
+        match self.stage {
+            RequestStage::ResponseRead => "读取服务响应失败，具体诊断信息已记录到日志。",
+            RequestStage::ClientBuild => "无法初始化网络请求，具体诊断信息已记录到日志。",
+            RequestStage::RequestSend => "请求发送失败，具体诊断信息已记录到日志。",
+        }
+    }
+
+    /// 单行白名单日志。字段顺序固定，便于反馈者按字段贴回；不含任何 URL / 头 / 正文 /
+    /// 凭据 / 错误 Display。
+    fn log_line(&self, suppressed: u32) -> String {
+        format!(
+            "notification_network_error operation={} stage={} is_timeout={} is_connect={} is_request={} io_kind={} os_error={} http_status={} suppressed={suppressed}",
+            self.operation.as_str(),
+            self.stage.as_str(),
+            self.is_timeout,
+            self.is_connect,
+            self.is_request,
+            self.io_kind.as_deref().unwrap_or("-"),
+            self.os_error
+                .map_or_else(|| "-".to_string(), |value| value.to_string()),
+            self.http_status
+                .map_or_else(|| "-".to_string(), |value| value.to_string()),
+        )
+    }
+
+    fn emit(&self) {
+        let suppressed = if self.operation == NotificationOperation::QqBindPoll {
+            match qq_bind_poll_error_log_throttle().lock() {
+                Ok(mut throttle) => match throttle.allow(Instant::now()) {
+                    Some(suppressed) => suppressed,
+                    None => return,
+                },
+                // 限频状态异常时宁可多记一条，也不要丢失诊断。
+                Err(_) => 0,
+            }
+        } else {
+            0
+        };
+        log::warn!("{}", self.log_line(suppressed));
+    }
+}
+
+#[derive(Debug, Default)]
+struct PollErrorLogThrottle {
+    last_emitted: Option<Instant>,
+    suppressed: u32,
+}
+
+impl PollErrorLogThrottle {
+    /// 返回本次允许输出时应附带的被抑制条数；返回 None 表示本次应静默。
+    fn allow(&mut self, now: Instant) -> Option<u32> {
+        if let Some(last) = self.last_emitted {
+            if now
+                .checked_duration_since(last)
+                .is_some_and(|elapsed| elapsed < QQ_BIND_POLL_ERROR_LOG_INTERVAL)
+            {
+                self.suppressed = self.suppressed.saturating_add(1);
+                return None;
+            }
+        }
+        self.last_emitted = Some(now);
+        Some(std::mem::take(&mut self.suppressed))
+    }
+
+    fn reset(&mut self) {
+        self.last_emitted = None;
+        self.suppressed = 0;
+    }
+}
+
+fn qq_bind_poll_error_log_throttle() -> &'static Mutex<PollErrorLogThrottle> {
+    static THROTTLE: LazyLock<Mutex<PollErrorLogThrottle>> =
+        LazyLock::new(|| Mutex::new(PollErrorLogThrottle::default()));
+    &THROTTLE
+}
+
+fn reset_qq_bind_poll_error_log_throttle() {
+    if let Ok(mut throttle) = qq_bind_poll_error_log_throttle().lock() {
+        throttle.reset();
+    }
+}
+
+/// 只从错误链中提取明确的类型化字段：`std::io::Error` 的 kind 与 errno。
+/// 不读取 / 记录 io 错误的 Display 文本，因为它可能包含地址等运行期信息。
+fn io_error_fields(error: &reqwest::Error) -> (Option<String>, Option<i32>) {
+    let mut source = std::error::Error::source(error);
+    for _ in 0..ERROR_SOURCE_CHAIN_LIMIT {
+        let Some(current) = source else {
+            break;
+        };
+        if let Some(io_error) = current.downcast_ref::<std::io::Error>() {
+            return (
+                Some(format!("{:?}", io_error.kind())),
+                io_error.raw_os_error(),
+            );
+        }
+        source = current.source();
+    }
+    (None, None)
+}
+
+/// 记录一条脱敏诊断并返回用户提示。所有 reqwest 错误都应在调用 `to_string()` 前经过这里。
+fn report_reqwest_error(
+    operation: NotificationOperation,
+    stage: RequestStage,
+    error: &reqwest::Error,
+    http_status: Option<u16>,
+) -> String {
+    let diagnostic = NetworkDiagnostic::from_reqwest(operation, stage, error, http_status);
+    diagnostic.emit();
+    diagnostic.user_message().to_string()
+}
 
 /// 前端外部通知配置（与 TS `ExternalNotificationConfig` 联合类型对应，扁平结构 + type 判别）
 #[derive(Debug, Clone, Deserialize)]
@@ -59,11 +265,14 @@ pub struct NotificationChannelResult {
     pub error: Option<String>,
 }
 
-fn http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+fn http_client(
+    operation: NotificationOperation,
+    timeout_secs: u64,
+) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
         .build()
-        .map_err(|error| error.without_url().to_string())
+        .map_err(|error| report_reqwest_error(operation, RequestStage::ClientBuild, &error, None))
 }
 
 fn ensure_http_url(url: &str) -> Result<(), String> {
@@ -92,11 +301,18 @@ async fn send_legacy_webhook(
     let url = template
         .replace("{title}", &urlencoding::encode(title))
         .replace("{content}", &urlencoding::encode(content));
-    let response = http_client(CHANNEL_TIMEOUT_SECS)?
+    let response = http_client(NotificationOperation::LegacyWebhook, CHANNEL_TIMEOUT_SECS)?
         .get(&url)
         .send()
         .await
-        .map_err(|error| error.without_url().to_string())?;
+        .map_err(|error| {
+            report_reqwest_error(
+                NotificationOperation::LegacyWebhook,
+                RequestStage::RequestSend,
+                &error,
+                None,
+            )
+        })?;
     if response.status().is_success() {
         Ok(())
     } else {
@@ -273,16 +489,22 @@ async fn send_custom_webhook(
     let body = render_custom_body(body_template, title, content, &now)?;
     let headers = parse_custom_headers(config.headers.as_deref().unwrap_or(""))?;
 
-    let mut request = http_client(CHANNEL_TIMEOUT_SECS)?.post(url).body(body);
+    let mut request = http_client(NotificationOperation::CustomWebhook, CHANNEL_TIMEOUT_SECS)?
+        .post(url)
+        .body(body);
     request = request.header(reqwest::header::CONTENT_TYPE, "application/json");
     for (name, value) in headers {
         request = request.header(name, value);
     }
 
-    let response = request
-        .send()
-        .await
-        .map_err(|error| error.without_url().to_string())?;
+    let response = request.send().await.map_err(|error| {
+        report_reqwest_error(
+            NotificationOperation::CustomWebhook,
+            RequestStage::RequestSend,
+            &error,
+            None,
+        )
+    })?;
     if response.status().is_success() {
         Ok(())
     } else {
@@ -341,21 +563,28 @@ fn qq_business_message(value: &serde_json::Value) -> String {
 
 /// 调用 q.qq.com lite 接口；错误只提取业务码与描述，不回显完整响应（轮询响应含加密凭据）。
 async fn qq_portal_request(
+    operation: NotificationOperation,
     path: &str,
     body: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let response = http_client(CHANNEL_TIMEOUT_SECS)?
+    let response = http_client(operation, CHANNEL_TIMEOUT_SECS)?
         .post(format!("{QQ_PORTAL_BASE_URL}{path}"))
         .header("User-Agent", QQ_USER_AGENT)
         .json(&body)
         .send()
         .await
-        .map_err(|error| error.without_url().to_string())?;
+        .map_err(|error| {
+            report_reqwest_error(operation, RequestStage::RequestSend, &error, None)
+        })?;
     let status = response.status();
-    let text = response
-        .text()
-        .await
-        .map_err(|error| error.without_url().to_string())?;
+    let text = response.text().await.map_err(|error| {
+        report_reqwest_error(
+            operation,
+            RequestStage::ResponseRead,
+            &error,
+            Some(status.as_u16()),
+        )
+    })?;
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|_| status_error(status))?;
     if !status.is_success() {
@@ -441,9 +670,12 @@ fn remove_qq_bind_session(session_id: &str) {
 pub async fn qq_bind_start() -> Result<QqBindStartResult, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
+    // 新一轮绑定：清除上一次轮询失败的限频状态，保证首条失败一定可见。
+    reset_qq_bind_poll_error_log_throttle();
     let mut aes_key = [0u8; 32];
     getrandom::getrandom(&mut aes_key).map_err(|_| "无法生成绑定密钥".to_string())?;
     let value = qq_portal_request(
+        NotificationOperation::QqBindStart,
         "/lite/create_bind_task",
         serde_json::json!({ "key": STANDARD.encode(aes_key) }),
     )
@@ -534,12 +766,17 @@ pub async fn qq_bind_poll(session_id: String) -> Result<QqBindPollResult, String
     };
 
     let value = match qq_portal_request(
+        NotificationOperation::QqBindPoll,
         "/lite/poll_bind_result",
         serde_json::json!({ "task_id": task_id }),
     )
     .await
     {
-        Ok(value) => value,
+        Ok(value) => {
+            // 已恢复：下一次失败重新计数，避免限频把恢复后的首条错误吞掉。
+            reset_qq_bind_poll_error_log_throttle();
+            value
+        }
         Err(error) => return Ok(qq_poll_result("waiting", Some(error))),
     };
     if let Some(code) = qq_business_code(&value).filter(|code| *code != 0) {
@@ -635,12 +872,23 @@ async fn qq_access_token(
         .json(&serde_json::json!({ "appId": app_id, "clientSecret": app_secret }))
         .send()
         .await
-        .map_err(|error| error.without_url().to_string())?;
+        .map_err(|error| {
+            report_reqwest_error(
+                NotificationOperation::QqToken,
+                RequestStage::RequestSend,
+                &error,
+                None,
+            )
+        })?;
     let status = response.status();
-    let text = response
-        .text()
-        .await
-        .map_err(|error| error.without_url().to_string())?;
+    let text = response.text().await.map_err(|error| {
+        report_reqwest_error(
+            NotificationOperation::QqToken,
+            RequestStage::ResponseRead,
+            &error,
+            Some(status.as_u16()),
+        )
+    })?;
     let value: serde_json::Value =
         serde_json::from_str(&text).map_err(|_| status_error(status))?;
     if let Some(token) = value
@@ -671,6 +919,9 @@ struct QqSendFailure {
     status: u16,
     code: Option<i64>,
     message: String,
+    /// 网络层失败（未收到可用 HTTP 响应或响应读取失败）：message 已是脱敏后的用户提示，
+    /// 不能再进入令牌刷新 / 链接降级等业务分支。
+    network: bool,
 }
 
 async fn qq_send_once(
@@ -695,10 +946,26 @@ async fn qq_send_once(
         .map_err(|error| QqSendFailure {
             status: 0,
             code: None,
-            message: error.without_url().to_string(),
+            message: report_reqwest_error(
+                NotificationOperation::QqSend,
+                RequestStage::RequestSend,
+                &error,
+                None,
+            ),
+            network: true,
         })?;
     let status = response.status();
-    let text = response.text().await.unwrap_or_default();
+    let text = response.text().await.map_err(|error| QqSendFailure {
+        status: 0,
+        code: None,
+        message: report_reqwest_error(
+            NotificationOperation::QqSend,
+            RequestStage::ResponseRead,
+            &error,
+            Some(status.as_u16()),
+        ),
+        network: true,
+    })?;
     let value =
         serde_json::from_str::<serde_json::Value>(&text).unwrap_or(serde_json::json!({}));
     let code = qq_business_code(&value);
@@ -709,6 +976,7 @@ async fn qq_send_once(
         status: status.as_u16(),
         code,
         message: qq_business_message(&value),
+        network: false,
     })
 }
 
@@ -734,6 +1002,11 @@ async fn send_qq_chunk(
         match qq_send_once(client, &token, app_id, openid, &body).await {
             Ok(()) => return Ok(()),
             Err(failure) => {
+                // 网络失败已生成脱敏提示；不能按状态码 / 正文误判为令牌失效或链接审查，
+                // 否则会用同样的网络故障重试一次，掩盖真正原因。
+                if failure.network {
+                    return Err(failure.message);
+                }
                 let is_token_error = matches!(failure.status, 401 | 403)
                     || matches!(failure.code, Some(401 | 401001 | 11200 | 11201));
                 if is_token_error && !token_refreshed {
@@ -828,7 +1101,7 @@ async fn send_qq_bot(
     if app_id.is_empty() || app_secret.is_empty() || openid.is_empty() {
         return Err("QQ 机器人尚未绑定，请先在设置中扫码绑定".to_string());
     }
-    let client = http_client(CHANNEL_TIMEOUT_SECS)?;
+    let client = http_client(NotificationOperation::QqSend, CHANNEL_TIMEOUT_SECS)?;
     let message = format!("{title}\n{content}");
     let chunks = chunk_text(&message, QQ_TEXT_CHUNK_LIMIT - 16);
     let total = chunks.len();
@@ -1074,5 +1347,352 @@ mod tests {
     #[test]
     fn render_body_rejects_placeholder_in_key() {
         assert!(render_custom_body("{\"{title}\":\"x\"}", "t", "c", "now").is_err());
+    }
+
+    fn run_async<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("测试运行时创建失败")
+            .block_on(future)
+    }
+
+    /// 限时接受一个连接，避免客户端提前失败时测试线程永久阻塞在 accept 上。
+    fn accept_with_timeout(listener: std::net::TcpListener) -> Option<std::net::TcpStream> {
+        listener.set_nonblocking(true).ok()?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => return Some(stream),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() >= deadline {
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+
+    fn test_diagnostic(
+        operation: NotificationOperation,
+        stage: RequestStage,
+        is_timeout: bool,
+        is_connect: bool,
+        is_request: bool,
+    ) -> NetworkDiagnostic {
+        NetworkDiagnostic {
+            operation,
+            stage,
+            is_timeout,
+            is_connect,
+            is_request,
+            io_kind: None,
+            os_error: None,
+            http_status: None,
+        }
+    }
+
+    #[test]
+    fn network_error_messages_are_actionable_and_do_not_claim_tls() {
+        let timeout = test_diagnostic(
+            NotificationOperation::QqBindPoll,
+            RequestStage::RequestSend,
+            true,
+            false,
+            false,
+        );
+        assert_eq!(timeout.user_message(), "请求超时，请检查网络后重试。");
+
+        let connect = test_diagnostic(
+            NotificationOperation::QqBindStart,
+            RequestStage::RequestSend,
+            false,
+            true,
+            false,
+        );
+        assert_eq!(
+            connect.user_message(),
+            "无法建立网络连接，请检查网络或代理设置。"
+        );
+
+        // 连接失败可能是 DNS、TCP、TLS、代理等任一原因，提示不得推断为证书问题。
+        for diagnostic in [&timeout, &connect] {
+            let message = diagnostic.user_message();
+            assert!(!message.contains("证书"));
+            assert!(!message.contains("TLS"));
+            assert!(!message.contains("SSL"));
+        }
+
+        let read = test_diagnostic(
+            NotificationOperation::QqSend,
+            RequestStage::ResponseRead,
+            false,
+            false,
+            true,
+        );
+        assert_eq!(
+            read.user_message(),
+            "读取服务响应失败，具体诊断信息已记录到日志。"
+        );
+
+        let unknown = test_diagnostic(
+            NotificationOperation::CustomWebhook,
+            RequestStage::RequestSend,
+            false,
+            false,
+            false,
+        );
+        assert_eq!(
+            unknown.user_message(),
+            "请求发送失败，具体诊断信息已记录到日志。"
+        );
+
+        let build = test_diagnostic(
+            NotificationOperation::LegacyWebhook,
+            RequestStage::ClientBuild,
+            false,
+            false,
+            false,
+        );
+        assert_eq!(
+            build.user_message(),
+            "无法初始化网络请求，具体诊断信息已记录到日志。"
+        );
+    }
+
+    #[test]
+    fn diagnostic_log_line_is_whitelisted_and_has_status() {
+        let diagnostic = NetworkDiagnostic {
+            operation: NotificationOperation::QqSend,
+            stage: RequestStage::ResponseRead,
+            is_timeout: false,
+            is_connect: false,
+            is_request: true,
+            io_kind: Some("UnexpectedEof".to_string()),
+            os_error: Some(10054),
+            http_status: Some(503),
+        };
+        assert_eq!(
+            diagnostic.log_line(7),
+            "notification_network_error operation=qq_send stage=response_read is_timeout=false is_connect=false is_request=true io_kind=UnexpectedEof os_error=10054 http_status=503 suppressed=7"
+        );
+    }
+
+    #[test]
+    fn unknown_request_error_uses_generic_prompt() {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .expect("构建客户端失败");
+        // 相对 URL 无法构造请求，但既不是超时也不是连接失败，必须保留为未知原因。
+        let error = run_async(async { client.get("not-a-valid-url").send().await })
+            .expect_err("非法 URL 应失败");
+        let diagnostic = NetworkDiagnostic::from_reqwest(
+            NotificationOperation::CustomWebhook,
+            RequestStage::RequestSend,
+            &error,
+            None,
+        );
+        assert!(!diagnostic.is_timeout);
+        assert!(!diagnostic.is_connect);
+        assert_eq!(
+            diagnostic.user_message(),
+            "请求发送失败，具体诊断信息已记录到日志。"
+        );
+        let line = diagnostic.log_line(0);
+        assert!(line.contains("stage=request_send"));
+        assert!(line.contains("is_timeout=false"));
+        assert!(line.contains("is_connect=false"));
+        assert!(!line.contains("not-a-valid-url"));
+    }
+
+    #[test]
+    fn dns_connect_failure_uses_connect_prompt_without_leaking_url() {
+        // `.invalid` is reserved by RFC 6761 and must never resolve, so this is a
+        // deterministic connect failure without depending on a local listener.
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .no_proxy()
+            .build()
+            .expect("构建客户端失败");
+        let error = run_async(async {
+            client
+                .get("http://connect-failure.invalid/super-secret-token?openid=secret-openid")
+                .send()
+                .await
+        })
+        .expect_err("无法解析的域名应失败");
+
+        let diagnostic = NetworkDiagnostic::from_reqwest(
+            NotificationOperation::QqBindStart,
+            RequestStage::RequestSend,
+            &error,
+            None,
+        );
+        assert!(
+            diagnostic.is_connect,
+            "DNS 连接失败应标记 is_connect: {}",
+            diagnostic.log_line(0)
+        );
+        assert!(!diagnostic.is_timeout, "不应把连接失败标记为超时");
+        assert_eq!(
+            diagnostic.user_message(),
+            "无法建立网络连接，请检查网络或代理设置。"
+        );
+        let line = diagnostic.log_line(0);
+        assert!(line.contains("stage=request_send"));
+        assert!(!line.contains("super-secret-token"));
+        assert!(!line.contains("secret-openid"));
+        assert!(!line.contains("connect-failure.invalid"));
+        assert!(!line.contains("证书"));
+        assert!(!line.contains("TLS"));
+    }
+
+    #[test]
+    fn local_timeout_is_classified_as_timeout() {
+        use std::io::Read;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("绑定本地端口失败");
+        let addr = listener.local_addr().expect("读取本地端口失败");
+        let server = std::thread::spawn(move || {
+            if let Some(mut stream) = accept_with_timeout(listener) {
+                let mut buffer = [0u8; 512];
+                let _ = stream.read(&mut buffer);
+                // 保持连接但不发响应，触发客户端请求超时。
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(100))
+            .build()
+            .expect("构建客户端失败");
+        let error = run_async(async {
+            client
+                .get(format!("http://{addr}/super-secret-token"))
+                .send()
+                .await
+        })
+        .expect_err("服务端不响应应超时");
+        server.join().expect("服务线程失败");
+
+        let diagnostic = NetworkDiagnostic::from_reqwest(
+            NotificationOperation::QqToken,
+            RequestStage::RequestSend,
+            &error,
+            None,
+        );
+        assert!(diagnostic.is_timeout, "应标记 is_timeout");
+        assert_eq!(diagnostic.user_message(), "请求超时，请检查网络后重试。");
+        let line = diagnostic.log_line(0);
+        assert!(line.contains("operation=qq_token"));
+        assert!(!line.contains("super-secret-token"));
+    }
+
+    #[test]
+    fn truncated_response_is_classified_as_response_read() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("绑定本地端口失败");
+        let addr = listener.local_addr().expect("读取本地端口失败");
+        let server = std::thread::spawn(move || {
+            if let Some(mut stream) = accept_with_timeout(listener) {
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\nConnection: close\r\n\r\nshort",
+                );
+                let _ = stream.flush();
+            }
+        });
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .expect("构建客户端失败");
+        let status = run_async(async {
+            let response = client
+                .post(format!("http://{addr}/super-secret-path"))
+                .header("Authorization", "Bearer super-secret-header")
+                .body("super-secret-body")
+                .send()
+                .await
+                .expect("响应头应成功");
+            let status = response.status().as_u16();
+            let error = response.text().await.expect_err("截断的响应体应读取失败");
+            (status, error)
+        });
+        server.join().expect("服务线程失败");
+
+        let diagnostic = NetworkDiagnostic::from_reqwest(
+            NotificationOperation::CustomWebhook,
+            RequestStage::ResponseRead,
+            &status.1,
+            Some(status.0),
+        );
+        assert!(!diagnostic.is_timeout);
+        assert!(!diagnostic.is_connect);
+        assert_eq!(
+            diagnostic.user_message(),
+            "读取服务响应失败，具体诊断信息已记录到日志。"
+        );
+        let line = diagnostic.log_line(0);
+        assert!(line.contains("stage=response_read"));
+        assert!(line.contains("http_status=200"));
+        for secret in [
+            "super-secret-path",
+            "super-secret-header",
+            "super-secret-body",
+        ] {
+            assert!(!line.contains(secret), "日志不应包含 {secret}");
+            assert!(!diagnostic.user_message().contains(secret));
+        }
+    }
+
+    #[test]
+    fn poll_log_throttle_limits_repeats_and_respects_reset() {
+        let start = Instant::now();
+        let mut throttle = PollErrorLogThrottle::default();
+        assert_eq!(throttle.allow(start), Some(0));
+        assert_eq!(throttle.allow(start + Duration::from_secs(1)), None);
+        assert_eq!(throttle.allow(start + Duration::from_secs(2)), None);
+        // 到达间隔后放行一条摘要，并带上此前被抑制的 2 条。
+        assert_eq!(throttle.allow(start + Duration::from_secs(30)), Some(2));
+        assert_eq!(throttle.allow(start + Duration::from_secs(31)), None);
+
+        throttle.reset();
+        assert_eq!(throttle.allow(start + Duration::from_secs(31)), Some(0));
+    }
+
+    #[test]
+    #[ignore = "manual: point MAA_TLS_TEST_ENDPOINT at a local HTTPS server with an untrusted certificate"]
+    fn tls_failure_is_not_misreported_as_certificate_error() {
+        let endpoint = std::env::var("MAA_TLS_TEST_ENDPOINT")
+            .expect("请设置 MAA_TLS_TEST_ENDPOINT 指向使用不受信任证书的本地 HTTPS 服务");
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .expect("构建客户端失败");
+        let error = run_async(async { client.get(&endpoint).send().await })
+            .expect_err("不受信任证书应导致 TLS 失败");
+
+        let diagnostic = NetworkDiagnostic::from_reqwest(
+            NotificationOperation::QqBindStart,
+            RequestStage::RequestSend,
+            &error,
+            None,
+        );
+        let line = diagnostic.log_line(0);
+        assert!(line.contains("stage=request_send"));
+        // 平台无法可靠区分证书、握手、代理等具体 TLS 原因时，只能保留为未知 / 连接失败，
+        // 提示与日志都不得声称是证书问题。
+        assert!(!diagnostic.user_message().contains("证书"));
+        assert!(!diagnostic.user_message().contains("TLS"));
+        assert!(!line.contains("证书"));
+        assert!(!line.contains("TLS"));
+        assert!(!line.contains("https://"));
+        eprintln!("TLS diagnostic (sanitized): {line}");
     }
 }
