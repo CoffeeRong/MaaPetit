@@ -93,7 +93,7 @@ Python Agent 运行在独立子进程 `./python/python.exe -u ./agent/main.py <s
 
 `ForegroundSession` 解决用户切出游戏窗口时的误操作与超时误判问题：
 
-- 读取 `MaaPetit_FocusLost` 载体节点的 `mode` 参数（`pause` / `return` / `background`）。在默认的 `pause` 模式下，一旦检测到游戏离开前台，会话在安全检查点挂起等待，并将挂起时长计入 `paused_seconds`，使任务的有效超时（active-time deadline）自动顺延；恢复前台后递增 `generation` 并强制重新截帧，丢弃暂停前的陈旧图像。会话还通过锁保护暂停起止，并以 `active_seconds()` 无阻塞返回「单调时间减去已结算暂停与当前暂停」的有效时间快照，供钓鱼统计结算 `duration_secs`，可安全用于嵌套回调与跨线程共享。
+- 读取 `MaaPetit_FocusLost` 载体节点的 `mode` 参数（`pause` / `return` / `background`）。在默认的 `pause` 模式下，一旦检测到游戏离开前台，会话在安全检查点挂起等待，并将挂起时长计入 `paused_seconds`，使任务的有效超时（active-time deadline）自动顺延；恢复前台后递增 `generation` 并强制重新截帧，丢弃暂停前的陈旧图像。会话还通过锁保护暂停起止，并以 `active_seconds()` 无阻塞返回「单调时间减去已结算暂停与当前暂停」的有效时间快照，供定点、海岸巡逻与街市绕桥的钓鱼统计结算 `duration_secs`（常驻辅助仍沿用普通单调时钟），可安全用于嵌套回调与跨线程共享。
 - 首帧到达时调用 `validate_frame()` 配合 `game_view.py` 校验图像比例是否匹配当前 `GameDisplayProfile`（16:9 或 16:10），不兼容时立即释放所有按键、通知用户并调用 `post_stop()`，避免在错误坐标系下胡乱点击。
 - 在单个根任务作用域内缓存 `context.tasker.controller` 代理对象，防止重复查询底层属性导致输入适配器已持有的原生控制器句柄失效。
 
