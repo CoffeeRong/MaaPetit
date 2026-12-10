@@ -191,8 +191,8 @@ function classifySessionNaming(session: FishingSessionEntry): SessionNaming {
     return partial(true);
   }
   if (fish.total < catches) {
-    // 已记录鱼名少于渔获总数，能确定有渔获缺名，而不是覆盖率未知。
-    return partial(false);
+    // 无效条目可能对应差额中的渔获；没有明确未识别记录时不能断言缺名。
+    return partial(fish.invalidEntries > 0);
   }
   return { status: 'unknown' };
 }
@@ -208,6 +208,7 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
   let completeSessions = 0;
   let partialSessions = 0;
   let partialCoverageUnknown = false;
+  let partialKnownGap = false;
   let coverageSessions = 0;
 
   for (const session of sessions) {
@@ -232,6 +233,7 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
     } else {
       partialSessions += 1;
       if (naming.coverageUnknown) partialCoverageUnknown = true;
+      else partialKnownGap = true;
     }
 
     if (naming.identified !== null) {
@@ -261,9 +263,10 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
 
   const availability = (recorded: number): DataAvailability =>
     recorded === 0 ? 'missing' : recorded === coverageSessions ? 'complete' : 'partial';
-  // 只有“可能不完整”的场次且没有已知缺名证据时，文案才不能断言有渔获缺名。
+  // 只要存在已知缺名证据，就优先使用确定性文案；只有全部缺失都是“可能不完整”时，才使用覆盖率未知文案。
   const coverageUnknown =
     status === 'partial' &&
+    !partialKnownGap &&
     (partialCoverageUnknown || unknownSessions > 0 || disabledCoverageSessions > 0);
 
   return {
@@ -495,8 +498,12 @@ export function formatFishingSummary(aggregate: FishingAggregate): string {
       lines.push(i18n.t('taskRuntime.notifyFishingRareUnknown'));
     }
   } else if (names.status === 'partial' && aggregate.rareFish.length > 0) {
+    // 覆盖率未知时不能同时标注“鱼名不完整”，列表标题只说明是已记录的部分。
+    const key = names.coverageUnknown
+      ? 'taskRuntime.notifyFishingRareListRecorded'
+      : 'taskRuntime.notifyFishingRareListPartial';
     lines.push(
-      i18n.t('taskRuntime.notifyFishingRareListPartial', {
+      i18n.t(key, {
         fish: formatRareList(aggregate),
       }),
     );

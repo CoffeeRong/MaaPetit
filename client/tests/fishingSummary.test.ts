@@ -434,7 +434,7 @@ describe('aggregateFishingSessions 可用性', () => {
     const text = formatFishingSummary(aggregate);
     expect(text).toContain(tr('notifyFishingNamesCoverageUnknown'));
     expect(text).toContain(
-      tr('notifyFishingRareListPartial', {
+      tr('notifyFishingRareListRecorded', {
         fish: tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 1 }),
       }),
     );
@@ -465,7 +465,7 @@ describe('aggregateFishingSessions 可用性', () => {
     const text = formatFishingSummary(aggregate);
     expect(text).toContain(tr('notifyFishingNamesCoverageUnknown'));
     expect(text).toContain(
-      tr('notifyFishingRareListPartial', {
+      tr('notifyFishingRareListRecorded', {
         fish: tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 1 }),
       }),
     );
@@ -492,6 +492,74 @@ describe('aggregateFishingSessions 可用性', () => {
     expect(text).toContain(tr('notifyFishingNamesCoverageUnknown'));
     expect(text).not.toContain(tr('notifyFishingNamesPartialUnknown'));
     expect(text).not.toContain(tr('notifyFishingNamesPartial', { unidentified: 0 }));
+  });
+
+  it('无效鱼种计数覆盖差额时只提示完整性无法确认', () => {
+    const session = rawSession({
+      casts: 4,
+      catches: 2,
+      unidentified_catches: 0,
+      gold_rarity_catches: undefined,
+      purple_catches: undefined,
+      fish: { 金鳞鱼: 1, 草鱼: null },
+      fish_rarity: { 金鳞鱼: 'gold' },
+      record_harvest: true,
+    });
+    const aggregate = aggregateFishingSessions([session]);
+
+    expect(aggregate.fishNames.status).toBe('partial');
+    expect(aggregate.fishNames.coverageUnknown).toBe(true);
+    expect(aggregate.rareFish).toEqual([{ name: '金鳞鱼', rarity: 'gold', count: 1 }]);
+
+    const text = formatFishingSummary(aggregate);
+    expect(text).toContain(tr('notifyFishingNamesCoverageUnknown'));
+    expect(text).toContain(
+      tr('notifyFishingRareListRecorded', {
+        fish: tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 1 }),
+      }),
+    );
+    expect(text).not.toContain(tr('notifyFishingNamesPartialUnknown'));
+    expect(text).not.toContain(
+      tr('notifyFishingRareListPartial', {
+        fish: tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 1 }),
+      }),
+    );
+  });
+
+  it('存在已知缺名证据时优先使用确定性文案', () => {
+    const knownGap = rawSession({
+      id: 'known-gap',
+      session_id: 'known-gap',
+      casts: 4,
+      catches: 2,
+      unidentified_catches: 0,
+      fish: { 金鳞鱼: 1 },
+      fish_rarity: { 金鳞鱼: 'gold' },
+      record_harvest: true,
+    });
+    const coverageUnknown = rawSession({
+      id: 'coverage-unknown',
+      session_id: 'coverage-unknown',
+      casts: 4,
+      catches: undefined,
+      unidentified_catches: 0,
+      fish: { 草鱼: 1 },
+      fish_rarity: undefined,
+      record_harvest: true,
+    });
+    const aggregate = aggregateFishingSessions([knownGap, coverageUnknown]);
+
+    expect(aggregate.fishNames.status).toBe('partial');
+    expect(aggregate.fishNames.coverageUnknown).toBe(false);
+
+    const text = formatFishingSummary(aggregate);
+    expect(text).toContain(tr('notifyFishingNamesPartialUnknown'));
+    expect(text).not.toContain(tr('notifyFishingNamesCoverageUnknown'));
+    expect(text).toContain(
+      tr('notifyFishingRareListPartial', {
+        fish: tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 1 }),
+      }),
+    );
   });
 
   it('识别关闭但确认零渔获的场次不计入鱼名覆盖率', () => {
