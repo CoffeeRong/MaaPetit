@@ -410,6 +410,95 @@ describe('aggregateFishingSessions 可用性', () => {
     expect(text).not.toContain(tr('notifyFishingNamesUnknown'));
   });
 
+  it('缺少渔获总数时保留已记录鱼名，并将列表标为部分记录', () => {
+    const session = rawSession({
+      casts: 4,
+      catches: undefined,
+      unidentified_catches: undefined,
+      gold_rarity_catches: undefined,
+      purple_catches: undefined,
+      fish: { 金鳞鱼: 1 },
+      fish_rarity: { 金鳞鱼: 'gold' },
+      record_harvest: undefined,
+    });
+    const aggregate = aggregateFishingSessions([session]);
+
+    expect(aggregate.fishNames.status).toBe('partial');
+    expect(aggregate.fishNames.identified).toMatchObject({
+      total: 1,
+      recordedSessions: 1,
+    });
+    expect(aggregate.rareFish).toEqual([{ name: '金鳞鱼', rarity: 'gold', count: 1 }]);
+
+    const text = formatFishingSummary(aggregate);
+    expect(text).toContain(tr('notifyFishingNamesPartialUnknown'));
+    expect(text).toContain(
+      tr('notifyFishingRareListPartial', {
+        fish: tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 1 }),
+      }),
+    );
+    expect(text).not.toContain(tr('notifyFishingNamesUnknown'));
+  });
+
+  it('识别关闭但确认零渔获的场次不计入鱼名覆盖率', () => {
+    const named = baseSession();
+    const disabledZero = rawSession({
+      id: 'zero',
+      session_id: 'zero',
+      casts: 2,
+      catches: 0,
+      gold_catches: 0,
+      gold_rarity_catches: 0,
+      purple_catches: 0,
+      new_catches: 0,
+      escaped: 0,
+      timeouts: 0,
+      duration_secs: 60,
+      unidentified_catches: 0,
+      record_harvest: false,
+      fish: undefined,
+      fish_rarity: undefined,
+    });
+    const aggregate = aggregateFishingSessions([named, disabledZero]);
+
+    expect(aggregate.fishNames.status).toBe('complete');
+    expect(aggregate.fishNames.disabledSessions).toBe(1);
+    expect(aggregate.fishNames.zeroCatchDisabledSessions).toBe(1);
+    expect(aggregate.fishNames.identified).toMatchObject({
+      status: 'complete',
+      total: 10,
+      recordedSessions: 1,
+      totalSessions: 1,
+    });
+
+    const text = formatFishingSummary(aggregate);
+    expect(text).toContain(tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 3 }));
+    expect(text).not.toContain(tr('notifyFishingNamesPartialUnknown'));
+  });
+
+  it('识别关闭且渔获数缺失时仍保留不确定状态', () => {
+    const named = baseSession();
+    const disabledUnknown = rawSession({
+      id: 'unknown',
+      session_id: 'unknown',
+      catches: undefined,
+      unidentified_catches: undefined,
+      record_harvest: false,
+      fish: undefined,
+      fish_rarity: undefined,
+    });
+    const aggregate = aggregateFishingSessions([named, disabledUnknown]);
+
+    expect(aggregate.fishNames.status).toBe('partial');
+    expect(aggregate.fishNames.disabledSessions).toBe(1);
+    expect(aggregate.fishNames.zeroCatchDisabledSessions).toBe(0);
+    expect(aggregate.fishNames.identified.totalSessions).toBe(2);
+
+    const text = formatFishingSummary(aggregate);
+    expect(text).toContain(tr('notifyFishingNamesPartialUnknown'));
+    expect(text).not.toContain(tr('notifyFishingNamesUnknown'));
+  });
+
   it('品质计数缺失时只标记品质为 partial，不影响已识别的鱼名', () => {
     const session = rawSession({ purple_catches: undefined, gold_rarity_catches: 3 });
     const aggregate = aggregateFishingSessions([session]);
@@ -572,6 +661,29 @@ describe('buildFishingSummary', () => {
     const summary = await buildFishingSummary(RUN_START, RUN_END);
     expect(summary).toContain(tr('notifyFishingStatsMissing'));
     expect(summary).toContain(`${tr('notifyFishingUnrecorded')}`);
+  });
+
+  it('鱼名是唯一有效记录时仍生成小结', async () => {
+    const onlyNames = rawSession({
+      casts: undefined,
+      catches: undefined,
+      duration_secs: undefined,
+      gold_catches: undefined,
+      gold_rarity_catches: undefined,
+      purple_catches: undefined,
+      new_catches: undefined,
+      escaped: undefined,
+      timeouts: undefined,
+      unidentified_catches: undefined,
+      fish: { 金鳞鱼: 1 },
+      fish_rarity: { 金鳞鱼: 'gold' },
+      record_harvest: true,
+    });
+    mockInvoke.mockResolvedValue(makeStats([onlyNames]));
+
+    const summary = await buildFishingSummary(RUN_START, RUN_END);
+    expect(summary).not.toBeNull();
+    expect(summary).toContain(tr('notifyFishingGoldFish', { name: '金鳞鱼', count: 1 }));
   });
 
   it('读取统计失败时返回 null 且只记录警告', async () => {

@@ -41,6 +41,8 @@ export interface FishNameAggregate {
   /** 明确未识别的渔获合计（来自 unidentified_catches）。 */
   unidentified: NumericAggregate;
   disabledSessions: number;
+  /** 识别关闭但已确认渔获为 0、未计入覆盖率分母的场次数。 */
+  zeroCatchDisabledSessions: number;
   unknownSessions: number;
 }
 
@@ -161,27 +163,25 @@ function classifySessionNaming(session: FishingSessionEntry): SessionNaming {
 
   if (session.record_harvest === true) {
     if (!fishUsable) return { status: 'unknown' };
-    if (unidentified === null) {
-      if (catches === null) return { status: 'unknown' };
-      if (fish.total === catches) return { status: 'complete', identified: fish.total };
-      if (fish.total < catches) {
-        return { status: 'partial', identified: fish.total, unidentified: null };
-      }
+    if (catches === null) {
+      // 渔获总数缺失时无法证明列表完整，但已记录的鱼名仍是有效证据，不能丢弃。
+      if (fish.total > 0) return { status: 'partial', identified: fish.total, unidentified };
       return { status: 'unknown' };
     }
-    if (catches !== null) {
-      if (fish.total === catches) return { status: 'complete', identified: fish.total };
-      if (fish.total < catches) {
-        return { status: 'partial', identified: fish.total, unidentified };
-      }
-      return { status: 'unknown' };
+    if (fish.total === catches) return { status: 'complete', identified: fish.total };
+    if (fish.total < catches) {
+      return { status: 'partial', identified: fish.total, unidentified };
     }
-    // 缺少渔获总数时，fish 映射无法证明覆盖了全部渔获。
     return { status: 'unknown' };
   }
 
   // 旧账本可能没有 record_harvest：只有原始计数彼此吻合时才敢声称完整。
-  if (!fishUsable || catches === null) return { status: 'unknown' };
+  if (!fishUsable) return { status: 'unknown' };
+  if (catches === null) {
+    // 同上：保留已记录鱼名，但要标为部分而不是完整。
+    if (fish.total > 0) return { status: 'partial', identified: fish.total, unidentified };
+    return { status: 'unknown' };
+  }
   if (unidentified !== null) {
     if (fish.total === catches) return { status: 'complete', identified: fish.total };
     if (fish.total < catches) {
@@ -202,16 +202,25 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
   let unidentifiedTotal = 0;
   let unidentifiedRecorded = 0;
   let disabledSessions = 0;
+  let zeroCatchDisabledSessions = 0;
   let unknownSessions = 0;
   let completeSessions = 0;
   let partialSessions = 0;
+  let coverageSessions = 0;
 
   for (const session of sessions) {
     const naming = classifySessionNaming(session);
     if (naming.status === 'disabled') {
       disabledSessions += 1;
+      // 识别关闭但明确记录 0 条渔获的场次不需要鱼名，不应把列表误判为不完整。
+      if (isRecordedNumber(session.catches) && session.catches === 0) {
+        zeroCatchDisabledSessions += 1;
+        continue;
+      }
+      coverageSessions += 1;
       continue;
     }
+    coverageSessions += 1;
     if (naming.status === 'unknown') {
       unknownSessions += 1;
       continue;
@@ -230,19 +239,22 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
   }
 
   const totalSessions = sessions.length;
+  const disabledCoverageSessions = disabledSessions - zeroCatchDisabledSessions;
   const status: FishNameStatus =
     totalSessions === 0
       ? 'unknown'
-      : disabledSessions === totalSessions
+      : coverageSessions === 0
         ? 'disabled'
-        : completeSessions === totalSessions
+        : completeSessions === coverageSessions
           ? 'complete'
           : completeSessions + partialSessions > 0
             ? 'partial'
-            : 'unknown';
+            : disabledCoverageSessions === coverageSessions
+              ? 'disabled'
+              : 'unknown';
 
   const availability = (recorded: number): DataAvailability =>
-    recorded === 0 ? 'missing' : recorded === totalSessions ? 'complete' : 'partial';
+    recorded === 0 ? 'missing' : recorded === coverageSessions ? 'complete' : 'partial';
 
   return {
     status,
@@ -250,15 +262,16 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
       status: availability(identifiedRecorded),
       total: identifiedRecorded === 0 ? null : identifiedTotal,
       recordedSessions: identifiedRecorded,
-      totalSessions,
+      totalSessions: coverageSessions,
     },
     unidentified: {
       status: availability(unidentifiedRecorded),
       total: unidentifiedRecorded === 0 ? null : unidentifiedTotal,
       recordedSessions: unidentifiedRecorded,
-      totalSessions,
+      totalSessions: coverageSessions,
     },
     disabledSessions,
+    zeroCatchDisabledSessions,
     unknownSessions,
   };
 }
