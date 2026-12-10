@@ -14,27 +14,259 @@ const log = loggers.app;
  * 重叠的钓鱼场次并聚合。统计是账号级全局数据而非按实例隔离，多实例同时钓鱼时
  * 小结可能混入其他实例的场次——当前产品形态以单实例挂机为主，接受这一近似。
  * 统计读取失败或本轮没有钓鱼场次时返回 null，通知正文不附小结，不影响主通知。
+ *
+ * 可用性口径：聚合前逐字段校验原始场次，只有“存在且为有限非负数”才算有记录，
+ * 合法 0 与缺失严格区分。任何字段都不先用 `?? 0` 补齐，避免把缺失展示成零。
+ *
+ * 历史数据限制：新账本（agent/fishing_stats.py 的 upsert_fishing_session）写入时
+ * 已把缺失/非法计数强制记为 0，因此新账本无法区分“未记录”和“记录为 0”。本模块
+ * 只能识别字段缺失或非法的旧账本；不得把历史 0 反推成缺失，也不得为旧数据补造状态。
  */
+
+export type DataAvailability = 'complete' | 'partial' | 'missing';
+export type FishNameStatus = 'complete' | 'partial' | 'disabled' | 'unknown';
+
+export interface NumericAggregate {
+  status: DataAvailability;
+  /** 有记录场次的合计；没有任何记录时为 null，而不是 0。 */
+  total: number | null;
+  recordedSessions: number;
+  totalSessions: number;
+}
+
+export interface FishNameAggregate {
+  status: FishNameStatus;
+  /** 已识别鱼名的渔获合计（来自 fish 映射）。 */
+  identified: NumericAggregate;
+  /** 明确未识别的渔获合计（来自 unidentified_catches）。 */
+  unidentified: NumericAggregate;
+  disabledSessions: number;
+  unknownSessions: number;
+}
+
+export interface RareFishEntry {
+  name: string;
+  rarity: 'gold' | 'purple';
+  count: number;
+}
 
 export interface FishingAggregate {
   sessions: number;
-  casts: number;
-  catches: number;
-  goldEdge: number;
-  goldRarity: number;
-  purple: number;
-  newFish: number;
-  escaped: number;
-  timeouts: number;
-  durationSecs: number;
-  rareFish: { name: string; rarity: 'gold' | 'purple'; count: number }[];
+  casts: NumericAggregate;
+  catches: NumericAggregate;
+  goldEdge: NumericAggregate;
+  goldRarity: NumericAggregate;
+  purple: NumericAggregate;
+  newFish: NumericAggregate;
+  escaped: NumericAggregate;
+  timeouts: NumericAggregate;
+  /** 账本累计钓鱼用时，不是整轮墙钟时长。 */
+  durationSecs: NumericAggregate;
+  fishNames: FishNameAggregate;
+  /** 金品质/紫品质计数是否完整；与鱼名完整度分开判断。 */
+  qualityStatus: DataAvailability;
+  rareFish: RareFishEntry[];
   stopReason?: string;
 }
+
+interface FishMapEvidence {
+  recorded: boolean;
+  valid: boolean;
+  total: number;
+  entries: [string, number][];
+}
+
+type SessionNaming =
+  | { status: 'disabled' }
+  | { status: 'unknown' }
+  | { status: 'complete'; identified: number }
+  | { status: 'partial'; identified: number | null; unidentified: number | null };
 
 function parseTime(value?: string | null): number | null {
   if (!value) return null;
   const ms = Date.parse(value);
   return Number.isNaN(ms) ? null : ms;
+}
+
+function isRecordedNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function readFishMap(session: FishingSessionEntry): FishMapEvidence {
+  const fish = session.fish;
+  if (!fish || typeof fish !== 'object' || Array.isArray(fish)) {
+    return { recorded: false, valid: false, total: 0, entries: [] };
+  }
+  const entries: [string, number][] = [];
+  let total = 0;
+  let valid = true;
+  for (const [name, count] of Object.entries(fish)) {
+    if (!name.trim() || !isRecordedNumber(count)) {
+      valid = false;
+      continue;
+    }
+    entries.push([name, count]);
+    total += count;
+  }
+  return { recorded: true, valid, total, entries };
+}
+
+function aggregateNumbers(
+  sessions: FishingSessionEntry[],
+  read: (session: FishingSessionEntry) => unknown,
+): NumericAggregate {
+  let total = 0;
+  let recordedSessions = 0;
+  for (const session of sessions) {
+    const value = read(session);
+    if (isRecordedNumber(value)) {
+      total += value;
+      recordedSessions += 1;
+    }
+  }
+  const status: DataAvailability =
+    recordedSessions === 0
+      ? 'missing'
+      : recordedSessions === sessions.length
+        ? 'complete'
+        : 'partial';
+  return {
+    status,
+    total: recordedSessions === 0 ? null : total,
+    recordedSessions,
+    totalSessions: sessions.length,
+  };
+}
+
+/**
+ * 判断单场鱼名证据。只有原始字段能证明“所有渔获都有名字”时才算 complete；
+ * 空 fish 映射本身既可能是“确实没有渔获”，也可能是“鱼名识别未开启/未记录”，
+ * 必须结合 record_harvest、catches 与 unidentified_catches 判断。
+ */
+function classifySessionNaming(session: FishingSessionEntry): SessionNaming {
+  if (session.record_harvest === false) return { status: 'disabled' };
+
+  const fish = readFishMap(session);
+  const catches = isRecordedNumber(session.catches) ? session.catches : null;
+  const unidentified = isRecordedNumber(session.unidentified_catches)
+    ? session.unidentified_catches
+    : null;
+  const fishUsable = fish.recorded && fish.valid;
+  const identified = fishUsable ? fish.total : null;
+
+  // 明确存在未识别渔获时，即使 fish 映射缺失也能证明鱼名不完整。
+  if (unidentified !== null && unidentified > 0) {
+    return { status: 'partial', identified, unidentified };
+  }
+
+  if (session.record_harvest === true) {
+    if (!fishUsable) return { status: 'unknown' };
+    if (unidentified === null) {
+      if (catches === null) return { status: 'unknown' };
+      if (fish.total === catches) return { status: 'complete', identified: fish.total };
+      if (fish.total < catches) {
+        return { status: 'partial', identified: fish.total, unidentified: null };
+      }
+      return { status: 'unknown' };
+    }
+    if (catches !== null) {
+      if (fish.total === catches) return { status: 'complete', identified: fish.total };
+      if (fish.total < catches) {
+        return { status: 'partial', identified: fish.total, unidentified };
+      }
+      return { status: 'unknown' };
+    }
+    // 缺少渔获总数时，fish 映射无法证明覆盖了全部渔获。
+    return { status: 'unknown' };
+  }
+
+  // 旧账本可能没有 record_harvest：只有原始计数彼此吻合时才敢声称完整。
+  if (!fishUsable || catches === null) return { status: 'unknown' };
+  if (unidentified !== null) {
+    if (fish.total === catches) return { status: 'complete', identified: fish.total };
+    if (fish.total < catches) {
+      return { status: 'partial', identified: fish.total, unidentified };
+    }
+    return { status: 'unknown' };
+  }
+  if (fish.total === catches) return { status: 'complete', identified: fish.total };
+  if (fish.total < catches) {
+    return { status: 'partial', identified: fish.total, unidentified: null };
+  }
+  return { status: 'unknown' };
+}
+
+function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate {
+  let identifiedTotal = 0;
+  let identifiedRecorded = 0;
+  let unidentifiedTotal = 0;
+  let unidentifiedRecorded = 0;
+  let disabledSessions = 0;
+  let unknownSessions = 0;
+  let completeSessions = 0;
+  let partialSessions = 0;
+
+  for (const session of sessions) {
+    const naming = classifySessionNaming(session);
+    if (naming.status === 'disabled') {
+      disabledSessions += 1;
+      continue;
+    }
+    if (naming.status === 'unknown') {
+      unknownSessions += 1;
+      continue;
+    }
+    if (naming.status === 'complete') completeSessions += 1;
+    else partialSessions += 1;
+
+    if (naming.identified !== null) {
+      identifiedTotal += naming.identified;
+      identifiedRecorded += 1;
+    }
+    if (isRecordedNumber(session.unidentified_catches)) {
+      unidentifiedTotal += session.unidentified_catches;
+      unidentifiedRecorded += 1;
+    }
+  }
+
+  const totalSessions = sessions.length;
+  const status: FishNameStatus =
+    totalSessions === 0
+      ? 'unknown'
+      : disabledSessions === totalSessions
+        ? 'disabled'
+        : completeSessions === totalSessions
+          ? 'complete'
+          : completeSessions + partialSessions > 0
+            ? 'partial'
+            : 'unknown';
+
+  const availability = (recorded: number): DataAvailability =>
+    recorded === 0 ? 'missing' : recorded === totalSessions ? 'complete' : 'partial';
+
+  return {
+    status,
+    identified: {
+      status: availability(identifiedRecorded),
+      total: identifiedRecorded === 0 ? null : identifiedTotal,
+      recordedSessions: identifiedRecorded,
+      totalSessions,
+    },
+    unidentified: {
+      status: availability(unidentifiedRecorded),
+      total: unidentifiedRecorded === 0 ? null : unidentifiedTotal,
+      recordedSessions: unidentifiedRecorded,
+      totalSessions,
+    },
+    disabledSessions,
+    unknownSessions,
+  };
+}
+
+function combineAvailability(a: NumericAggregate, b: NumericAggregate): DataAvailability {
+  if (a.status === 'complete' && b.status === 'complete') return 'complete';
+  if (a.status === 'missing' && b.status === 'missing') return 'missing';
+  return 'partial';
 }
 
 /** 挑出与本轮重叠的已结束场次。 */
@@ -63,44 +295,47 @@ export function collectFishingSessions(
 }
 
 export function aggregateFishingSessions(sessions: FishingSessionEntry[]): FishingAggregate {
-  const aggregate: FishingAggregate = {
-    sessions: sessions.length,
-    casts: 0,
-    catches: 0,
-    goldEdge: 0,
-    goldRarity: 0,
-    purple: 0,
-    newFish: 0,
-    escaped: 0,
-    timeouts: 0,
-    durationSecs: 0,
-    rareFish: [],
-  };
-  const rare = new Map<string, { name: string; rarity: 'gold' | 'purple'; count: number }>();
+  const goldRarity = aggregateNumbers(sessions, (session) => session.gold_rarity_catches);
+  const purple = aggregateNumbers(sessions, (session) => session.purple_catches);
+  const rare = new Map<string, RareFishEntry>();
   for (const session of sessions) {
-    aggregate.casts += session.casts ?? 0;
-    aggregate.catches += session.catches ?? 0;
-    aggregate.goldEdge += session.gold_catches ?? 0;
-    aggregate.goldRarity += session.gold_rarity_catches ?? 0;
-    aggregate.purple += session.purple_catches ?? 0;
-    aggregate.newFish += session.new_catches ?? 0;
-    aggregate.escaped += session.escaped ?? 0;
-    aggregate.timeouts += session.timeouts ?? 0;
-    aggregate.durationSecs += session.duration_secs ?? 0;
-    for (const [name, count] of Object.entries(session.fish ?? {})) {
+    // 鱼名识别关闭的场次不提供可信的鱼名证据，也不进入稀有鱼列表。
+    if (session.record_harvest === false) continue;
+    const fish = readFishMap(session);
+    if (!fish.recorded || !fish.valid) continue;
+    for (const [name, count] of fish.entries) {
+      if (count <= 0) continue;
       const rarity = getFishRarity(name, session.fish_rarity?.[name]);
-      if ((rarity === 'gold' || rarity === 'purple') && count > 0) {
-        const existing = rare.get(name);
-        if (existing) existing.count += count;
-        else rare.set(name, { name, rarity, count });
-      }
+      if (rarity !== 'gold' && rarity !== 'purple') continue;
+      const existing = rare.get(name);
+      if (existing) existing.count += count;
+      else rare.set(name, { name, rarity, count });
     }
-    if (session.stop_reason) aggregate.stopReason = session.stop_reason;
   }
-  aggregate.rareFish = [...rare.values()].sort((a, b) =>
-    a.rarity === b.rarity ? b.count - a.count : a.rarity === 'gold' ? -1 : 1,
-  );
-  return aggregate;
+
+  let stopReason: string | undefined;
+  for (const session of sessions) {
+    if (session.stop_reason) stopReason = session.stop_reason;
+  }
+
+  return {
+    sessions: sessions.length,
+    casts: aggregateNumbers(sessions, (session) => session.casts),
+    catches: aggregateNumbers(sessions, (session) => session.catches),
+    goldEdge: aggregateNumbers(sessions, (session) => session.gold_catches),
+    goldRarity,
+    purple,
+    newFish: aggregateNumbers(sessions, (session) => session.new_catches),
+    escaped: aggregateNumbers(sessions, (session) => session.escaped),
+    timeouts: aggregateNumbers(sessions, (session) => session.timeouts),
+    durationSecs: aggregateNumbers(sessions, (session) => session.duration_secs),
+    fishNames: aggregateFishNames(sessions),
+    qualityStatus: combineAvailability(goldRarity, purple),
+    rareFish: [...rare.values()].sort((a, b) =>
+      a.rarity === b.rarity ? b.count - a.count : a.rarity === 'gold' ? -1 : 1,
+    ),
+    stopReason,
+  };
 }
 
 function formatDuration(totalSecs: number): string {
@@ -117,48 +352,169 @@ function formatDuration(totalSecs: number): string {
   return i18n.t('taskRuntime.notifyDurationUnderMinute');
 }
 
+function formatValue(metric: NumericAggregate): string {
+  if (metric.status === 'missing' || metric.total === null) {
+    return i18n.t('taskRuntime.notifyFishingUnrecorded');
+  }
+  if (metric.status === 'partial') {
+    return i18n.t('taskRuntime.notifyFishingPartialCount', {
+      value: metric.total,
+      recorded: metric.recordedSessions,
+      sessions: metric.totalSessions,
+    });
+  }
+  return String(metric.total);
+}
+
+function formatDurationValue(metric: NumericAggregate): string {
+  if (metric.status === 'missing' || metric.total === null) {
+    return i18n.t('taskRuntime.notifyFishingUnrecorded');
+  }
+  if (metric.status === 'partial') {
+    return i18n.t('taskRuntime.notifyFishingPartialCount', {
+      value: formatDuration(metric.total),
+      recorded: metric.recordedSessions,
+      sessions: metric.totalSessions,
+    });
+  }
+  return formatDuration(metric.total);
+}
+
+function formatRareList(aggregate: FishingAggregate): string {
+  const shown = aggregate.rareFish.slice(0, 10).map((fish) =>
+    i18n.t(
+      fish.rarity === 'gold'
+        ? 'taskRuntime.notifyFishingGoldFish'
+        : 'taskRuntime.notifyFishingPurpleFish',
+      { name: fish.name, count: fish.count },
+    ),
+  );
+  return shown.join(i18n.t('residentAssist.itemSeparator'));
+}
+
+function hasCompleteEmptyRareList(aggregate: FishingAggregate): boolean {
+  return (
+    aggregate.goldRarity.status === 'complete' &&
+    aggregate.goldRarity.total === 0 &&
+    aggregate.purple.status === 'complete' &&
+    aggregate.purple.total === 0
+  );
+}
+
 export function formatFishingSummary(aggregate: FishingAggregate): string {
-  const lines = [
-    i18n.t('taskRuntime.notifyFishingHeader'),
-    i18n.t('taskRuntime.notifyFishingStats', {
-      sessions: aggregate.sessions,
-      casts: aggregate.casts,
-      catches: aggregate.catches,
-      duration: formatDuration(aggregate.durationSecs),
-    }),
-    i18n.t('taskRuntime.notifyFishingRare', {
-      gold: aggregate.goldRarity,
-      purple: aggregate.purple,
-      goldEdge: aggregate.goldEdge,
-      newFish: aggregate.newFish,
-      escaped: aggregate.escaped,
-      timeouts: aggregate.timeouts,
-    }),
-  ];
-  if (aggregate.rareFish.length > 0) {
-    const shown = aggregate.rareFish.slice(0, 10).map((fish) =>
-      i18n.t(
-        fish.rarity === 'gold'
-          ? 'taskRuntime.notifyFishingGoldFish'
-          : 'taskRuntime.notifyFishingPurpleFish',
-        { name: fish.name, count: fish.count },
-      ),
-    );
+  const lines: string[] = [i18n.t('taskRuntime.notifyFishingHeader')];
+  const core = [aggregate.casts, aggregate.catches, aggregate.durationSecs];
+
+  if (core.every((metric) => metric.status === 'complete')) {
     lines.push(
-      i18n.t('taskRuntime.notifyFishingRareList', {
-        fish: shown.join(i18n.t('residentAssist.itemSeparator')),
+      i18n.t('taskRuntime.notifyFishingStats', {
+        sessions: aggregate.sessions,
+        casts: aggregate.casts.total ?? 0,
+        catches: aggregate.catches.total ?? 0,
+        duration: formatDuration(aggregate.durationSecs.total ?? 0),
+      }),
+    );
+  } else if (core.every((metric) => metric.status === 'missing')) {
+    lines.push(i18n.t('taskRuntime.notifyFishingStatsMissing'));
+  } else {
+    lines.push(
+      i18n.t('taskRuntime.notifyFishingStatsPartial', {
+        casts: formatValue(aggregate.casts),
+        catches: formatValue(aggregate.catches),
+        duration: formatDurationValue(aggregate.durationSecs),
       }),
     );
   }
+
+  lines.push(
+    i18n.t('taskRuntime.notifyFishingRare', {
+      gold: formatValue(aggregate.goldRarity),
+      purple: formatValue(aggregate.purple),
+      goldEdge: formatValue(aggregate.goldEdge),
+      newFish: formatValue(aggregate.newFish),
+      escaped: formatValue(aggregate.escaped),
+      timeouts: formatValue(aggregate.timeouts),
+    }),
+  );
+
+  const names = aggregate.fishNames;
+  if (names.status === 'disabled') {
+    lines.push(i18n.t('taskRuntime.notifyFishingNamesDisabled'));
+  } else if (names.status === 'partial') {
+    const unidentified = names.unidentified;
+    if (
+      unidentified.status !== 'missing' &&
+      unidentified.total !== null &&
+      unidentified.total > 0
+    ) {
+      lines.push(
+        i18n.t('taskRuntime.notifyFishingNamesPartial', { unidentified: unidentified.total }),
+      );
+    } else {
+      lines.push(i18n.t('taskRuntime.notifyFishingNamesPartialUnknown'));
+    }
+  } else if (names.status === 'unknown') {
+    lines.push(i18n.t('taskRuntime.notifyFishingNamesUnknown'));
+  }
+
+  if (names.status === 'complete') {
+    if (aggregate.rareFish.length > 0) {
+      lines.push(
+        i18n.t('taskRuntime.notifyFishingRareList', { fish: formatRareList(aggregate) }),
+      );
+    } else if (hasCompleteEmptyRareList(aggregate)) {
+      lines.push(i18n.t('taskRuntime.notifyFishingRareNone'));
+    } else {
+      lines.push(i18n.t('taskRuntime.notifyFishingRareUnknown'));
+    }
+  } else if (names.status === 'partial' && aggregate.rareFish.length > 0) {
+    lines.push(
+      i18n.t('taskRuntime.notifyFishingRareListPartial', {
+        fish: formatRareList(aggregate),
+      }),
+    );
+  }
+
   if (aggregate.stopReason) {
     lines.push(
       i18n.t('taskRuntime.notifyFishingStopReason', { reason: aggregate.stopReason }),
     );
   }
+  lines.push(i18n.t('taskRuntime.notifyFishingOverlapNote'));
   return lines.join('\n');
 }
 
-/** 读取渔获统计并生成本轮钓鱼小结；无钓鱼活动或读取失败时返回 null。 */
+function hasRecordedFishingData(aggregate: FishingAggregate): boolean {
+  const metrics = [
+    aggregate.casts,
+    aggregate.catches,
+    aggregate.goldEdge,
+    aggregate.goldRarity,
+    aggregate.purple,
+    aggregate.newFish,
+    aggregate.escaped,
+    aggregate.timeouts,
+    aggregate.durationSecs,
+  ];
+  return (
+    metrics.some((metric) => metric.recordedSessions > 0) ||
+    aggregate.fishNames.identified.recordedSessions > 0 ||
+    aggregate.fishNames.unidentified.recordedSessions > 0
+  );
+}
+
+/** 只有“所有场次都有记录且合计为 0”才能证明本轮没有钓鱼活动。 */
+function isProvenNoFishingActivity(aggregate: FishingAggregate): boolean {
+  return (
+    aggregate.casts.status === 'complete' &&
+    aggregate.casts.total === 0 &&
+    aggregate.catches.status === 'complete' &&
+    aggregate.catches.total === 0 &&
+    aggregate.rareFish.length === 0
+  );
+}
+
+/** 读取渔获统计并生成本轮钓鱼小结；无有效数据、无钓鱼活动或读取失败时返回 null。 */
 export async function buildFishingSummary(
   runStartMs: number,
   runEndMs: number,
@@ -185,7 +541,8 @@ export async function buildFishingSummary(
     }
     if (sessions.length === 0) return null;
     const aggregate = aggregateFishingSessions(sessions);
-    if (aggregate.casts === 0 && aggregate.catches === 0) return null;
+    if (!hasRecordedFishingData(aggregate)) return null;
+    if (isProvenNoFishingActivity(aggregate)) return null;
     return formatFishingSummary(aggregate);
   } catch (error) {
     log.warn('读取渔获统计生成通知小结失败:', error);
