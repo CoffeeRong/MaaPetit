@@ -1717,6 +1717,7 @@ export default {
     notifyFishingNamesDisabled: '鱼名识别未开启，未记录鱼名',
     notifyFishingNamesPartial: '已记录 {{unidentified}} 条未识别渔获，鱼名与稀有渔获列表不完整',
     notifyFishingNamesPartialUnknown: '部分渔获未记录鱼名，稀有渔获列表不完整',
+    notifyFishingNamesCoverageUnknown: '已列出有记录的鱼名，无法确认列表是否完整',
     notifyFishingNamesUnknown: '鱼名未记录，无法确认稀有渔获',
     notifyFishingStopReason: '停止原因：{{reason}}',
     notifyFishingOverlapNote: '按重叠场次估算，可能包含其他实例',

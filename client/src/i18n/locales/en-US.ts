@@ -1762,6 +1762,7 @@ export default {
     notifyFishingNamesDisabled: 'Fish name recognition is off; fish names were not recorded',
     notifyFishingNamesPartial: '{{unidentified}} unidentified catch(es) recorded; fish names and the rare catch list are incomplete',
     notifyFishingNamesPartialUnknown: 'Some catches have no recorded fish name; the rare catch list is incomplete',
+    notifyFishingNamesCoverageUnknown: 'Recorded fish names are listed; whether the list is complete cannot be confirmed',
     notifyFishingNamesUnknown: 'Fish names were not recorded; rare catches cannot be confirmed',
     notifyFishingStopReason: 'Stop reason: {{reason}}',
     notifyFishingOverlapNote: 'Estimated from overlapping sessions; may include other instances',

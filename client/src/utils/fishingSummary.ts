@@ -43,6 +43,8 @@ export interface FishNameAggregate {
   disabledSessions: number;
   /** 识别关闭但已确认渔获为 0、未计入覆盖率分母的场次数。 */
   zeroCatchDisabledSessions: number;
+  /** 覆盖率未知：只能确认列表可能不完整，不能断言有渔获缺名。 */
+  coverageUnknown: boolean;
   unknownSessions: number;
 }
 
@@ -73,16 +75,22 @@ export interface FishingAggregate {
 
 interface FishMapEvidence {
   recorded: boolean;
-  valid: boolean;
   total: number;
   entries: [string, number][];
+  /** 名称或计数无效、无法计入合计的条目数；有效条目仍保留。 */
+  invalidEntries: number;
 }
 
 type SessionNaming =
   | { status: 'disabled' }
   | { status: 'unknown' }
   | { status: 'complete'; identified: number }
-  | { status: 'partial'; identified: number | null; unidentified: number | null };
+  | {
+      status: 'partial';
+      identified: number | null;
+      unidentified: number | null;
+      coverageUnknown: boolean;
+    };
 
 function parseTime(value?: string | null): number | null {
   if (!value) return null;
@@ -97,20 +105,20 @@ function isRecordedNumber(value: unknown): value is number {
 function readFishMap(session: FishingSessionEntry): FishMapEvidence {
   const fish = session.fish;
   if (!fish || typeof fish !== 'object' || Array.isArray(fish)) {
-    return { recorded: false, valid: false, total: 0, entries: [] };
+    return { recorded: false, total: 0, entries: [], invalidEntries: 0 };
   }
   const entries: [string, number][] = [];
   let total = 0;
-  let valid = true;
+  let invalidEntries = 0;
   for (const [name, count] of Object.entries(fish)) {
     if (!name.trim() || !isRecordedNumber(count)) {
-      valid = false;
+      invalidEntries += 1;
       continue;
     }
     entries.push([name, count]);
     total += count;
   }
-  return { recorded: true, valid, total, entries };
+  return { recorded: true, total, entries, invalidEntries };
 }
 
 function aggregateNumbers(
@@ -153,45 +161,38 @@ function classifySessionNaming(session: FishingSessionEntry): SessionNaming {
   const unidentified = isRecordedNumber(session.unidentified_catches)
     ? session.unidentified_catches
     : null;
-  const fishUsable = fish.recorded && fish.valid;
-  const identified = fishUsable ? fish.total : null;
+  const hasValidEntries = fish.entries.length > 0;
+  const validMap = fish.recorded && fish.invalidEntries === 0;
+  // 空但有效的 fish 映射可以证明“没有记录到鱼名”；含无效条目的映射不能。
+  const fishHasEvidence = fish.recorded && (hasValidEntries || validMap);
+  const identified = fishHasEvidence ? fish.total : null;
+  const partial = (coverageUnknown: boolean): SessionNaming => ({
+    status: 'partial',
+    identified,
+    unidentified,
+    coverageUnknown,
+  });
 
   // 明确存在未识别渔获时，即使 fish 映射缺失也能证明鱼名不完整。
   if (unidentified !== null && unidentified > 0) {
-    return { status: 'partial', identified, unidentified };
+    return partial(false);
   }
 
-  if (session.record_harvest === true) {
-    if (!fishUsable) return { status: 'unknown' };
-    if (catches === null) {
-      // 渔获总数缺失时无法证明列表完整，但已记录的鱼名仍是有效证据，不能丢弃。
-      if (fish.total > 0) return { status: 'partial', identified: fish.total, unidentified };
-      return { status: 'unknown' };
-    }
-    if (fish.total === catches) return { status: 'complete', identified: fish.total };
-    if (fish.total < catches) {
-      return { status: 'partial', identified: fish.total, unidentified };
-    }
-    return { status: 'unknown' };
-  }
-
-  // 旧账本可能没有 record_harvest：只有原始计数彼此吻合时才敢声称完整。
-  if (!fishUsable) return { status: 'unknown' };
+  if (!fishHasEvidence) return { status: 'unknown' };
   if (catches === null) {
-    // 同上：保留已记录鱼名，但要标为部分而不是完整。
-    if (fish.total > 0) return { status: 'partial', identified: fish.total, unidentified };
-    return { status: 'unknown' };
+    // 渔获总数缺失时无法证明列表完整，但已记录的鱼名仍是有效证据，不能丢弃。
+    return hasValidEntries ? partial(true) : { status: 'unknown' };
   }
-  if (unidentified !== null) {
-    if (fish.total === catches) return { status: 'complete', identified: fish.total };
-    if (fish.total < catches) {
-      return { status: 'partial', identified: fish.total, unidentified };
-    }
-    return { status: 'unknown' };
+  if (validMap && fish.total === catches) {
+    return { status: 'complete', identified: fish.total };
   }
-  if (fish.total === catches) return { status: 'complete', identified: fish.total };
+  if (fish.total === catches) {
+    // 计数与渔获总数吻合，但存在无法校验的条目，仍不能声称完整。
+    return partial(true);
+  }
   if (fish.total < catches) {
-    return { status: 'partial', identified: fish.total, unidentified: null };
+    // 已记录鱼名少于渔获总数，能确定有渔获缺名，而不是覆盖率未知。
+    return partial(false);
   }
   return { status: 'unknown' };
 }
@@ -206,6 +207,7 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
   let unknownSessions = 0;
   let completeSessions = 0;
   let partialSessions = 0;
+  let partialCoverageUnknown = false;
   let coverageSessions = 0;
 
   for (const session of sessions) {
@@ -225,8 +227,12 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
       unknownSessions += 1;
       continue;
     }
-    if (naming.status === 'complete') completeSessions += 1;
-    else partialSessions += 1;
+    if (naming.status === 'complete') {
+      completeSessions += 1;
+    } else {
+      partialSessions += 1;
+      if (naming.coverageUnknown) partialCoverageUnknown = true;
+    }
 
     if (naming.identified !== null) {
       identifiedTotal += naming.identified;
@@ -255,6 +261,10 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
 
   const availability = (recorded: number): DataAvailability =>
     recorded === 0 ? 'missing' : recorded === coverageSessions ? 'complete' : 'partial';
+  // 只有“可能不完整”的场次且没有已知缺名证据时，文案才不能断言有渔获缺名。
+  const coverageUnknown =
+    status === 'partial' &&
+    (partialCoverageUnknown || unknownSessions > 0 || disabledCoverageSessions > 0);
 
   return {
     status,
@@ -272,6 +282,7 @@ function aggregateFishNames(sessions: FishingSessionEntry[]): FishNameAggregate 
     },
     disabledSessions,
     zeroCatchDisabledSessions,
+    coverageUnknown,
     unknownSessions,
   };
 }
@@ -315,7 +326,8 @@ export function aggregateFishingSessions(sessions: FishingSessionEntry[]): Fishi
     // 鱼名识别关闭的场次不提供可信的鱼名证据，也不进入稀有鱼列表。
     if (session.record_harvest === false) continue;
     const fish = readFishMap(session);
-    if (!fish.recorded || !fish.valid) continue;
+    // 单个无效条目不能连累同场通过校验的鱼名；无效条目只影响完整性判断。
+    if (!fish.recorded) continue;
     for (const [name, count] of fish.entries) {
       if (count <= 0) continue;
       const rarity = getFishRarity(name, session.fish_rarity?.[name]);
@@ -463,6 +475,8 @@ export function formatFishingSummary(aggregate: FishingAggregate): string {
       lines.push(
         i18n.t('taskRuntime.notifyFishingNamesPartial', { unidentified: unidentified.total }),
       );
+    } else if (names.coverageUnknown) {
+      lines.push(i18n.t('taskRuntime.notifyFishingNamesCoverageUnknown'));
     } else {
       lines.push(i18n.t('taskRuntime.notifyFishingNamesPartialUnknown'));
     }

@@ -1730,6 +1730,7 @@ export default {
     notifyFishingNamesDisabled: '어종 인식이 꺼져 있어 어종명이 기록되지 않았습니다',
     notifyFishingNamesPartial: '미식별 어획 {{unidentified}}마리가 기록되었으나 어종명과 희귀 어획 목록이 불완전합니다',
     notifyFishingNamesPartialUnknown: '일부 어획의 어종명이 기록되지 않아 희귀 어획 목록이 불완전합니다',
+    notifyFishingNamesCoverageUnknown: '기록된 어종명을 표시했지만 목록이 완전한지 확인할 수 없습니다',
     notifyFishingNamesUnknown: '어종명이 기록되지 않아 희귀 어획을 확인할 수 없습니다',
     notifyFishingStopReason: '중단 사유: {{reason}}',
     notifyFishingOverlapNote: '중복 세션 기준 추정이며 다른 인스턴스가 포함될 수 있습니다',

@@ -1744,6 +1744,7 @@ export default {
     notifyFishingNamesDisabled: '魚名認識がオフのため、魚名は記録されていません',
     notifyFishingNamesPartial: '未識別の釣果を {{unidentified}} 匹記録済みですが、魚名とレア釣果リストは不完全です',
     notifyFishingNamesPartialUnknown: '一部の釣果で魚名が未記録のため、レア釣果リストは不完全です',
+    notifyFishingNamesCoverageUnknown: '記録済みの魚名を表示していますが、リストが完全かどうかは確認できません',
     notifyFishingNamesUnknown: '魚名が未記録のため、レア釣果を確認できません',
     notifyFishingStopReason: '停止理由：{{reason}}',
     notifyFishingOverlapNote: '重複セッションによる推定で、他のインスタンスが含まれる場合があります',
