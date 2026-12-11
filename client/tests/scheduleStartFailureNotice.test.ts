@@ -96,7 +96,7 @@ describe('scheduled failure report', () => {
 
     for (const scenario of scenarios) {
       const notice = renderScheduleFailure(scenario.details);
-      expect(notice.title).toBe('MaaPetit：定时启动未完成');
+      expect(notice.title).toBe('MaaPetit：' + scenario.details.name + '，定时启动未完成。');
       expect(notice.content).toContain('定时启动未完成');
       expect(notice.content).toContain('任务执行情况请在本地确认');
       expect(notice.content).not.toMatch(/没有执行|未执行|未提交|零提交|没启动/);
@@ -119,7 +119,7 @@ describe('scheduled failure report', () => {
     expect(notice.content).toContain('主账号 伪造行 token=***');
     expect(notice.content).toContain('任务执行情况请在本地确认');
     // injection attempt stays on the existing line instead of forging a new one
-    expect(notice.content.split('\n')).toHaveLength(4);
+    expect(notice.content.split('\n')).toHaveLength(6);
   });
 
   it('五种语言的定时启动失败文案都不宣称未执行且提示本地确认', () => {
@@ -181,7 +181,7 @@ describe('notifyScheduleStartFailure', () => {
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     const [configs, title, content] = h.dispatch.mock.calls[0];
     expect(configs).toEqual(h.notification.configs);
-    expect(title).toBe('MaaPetit：定时启动未完成');
+    expect(title).toBe('MaaPetit：主账号，定时启动未完成。');
     expect(content).toContain('任务执行情况请在本地确认');
     expect(content).toContain('配置：主账号');
   });
@@ -211,6 +211,6 @@ describe('notifyScheduleStartFailure', () => {
     const content = String(h.dispatch.mock.calls[0][2]);
     expect(content).toContain('配置：未知');
     expect(content).not.toContain('leak123456');
-    expect(content.split('\n')).toHaveLength(4);
+    expect(content.split('\n')).toHaveLength(6);
   });
 });

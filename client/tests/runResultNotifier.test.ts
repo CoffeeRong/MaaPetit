@@ -144,7 +144,7 @@ function buildInstance(overrides: Partial<Instance> = {}): Instance {
 }
 
 function setNotification(
-  delivery: Partial<{ enable: boolean; sendWhenComplete: boolean; sendWhenError: boolean }> = {},
+  delivery: Partial<ExternalNotificationSettings['delivery']> = {},
 ): void {
   useAppStore.setState({
     externalNotification: {
@@ -258,7 +258,7 @@ describe('结算前回调归属与冲突', () => {
 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     const { title, content } = firstReport();
-    expect(title).toBe('MaaPetit：1 个任务结果待确认');
+    expect(title).toBe('MaaPetit：主账号，1个任务结果待确认。');
     expect(content).toContain('状态冲突，结果待确认：一条龙');
     expect(content).toContain('已确认成功 0 项');
     expect(content).not.toContain('任务已完成');
@@ -279,7 +279,7 @@ describe('结算前回调归属与冲突', () => {
 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     const { title, content } = firstReport();
-    expect(title).toBe('MaaPetit：运行结束，未记录失败');
+    expect(title).toBe('MaaPetit：主账号，运行结束，未记录失败。');
     expect(content).toContain('已完成：一条龙');
     expect(content).not.toContain('状态冲突，结果待确认');
     expect(content).not.toContain('失败：');
@@ -299,7 +299,7 @@ describe('结算前回调归属与冲突', () => {
     await flush();
 
     const { title, content } = firstReport();
-    expect(title).toBe('MaaPetit：运行结束，未记录失败');
+    expect(title).toBe('MaaPetit：主账号，运行结束，未记录失败。');
     expect(content).toContain('已完成：一条龙');
     expect(content).not.toContain('状态冲突，结果待确认');
   });
@@ -318,7 +318,7 @@ describe('结算前回调归属与冲突', () => {
     await flush();
 
     const { title, content } = firstReport();
-    expect(title).toBe('MaaPetit：1 个任务结果待确认');
+    expect(title).toBe('MaaPetit：主账号，1个任务结果待确认。');
     expect(content).toContain('状态冲突，结果待确认：一条龙');
   });
 
@@ -337,7 +337,7 @@ describe('结算前回调归属与冲突', () => {
 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     const { title, content } = firstReport();
-    expect(title).toBe('MaaPetit：1 个任务未完成');
+    expect(title).toBe('MaaPetit：主账号，1个任务未完成。');
     expect(content).toContain('失败：一条龙');
   });
 
@@ -390,7 +390,7 @@ describe('发送开关与停止边界', () => {
     await flush();
 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
-    expect(firstReport().title).toBe('MaaPetit：运行结束，未记录失败');
+    expect(firstReport().title).toBe('MaaPetit：主账号，运行结束，未记录失败。');
   });
 
   it('仅开启「有任务失败时」：只有成功时不发送', async () => {
@@ -414,7 +414,7 @@ describe('发送开关与停止边界', () => {
     await flush();
 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
-    expect(firstReport().title).toBe('MaaPetit：1 个任务未完成');
+    expect(firstReport().title).toBe('MaaPetit：主账号，1个任务未完成。');
   });
 
   it('两个随任务结果发送的开关都关闭时不发送', async () => {
@@ -508,8 +508,8 @@ describe('多实例、迟到事件与新轮', () => {
     await flush();
 
     expect(h.dispatch).toHaveBeenCalledTimes(2);
-    expect(firstReport().title).toBe('MaaPetit：运行结束，未记录失败');
-    expect(String(h.dispatch.mock.calls[1][1])).toBe('MaaPetit：1 个任务未完成');
+    expect(firstReport().title).toBe('MaaPetit：主账号，运行结束，未记录失败。');
+    expect(String(h.dispatch.mock.calls[1][1])).toBe('MaaPetit：主账号，1个任务未完成。');
   });
 });
 
@@ -564,6 +564,21 @@ describe('待回放缓存的 TTL 与容量', () => {
 });
 
 describe('通知正文的自定义字段与失败原因', () => {
+  it('简洁模式启用钓鱼统计时仍读取渔获数据', async () => {
+    setNotification({ detailLevel: 'compact', includeFishingStats: true });
+    h.fishingSummary.mockResolvedValue({ catches: 3, rareFish: [] });
+    startNotifier();
+    startInstances();
+    mapTasks({ 101: FIRST_TASK_SELECTED_ID });
+    fire(SUCCEEDED, 101);
+    stopInstances();
+    await flush();
+
+    expect(h.fishingSummary).toHaveBeenCalledTimes(1);
+    expect(firstReport().content).toContain('渔获：3 条');
+    expect(firstReport().content).not.toContain('配置：');
+  });
+
   it('定时来源、实例名、任务名做单行化与敏感信息清理，并附渔获小结', async () => {
     setNotification();
     h.scheduleMark = { policyName: '每日\n伪造策略', slotLabel: '08:00', at: Date.now() };
@@ -609,7 +624,7 @@ describe('通知正文的自定义字段与失败原因', () => {
 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     const { title, content } = firstReport();
-    expect(title).toBe('MaaPetit：2 个任务未完成');
+    expect(title).toBe('MaaPetit：主账号，2个任务未完成。');
     expect(content).toContain('失败：一条龙（一条龙执行中断：请确认游戏窗口处于可识别状态');
     expect(content).toContain('失败：手动任务（具体原因请查看本地运行日志。）');
     expect(content).not.toContain('raw secret');

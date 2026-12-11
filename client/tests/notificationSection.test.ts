@@ -29,20 +29,18 @@ vi.mock('@/stores/appStore', async () => {
   };
 });
 
-it('disables fishing statistics in compact mode while retaining the saved choice', () => {
+it('keeps fishing statistics enabled in both detail modes', () => {
   expect(defaultExternalNotificationSettings.delivery.includeFishingStats).toBe(true);
   settings.detailLevel = 'compact';
   const compact = renderToStaticMarkup(createElement(NotificationSection));
   const compactControl = compact.match(/<input[^>]*name="notification-include-fishing"[^>]*>/)?.[0];
-  expect(compactControl).toContain('disabled=""');
+  expect(compactControl).not.toContain('disabled=""');
   expect(compactControl).toContain('checked=""');
-  expect(compactControl).toContain('aria-describedby="notification-fishing-detail-hint"');
-  expect(compact).toContain('id="notification-fishing-detail-hint"');
+  expect(compact).not.toContain('notificationReport.includeConfigName');
 
   settings.detailLevel = 'detailed';
   const detailed = renderToStaticMarkup(createElement(NotificationSection));
   const detailedControl = detailed.match(/<input[^>]*name="notification-include-fishing"[^>]*>/)?.[0];
   expect(detailedControl).toContain('checked=""');
   expect(detailedControl).not.toContain('disabled=""');
-  expect(detailed).not.toContain('notification-fishing-detail-hint');
 });

@@ -433,7 +433,18 @@ function hasCompleteEmptyRareList(aggregate: FishingAggregate): boolean {
   );
 }
 
-export function formatFishingSummary(aggregate: FishingAggregate): string {
+export function formatFishingSummary(aggregate: FishingAggregate, compact = false): string {
+  if (compact) {
+    return [
+      i18n.t('taskRuntime.notifyFishingHeader'),
+      i18n.t('notificationReport.fishingCompactCatches', { value: formatValue(aggregate.catches) }),
+      i18n.t('notificationReport.fishingCompactDuration', { value: formatDurationValue(aggregate.durationSecs) }),
+      i18n.t('notificationReport.fishingCompactQuality', {
+        gold: formatValue(aggregate.goldRarity),
+        purple: formatValue(aggregate.purple),
+      }),
+    ].join('\n');
+  }
   const lines: string[] = [i18n.t('taskRuntime.notifyFishingHeader')];
   const core = [aggregate.casts, aggregate.catches, aggregate.durationSecs];
 

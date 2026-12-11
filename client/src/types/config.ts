@@ -198,7 +198,6 @@ export interface ExternalNotificationDeliverySettings {
   sendWhenComplete: boolean; // 运行结束且未记录失败证据时发送
   sendWhenError: boolean; // 有任务失败时发送
   detailLevel: 'compact' | 'detailed';
-  includeConfigName: boolean;
   includeFishingStats: boolean;
 }
 
@@ -214,7 +213,6 @@ export const defaultExternalNotificationSettings: ExternalNotificationSettings =
     sendWhenComplete: true,
     sendWhenError: true,
     detailLevel: 'detailed',
-    includeConfigName: true,
     includeFishingStats: true,
   },
   configs: [],

@@ -13,6 +13,7 @@ function formatTime(ms: number, includeDate: boolean): string {
     ...(includeDate && { year: 'numeric', month: '2-digit', day: '2-digit', timeZoneName: 'short' }),
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hourCycle: 'h23',
   }).format(ms);
 }
@@ -36,27 +37,37 @@ export function renderPlain(
   settings: Partial<ExternalNotificationDeliverySettings> = defaultExternalNotificationSettings.delivery,
 ): PlainNotification {
   const t = i18n.t.bind(i18n);
-  const instance = settings.includeConfigName === false
-    ? t('notificationReport.reportHidden')
-    : report.instanceName || t('notificationReport.reportUnknown');
-  const lines = [t('taskRuntime.notifyConfig', { name: instance })];
-  if (report.source) {
-    lines.push(t('notificationReport.reportScheduleSource', {
-      policy: report.source.policyName || t('notificationReport.reportUnknown'),
-      time: report.source.slotLabel || t('notificationReport.reportUnknown'),
-    }));
-  } else {
-    lines.push(t('notificationReport.reportSourceUnknown'));
+  const isCompact = settings.detailLevel === 'compact';
+  const name = report.instanceName;
+  const lines: string[] = [];
+  const finish = (title: string): PlainNotification => ({
+    title,
+    content: [...lines, '', t('notificationReport.reportSignOff')].join('\n'),
+  });
+  if (!isCompact) {
+    lines.push(t('taskRuntime.notifyConfig', { name: name || t('notificationReport.reportUnknown') }));
+    if (report.source) {
+      lines.push(t('notificationReport.reportScheduleSource', {
+        policy: report.source.policyName || t('notificationReport.reportUnknown'),
+        time: report.source.slotLabel || t('notificationReport.reportUnknown'),
+      }));
+    } else {
+      lines.push(t('notificationReport.reportSourceUnknown'));
+    }
   }
   if (report.kind === 'schedule_start_failed') {
-    lines.push(t('notificationReport.reportScheduleFailed'), t('notificationReport.reportScheduleAdvice'));
-    return { title: t('taskRuntime.notifyScheduleStartFailedTitle'), content: lines.join('\n') };
+    lines.push(t(isCompact ? 'notificationReport.reportScheduleFailedCompact' : 'notificationReport.reportScheduleFailed'));
+    if (!isCompact) lines.push(t('notificationReport.reportScheduleAdvice'));
+    const titleKey = name
+      ? 'notificationReport.reportNamedScheduleFailedTitle'
+      : 'taskRuntime.notifyScheduleStartFailedTitle';
+    return finish(t(titleKey, { name }));
   }
 
   if (report.time) {
     const { startedAt, endedAt } = report.time;
     const crossesDay = new Date(startedAt).toDateString() !== new Date(endedAt).toDateString();
-    lines.push(t('notificationReport.reportApproximateTime', {
+    lines.push(t('notificationReport.reportTaskTime', {
       start: formatTime(startedAt, crossesDay),
       end: formatTime(endedAt, crossesDay),
       duration: formatDuration(startedAt, endedAt),
@@ -67,20 +78,31 @@ export function renderPlain(
   const failures = report.tasks.filter((task) => task.seenFailed);
   const conflicts = failures.filter((task) => task.seenSucceeded).length;
   const failed = failures.length - conflicts;
-  const title = failed > 0
-    ? conflicts > 0
-      ? t('taskRuntime.notifyMixedTitle', { failed, conflicts })
-      : t('taskRuntime.notifyFailedTitle', { count: failed })
-    : conflicts > 0
-      ? t('taskRuntime.notifyConflictTitle', { count: conflicts })
-      : t('notificationReport.reportNoFailureTitle');
+  let title: string;
+  if (failed > 0 && conflicts > 0) {
+    title = t(name ? 'notificationReport.reportNamedMixedTitle' : 'taskRuntime.notifyMixedTitle',
+      { name, failed, conflicts });
+  } else if (failed > 0) {
+    title = t(name ? 'notificationReport.reportNamedFailedTitle' : 'taskRuntime.notifyFailedTitle',
+      { name, count: failed });
+  } else if (conflicts > 0) {
+    title = t(name ? 'notificationReport.reportNamedConflictTitle' : 'taskRuntime.notifyConflictTitle',
+      { name, count: conflicts });
+  } else {
+    title = t(name ? 'notificationReport.reportNamedNoFailureTitle' : 'notificationReport.reportNoFailureTitle',
+      { name });
+  }
 
-  lines.push(t('notificationReport.reportCounts', { success: successes.length, failed, conflicts }));
+  if (!isCompact) {
+    lines.push(t('notificationReport.reportCounts', { success: successes.length, failed, conflicts }));
+  }
   const label = (name: string) => name || t('taskRuntime.notifyUnnamedTask');
   for (const task of failures.slice(0, 5)) {
     const taskLabel = label(task.label);
     if (task.seenSucceeded) {
       lines.push(t('taskRuntime.notifyConflictItem', { task: taskLabel }));
+    } else if (isCompact) {
+      lines.push(t('taskRuntime.notifyFailedItem', { task: taskLabel }));
     } else {
       const reason = t(task.hintKey ?? 'taskRuntime.notifyFailureGenericReason');
       lines.push(t('notificationReport.reportFailedItem', { task: taskLabel, reason }));
@@ -89,21 +111,21 @@ export function renderPlain(
   if (failures.length > 5) {
     lines.push(t('notificationReport.reportMoreFailures', { count: failures.length - 5 }));
   }
-  if (failures.length > 0) lines.push(t('notificationReport.reportFailureAdvice'));
-  lines.push(t('notificationReport.reportCompletenessUnknown'));
+  if (!isCompact) {
+    if (failures.length > 0) lines.push(t('notificationReport.reportFailureAdvice'));
+    lines.push(t('notificationReport.reportCompletenessUnknown'));
+  }
 
-  if (settings.detailLevel !== 'compact') {
-    if (successes.length) {
-      lines.push(t('notificationReport.reportSuccessfulTasks', {
-        tasks: successes.slice(0, 10).map((task) => label(task.label)).join(t('residentAssist.itemSeparator')),
-      }));
-      if (successes.length > 10) {
-        lines.push(t('notificationReport.reportMoreSuccesses', { count: successes.length - 10 }));
-      }
-    }
-    if (report.fishing && settings.includeFishingStats !== false) {
-      lines.push('', formatFishingSummary(report.fishing));
+  if (successes.length > 0) {
+    lines.push(t('notificationReport.reportSuccessfulTasks', {
+      tasks: successes.slice(0, 10).map((task) => label(task.label)).join(t('residentAssist.itemSeparator')),
+    }));
+    if (successes.length > 10) {
+      lines.push(t('notificationReport.reportMoreSuccesses', { count: successes.length - 10 }));
     }
   }
-  return { title, content: lines.join('\n') };
+  if (report.fishing && settings.includeFishingStats !== false) {
+    lines.push('', formatFishingSummary(report.fishing, isCompact));
+  }
+  return finish(title);
 }

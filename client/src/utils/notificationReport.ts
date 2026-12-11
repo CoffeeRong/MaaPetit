@@ -71,7 +71,11 @@ export function buildNotificationPreview(): NotificationReport {
     kind: 'run_result',
     completeness: 'unknown',
     instanceName: i18n.t('notificationReport.previewConfig'),
-    time: { startedAt: 1767258000000, endedAt: 1767258600000, approximate: true },
+    time: {
+      startedAt: new Date(2026, 0, 1, 9, 0, 12).getTime(),
+      endedAt: new Date(2026, 0, 1, 9, 10, 24).getTime(),
+      approximate: true,
+    },
     source: { kind: 'schedule', policyName: i18n.t('notificationReport.previewPolicy'), slotLabel: '09:00' },
     fishing: aggregateFishingSessions([{
       id: 'sample', session_id: 'sample', mode: 'sample', status: 'completed',

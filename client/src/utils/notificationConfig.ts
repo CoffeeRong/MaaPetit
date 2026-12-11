@@ -122,7 +122,6 @@ function normalizeSettings(
       sendWhenComplete: raw.delivery?.sendWhenComplete ?? true,
       sendWhenError: raw.delivery?.sendWhenError ?? true,
       detailLevel: raw.delivery?.detailLevel === 'compact' ? 'compact' : 'detailed',
-      includeConfigName: raw.delivery?.includeConfigName !== false,
       includeFishingStats: raw.delivery?.includeFishingStats !== false,
     },
     configs,

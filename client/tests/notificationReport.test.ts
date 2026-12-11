@@ -36,7 +36,9 @@ describe('plain notification report', () => {
       Source was not recorded.
       Confirmed: 1 successful · 0 failed · 0 conflicting
       Overall task completion could not be verified.
-      Completed: Daily",
+      Completed: Daily
+
+      Regards, MaaPetit",
         "title": "MaaPetit: Run ended with no recorded failures",
       }
     `);
@@ -47,10 +49,40 @@ describe('plain notification report', () => {
       来源未记录。
       已确认成功 1 项 · 失败 0 项 · 状态冲突 0 项
       无法确认本轮所有任务的完成情况。
-      已完成：Daily",
+      已完成：Daily
+
+      MaaPetit敬上",
         "title": "MaaPetit：运行结束，未记录失败",
       }
     `);
+  });
+
+  it('shows the named Chinese title, recorded task timestamps and closing line', async () => {
+    await i18n.changeLanguage('zh-CN');
+    const sample = buildNotificationPreview();
+    const preview = renderPlain(sample);
+    expect(preview.title).toBe('MaaPetit：日常领奖，1个任务未完成。');
+    expect(preview.content).toContain('任务时间：09:00:12 至 09:10:24（约 10 分钟）');
+    expect(preview.content.endsWith('\nMaaPetit敬上')).toBe(true);
+    expect(preview.content).toContain('配置：日常领奖');
+    const compact = renderPlain(sample, { detailLevel: 'compact' });
+    expect(compact.title).toBe(preview.title);
+    expect(compact.content).not.toMatch(/配置：|来源：|已确认成功|建议|请|无法确认|抛竿|金边|新鱼|逃脱|超时|稀有/);
+    expect(compact.content).toContain('已完成：领取奖励');
+    expect(compact.content).toContain('渔获：8\n用时：10 分钟\n品质：金 0 · 紫 0');
+    expect(compact.content).not.toContain('按重叠场次估算');
+    expect(renderPlain(sample, { detailLevel: 'compact', includeFishingStats: false }).content).not.toContain('渔获：');
+  });
+
+  it('omits source, profile and advice from compact scheduled startup failures', async () => {
+    await i18n.changeLanguage('zh-CN');
+    const report = buildNotificationReport({
+      kind: 'schedule_start_failed',
+      instanceName: '日常领奖',
+      source: { kind: 'schedule', policyName: '早间计划', slotLabel: '09:00' },
+    });
+    expect(renderPlain(report, { detailLevel: 'compact' }).content)
+      .toBe('定时启动未完成。\n\nMaaPetit敬上');
   });
 
   it('keeps failure evidence first and caps failures, successes and rare fish independently', () => {
@@ -85,11 +117,11 @@ describe('plain notification report', () => {
     expect(content).toContain('2 additional entries');
     expect(content).not.toMatch(/Failure 6!|Success 11!|Rare 11!/);
     expect(content).toMatch(/overlap/i);
-    const compact = renderPlain(report, { detailLevel: 'compact', includeConfigName: false }).content;
-    expect(compact).toContain('Hidden');
+    const compact = renderPlain(report, { detailLevel: 'compact' }).content;
     expect(compact).toContain('Failure 1!');
-    expect(compact).toContain('Overall task completion could not be verified.');
-    expect(compact).not.toMatch(/My config|Success 1!|Rare 1!/);
+    expect(compact).toContain('Success 1!');
+    expect(compact).toContain('1 additional successful tasks');
+    expect(compact).not.toMatch(/My config|Profile:|Source was|Confirmed:|Overall task completion|Success 11!|Rare 1!|overlap/i);
     expect(renderPlain(report, { includeFishingStats: false }).content).not.toContain('Rare 1!');
   });
 

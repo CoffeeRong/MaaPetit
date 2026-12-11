@@ -19,9 +19,10 @@ describe('external notification config migration and normalization', () => {
   it('preserves effective presentation defaults on legacy migration and restores saved preferences', () => {
     const legacy = loadExternalNotificationSettings({ runResultWebhook: 'https://hook.example/secret={content}' });
     expect(legacy.delivery).toEqual({ ...defaultExternalNotificationSettings.delivery, enable: true });
-    const delivery = { ...legacy.delivery, detailLevel: 'compact' as const, includeConfigName: false, includeFishingStats: false };
+    const delivery = { ...legacy.delivery, detailLevel: 'compact' as const, includeFishingStats: false };
     const saved = serializeExternalNotificationSettings({ delivery, configs: legacy.configs }, 'project');
-    const backup = sanitizeCredentialBackup(JSON.stringify({ settings: { externalNotification: saved } }));
+    const previous = { ...saved, delivery: { ...saved.delivery, includeConfigName: false } };
+    const backup = sanitizeCredentialBackup(JSON.stringify({ settings: { externalNotification: previous } }));
     expect(backup).not.toContain('https://hook.example');
     expect(loadExternalNotificationSettings(JSON.parse(backup!).settings, 'project'))
       .toEqual({ delivery, configs: legacy.configs });

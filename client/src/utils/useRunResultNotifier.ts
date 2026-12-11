@@ -299,8 +299,7 @@ export function createRunResultNotifier(): () => void {
 
     const instance = latest.instances.find((item) => item.id === instanceId);
     const endedAt = Date.now();
-    const fishing = startedAt !== undefined && delivery.detailLevel !== 'compact' &&
-      delivery.includeFishingStats !== false
+    const fishing = startedAt !== undefined && delivery.includeFishingStats !== false
       ? await loadFishingAggregate(startedAt, endedAt)
       : null;
     const report = buildNotificationReport({
