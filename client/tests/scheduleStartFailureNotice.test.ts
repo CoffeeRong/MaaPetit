@@ -2,12 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Instance } from '@/types/interface';
 
-import zhCN from '@/i18n/locales/zh-CN';
-import enUS from '@/i18n/locales/en-US';
-import jaJP from '@/i18n/locales/ja-JP';
-import koKR from '@/i18n/locales/ko-KR';
-import zhTW from '@/i18n/locales/zh-TW';
-
 // ---------------------------------------------------------------------------
 // The scheduled-start notice is built from the real zh-CN copy in most tests
 // below, while notifyScheduleStartFailure() resolves i18n itself. Mock '@/i18n'
@@ -120,57 +114,6 @@ describe('scheduled failure report', () => {
     expect(notice.content).toContain('任务执行情况请在本地确认');
     // injection attempt stays on the existing line instead of forging a new one
     expect(notice.content.split('\n')).toHaveLength(6);
-  });
-
-  it('五种语言的定时启动失败文案都不宣称未执行且提示本地确认', () => {
-    const cases: Array<{
-      label: string;
-      content: string;
-      forbidden: RegExp[];
-      required: string;
-    }> = [
-      {
-        label: 'zh-CN',
-        content: (zhCN as any).taskRuntime.notifyScheduleStartFailedContent,
-        forbidden: [/没有执行|未执行|未提交|没启动/],
-        required: '本地确认',
-      },
-      {
-        label: 'zh-TW',
-        content: (zhTW as any).taskRuntime.notifyScheduleStartFailedContent,
-        forbidden: [/沒有執行|未執行|未提交|沒啟動/],
-        required: '本機確認',
-      },
-      {
-        label: 'en-US',
-        content: (enUS as any).taskRuntime.notifyScheduleStartFailedContent,
-        forbidden: [/did not (?:execute|run)|didn't run|not executed|never ran/i],
-        required: 'confirm on this device',
-      },
-      {
-        label: 'ja-JP',
-        content: (jaJP as any).taskRuntime.notifyScheduleStartFailedContent,
-        forbidden: [/実行されません|実行していません|未実行/],
-        required: 'この端末で確認',
-      },
-      {
-        label: 'ko-KR',
-        content: (koKR as any).taskRuntime.notifyScheduleStartFailedContent,
-        forbidden: [/실행되지 않았|실행하지 않았|미실행/],
-        required: '이 기기에서 확인',
-      },
-    ];
-
-    for (const entry of cases) {
-      expect(typeof entry.content, entry.label).toBe('string');
-      for (const forbidden of entry.forbidden) {
-        expect(entry.content, entry.label).not.toMatch(forbidden);
-      }
-      expect(entry.content, entry.label).toContain(entry.required);
-      expect(entry.content, entry.label).toContain('{{name}}');
-      expect(entry.content, entry.label).toContain('{{policy}}');
-      expect(entry.content, entry.label).toContain('{{time}}');
-    }
   });
 });
 

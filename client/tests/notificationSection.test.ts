@@ -29,18 +29,36 @@ vi.mock('@/stores/appStore', async () => {
   };
 });
 
+function fishingToggle(markup: string): string | undefined {
+  return markup.match(
+    /<button[^>]*aria-label="notificationReport\.includeFishingStats"[^>]*>/,
+  )?.[0];
+}
+
+function activeDetailLabel(markup: string): string | undefined {
+  return markup.match(
+    /<button[^>]*aria-pressed="true"[^>]*>(notificationReport\.detail(?:Compact|Detailed))<\/button>/,
+  )?.[1];
+}
+
 it('keeps fishing statistics enabled in both detail modes', () => {
   expect(defaultExternalNotificationSettings.delivery.includeFishingStats).toBe(true);
+
   settings.detailLevel = 'compact';
   const compact = renderToStaticMarkup(createElement(NotificationSection));
-  const compactControl = compact.match(/<input[^>]*name="notification-include-fishing"[^>]*>/)?.[0];
-  expect(compactControl).not.toContain('disabled=""');
-  expect(compactControl).toContain('checked=""');
-  expect(compact).not.toContain('notificationReport.includeConfigName');
+  const compactToggle = fishingToggle(compact);
+  expect(compactToggle).toBeDefined();
+  expect(compactToggle).toContain('aria-pressed="true"');
+  expect(compactToggle).not.toContain('disabled=""');
+  expect(activeDetailLabel(compact)).toBe('notificationReport.detailCompact');
+  expect(compact).not.toContain('<select');
+  expect(compact).not.toContain('type="checkbox"');
 
   settings.detailLevel = 'detailed';
   const detailed = renderToStaticMarkup(createElement(NotificationSection));
-  const detailedControl = detailed.match(/<input[^>]*name="notification-include-fishing"[^>]*>/)?.[0];
-  expect(detailedControl).toContain('checked=""');
-  expect(detailedControl).not.toContain('disabled=""');
+  const detailedToggle = fishingToggle(detailed);
+  expect(detailedToggle).toBeDefined();
+  expect(detailedToggle).toContain('aria-pressed="true"');
+  expect(detailedToggle).not.toContain('disabled=""');
+  expect(activeDetailLabel(detailed)).toBe('notificationReport.detailDetailed');
 });

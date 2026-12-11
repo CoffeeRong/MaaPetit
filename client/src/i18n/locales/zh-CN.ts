@@ -1868,7 +1868,6 @@ export default {
     notifyFailureGenericReason: '具体原因请查看本地运行日志。',
     notifyUnnamedTask: '未命名任务',
     notifyScheduleStartFailedTitle: 'MaaPetit：定时启动未完成',
-    notifyScheduleStartFailedContent: '配置「{{name}}」的定时策略「{{policy}}」（{{time}}）定时启动未完成，任务执行情况请在本地确认。',
     notifyFishingHeader: '— 钓鱼小结 —',
     notifyFishingStats: '本轮 {{sessions}} 场：抛竿 {{casts}} 次，渔获 {{catches}} 条，累计钓鱼用时 {{duration}}',
     notifyFishingStatsPartial: '所选重叠场次已记录合计：抛竿 {{casts}} · 渔获 {{catches}} · 累计钓鱼用时 {{duration}}。部分场次未记录，这不是本轮实际渔获的下限',

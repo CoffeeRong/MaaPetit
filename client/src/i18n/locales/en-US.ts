@@ -1915,7 +1915,6 @@ export default {
     notifyFailureGenericReason: 'Check the local run log for details.',
     notifyUnnamedTask: 'Unnamed task',
     notifyScheduleStartFailedTitle: 'MaaPetit: Scheduled start did not finish',
-    notifyScheduleStartFailedContent: 'The schedule "{{policy}}" ({{time}}) for profile "{{name}}" did not finish starting. Please confirm on this device whether the tasks ran.',
     notifyFishingHeader: '— Fishing summary —',
     notifyFishingStats: '{{sessions}} session(s) this run: {{casts}} casts, {{catches}} caught, {{duration}} cumulative fishing time',
     notifyFishingStatsPartial: 'Recorded for the selected overlapping session(s): {{casts}} casts · {{catches}} caught · cumulative fishing time {{duration}}. Some sessions were not recorded; this is not a lower bound for this run',

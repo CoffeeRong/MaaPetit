@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronUp, Plus, QrCode, Send } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -299,9 +299,14 @@ export function NotificationSection() {
 
   const channelName = (config: ExternalNotificationConfig) => channelLabelByType(config.type);
 
+  // 预览依赖当前语言与投递设置，跟随它们重算即可，避免每次渲染重新生成示例数据。
+  const preview = useMemo(
+    () => renderPlain(buildNotificationPreview(), delivery),
+    [delivery, t],
+  );
+
   // 通知发送依赖桌面端命令，Web UI 下整个分区不渲染（导航项在 SettingsPage 同步门控）
   if (!isTauri()) return null;
-  const preview = renderPlain(buildNotificationPreview(), delivery);
 
   return (
     <section id="section-notification" className="space-y-4">
@@ -353,30 +358,57 @@ export function NotificationSection() {
         </div>
       </div>
 
+      {/* 报告详略与预览 */}
+      <div className="mp-card">
+        <div className="mp-set-row">
+          <div className="mp-set-row-left">
+            <div className="mp-set-row-label">
+              <span>{t('notificationReport.detailLevel')}</span>
+            </div>
+          </div>
+          <div className="mp-set-row-right">
+            <div
+              className="mp-segmented"
+              role="group"
+              aria-label={t('notificationReport.detailLevel')}
+            >
+              {([
+                { value: 'detailed', label: t('notificationReport.detailDetailed') },
+                { value: 'compact', label: t('notificationReport.detailCompact') },
+              ] as const).map((option) => {
+                const active = delivery.detailLevel === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setExternalNotificationDelivery({ detailLevel: option.value })}
+                    className={clsx('mp-segmented-item', active && 'is-active')}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+        <div className="mp-set-row">
+          <div className="mp-set-row-left">
+            <div className="mp-set-row-label">
+              <span>{t('notificationReport.includeFishingStats')}</span>
+            </div>
+          </div>
+          <div className="mp-set-row-right">
+            <SwitchButton
+              ariaLabel={t('notificationReport.includeFishingStats')}
+              value={delivery.includeFishingStats}
+              onChange={(v) => setExternalNotificationDelivery({ includeFishingStats: v })}
+            />
+          </div>
+        </div>
+      </div>
+
       <div className="mp-card p-4 space-y-3">
-        <label className={labelClassName} htmlFor="notification-detail">
-          {t('notificationReport.detailLevel')}
-        </label>
-        <select
-          id="notification-detail"
-          className={inputClassName}
-          value={delivery.detailLevel}
-          onChange={(event) => setExternalNotificationDelivery({
-            detailLevel: event.target.value === 'compact' ? 'compact' : 'detailed',
-          })}
-        >
-          <option value="detailed">{t('notificationReport.detailDetailed')}</option>
-          <option value="compact">{t('notificationReport.detailCompact')}</option>
-        </select>
-        <label className="flex items-center gap-2 text-sm text-text-primary">
-          <input
-            type="checkbox"
-            name="notification-include-fishing"
-            checked={delivery.includeFishingStats}
-            onChange={(event) => setExternalNotificationDelivery({ includeFishingStats: event.target.checked })}
-          />
-          {t('notificationReport.includeFishingStats')}
-        </label>
         <h3 className="text-sm font-medium text-text-primary">{t('notificationReport.previewTitle')}</h3>
         <p className="text-xs text-text-muted">{t('notificationReport.previewHint')}</p>
         <div className="rounded-lg border border-border bg-bg-primary p-3 text-sm text-text-primary">

@@ -59,16 +59,9 @@ class I18nIntegrityTests(unittest.TestCase):
     def test_client_locales_match_keys_and_interpolations(self):
         reference = _client_locale_placeholders("zh-CN")
         self.assertIn("logs.messages.scheduleStarted", reference)
-        english = _client_locale_placeholders("en-US")
-        report_fallback = {
-            key: placeholders for key, placeholders in english.items()
-            if key.startswith("notificationReport.")
-        }
         for locale in ("en-US", "zh-TW", "ja-JP", "ko-KR"):
             with self.subTest(locale=locale):
                 actual = _client_locale_placeholders(locale)
-                if locale != "en-US":
-                    actual = {**report_fallback, **actual}
                 self.assertSetEqual(set(actual), set(reference))
                 differences = {key: actual[key] for key in reference if actual[key] != reference[key]}
                 self.assertEqual(differences, {}, "Interpolation placeholders differ from zh-CN")

@@ -13,27 +13,77 @@ import type { ExternalNotificationConfig } from '@/types/config';
 
 export const NOTIFICATION_NAME_MAX_LENGTH = 64;
 
+// 键名先按 camelCase/分隔符拆词再判断，避免 accessKeyId 这类驼峰凭据名漏检。
+const SENSITIVE_WORDS = new Set([
+  'authorization',
+  'password',
+  'passwd',
+  'pwd',
+  'secret',
+  'token',
+  'cookie',
+  'credential',
+  'sign',
+  'signature',
+  'sig',
+]);
+
+function nameWords(name: string): string[] {
+  return name
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+}
+
+function isSensitiveName(name: string): boolean {
+  const words = nameWords(name);
+  if (words.some((word) => SENSITIVE_WORDS.has(word))) return true;
+  const last = words[words.length - 1];
+  // X-Auth / X-Session / X-Api-Key 这类以敏感词结尾的名字；X-Auth-Mode 不算。
+  if (last === 'auth' || last === 'session' || last === 'key') return true;
+  // accessKeyId / OSSAccessKeyId：key 与访问限定词相邻时也按凭据处理。
+  if (words.includes('key') && words.some((word) => ['access', 'api', 'client', 'oss'].includes(word))) {
+    return true;
+  }
+  // sessionId 等组合；sessionToken 已由 token 命中。
+  return words.includes('session') && words.includes('id');
+}
+
+// 明确携带令牌方案的值：scheme 后必须像令牌，避免把 "Basic auth" 这类说明文字当秘密。
+const CREDENTIAL_VALUE = /^(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}$/i;
+
+function credentialValue(value: string): string {
+  return value.trim().replace(/^(?:Bearer|Basic)\s+/i, '');
+}
+
 export function notificationSecrets(configs: readonly ExternalNotificationConfig[]): string[] {
   const secrets = new Set<string>();
   for (const config of configs) {
     if (config.type === 'qqBot') {
-      [config.appId, config.appSecret, config.userOpenid].forEach((value) => secrets.add(value));
+      secrets.add(config.appSecret);
       continue;
     }
     if (config.type === 'customWebhook') {
       for (const line of config.headers?.split(/\r?\n/) ?? []) {
         const colon = line.indexOf(':');
         if (colon < 0) continue;
+        const name = line.slice(0, colon).trim();
         const value = line.slice(colon + 1).trim();
-        secrets.add(value.replace(/^(?:Bearer|Basic)\s+/i, ''));
+        if (isSensitiveName(name) || CREDENTIAL_VALUE.test(value)) {
+          secrets.add(credentialValue(value));
+        }
       }
     }
     try {
       const url = new URL(config.url);
       secrets.add(decodeURIComponent(url.username));
       secrets.add(decodeURIComponent(url.password));
-      for (const value of url.searchParams.values()) {
-        if (!value.includes('{')) secrets.add(value);
+      for (const [name, value] of url.searchParams.entries()) {
+        if (isSensitiveName(name) && !value.includes('{')) {
+          secrets.add(credentialValue(value));
+        }
       }
     } catch {
       // Invalid or incomplete templates can still be edited in settings.
@@ -49,8 +99,12 @@ const UNSAFE_CHARACTERS =
 // 常见凭据、URL、文件路径与账号标识。
 const SECRET_PATTERNS = [
   /\b(?:[a-z][a-z\d+.-]*:\/\/|www\.)[^\s<>"'，；。]+/gi,
-  /(?:\b[A-Za-z]:[\\/]|\\\\|\.\.?[\\/]|(?<![\p{L}\p{N}:/])\/(?=[\p{L}\p{N}._~-]))[^\r\n<>"|,，；。]*/gu,
-  /((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization|auth|cookie|session(?:[_-]?(?:id|token))?|credential)s?\s*[:=：]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
+  // Windows 盘符、UNC 与相对路径允许包含空格，按整段脱敏。
+  /(?:\b[A-Za-z]:[\\/]|\\\\|\.\.?[\\/])[^\r\n<>"|,，；。]*/gu,
+  // Unix 绝对路径只在确实像多级路径时脱敏；允许段内空格（macOS 常见），
+  // 但单段「/日常」与日期「2024/12/11」保持原样。
+  /(?<![\p{L}\p{N}:/])\/[\p{L}\p{N}._~-]+(?:[ \t]+[\p{L}\p{N}._~-]+)*(?:\/[\p{L}\p{N}._~-]+(?:[ \t]+[\p{L}\p{N}._~-]+)*)+\/?/gu,
+  /\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization|auth|cookie|session(?:[_-]?(?:id|token))?|credential|sign(?:ature)?|sig)s?\s*[:=：]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
   /\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
   /\b(?:account|user[_-]?name|uid|open[_-]?id|app[_-]?id)\s*[:=：]\s*(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
   /(?=[A-Za-z0-9_-]{32,}\b)(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+/g,
