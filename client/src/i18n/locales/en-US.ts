@@ -1967,6 +1967,9 @@ export default {
     reportDispatchError: 'The notification command failed. Check the notification settings.',
   },
   notification: {
+    deliveryStatus: { accepted: "Accepted", failed: "Failed", partial: "Partially accepted", unknown: "Unknown", not_attempted: "Not attempted" },
+    deliveryPhase: { validation: "Validation", token: "Token", connect: "Connection setup", send: "Sending", response: "Response", finished: "Finished" },
+    deliverySegments: "{{accepted}}/{{total}} segments accepted",
     title: 'Notifications',
     enable: 'Enable external notifications',
     enableHint: 'Push run results to the channels below when a run ends. Nothing is sent when you stop a run manually.',

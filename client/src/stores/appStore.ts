@@ -1,3 +1,4 @@
+import { beginDelivery, finishDelivery } from '@/utils/notificationDeliveryHistory';
 import i18n, { getInterfaceLangKey, setLanguage as setI18nLanguage } from '@/i18n';
 import { saveConfig } from '@/services/configService';
 import {
@@ -2387,8 +2388,16 @@ export const useAppStore = create<AppState>()(
           configs: state.externalNotification.configs.filter((c) => c.id !== id),
         },
       })),
-    lastNotificationDispatch: null,
-    setLastNotificationDispatch: (value) => set({ lastNotificationDispatch: value }),
+    notificationDeliveryHistory: { generation: 0, channels: {}, latest: null },
+    beginNotificationDispatch: (ids, source) => {
+      const history = beginDelivery(get().notificationDeliveryHistory, ids, source);
+      set({ notificationDeliveryHistory: history });
+      return history.generation;
+    },
+    finishNotificationDispatch: (generation, results, source) =>
+      set((state) => ({
+        notificationDeliveryHistory: finishDelivery(state.notificationDeliveryHistory, generation, results, source, Date.now()),
+      })),
 
     // 前置动作连接延迟（默认 5 秒）
     preActionConnectDelaySec: 5,

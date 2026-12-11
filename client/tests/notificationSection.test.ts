@@ -21,6 +21,7 @@ vi.mock('@/stores/appStore', async () => {
   const { defaultExternalNotificationSettings } = await import('@/types/config');
   return {
     useAppStore: (select: (state: unknown) => unknown) => select({
+      notificationDeliveryHistory: { generation: 0, channels: {}, latest: null },
       externalNotification: {
         configs: [],
         delivery: { ...defaultExternalNotificationSettings.delivery, detailLevel: settings.detailLevel },

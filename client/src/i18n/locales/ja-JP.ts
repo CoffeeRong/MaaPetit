@@ -1949,6 +1949,9 @@ export default {
     reportDispatchError: '通知コマンドの実行に失敗しました。通知設定を確認してください。',
   },
   notification: {
+    deliveryStatus: { accepted: "受理済み", failed: "失敗", partial: "一部受理", unknown: "結果不明", not_attempted: "未試行" },
+    deliveryPhase: { validation: "検証", token: "トークン", connect: "接続準備", send: "送信", response: "応答", finished: "完了" },
+    deliverySegments: "{{accepted}}/{{total}} 件受理",
     title: '通知設定',
     enable: '外部通知を有効化',
     enableHint: '実行終了時に結果を以下のチャネルへ送信します（手動停止時は送信しません）。',

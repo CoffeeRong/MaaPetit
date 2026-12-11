@@ -1935,6 +1935,9 @@ export default {
     reportDispatchError: '알림 명령 실행 실패. 알림 설정을 확인하세요.',
   },
   notification: {
+    deliveryStatus: { accepted: "수락됨", failed: "실패", partial: "일부 수락", unknown: "결과 불명", not_attempted: "시도하지 않음" },
+    deliveryPhase: { validation: "검증", token: "토큰", connect: "연결 준비", send: "전송", response: "응답", finished: "완료" },
+    deliverySegments: "{{accepted}}/{{total}}개 구간 수락",
     title: '알림 설정',
     enable: '외부 알림 사용',
     enableHint: '실행이 끝나면 결과를 아래 채널로 보냅니다(수동 중지 시 미전송).',

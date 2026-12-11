@@ -1918,6 +1918,9 @@ export default {
     reportDispatchError: '通知命令执行失败，请检查通知设置。',
   },
   notification: {
+    deliveryStatus: { accepted: "已受理", failed: "失败", partial: "部分受理", unknown: "结果未知", not_attempted: "未尝试" },
+    deliveryPhase: { validation: "校验", token: "获取令牌", connect: "连接准备", send: "发送", response: "响应", finished: "完成" },
+    deliverySegments: "已受理 {{accepted}}/{{total}} 段",
     title: '通知设置',
     enable: '启用外部通知',
     enableHint: '运行结束后将结果推送到下方配置的渠道，手动停止时不发送。',

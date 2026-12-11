@@ -409,7 +409,9 @@ pub fn run() {
             commands::download::cancel_download,
             // 外部通知命令
             commands::notification::send_external_notifications,
+            commands::notification::send_external_notifications_v2,
             commands::notification::test_external_notification,
+            commands::notification::test_external_notification_v2,
             commands::notification::qq_bind_start,
             commands::notification::qq_bind_poll,
             // 系统相关命令
