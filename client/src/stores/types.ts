@@ -172,6 +172,7 @@ export interface ChannelDeliveryResult {
 
 export interface DeliveryHistory {
   generation: number;
+  pendingTests: ReadonlyMap<string, number>;
   channels: Record<string, { generation: number; source: DeliverySource; result: ChannelDeliveryResult | null }>;
   latest: { at: number; source: DeliverySource; results: ChannelDeliveryResult[] } | null;
 }

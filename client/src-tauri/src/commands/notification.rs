@@ -35,13 +35,9 @@ const ERROR_SOURCE_CHAIN_LIMIT: usize = 16;
 enum NotificationOperation {
     QqBindStart,
     QqBindPoll,
-    #[cfg(test)]
     QqToken,
-    #[cfg(test)]
     QqSend,
-    #[cfg(test)]
     CustomWebhook,
-    #[cfg(test)]
     LegacyWebhook,
 }
 
@@ -50,13 +46,9 @@ impl NotificationOperation {
         match self {
             Self::QqBindStart => "qq_bind_start",
             Self::QqBindPoll => "qq_bind_poll",
-            #[cfg(test)]
             Self::QqToken => "qq_token",
-            #[cfg(test)]
             Self::QqSend => "qq_send",
-            #[cfg(test)]
             Self::CustomWebhook => "custom_webhook",
-            #[cfg(test)]
             Self::LegacyWebhook => "legacy_webhook",
         }
     }
@@ -860,11 +852,23 @@ async fn qq_access_token(
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|_| "无法获取 QQ 令牌".to_string())?;
-    let value: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|_| "无法解析 QQ 令牌响应".to_string())?;
+        .map_err(|error| {
+            report_reqwest_error(
+                NotificationOperation::QqToken,
+                RequestStage::RequestSend,
+                &error,
+                error.status().map(|status| status.as_u16()),
+            )
+        })?;
+    let status = response.status().as_u16();
+    let value: serde_json::Value = response.json().await.map_err(|error| {
+        report_reqwest_error(
+            NotificationOperation::QqToken,
+            RequestStage::ResponseRead,
+            &error,
+            Some(status),
+        )
+    })?;
     if let Some(token) = value
         .get("access_token")
         .and_then(|v| v.as_str())
@@ -909,10 +913,6 @@ fn chunk_text(text: &str, limit: usize) -> Vec<String> {
     }
     chunks
 }
-
-/// 把正文中的 URL 替换为占位文本（平台审查拒绝含链接正文时的降级重发用）。
-/// 前缀匹配只做 ASCII 不区分大小写比较并始终索引原字符串——不能先 to_lowercase 再沿用
-/// 原字节索引：Unicode 大小写转换不保证字节长度不变（如 'İ'），会切片越界 panic。
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1088,6 +1088,7 @@ fn request_deadline(deadline: Deadline) -> Deadline {
 }
 
 async fn send_request(
+    operation: NotificationOperation,
     client: &reqwest::Client,
     request: reqwest::Request,
     deadline: Deadline,
@@ -1102,7 +1103,10 @@ async fn send_request(
         client.execute(request).await
     })
     .await?
-    .map_err(|_| (DeliveryCode::RequestFailed, "消息请求结果未知".into()))
+    .map_err(|error| {
+        report_reqwest_error(operation, RequestStage::RequestSend, &error, None);
+        (DeliveryCode::RequestFailed, "消息请求结果未知".into())
+    })
 }
 
 async fn send_webhook(
@@ -1112,9 +1116,17 @@ async fn send_webhook(
     deadline: Deadline,
     progress: &Progress,
 ) -> Result<(), Failure> {
-    let client = reqwest::Client::builder()
-        .build()
-        .map_err(|_| (DeliveryCode::ClientInit, "无法初始化 Webhook 请求".into()))?;
+    let operation = if config.kind == "legacyWebhook" {
+        NotificationOperation::LegacyWebhook
+    } else {
+        NotificationOperation::CustomWebhook
+    };
+    let client = reqwest::Client::builder().build().map_err(|error| {
+        (
+            DeliveryCode::ClientInit,
+            report_reqwest_error(operation, RequestStage::ClientBuild, &error, None),
+        )
+    })?;
     let url = config.url.as_deref().unwrap_or("").trim();
     let request = if config.kind == "legacyWebhook" {
         let url = url
@@ -1140,7 +1152,14 @@ async fn send_webhook(
         progress.total = Some(1);
         progress.prepare(1, DeliveryPhase::Connect);
     }
-    let response = send_request(&client, request, request_deadline(deadline), progress).await?;
+    let response = send_request(
+        operation,
+        &client,
+        request,
+        request_deadline(deadline),
+        progress,
+    )
+    .await?;
     let mut progress = progress.lock().unwrap();
     progress.phase = DeliveryPhase::Response;
     if response.status().is_success() {
@@ -1169,24 +1188,61 @@ const QQ_SERVICE: QqService<'static> = QqService {
     api_url: QQ_API_BASE_URL,
 };
 
-fn qq_receipt_matches(status: reqwest::StatusCode, body: &str) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
-        return false;
-    };
-    // Live QR-bound C2C returned a string timestamp. The API also documents an integer.
-    status.is_success()
-        && value
-            .get("id")
-            .and_then(|id| id.as_str())
-            .is_some_and(|id| !id.trim().is_empty())
-        && value.get("timestamp").is_some_and(|time| {
-            time.is_i64() || time.as_str().is_some_and(|time| !time.trim().is_empty())
-        })
-        && ["code", "retcode", "errcode", "errno"].iter().all(|name| {
-            value.get(name).is_none_or(|code| {
-                code.as_i64() == Some(0) || code.as_str().is_some_and(|code| code == "0")
+// Named fields reject duplicate receipt keys. Missing error codes are equivalent to zero,
+// while an explicitly supplied null or other malformed value leaves delivery unconfirmed.
+#[derive(Deserialize)]
+struct QqReceipt {
+    id: Option<String>,
+    timestamp: Option<serde_json::Value>,
+    #[serde(default = "zero_qq_code")]
+    code: serde_json::Value,
+    #[serde(default = "zero_qq_code")]
+    retcode: serde_json::Value,
+    #[serde(default = "zero_qq_code")]
+    errcode: serde_json::Value,
+    #[serde(default = "zero_qq_code")]
+    errno: serde_json::Value,
+}
+
+fn zero_qq_code() -> serde_json::Value {
+    0.into()
+}
+
+impl QqReceipt {
+    fn codes(&self) -> [&serde_json::Value; 4] {
+        [&self.code, &self.retcode, &self.errcode, &self.errno]
+    }
+
+    fn confirms_acceptance(&self) -> bool {
+        self.id.as_deref().is_some_and(|id| !id.trim().is_empty())
+            && self.timestamp.as_ref().is_some_and(|time| {
+                time.is_i64() || time.as_str().is_some_and(|time| !time.trim().is_empty())
             })
+            && self
+                .codes()
+                .iter()
+                .all(|code| code.as_i64() == Some(0) || code.as_str() == Some("0"))
+    }
+
+    fn rejects_token(&self) -> bool {
+        self.codes().iter().any(|code| {
+            matches!(
+                code.as_i64().or_else(|| code.as_str()?.parse().ok()),
+                Some(401 | 401001 | 11200 | 11201)
+            )
         })
+    }
+}
+
+fn invalidate_qq_token(app_id: &str, token: &str) {
+    if let Ok(mut cache) = QQ_TOKEN_CACHE.lock() {
+        if cache
+            .as_ref()
+            .is_some_and(|(app, cached, _)| app == app_id && cached == token)
+        {
+            *cache = None;
+        }
+    }
 }
 
 async fn send_qq_bot(
@@ -1210,7 +1266,17 @@ async fn send_qq_bot(
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|_| (DeliveryCode::ClientInit, "无法初始化 QQ 网络请求".into()))?;
+        .map_err(|error| {
+            (
+                DeliveryCode::ClientInit,
+                report_reqwest_error(
+                    NotificationOperation::QqSend,
+                    RequestStage::ClientBuild,
+                    &error,
+                    None,
+                ),
+            )
+        })?;
     let chunks = chunk_text(&format!("{title}\n{content}"), QQ_TEXT_CHUNK_LIMIT - 16);
     let total = chunks.len();
     progress.lock().unwrap().total = Some(total);
@@ -1249,13 +1315,38 @@ async fn send_qq_bot(
             .build().map_err(|_| (DeliveryCode::InvalidConfig, "QQ 请求配置无效".into()))?;
         progress.lock().unwrap().phase = DeliveryPhase::Connect;
         let request_end = request_deadline(deadline);
-        let response = send_request(&client, request, request_end, progress).await?;
+        let response = send_request(
+            NotificationOperation::QqSend,
+            &client,
+            request,
+            request_end,
+            progress,
+        )
+        .await?;
         progress.lock().unwrap().phase = DeliveryPhase::Response;
         let status = response.status();
-        let body = before_deadline(request_end, response.text())
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            invalidate_qq_token(app_id, &token);
+        }
+        let body = before_deadline(request_end, response.bytes())
             .await?
-            .map_err(|_| (DeliveryCode::ResponseReadFailed, "无法读取 QQ 响应".into()))?;
-        if !qq_receipt_matches(status, &body) {
+            .map_err(|error| {
+                report_reqwest_error(
+                    NotificationOperation::QqSend,
+                    RequestStage::ResponseRead,
+                    &error,
+                    Some(status.as_u16()),
+                );
+                (DeliveryCode::ResponseReadFailed, "无法读取 QQ 响应".into())
+            })?;
+        let receipt = std::str::from_utf8(&body)
+            .ok()
+            .filter(|text| text.trim_start().starts_with('{'))
+            .and_then(|text| serde_json::from_str::<QqReceipt>(text).ok());
+        if receipt.as_ref().is_some_and(QqReceipt::rejects_token) {
+            invalidate_qq_token(app_id, &token);
+        }
+        if !status.is_success() || !receipt.as_ref().is_some_and(QqReceipt::confirms_acceptance) {
             return Err((
                 DeliveryCode::QqResponseUnconfirmed,
                 "未能确认 QQ 已受理".into(),
@@ -1373,13 +1464,33 @@ async fn deliver_test(
 }
 
 #[tauri::command]
-pub async fn test_external_notification_v2(config: NotificationConfig) -> ChannelDeliveryResult {
-    deliver_test(
-        config,
-        "MaaPetit · 测试通知".into(),
-        "这是一条示意通知，用于检查当前渠道的投递状态。".into(),
-    )
-    .await
+pub async fn test_external_notification_v2(
+    config: NotificationConfig,
+    locale: Option<String>,
+) -> ChannelDeliveryResult {
+    let (title, content) = match locale.as_deref() {
+        Some("en-US") => (
+            "MaaPetit · Test notification",
+            "This sample notification checks delivery for the current channel.",
+        ),
+        Some("ja-JP") => (
+            "MaaPetit · テスト通知",
+            "この通知は現在のチャネルの配信を確認するためのテストです。",
+        ),
+        Some("ko-KR") => (
+            "MaaPetit · 테스트 알림",
+            "현재 채널의 알림 전송을 확인하는 테스트 메시지입니다.",
+        ),
+        Some("zh-TW") => (
+            "MaaPetit · 測試通知",
+            "這是一條示意通知，用於檢查目前管道的投遞狀態。",
+        ),
+        _ => (
+            "MaaPetit · 测试通知",
+            "这是一条示意通知，用于检查当前渠道的投递状态。",
+        ),
+    };
+    deliver_test(config, title.into(), content.into()).await
 }
 
 #[tauri::command]
@@ -1493,37 +1604,50 @@ mod tests {
     #[test]
     fn qq_mock_covers_receipt_and_stops_on_ambiguous_response() {
         use std::io::Write;
-        for (case, status, body, expected) in [
+        let cases: &[(&str, u16, &[u8], DeliveryStatus)] = &[
             (
                 "receipt",
                 200,
-                r#"{"id":"mock-id","timestamp":"1710000000"}"#,
+                br#"{"id":"mock-id","timestamp":"1710000000"}"#,
                 DeliveryStatus::Accepted,
             ),
-            ("empty", 200, "", DeliveryStatus::Unknown),
-            ("invalid", 200, "invalid JSON", DeliveryStatus::Unknown),
+            ("empty", 200, b"", DeliveryStatus::Unknown),
+            ("invalid", 200, b"invalid JSON", DeliveryStatus::Unknown),
             (
                 "missing",
                 200,
-                r#"{"timestamp":1710000000}"#,
+                br#"{"timestamp":1710000000}"#,
                 DeliveryStatus::Unknown,
             ),
-            ("auth", 401, r#"{"code":11200}"#, DeliveryStatus::Unknown),
+            ("auth", 401, br#"{"code":11200}"#, DeliveryStatus::Unknown),
             (
                 "conflicting_code",
                 200,
-                r#"{"id":"mock-id","timestamp":"1710000000","code":0,"retcode":11200}"#,
+                br#"{"id":"mock-id","timestamp":"1710000000","code":0,"retcode":11200}"#,
                 DeliveryStatus::Unknown,
             ),
             (
                 "malformed_code",
                 200,
-                r#"{"id":"mock-id","timestamp":"1710000000","code":{}}"#,
+                br#"{"id":"mock-id","timestamp":"1710000000","code":{}}"#,
                 DeliveryStatus::Unknown,
             ),
-            ("url", 400, r#"{"code":40054010}"#, DeliveryStatus::Unknown),
-            ("token_failure", 403, "", DeliveryStatus::Failed),
-        ] {
+            (
+                "duplicate_code",
+                200,
+                br#"{"id":"mock-id","timestamp":"1710000000","code":11200,"code":0}"#,
+                DeliveryStatus::Unknown,
+            ),
+            (
+                "invalid_utf8",
+                200,
+                b"{\"id\":\"\xff\",\"timestamp\":\"1710000000\"}",
+                DeliveryStatus::Unknown,
+            ),
+            ("url", 400, br#"{"code":40054010}"#, DeliveryStatus::Unknown),
+            ("token_failure", 403, b"", DeliveryStatus::Failed),
+        ];
+        for &(case, status, body, expected) in cases {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
             let server = std::thread::spawn(move || {
@@ -1548,7 +1672,13 @@ mod tests {
                         .expect("message request");
                     let message = read_full_http_request(&mut request);
                     assert!(message.starts_with(b"POST /v2/users/mock-user/messages "));
-                    write!(request, "HTTP/1.1 {status} Mock\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                    write!(
+                        request,
+                        "HTTP/1.1 {status} Mock\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .unwrap();
+                    request.write_all(body).unwrap();
                 }
                 listener.set_nonblocking(true).unwrap();
                 (listener, case)
@@ -1589,6 +1719,13 @@ mod tests {
                 expected,
                 "{case}"
             );
+            if matches!(case, "auth" | "conflicting_code") {
+                assert!(QQ_TOKEN_CACHE
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_none_or(|(app, _, _)| { Some(app.as_str()) != config.app_id.as_deref() }));
+            }
         }
     }
 

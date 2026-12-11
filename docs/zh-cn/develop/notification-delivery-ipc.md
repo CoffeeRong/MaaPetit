@@ -1,6 +1,6 @@
 # 外部通知投递 IPC v2
 
-`send_external_notifications_v2({ configs, title, content })` 按配置顺序返回结果数组。`test_external_notification_v2({ config })` 返回单个结果，由后端生成固定示意文本。两者共用发送流程。
+`send_external_notifications_v2({ configs, title, content })` 按配置顺序返回结果数组。`test_external_notification_v2({ config, locale? })` 返回单个结果，由后端按语言生成固定示意文本，默认使用简体中文。两者共用发送流程。
 
 | 字段 | 约定 |
 | --- | --- |

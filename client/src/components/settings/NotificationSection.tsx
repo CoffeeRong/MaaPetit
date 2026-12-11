@@ -58,7 +58,7 @@ function formatClock(timestamp: number): string {
 }
 
 export function NotificationSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const {
     externalNotification,
     setExternalNotificationDelivery,
@@ -422,7 +422,7 @@ export function NotificationSection() {
         const channelDelivery = Object.prototype.hasOwnProperty.call(notificationHistory.channels, config.id)
           ? notificationHistory.channels[config.id]
           : undefined;
-        const testing = channelDelivery?.source === 'test' && channelDelivery.result === null;
+        const testing = notificationHistory.pendingTests.has(config.id);
         const previewBytes = config.type === 'legacyWebhook' && config.url.trim()
           ? legacyWebhookPreviewLength(config.url, preview)
           : 0;
@@ -488,7 +488,7 @@ export function NotificationSection() {
                 {configured && (
                   <button
                     type="button"
-                    onClick={() => void testExternalNotification(config)}
+                    onClick={() => void testExternalNotification(config, i18n.resolvedLanguage)}
                     disabled={testing}
                     className="mp-btn mp-btn-sm disabled:opacity-60"
                   >
@@ -729,8 +729,8 @@ export function NotificationSection() {
 
             {(testing || channelDelivery?.result) && (
               <div className="px-4 py-2 border-t border-border bg-bg-elevated text-xs text-text-secondary">
-                {testing && t('notification.testSending')}
-                {channelDelivery?.result && describeResult(channelDelivery.result)}
+                {testing && <div role="status">{t('notification.testSending')}</div>}
+                {channelDelivery?.result && <div>{describeResult(channelDelivery.result)}</div>}
               </div>
             )}
           </article>

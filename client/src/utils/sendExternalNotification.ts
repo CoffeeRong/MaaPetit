@@ -33,8 +33,9 @@ export function dispatchExternalNotification(
   );
 }
 
-export function testExternalNotification(config: ExternalNotificationConfig): Promise<void> {
+export async function testExternalNotification(config: ExternalNotificationConfig, locale?: string): Promise<void> {
+  if (useAppStore.getState().notificationDeliveryHistory.pendingTests.has(config.id)) return;
   return deliver([config], 'test', async () => [
-    await invoke<ChannelDeliveryResult>('test_external_notification_v2', { config }),
+    await invoke<ChannelDeliveryResult>('test_external_notification_v2', { config, locale }),
   ]);
 }

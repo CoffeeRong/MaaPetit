@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChannelDeliveryResult, DeliveryHistory } from '@/stores/types';
 import { beginDelivery, finishDelivery, normalizeDeliveryResult } from '@/utils/notificationDeliveryHistory';
 
-const initial: DeliveryHistory = { generation: 0, channels: {}, latest: null };
+const initial: DeliveryHistory = { generation: 0, pendingTests: new Map(), channels: {}, latest: null };
 
 function accepted(id: string): ChannelDeliveryResult {
   return {
@@ -30,6 +30,17 @@ describe('delivery history', () => {
     history = finishDelivery(history, 1, [accepted('qq')], 'test', 2);
     expect(history.latest).toBeNull();
     expect(history.channels.qq.result).toBeNull();
+  });
+
+  it('keeps a manual test pending even after a newer run finishes', () => {
+    let history = beginDelivery(initial, ['qq'], 'test');
+    history = beginDelivery(history, ['qq'], 'run');
+    const runResult = accepted('qq');
+    history = finishDelivery(history, 2, [runResult], 'run', 2);
+    expect(history.pendingTests.has('qq')).toBe(true);
+    history = finishDelivery(history, 1, [], 'test', 3);
+    expect(history.pendingTests.has('qq')).toBe(false);
+    expect(history.channels.qq.result).toBe(runResult);
   });
 
   it('supports legacy results without guessing segment totals or exposing arbitrary errors', () => {

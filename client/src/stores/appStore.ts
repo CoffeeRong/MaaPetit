@@ -2388,7 +2388,7 @@ export const useAppStore = create<AppState>()(
           configs: state.externalNotification.configs.filter((c) => c.id !== id),
         },
       })),
-    notificationDeliveryHistory: { generation: 0, channels: {}, latest: null },
+    notificationDeliveryHistory: { generation: 0, pendingTests: new Map(), channels: {}, latest: null },
     beginNotificationDispatch: (ids, source) => {
       const history = beginDelivery(get().notificationDeliveryHistory, ids, source);
       set({ notificationDeliveryHistory: history });
