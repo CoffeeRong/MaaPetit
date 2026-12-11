@@ -301,6 +301,7 @@ export function NotificationSection() {
 
   // 通知发送依赖桌面端命令，Web UI 下整个分区不渲染（导航项在 SettingsPage 同步门控）
   if (!isTauri()) return null;
+  const isCompactReport = delivery.detailLevel === 'compact';
   const preview = renderPlain(buildNotificationPreview(), delivery);
 
   return (
@@ -376,14 +377,22 @@ export function NotificationSection() {
           />
           {t('notificationReport.includeConfigName')}
         </label>
-        <label className="flex items-center gap-2 text-sm text-text-primary">
+        <label className="flex items-center gap-2 text-sm text-text-primary has-[:disabled]:text-text-muted">
           <input
             type="checkbox"
+            name="notification-include-fishing"
             checked={delivery.includeFishingStats}
+            disabled={isCompactReport}
+            aria-describedby={isCompactReport ? 'notification-fishing-detail-hint' : undefined}
             onChange={(event) => setExternalNotificationDelivery({ includeFishingStats: event.target.checked })}
           />
           {t('notificationReport.includeFishingStats')}
         </label>
+        {isCompactReport && (
+          <p id="notification-fishing-detail-hint" className="text-xs text-text-muted">
+            {t('notificationReport.fishingDetailedOnly')}
+          </p>
+        )}
         <h3 className="text-sm font-medium text-text-primary">{t('notificationReport.previewTitle')}</h3>
         <p className="text-xs text-text-muted">{t('notificationReport.previewHint')}</p>
         <div className="rounded-lg border border-border bg-bg-primary p-3 text-sm text-text-primary">

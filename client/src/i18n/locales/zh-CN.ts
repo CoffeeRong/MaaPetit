@@ -1759,6 +1759,7 @@ export default {
     detailDetailed: '详细',
     includeConfigName: '包含配置名称',
     includeFishingStats: '包含钓鱼统计',
+    fishingDetailedOnly: '钓鱼统计仅在详细报告中显示。',
     previewTitle: '通知示意预览',
     previewHint: '预览使用示意数据。名称清洗仅覆盖常见敏感信息形式。',
     previewConfig: '日常领奖',

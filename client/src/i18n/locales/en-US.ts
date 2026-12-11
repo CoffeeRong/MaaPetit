@@ -1805,6 +1805,7 @@ export default {
     detailDetailed: 'Detailed',
     includeConfigName: 'Include configuration name',
     includeFishingStats: 'Include fishing statistics',
+    fishingDetailedOnly: 'Fishing statistics are available in detailed reports.',
     previewTitle: 'Sample notification',
     previewHint: 'Uses sample data. Name filtering covers common sensitive patterns.',
     previewConfig: 'Daily rewards',

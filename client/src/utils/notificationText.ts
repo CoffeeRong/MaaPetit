@@ -47,20 +47,47 @@ const UNSAFE_CHARACTERS =
   /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
 
 // 常见凭据、URL、文件路径与账号标识。
-const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\b(?:[a-z][a-z\d+.-]*:\/\/|www\.)[^\s<>"'，；。]+/gi, '***'],
-  [/(?:\b[A-Za-z]:[\\/]|\\\\|\.\.?[\\/]|(?<![\p{L}\p{N}:/])\/(?=[\p{L}\p{N}._~-]))[^\r\n<>"|,，；。]*/gu, '***'],
-  [
-    /((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization|auth|cookie|session(?:[_-]?(?:id|token))?|credential)s?\s*[:=：]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
-    '$1***',
-  ],
-  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 ***'],
-  [/\b(?:account|user[_-]?name|uid|open[_-]?id|app[_-]?id)\s*[:=：]\s*(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi, '***'],
-  [
-    /(?=[A-Za-z0-9_-]{32,}\b)(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+/g,
-    '***',
-  ],
+const SECRET_PATTERNS = [
+  /\b(?:[a-z][a-z\d+.-]*:\/\/|www\.)[^\s<>"'，；。]+/gi,
+  /(?:\b[A-Za-z]:[\\/]|\\\\|\.\.?[\\/]|(?<![\p{L}\p{N}:/])\/(?=[\p{L}\p{N}._~-]))[^\r\n<>"|,，；。]*/gu,
+  /((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization|auth|cookie|session(?:[_-]?(?:id|token))?|credential)s?\s*[:=：]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
+  /\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
+  /\b(?:account|user[_-]?name|uid|open[_-]?id|app[_-]?id)\s*[:=：]\s*(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
+  /(?=[A-Za-z0-9_-]{32,}\b)(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+/g,
 ];
+
+function normalizeText(value: string): string {
+  return value.replace(UNSAFE_CHARACTERS, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function redactSecrets(text: string, secrets: readonly string[]): string {
+  const ranges: Array<{ start: number; end: number }> = [];
+  // Both kinds of matches must see the same text so replacing a protocol or key
+  // cannot conceal the rest of a URL or credential from a structural match.
+  for (const pattern of SECRET_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      ranges.push({
+        start: match.index + (match[1]?.length ?? 0),
+        end: match.index + match[0].length,
+      });
+    }
+  }
+  for (const value of secrets) {
+    const secret = normalizeText(value);
+    if (!secret || (secret.length < 4 && text !== secret)) continue;
+    for (let start = text.indexOf(secret); start !== -1; start = text.indexOf(secret, start + 1)) {
+      ranges.push({ start, end: start + secret.length });
+    }
+  }
+  ranges.sort((a, b) => a.start - b.start);
+  let output = '';
+  let end = 0;
+  for (const range of ranges) {
+    if (range.start >= end) output += text.slice(end, range.start) + '***';
+    end = Math.max(end, range.end);
+  }
+  return output + text.slice(end);
+}
 
 /**
  * 把用户可控文本收敛为单行，并尽量移除可识别的敏感信息。
@@ -72,15 +99,7 @@ export function sanitizeNotificationText(
   secrets: readonly string[] = [],
 ): string {
   if (!value) return '';
-  let text = value;
-  for (const secret of secrets) {
-    if (secret && (secret.length >= 4 || text === secret)) text = text.replaceAll(secret, () => '***');
-  }
-  text = text.replace(UNSAFE_CHARACTERS, ' ').replace(/\s+/g, ' ').trim();
-  for (const [pattern, replacement] of SECRET_PATTERNS) {
-    text = text.replace(pattern, replacement);
-  }
-  text = text.trim();
+  const text = redactSecrets(normalizeText(value), secrets).trim();
   const characters = Array.from(text);
   if (characters.length <= maxLength) return text;
   const keep = Math.max(0, maxLength - 1);

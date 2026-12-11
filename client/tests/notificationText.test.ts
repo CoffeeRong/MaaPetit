@@ -49,6 +49,15 @@ describe('sanitizeNotificationText', () => {
     expect(sanitized).not.toContain(token);
   });
 
+  it('替换已知值时保留同一原文中的结构化脱敏命中', () => {
+    expect(sanitizeNotificationText('https://alice:hunter2@example.net/', undefined, ['https']))
+      .toBe('***');
+    expect(sanitizeNotificationText('token=localpass', undefined, ['token']))
+      .toBe('***=***');
+    expect(sanitizeNotificationText('label abc https://host.test/path', undefined, ['abc https://host.test']))
+      .toBe('label ***');
+  });
+
   it('按码点截断并追加省略号，默认上限为 64', () => {
     const input = 'x'.repeat(100);
     const sanitized = sanitizeNotificationText(input);
