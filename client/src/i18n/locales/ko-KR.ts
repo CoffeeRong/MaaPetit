@@ -1773,7 +1773,7 @@ export default {
     title: '알림 설정',
     enable: '외부 알림 사용',
     enableHint: '실행이 끝나면 결과를 아래 채널로 보냅니다(수동 중지 시 미전송).',
-    sendWhenComplete: '모두 성공 시 전송',
+    sendWhenComplete: '실패 기록 없이 실행이 끝나면 전송',
     sendWhenError: '작업 실패 시 전송',
     channelCustomWebhook: 'Custom Webhook',
     channelQqBot: 'QQ 봇',

@@ -1787,7 +1787,7 @@ export default {
     title: '通知設定',
     enable: '外部通知を有効化',
     enableHint: '実行終了時に結果を以下のチャネルへ送信します（手動停止時は送信しません）。',
-    sendWhenComplete: 'すべて成功時に送信',
+    sendWhenComplete: '失敗が記録されずに実行が終了したときに送信',
     sendWhenError: 'タスク失敗時に送信',
     channelCustomWebhook: 'Custom Webhook',
     channelQqBot: 'QQ ボット',

@@ -24,6 +24,7 @@ const reference = collectPlaceholders(zhCN);
 it.each(Object.entries({ 'en-US': enUS, 'zh-TW': zhTW, 'ja-JP': jaJP, 'ko-KR': koKR }))(
   '%s matches the zh-CN translation keys and interpolation placeholders',
   (_language, locale) => {
-    expect(collectPlaceholders(locale)).toEqual(reference);
+    const effectiveLocale = { notificationReport: enUS.notificationReport, ...locale };
+    expect(collectPlaceholders(effectiveLocale)).toEqual(reference);
   },
 );

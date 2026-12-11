@@ -1748,7 +1748,7 @@ export default {
     title: '通知設定',
     enable: '啟用外部通知',
     enableHint: '執行結束後將結果推送到下方設定的渠道，手動停止時不發送。',
-    sendWhenComplete: '全部成功時發送',
+    sendWhenComplete: '執行結束且未記錄失敗時發送',
     sendWhenError: '有任務失敗時發送',
     channelCustomWebhook: 'Custom Webhook',
     channelQqBot: 'QQ 機器人',

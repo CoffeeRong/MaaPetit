@@ -12,6 +12,9 @@ import type { ExternalNotificationConfig, QqBotNotificationConfig } from '@/type
 import { isTauri } from '@/utils/paths';
 import { SwitchButton } from '@/components/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
+import { buildNotificationPreview } from '@/utils/notificationReport';
+import { renderPlain } from '@/utils/notificationRenderers';
+import { legacyWebhookPreviewLength } from '@/utils/legacyWebhookPreview';
 
 type TestState = { status: 'sending' | 'success' | 'failed'; error?: string };
 
@@ -298,6 +301,7 @@ export function NotificationSection() {
 
   // 通知发送依赖桌面端命令，Web UI 下整个分区不渲染（导航项在 SettingsPage 同步门控）
   if (!isTauri()) return null;
+  const preview = renderPlain(buildNotificationPreview(), delivery);
 
   return (
     <section id="section-notification" className="space-y-4">
@@ -349,6 +353,45 @@ export function NotificationSection() {
         </div>
       </div>
 
+      <div className="mp-card p-4 space-y-3">
+        <label className={labelClassName} htmlFor="notification-detail">
+          {t('notificationReport.detailLevel')}
+        </label>
+        <select
+          id="notification-detail"
+          className={inputClassName}
+          value={delivery.detailLevel}
+          onChange={(event) => setExternalNotificationDelivery({
+            detailLevel: event.target.value === 'compact' ? 'compact' : 'detailed',
+          })}
+        >
+          <option value="detailed">{t('notificationReport.detailDetailed')}</option>
+          <option value="compact">{t('notificationReport.detailCompact')}</option>
+        </select>
+        <label className="flex items-center gap-2 text-sm text-text-primary">
+          <input
+            type="checkbox"
+            checked={delivery.includeConfigName}
+            onChange={(event) => setExternalNotificationDelivery({ includeConfigName: event.target.checked })}
+          />
+          {t('notificationReport.includeConfigName')}
+        </label>
+        <label className="flex items-center gap-2 text-sm text-text-primary">
+          <input
+            type="checkbox"
+            checked={delivery.includeFishingStats}
+            onChange={(event) => setExternalNotificationDelivery({ includeFishingStats: event.target.checked })}
+          />
+          {t('notificationReport.includeFishingStats')}
+        </label>
+        <h3 className="text-sm font-medium text-text-primary">{t('notificationReport.previewTitle')}</h3>
+        <p className="text-xs text-text-muted">{t('notificationReport.previewHint')}</p>
+        <div className="rounded-lg border border-border bg-bg-primary p-3 text-sm text-text-primary">
+          <div className="font-medium">{preview.title}</div>
+          <div className="mt-1 whitespace-pre-wrap break-words">{preview.content}</div>
+        </div>
+      </div>
+
       {/* 渠道列表头（方案 B） */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-bold text-text-primary">
@@ -369,6 +412,9 @@ export function NotificationSection() {
       {/* 渠道卡片（方案 B：已配默认折叠摘要，未配/新建/扫码中自动展开） */}
       {configs.map((config) => {
         const testState = testStates[config.id];
+        const previewBytes = config.type === 'legacyWebhook' && config.url.trim()
+          ? legacyWebhookPreviewLength(config.url, preview)
+          : 0;
         const bindState = config.type === 'qqBot' ? bindStates[config.id] : undefined;
         const configured = isChannelConfigured(config);
         const expanded = isChannelExpanded(config);
@@ -655,6 +701,16 @@ export function NotificationSection() {
                       placeholder="https://"
                       className={inputClassName}
                     />
+                    {previewBytes > 0 && (
+                      <p className="text-xs text-text-muted mt-1">
+                        {t('notificationReport.legacyPreviewLength', { bytes: previewBytes })}
+                      </p>
+                    )}
+                    {previewBytes > 2000 && (
+                      <p role="status" className={previewBytes > 4096 ? 'text-xs text-error' : 'text-xs text-amber-500'}>
+                        {t(previewBytes > 4096 ? 'notificationReport.legacyLengthHigh' : 'notificationReport.legacyLengthWarning')}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

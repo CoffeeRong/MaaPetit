@@ -34,8 +34,11 @@ describe('sanitizeNotificationText', () => {
     expect(sanitizeNotificationText('Authorization Bearer abcdefgh12345678')).toBe(
       'Authorization Bearer ***',
     );
+    expect(sanitizeNotificationText('Authorization: Bearer private-token')).toBe('Authorization: ***');
+    expect(sanitizeNotificationText('authorization=Basic YWJjOmRlZg==')).toBe('authorization=***');
+    expect(sanitizeNotificationText('token=C:\\private folder\\secret.txt')).toBe('token=***');
     expect(sanitizeNotificationText('https://user:pass@example.test/hook')).toBe(
-      'https://***@example.test/hook',
+      '***',
     );
   });
 
