@@ -217,6 +217,15 @@
           }
         },
         {
+          "slug": "develop/notification-delivery-ipc",
+          "file": "develop/notification-delivery-ipc.md",
+          "title": { "zh-cn": "外部通知投递 IPC v2", "en-us": "External Notification Delivery IPC v2" },
+          "description": {
+            "zh-cn": "外部通知的 IPC 返回结构、QQ 回执与投递截止语义。",
+            "en-us": "IPC result fields, QQ acknowledgments, and delivery deadlines for external notifications."
+          }
+        },
+        {
           "slug": "develop/testing-and-ci",
           "file": "develop/testing-and-ci.md",
           "title": { "zh-cn": "测试、CI 与发布", "en-us": "Testing, CI & Release" },
