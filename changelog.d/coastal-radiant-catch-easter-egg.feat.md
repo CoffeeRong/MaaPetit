@@ -1,0 +1,1 @@
+- (Coastal Patrol Fishing) Added an aurora background pulse and a compact Radiant Catch alert for confirmed Radiant catches. External delivery follows the existing notification master switch. @CoffeeRong

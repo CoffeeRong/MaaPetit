@@ -6,6 +6,8 @@
 use serde::Serialize;
 use tokio::sync::broadcast;
 
+use crate::commands::maa_agent::AgentEventPayload;
+
 /// 通过 WebSocket 推送给浏览器客户端的事件类型
 ///
 /// 使用带标签的 JSON 格式：`{ "type": "maa-callback", "payload": { ... } }`
@@ -23,6 +25,10 @@ pub enum WsEvent {
         stream: String,
         line: String,
     },
+
+    /// Structured business event emitted by the Python agent.
+    #[serde(rename = "maa-agent-event")]
+    AgentEvent { payload: AgentEventPayload },
 
     /// 配置被某个客户端修改，其它客户端需重新拉取
     #[serde(rename = "config-changed")]
