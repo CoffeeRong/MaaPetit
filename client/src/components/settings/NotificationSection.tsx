@@ -20,6 +20,13 @@ import type { ChannelDeliveryResult, DeliveryStatus } from '@/stores/types';
 import { testExternalNotification } from '@/utils/sendExternalNotification';
 
 const deliveryStatuses: DeliveryStatus[] = ['accepted', 'failed', 'partial', 'unknown', 'not_attempted'];
+const deliveryStatusPill: Record<DeliveryStatus, string> = {
+  accepted: 'mp-pill-ok',
+  failed: 'mp-pill-danger',
+  partial: 'mp-pill-warn',
+  unknown: 'mp-pill-warn',
+  not_attempted: '',
+};
 
 type BindState = {
   phase: 'waiting' | 'scanned' | 'expired' | 'error';
@@ -262,7 +269,9 @@ export function NotificationSection() {
   const latest = notificationHistory.latest;
   const describeResult = (result: ChannelDeliveryResult) => (
     <>
-      {t(`notification.deliveryStatus.${result.status}`)}
+      <span className={clsx('mp-pill', deliveryStatusPill[result.status])}>
+        {t(`notification.deliveryStatus.${result.status}`)}
+      </span>
       {result.phase && <> · {t(`notification.deliveryPhase.${result.phase}`)}</>}
       {result.totalSegments !== null && (
         <> · {t('notification.deliverySegments', { accepted: result.acceptedSegments, total: result.totalSegments })}</>
@@ -750,12 +759,14 @@ export function NotificationSection() {
           <div className="mp-card px-4 py-3 text-xs space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-text-primary">
-                  {deliveryStatuses.map((status) => {
-                    const count = latest.results.filter((result) => result.status === status).length;
-                    return `${t(`notification.deliveryStatus.${status}`)} ${count}`;
-                  }).join(' · ')}
-                </span>
+                {deliveryStatuses.map((status) => {
+                  const count = latest.results.filter((result) => result.status === status).length;
+                  return count > 0 && (
+                    <span key={status} className={clsx('mp-pill', deliveryStatusPill[status])}>
+                      {t(`notification.deliveryStatus.${status}`)} {count}
+                    </span>
+                  );
+                })}
                 {latest.source === 'test' && (
                   <>
                     <span className="text-text-muted">·</span>

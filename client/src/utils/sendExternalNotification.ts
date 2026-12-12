@@ -2,7 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { useAppStore } from '@/stores/appStore';
 import type { ChannelDeliveryResult, DeliverySource } from '@/stores/types';
 import type { ExternalNotificationConfig } from '@/types/config';
-
+import i18n from '@/i18n';
+import { loggers } from '@/utils/logger';
 import { normalizeDeliveryResult, type LegacyChannelResult } from '@/utils/notificationDeliveryHistory';
 
 async function deliver(
@@ -18,6 +19,9 @@ async function deliver(
   } catch {
     // The IPC response may have been lost after the backend started sending.
     results = configs.map(({ id, type }) => normalizeDeliveryResult({ id, type, success: false }));
+  }
+  if (results.some(({ success }) => !success)) {
+    loggers.app.warn(i18n.t('notificationReport.reportDispatchError'));
   }
   useAppStore.getState().finishNotificationDispatch(generation, results, source);
 }

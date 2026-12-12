@@ -876,7 +876,7 @@ async fn qq_access_token(
     {
         let expires_in = value
             .get("expires_in")
-            .and_then(|v| v.as_u64())
+            .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
             .unwrap_or(7200);
         if let Ok(mut cache) = QQ_TOKEN_CACHE.lock() {
             *cache = Some((
@@ -963,6 +963,7 @@ enum DeliveryCode {
     Deadline,
     RequestFailed,
     WebhookHttpError,
+    QqRejected,
     QqResponseUnconfirmed,
     ResponseReadFailed,
     Interrupted,
@@ -1034,10 +1035,14 @@ impl DeliveryProgress {
             DeliveryStatus::Unknown => {
                 Some("投递结果未知，请先确认是否收到，以免重复发送。".into())
             }
-            DeliveryStatus::Partial => Some(format!(
-                "部分受理（{} 段）。请先核对已收到的内容。",
-                self.accepted
-            )),
+            DeliveryStatus::Partial => {
+                let mut summary =
+                    format!("部分受理（{} 段）。请先核对已收到的内容。", self.accepted);
+                if let Some((DeliveryCode::QqRejected, detail)) = &self.failure {
+                    summary.push_str(detail);
+                }
+                Some(summary)
+            }
             DeliveryStatus::NotAttempted => Some("投递已截止或中止，尚未发起消息请求。".into()),
             DeliveryStatus::Failed => self.failure.as_ref().map(|(_, message)| message.clone()),
         };
@@ -1192,7 +1197,7 @@ const QQ_SERVICE: QqService<'static> = QqService {
 // while an explicitly supplied null or other malformed value leaves delivery unconfirmed.
 #[derive(Deserialize)]
 struct QqReceipt {
-    id: Option<String>,
+    id: Option<serde_json::Value>,
     timestamp: Option<serde_json::Value>,
     #[serde(default = "zero_qq_code")]
     code: serde_json::Value,
@@ -1214,7 +1219,7 @@ impl QqReceipt {
     }
 
     fn confirms_acceptance(&self) -> bool {
-        self.id.as_deref().is_some_and(|id| !id.trim().is_empty())
+        self.has_message_id()
             && self.timestamp.as_ref().is_some_and(|time| {
                 time.is_i64() || time.as_str().is_some_and(|time| !time.trim().is_empty())
             })
@@ -1224,14 +1229,38 @@ impl QqReceipt {
                 .all(|code| code.as_i64() == Some(0) || code.as_str() == Some("0"))
     }
 
+    fn has_message_id(&self) -> bool {
+        self.id
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| !id.trim().is_empty())
+    }
+
+    fn rejection_code(&self) -> Option<i64> {
+        let code = self
+            .codes()
+            .into_iter()
+            .filter_map(parse_qq_receipt_code)
+            .find(|code| *code != 0)?;
+        (!self.has_message_id()
+            && self.codes().into_iter().all(|value| {
+                parse_qq_receipt_code(value).is_some_and(|value| value == 0 || value == code)
+            }))
+        .then_some(code)
+    }
+
     fn rejects_token(&self) -> bool {
-        self.codes().iter().any(|code| {
+        self.codes().into_iter().any(|code| {
             matches!(
-                code.as_i64().or_else(|| code.as_str()?.parse().ok()),
+                parse_qq_receipt_code(code),
                 Some(401 | 401001 | 11200 | 11201)
             )
         })
     }
+}
+
+fn parse_qq_receipt_code(value: &serde_json::Value) -> Option<i64> {
+    value.as_i64().or_else(|| value.as_str()?.parse().ok())
 }
 
 fn invalidate_qq_token(app_id: &str, token: &str) {
@@ -1325,7 +1354,10 @@ async fn send_qq_bot(
         .await?;
         progress.lock().unwrap().phase = DeliveryPhase::Response;
         let status = response.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED {
+        if matches!(
+            status,
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+        ) {
             invalidate_qq_token(app_id, &token);
         }
         let body = before_deadline(request_end, response.bytes())
@@ -1347,12 +1379,36 @@ async fn send_qq_bot(
             invalidate_qq_token(app_id, &token);
         }
         if !status.is_success() || !receipt.as_ref().is_some_and(QqReceipt::confirms_acceptance) {
+            let qq_code = receipt.as_ref().and_then(|receipt| {
+                receipt
+                    .codes()
+                    .into_iter()
+                    .filter_map(parse_qq_receipt_code)
+                    .find(|code| *code != 0)
+            });
+            log::warn!(
+                "QQ 投递未确认 http_status={} qq_code={qq_code:?}",
+                status.as_u16()
+            );
+            if status.is_success() || status.is_client_error() {
+                let rejection = match receipt.as_ref().and_then(QqReceipt::rejection_code) {
+                    Some(40054004) => Some("QQ 拒收通知，请先在 QQ 中添加机器人为好友。"),
+                    Some(401 | 401001 | 11200 | 11201) => {
+                        Some("QQ 拒收通知，机器人令牌无效。若再次失败，请检查扫码绑定。")
+                    }
+                    _ => None,
+                };
+                if let Some(detail) = rejection {
+                    progress.lock().unwrap().segment.state = SegmentState::Rejected;
+                    return Err((DeliveryCode::QqRejected, detail.into()));
+                }
+            }
             return Err((
                 DeliveryCode::QqResponseUnconfirmed,
                 "未能确认 QQ 已受理".into(),
             ));
         }
-        before_deadline(request_end, async { progress.lock().unwrap().accept() }).await?;
+        progress.lock().unwrap().accept();
     }
     Ok(())
 }
@@ -1619,7 +1675,26 @@ mod tests {
                 br#"{"timestamp":1710000000}"#,
                 DeliveryStatus::Unknown,
             ),
-            ("auth", 401, br#"{"code":11200}"#, DeliveryStatus::Unknown),
+            ("auth", 401, br#"{"code":11200}"#, DeliveryStatus::Failed),
+            ("forbidden", 403, b"", DeliveryStatus::Unknown),
+            (
+                "auth_with_invalid_id",
+                200,
+                br#"{"id":123,"code":"11201"}"#,
+                DeliveryStatus::Failed,
+            ),
+            (
+                "friend",
+                400,
+                br#"{"code":40054004}"#,
+                DeliveryStatus::Failed,
+            ),
+            (
+                "friend_after_receipt",
+                400,
+                br#"{"code":40054004}"#,
+                DeliveryStatus::Partial,
+            ),
             (
                 "conflicting_code",
                 200,
@@ -1654,7 +1729,7 @@ mod tests {
                 let mut token =
                     accept_with_timeout(listener.try_clone().unwrap()).expect("token request");
                 assert!(read_full_http_request(&mut token).starts_with(b"POST /token "));
-                let (token_status, token_body) = if expected == DeliveryStatus::Failed {
+                let (token_status, token_body) = if case == "token_failure" {
                     (403, "{}")
                 } else {
                     (200, r#"{"access_token":"mock-token","expires_in":3600}"#)
@@ -1663,15 +1738,23 @@ mod tests {
                 drop(token);
 
                 let requests = match expected {
-                    DeliveryStatus::Accepted => 2,
-                    DeliveryStatus::Unknown => 1,
-                    _ => 0,
+                    DeliveryStatus::Accepted | DeliveryStatus::Partial => 2,
+                    _ if case == "token_failure" => 0,
+                    _ => 1,
                 };
-                for _ in 0..requests {
+                for index in 0..requests {
                     let mut request = accept_with_timeout(listener.try_clone().unwrap())
                         .expect("message request");
                     let message = read_full_http_request(&mut request);
                     assert!(message.starts_with(b"POST /v2/users/mock-user/messages "));
+                    let (status, body) = if case == "friend_after_receipt" && index == 0 {
+                        (
+                            200,
+                            br#"{"id":"mock-id","timestamp":"1710000000"}"#.as_slice(),
+                        )
+                    } else {
+                        (status, body)
+                    };
                     write!(
                         request,
                         "HTTP/1.1 {status} Mock\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1714,12 +1797,20 @@ mod tests {
             assert!(
                 matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
             );
-            assert_eq!(
-                progress.lock().unwrap().snapshot(&config, false).status,
-                expected,
-                "{case}"
-            );
-            if matches!(case, "auth" | "conflicting_code") {
+            let result = progress.lock().unwrap().snapshot(&config, false);
+            assert_eq!(result.status, expected, "{case}");
+            if matches!(case, "friend" | "friend_after_receipt") {
+                assert_eq!(result.current_segment.state, SegmentState::Rejected);
+                assert!(result.legacy.error.unwrap().contains("添加机器人为好友"));
+                assert!(matches!(
+                    result.safe_error_code,
+                    Some(DeliveryCode::QqRejected)
+                ));
+            }
+            if matches!(
+                case,
+                "auth" | "auth_with_invalid_id" | "conflicting_code" | "forbidden"
+            ) {
                 assert!(QQ_TOKEN_CACHE
                     .lock()
                     .unwrap()
