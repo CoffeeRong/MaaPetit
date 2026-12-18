@@ -301,6 +301,7 @@ export function DesktopSidebar() {
           : 'w-[var(--mp-sidebar-width)]',
       )}
     >
+      <div className="mp-sidebar-caption" data-tauri-drag-region />
       <div className="relative flex flex-col min-h-0 flex-1 w-full">
         <SelectionIndicator
           containerRef={asideRef}

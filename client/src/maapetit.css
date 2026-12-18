@@ -290,6 +290,24 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   scrollbar-width: none;
 }
 
+/* Leave room for all three native macOS controls, including on the icon rail. */
+[data-window-platform='macos'] {
+  --mp-sidebar-collapsed-width: 80px;
+}
+[data-window-platform='macos'] .mp-sidebar-caption {
+  height: 36px;
+  flex-shrink: 0;
+}
+[data-window-platform='macos'] #desktop-sidebar[data-collapsed='true'] > .mp-sidebar-caption + div {
+  padding-inline: 12px;
+}
+[data-window-platform='macos'] .mp-nav-shell[data-nav-collapsed='true'] .mp-nav-seam {
+  padding-inline: 28px;
+}
+[data-window-platform='macos'] .mp-shell-banners:not(:empty) {
+  padding-left: 80px;
+}
+
 /* Shared page header. Workflow tabs keep a baseline above the queue. */
 .mp-page-header {
   height: 56px;

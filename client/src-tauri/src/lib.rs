@@ -6,6 +6,8 @@ use maapetit_core as runtime;
 pub use maapetit_core::{init_cli, is_elevated, maybe_run_maintenance_cli};
 use maapetit_maa::MaaState;
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use tauri::{LogicalPosition, TitleBarStyle};
 use tauri::{Emitter, Manager};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
@@ -456,8 +458,6 @@ pub fn run() {
                 .find(|w| w.label == "main")
                 .cloned()
             {
-                // 仅 Windows 分支会改写 builder；非 Windows（Linux/macOS）只读取配置，不需要 mut。
-                #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
                 let mut builder =
                     tauri::WebviewWindowBuilder::from_config(app.handle(), &main_cfg)?;
 
@@ -478,6 +478,13 @@ pub fn run() {
                     }
                     // Windows 下移除系统标题栏（使用自定义标题栏）
                     builder = builder.decorations(false);
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    builder = builder
+                        .title_bar_style(TitleBarStyle::Overlay)
+                        .hidden_title(true)
+                        .traffic_light_position(LogicalPosition::new(12.0, 12.0));
                 }
                 // WebKitGTK 在映射之前不会运行页面脚本，而前端首屏流程又要自己调用 show()，
                 // 于是 Linux 上窗口会永远停在隐藏状态。这里建窗后直接显示；Windows 仍由前端控制，
