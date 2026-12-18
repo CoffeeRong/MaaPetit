@@ -2027,23 +2027,18 @@ export function ConnectionPanel({
                     type="button"
                     onClick={handleSearch}
                     disabled={isSearching || isConnecting || isRunning}
-                    className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-accent hover:text-accent-hover disabled:opacity-50"
+                    title={t('controller.rescan')}
+                    aria-label={t('controller.rescan')}
+                    className="mp-icon-btn text-text-secondary"
                   >
                     {isSearching ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <RefreshCw className="w-3.5 h-3.5" />
                     )}
-                    <span>{t('controller.rescan')}</span>
                   </button>
                   </div>
                 </div>
-
-                {!isConnected && !isConnecting && connectOnTaskStartOnly && (
-                  <p className="text-[12px] leading-5 text-text-secondary">
-                    {t('controller.idleStandbyHint')}
-                  </p>
-                )}
 
                 {deviceList.some((d) => !d.isHistorical) ? (
                   <div className="space-y-2 max-h-56 overflow-y-auto">
@@ -2079,9 +2074,6 @@ export function ConnectionPanel({
                     <div className="rounded-[8px] border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-5 text-warning">
                       {deviceError || t('controller.noMatchingWindow')}
                     </div>
-                    <p className="text-[12px] leading-5 text-text-secondary">
-                      {t('controller.noMatchingWindowHint')}
-                    </p>
                   </div>
                 )}
 

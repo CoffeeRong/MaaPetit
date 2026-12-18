@@ -143,7 +143,7 @@ export function StatusBar() {
         })
       : '';
 
-  const withDevice = (label: string) => (deviceLabel ? `${label} · ${deviceLabel}` : label);
+  const withDevice = (label: string) => (isMobile && deviceLabel ? `${label} · ${deviceLabel}` : label);
   const connectionPill = {
     connected: {
       className: clsx('mp-conn-pill-ok', connectPopoverOpen && 'open'),
@@ -247,15 +247,14 @@ export function StatusBar() {
           data-connect-trigger="true"
           onClick={(e) => toggleConnectPopover(e.currentTarget)}
           aria-expanded={connectPopoverOpen}
-          aria-label={sidebarCollapsed ? connectionPill.label : undefined}
-          className={clsx('mp-conn-pill mp-nav-conn', connectionPill.className)}
-          title={sidebarCollapsed ? (connectionTitle ?? connectionPill.label) : connectionTitle}
+          aria-label={deviceLabel ? `${connectionPill.label} · ${deviceLabel}` : connectionPill.label}
+          className="mp-nav-conn flex w-full h-full items-center text-text-secondary hover:text-text-primary hover:bg-bg-hover"
+          title={deviceLabel || connectionPill.label}
         >
           <span
             className={clsx('w-[7px] h-[7px] rounded-full shrink-0', connectionPill.dotClassName)}
           />
-          {/* 收起时文字与箭头跟着胶囊一起收拢，而不是瞬间从 DOM 消失。 */}
-          <span className="mp-nav-fade mp-nav-fade-conn inline-flex items-center gap-1.5 min-w-0">
+          <span className="mp-nav-fade mp-nav-fade-conn inline-flex flex-1 items-center justify-between gap-1 min-w-0">
             <span className="min-w-0 truncate">{connectionPill.label}</span>
             {connectPopoverOpen ? (
               <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
