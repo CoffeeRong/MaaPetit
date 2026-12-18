@@ -266,7 +266,6 @@ export function ResidentAssistModal({
         >
           <span>{t('residentAssist.disableAll')}</span>
         </button>
-        <span className="w-px h-4 bg-border-strong mx-0.5 hidden md:inline-block" aria-hidden="true" />
         <span className="hidden md:inline-flex h-8 items-center gap-1.5 text-xs text-text-secondary">
           <kbd className="mp-kbd">{hotkeyLabel}</kbd>
         </span>

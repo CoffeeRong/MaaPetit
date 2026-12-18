@@ -257,11 +257,10 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 
 /* Keep a draggable strip before the caption buttons even when every tab is occupied. */
 .mp-window-controls {
-  --button-width: var(--mp-caption-button, 48px);
   padding-left: 48px;
 }
 .mp-window-controls > button {
-  width: var(--button-width);
+  width: var(--mp-caption-button, 48px);
 }
 [data-window-platform='windows'] {
   --mp-caption-button: clamp(40px, 4vw, 48px);
@@ -277,17 +276,25 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 [data-window-platform='windows'] .mp-shell-banners:not(:empty) ~ * .mp-page-header {
   padding-right: 16px !important;
 }
-[data-window-platform='windows'] .mp-page-header-left {
-  overflow-x: auto;
-  scrollbar-width: none;
+/* Let dense toolbars wrap as a group before they reach the window buttons.
+   The workflow uses its own scrolling tab rail and stays on one line. */
+[data-window-platform='windows'] .mp-page-header:has(> .mp-page-header-left) {
+  height: auto;
+  min-height: 56px;
+  flex-wrap: wrap;
+  padding-block: 10px;
+  row-gap: 8px;
 }
-[data-window-platform='windows'] .mp-page-header-left > * {
-  flex-shrink: 0;
+[data-window-platform='windows'] :is(.mp-page-header-left, .mp-page-header-right) {
+  max-width: 100%;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+[data-window-platform='windows'] .mp-page-header-left {
+  flex-basis: max-content;
 }
 [data-window-platform='windows'] .mp-page-header-right {
-  max-width: 70%;
-  overflow-x: auto;
-  scrollbar-width: none;
+  margin-left: auto;
 }
 
 /* Leave room for all three native macOS controls, including on the icon rail. */
@@ -298,7 +305,7 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   height: 36px;
   flex-shrink: 0;
 }
-[data-window-platform='macos'] #desktop-sidebar[data-collapsed='true'] > .mp-sidebar-caption + div {
+[data-window-platform='macos'] #desktop-sidebar[data-collapsed='true'] > .mp-sidebar-content {
   padding-inline: 12px;
 }
 [data-window-platform='macos'] .mp-nav-shell[data-nav-collapsed='true'] .mp-nav-seam {

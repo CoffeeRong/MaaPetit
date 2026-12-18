@@ -6,9 +6,9 @@ use maapetit_core as runtime;
 pub use maapetit_core::{init_cli, is_elevated, maybe_run_maintenance_cli};
 use maapetit_maa::MaaState;
 use std::sync::Arc;
+use tauri::{Emitter, Manager};
 #[cfg(target_os = "macos")]
 use tauri::{LogicalPosition, TitleBarStyle};
-use tauri::{Emitter, Manager};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
 /// Tauri 桌面宿主事件接收器：将核心层 [`maapetit_maa::CoreEvent`] 桥接到原 Tauri 事件名与载荷。

@@ -76,7 +76,7 @@ export function PhotoAlbumToolbar({
 
   return (
     <>
-      <div className="shrink-0 border-b border-border bg-bg-canvas px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="shrink-0 max-md:border-b max-md:border-border bg-bg-canvas px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1">
             <button
@@ -238,7 +238,7 @@ export function PhotoAlbumToolbar({
       </div>
 
       {exporting && exportProgress && (
-        <div className="shrink-0 border-b border-border bg-bg-elevated px-4 md:px-6 py-2.5 flex items-center gap-3">
+        <div className="shrink-0 max-md:border-b max-md:border-border bg-bg-elevated px-4 md:px-6 py-2.5 flex items-center gap-3">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
           <div className="flex-1 min-w-0 space-y-1">
             <div className="flex items-center justify-between gap-2 text-[12px]">

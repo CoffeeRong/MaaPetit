@@ -826,7 +826,6 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                       {t('stats.page.header.latestRecord')}
                     </button>
                   )}
-                  <span className="w-px h-4 bg-border-strong mx-0.5" aria-hidden="true" />
                   <button
                     type="button"
                     onClick={handleExportJson}
