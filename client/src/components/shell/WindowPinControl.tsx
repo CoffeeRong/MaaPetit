@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { Pin, PinOff } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
+import { pinnedOpacity } from '@/types/config';
 import { useAppStore } from '@/stores/appStore';
 import { ModalPortal } from '@/components/ui/Modal';
 import { Tooltip } from '../ui/Tooltip';
@@ -82,6 +83,7 @@ export function WindowPinControl() {
   }, [open, updatePosition]);
 
   const pinned = windowPin.enabled;
+  const opacity = pinnedOpacity(windowPin);
   const clickThroughActive = pinned && windowPin.clickThrough && isWindowsBackend;
 
   return (
@@ -162,7 +164,7 @@ export function WindowPinControl() {
                 <div className="flex items-center justify-between">
                   <span>{t('windowPin.opacity')}</span>
                   <span className="font-mono tabular-nums text-text-primary">
-                    {windowPin.opacity}%
+                    {opacity}%
                   </span>
                 </div>
                 <input
@@ -170,7 +172,7 @@ export function WindowPinControl() {
                   min={40}
                   max={100}
                   step={1}
-                  value={windowPin.opacity}
+                  value={opacity}
                   disabled={!pinned}
                   onChange={(event) => setWindowPin({ opacity: Number(event.target.value) })}
                   className="w-full accent-[var(--color-accent)] cursor-pointer disabled:cursor-not-allowed"

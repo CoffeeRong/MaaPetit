@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn default_state_is_unpinned_and_opaque() {
-        // 置顶与透明度都不持久化，任何一次冷启动都必须回到这个状态。
+        // 冷启动时未置顶，即使有保存的不透明度偏好，窗口也应完全不透明。
         let default = WindowPinOptions::default();
         assert!(!default.enabled);
         assert!((default.opacity - MAX_OPACITY).abs() < f64::EPSILON);
