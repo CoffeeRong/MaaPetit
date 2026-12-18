@@ -3169,6 +3169,7 @@ export default {
       running: 'Running',
     },
     status: {
+      gameServer: 'Select game server',
       dailyReset: 'Daily reset in {{time}}',
       assistSummary: 'Assist {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'On',

@@ -3146,6 +3146,7 @@ export default {
       running: 'Đang chạy',
     },
     status: {
+      gameServer: 'Chọn máy chủ',
       dailyReset: 'Làm mới hằng ngày sau {{time}}',
       assistSummary: 'Hỗ trợ {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'Bật',

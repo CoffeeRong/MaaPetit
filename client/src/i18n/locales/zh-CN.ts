@@ -3103,6 +3103,7 @@ export default {
       running: '运行中',
     },
     status: {
+      gameServer: '选择游戏区服',
       dailyReset: '距 06:00 日切 {{time}}',
       assistSummary: '常驻辅助 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '开',

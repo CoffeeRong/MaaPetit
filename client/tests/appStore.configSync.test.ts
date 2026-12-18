@@ -864,6 +864,20 @@ describe('multi-client config sync stability (WebUI + Desktop)', () => {
     expect((h.saved[0].config.settings as Record<string, unknown>).theme).toBe('light');
   });
 
+  it('keeps the game clock independent of the market source across saves', async () => {
+    setTauriEnv(true);
+    useAppStore.getState().importConfig(makeConfig({ settings: { aggregatorSource: 'gameta_eu' } }));
+    expect(useAppStore.getState().gameServer).toBeUndefined();
+    useAppStore.getState().setConfigPersistenceReady(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    h.saved.length = 0;
+    useAppStore.getState().setGameServer('us');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.saved[0].config.settings).toMatchObject({ gameServer: 'us', aggregatorSource: 'gameta_eu' });
+    useAppStore.getState().importConfig(h.saved[0].config as unknown as MxuConfig);
+    expect(useAppStore.getState().gameServer).toBe('us');
+  });
+
   it('persists the click-through preference on its own', async () => {
     setTauriEnv(true);
     useAppStore.getState().importConfig(makeConfig());

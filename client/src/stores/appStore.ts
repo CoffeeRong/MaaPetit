@@ -68,6 +68,7 @@ import {
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
   normalizeAggregatorSource,
+  parseGameServer,
 } from '@/types/config';
 import type {
   ActionConfig,
@@ -604,6 +605,7 @@ export const useAppStore = create<AppState>()(
     confirmBeforeDelete: false,
     interfaceMotionEnabled: true,
     aggregatorSource: defaultAggregatorSource,
+    gameServer: undefined,
     maxLogsPerInstance: DEFAULT_MAX_LOGS_PER_INSTANCE,
     autoClearLogsOnLaunch: true,
     logRetentionDays: DEFAULT_LOG_RETENTION_DAYS,
@@ -653,6 +655,7 @@ export const useAppStore = create<AppState>()(
     setConfirmBeforeDelete: (enabled) => set({ confirmBeforeDelete: enabled }),
     setInterfaceMotionEnabled: (enabled) => set({ interfaceMotionEnabled: enabled }),
     setAggregatorSource: (source) => set({ aggregatorSource: normalizeAggregatorSource(source) }),
+    setGameServer: (gameServer) => set({ gameServer }),
     setMaxLogsPerInstance: (value) => {
       set({
         maxLogsPerInstance: Math.max(100, Math.min(10000, Math.floor(value))),
@@ -1817,6 +1820,7 @@ export const useAppStore = create<AppState>()(
         confirmBeforeDelete: config.settings.confirmBeforeDelete ?? false,
         interfaceMotionEnabled: config.settings.interfaceMotionEnabled ?? true,
         aggregatorSource: normalizeAggregatorSource(config.settings.aggregatorSource),
+        gameServer: parseGameServer(config.settings.gameServer),
         maxLogsPerInstance: config.settings.maxLogsPerInstance ?? DEFAULT_MAX_LOGS_PER_INSTANCE,
         autoClearLogsOnLaunch: config.settings.autoClearLogsOnLaunch ?? true,
         ...resolveLogRetentionPolicy(
@@ -3104,6 +3108,7 @@ function generateConfig(): MxuConfig {
           confirmBeforeDelete: state.confirmBeforeDelete,
           interfaceMotionEnabled: state.interfaceMotionEnabled,
           aggregatorSource: state.aggregatorSource,
+          gameServer: state.gameServer,
           maxLogsPerInstance: state.maxLogsPerInstance,
           autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
           logRetentionDays: state.logRetentionDays,
@@ -3394,6 +3399,7 @@ useAppStore.subscribe(
       confirmBeforeDelete: state.confirmBeforeDelete,
       interfaceMotionEnabled: state.interfaceMotionEnabled,
       aggregatorSource: state.aggregatorSource,
+      gameServer: state.gameServer,
       maxLogsPerInstance: state.maxLogsPerInstance,
       autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
       logRetentionDays: state.logRetentionDays,

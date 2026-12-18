@@ -5,7 +5,8 @@ import { AlertTriangle, ArrowDownToLine, ChevronDown, ChevronUp, Loader2, Monito
 import { useShallow } from 'zustand/react/shallow';
 import { resolveThemeMode } from '@/themes';
 import { useAppStore } from '@/stores/appStore';
-import { nextDailyResetCountdown } from '@/stores/accountStateStore';
+import { GAME_SERVERS, parseGameServer } from '@/types/config';
+import { nextDailyResetCountdown, SERVER_UTC_HOURS } from '@/stores/accountStateStore';
 import { useExplorationStore } from '@/services/explorationService';
 import { applyUpdateAndRestart } from '@/services/silentUpdater';
 import {
@@ -52,6 +53,8 @@ export function StatusBar() {
     downloadProgress,
     theme,
     setTheme,
+    gameServer,
+    setGameServer,
   } = useAppStore(
     useShallow((state) => ({
       activeInstanceId: state.activeInstanceId,
@@ -67,6 +70,8 @@ export function StatusBar() {
       downloadProgress: state.downloadProgress,
       theme: state.theme,
       setTheme: state.setTheme,
+      gameServer: state.gameServer,
+      setGameServer: state.setGameServer,
     })),
   );
 
@@ -118,7 +123,12 @@ export function StatusBar() {
           ? t('mouseKey.middle')
           : rawDialogueHotkey;
 
-  const resetCountdown = nextDailyResetCountdown(now);
+  const resetCountdown = nextDailyResetCountdown(now, gameServer);
+  const serverLabel = (server: typeof GAME_SERVERS[number]) => {
+    const key = server === 'cn' ? 'cn' : `gameta_${server}`;
+    const hours = SERVER_UTC_HOURS[server];
+    return `${t(`settings.aggregatorSource.short.${key}`)} (UTC${hours > 0 ? '+' : ''}${hours})`;
+  };
   const tauriRuntime = isTauri();
   const isDark = resolveThemeMode(theme) === 'dark';
   const ThemeIcon = theme === 'system' ? Monitor : theme === 'light' ? Sun : Moon;
@@ -315,9 +325,28 @@ export function StatusBar() {
             </>
           )}
 
-          <span className="tabular-nums whitespace-nowrap text-text-muted px-1">
-            {t('redesign.status.dailyReset', { time: resetCountdown })}
-          </span>
+          <label
+            className="relative tabular-nums whitespace-nowrap text-text-muted px-1 rounded hover:text-text-primary focus-within:ring-1 focus-within:ring-accent"
+            title={gameServer ? serverLabel(gameServer) : t('redesign.status.gameServer')}
+          >
+            {gameServer
+              ? t('redesign.status.dailyReset', { time: resetCountdown })
+              : t('redesign.status.gameServer')}
+            <select
+              className="absolute inset-0 w-full cursor-pointer opacity-0"
+              aria-label={t('redesign.status.gameServer')}
+              value={gameServer ?? ''}
+              onChange={({ currentTarget }) => {
+                const server = parseGameServer(currentTarget.value);
+                if (server) setGameServer(server);
+              }}
+            >
+              <option value="" disabled>{t('redesign.status.gameServer')}</option>
+              {GAME_SERVERS.map((server) => (
+                <option key={server} value={server}>{serverLabel(server)}</option>
+              ))}
+            </select>
+          </label>
 
           <span className="w-px h-3 bg-border-strong shrink-0" aria-hidden="true" />
 

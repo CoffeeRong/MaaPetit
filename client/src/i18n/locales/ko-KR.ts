@@ -3118,6 +3118,7 @@ export default {
       running: '실행 중',
     },
     status: {
+      gameServer: '게임 서버 선택',
       dailyReset: '06:00 일일 초기화까지 {{time}}',
       assistSummary: '상주 보조 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '켜짐',

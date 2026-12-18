@@ -3088,6 +3088,7 @@ export default {
       running: '執行中',
     },
     status: {
+      gameServer: '選擇遊戲伺服器',
       dailyReset: '距 06:00 日切 {{time}}',
       assistSummary: '常駐輔助 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '開',

@@ -3130,6 +3130,7 @@ export default {
       running: '実行中',
     },
     status: {
+      gameServer: 'サーバーを選択',
       dailyReset: '06:00 リセットまで {{time}}',
       assistSummary: '常駐アシスト {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'オン',

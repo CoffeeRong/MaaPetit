@@ -106,6 +106,14 @@ export interface RecentlyClosedInstance {
 // MirrorChyan 更新频道
 export type UpdateChannel = 'stable' | 'beta';
 
+// The game clock is independent of the Community Market data source.
+export const GAME_SERVERS = ['cn', 'asia', 'us', 'eu', 'cht'] as const;
+export type GameServer = typeof GAME_SERVERS[number];
+
+export function parseGameServer(value: unknown): GameServer | undefined {
+  return GAME_SERVERS.find((server) => server === value);
+}
+
 // 社区市场（聚合站）数据源
 export type AggregatorSource = 'cn' | 'gameta_asia' | 'gameta_us' | 'gameta_eu' | 'gameta_cht';
 
@@ -515,6 +523,7 @@ export interface AppSettings {
   debugOverlay?: DebugOverlaySettings;
   /** 社区市场（聚合站）数据源，默认 cn（中国服） */
   aggregatorSource?: AggregatorSource;
+  gameServer?: GameServer;
 }
 
 // MXU 配置文件完整结构
