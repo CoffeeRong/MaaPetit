@@ -764,7 +764,7 @@ export default {
     closeMultiTabConfirmMessage: '確定要關閉 {{count}} 個配置嗎？',
   },
 
-  // 視窗控制按钮
+  // 視窗控制按鈕
   windowControls: {
     minimize: '最小化',
     maximize: '最大化',
@@ -974,6 +974,17 @@ export default {
     fishingOverlayPosBottomCenter: '底部置中',
     fishingOverlayPosBottomRight: '右下',
     fishingOverlayPosCustom: '自訂拖曳位置（相對遊戲視窗 {{x}}, {{y}}）',
+    fishingOverlayDesktopOnlyHint:
+      '桌面放置模式下：常駐顯示時即使未啟動遊戲或遊戲最小化也保持桌面顯示；僅釣魚時顯示則在自動釣魚期間顯示',
+    fishingOverlayPlacementMode: '放置區域',
+    fishingOverlayPlacementModeHint:
+      '選擇「電腦桌面」後，靈動島不再附著在遊戲畫面內，可自由拖曳到電腦桌面任意位置或副螢幕並自動記憶；若目前位置被前景遊戲畫面覆蓋則自動避讓隱藏',
+    fishingOverlayPlacementGame: '跟隨遊戲畫面',
+    fishingOverlayPlacementDesktop: '電腦桌面（不遮擋遊戲）',
+    fishingOverlayDesktopDragTip:
+      '支援跨多螢幕自由拖曳：開啟預覽或顯示狀態下按住靈動島即可拖放到桌面任意位置並自動儲存座標',
+    fishingOverlayDesktopPosition: '桌面預設位置（也可直接拖曳自訂）',
+    fishingOverlayPosDesktopCustom: '桌面自訂位置（螢幕座標 {{x}}, {{y}}）',
     fishingOverlayResetPos: '重設位置',
     fishingOverlayDefaultState: '預設展開形態',
     fishingOverlayExpanded: '展開完整日報',
@@ -1100,7 +1111,7 @@ export default {
     checkboxMaximumExceeded:
       '{{scope}}的選項「{{option}}」最多只能選擇 {{max}} 項，目前選擇了 {{count}} 項',
     inputValidationFailed: '{{scope}}的選項「{{option}}」設定無效：{{reason}}',
-    // 自動連接相关
+    // 自動連接相關
     autoConnect: {
       searching: '搜尋裝置...',
       searchingWindow: '搜尋視窗...',
@@ -1136,7 +1147,7 @@ export default {
     noCompatibleTasks: '沒有相容於目前控制器和資源的任務',
   },
 
-  // 任務项
+  // 任務項目
   taskItem: {
     crownCompleted: "已完成",
     crownClaimable: "待領獎",
@@ -1172,8 +1183,8 @@ export default {
     cannotEditRunningTask: '已執行或正在執行的任務無法編輯選項',
     // 描述內容載入
     loadingDescription: '載入描述中...',
-    loadedFromFile: '內容来自本機檔案',
-    loadedFromUrl: '內容来自網路',
+    loadedFromFile: '內容來自本機檔案',
+    loadedFromUrl: '內容來自網路',
     loadDescriptionFailed: '載入失敗',
     // 任務執行狀態
     status: {
@@ -1274,9 +1285,16 @@ export default {
     flickResetDone: '校準已重設，下次甩狙會重新學習。',
     flickResetEmpty: '目前模式沒有校準紀錄。',
     flickResetFailed: '重設失敗，請確認任務已停止且資料目錄可寫入。',
+    resetCastAim: '重設獨立標定瞄準',
+    castAimResetShort: '重設標定',
+    castAimResetConfirm: '清除「{{mode}}」所有解析度的獨立拋竿標定（增益、局部表與可達範圍）？下次使用「獨立標定瞄準」釣魚時會自動重新標定。不影響其他模式、甩狙校準、任務設定或漁獲統計。',
+    castAimResetBusy: '請先停止所有任務再重設。',
+    castAimResetDone: '已重設獨立拋竿標定，下次使用時將自動重新標定。',
+    castAimResetEmpty: '目前模式沒有獨立拋竿標定紀錄。',
+    castAimResetFailed: '重設失敗，請確認任務已停止且資料目錄可寫入。',
     loadingDescription: '載入描述中...',
-    loadedFromFile: '內容来自本機檔案',
-    loadedFromUrl: '內容来自網路',
+    loadedFromFile: '內容來自本機檔案',
+    loadedFromUrl: '內容來自網路',
     loadDescriptionFailed: '載入失敗',
     searchPlaceholder: '搜尋選項...',
     noMatchingOptions: '無匹配選項',
@@ -1595,6 +1613,18 @@ export default {
     devModeHint: '顯示路線測試等開發者任務，並允許按 F5 重新整理 UI',
     saveDraw: '儲存除錯圖像',
     saveDrawHint: '儲存識別和操作的除錯圖像到日誌目錄（重啟軟體後自動關閉）',
+    videoPreview: '即時影片懸浮窗',
+    videoPreviewHint: '在可移動、可縮放的視窗中顯示任務畫面、辨識框與操作標記。',
+    saveReplay: '儲存最近的除錯影片',
+    saveReplayHint: '任務結束、失敗或手動停止時儲存影片和對應紀錄。保留 1 至 20 份，每份取最後 1 至 30 分鐘。',
+    clipCount: '保留數量',
+    clipUnit: '份',
+    clipLength: '每份時長',
+    minuteUnit: '分鐘',
+    openVideos: '開啟資料夾',
+    clearVideos: '清理影片檔案',
+    clearVideosConfirm: '清理這 {{count}} 份除錯影片與對應紀錄（{{size}}）？',
+    videosCleared: '已清理影片檔案，釋放 {{size}}',
     tcpCompatMode: '通訊相容模式',
     tcpCompatModeHint: '若啟動任務後軟體立即閃退，可嘗試開啟。僅限此情況使用，否則會影響運行效率',
     debugOverlayTitle: '除錯資訊懸浮窗',
@@ -1735,6 +1765,7 @@ export default {
     connect: '連線',
     invalidCode: '配對碼無效或已過期',
     unavailable: '無法連線至服務',
+    originForbidden: '此存取來源未獲允許，請檢查主機位址或「允許區域網路存取」設定。',
     allowLanAccessHint: 'HTTP 明文傳輸，僅限信任的網路。',
     lanWarningTitle: '允許區域網路透過 HTTP 存取？',
     lanWarning: '同一網路中的其他人可能攔截配對碼、工作階段與遊戲截圖，甚至控制 MaaPetit。請只在信任的家用網路中開啟，切勿暴露至公網。',
@@ -1815,7 +1846,7 @@ export default {
     recoveryFailed: '設定檔已損壞且沒有可用的備份，已重設為預設設定',
   },
 
-  // 欢迎彈窗
+  // 歡迎彈窗
   welcome: {
     fromSettingsHint: "來自設定 · 關於「檢視歡迎資訊」",
     dismiss: '我知道了',
@@ -1888,11 +1919,11 @@ export default {
     channel: '更新頻道',
     channelStable: '正式版',
     channelBeta: '公測版',
-    cdk: 'Mirror酱 CDK',
+    cdk: 'Mirror醬 CDK',
     cdkPlaceholder: '輸入您的 CDK（可選）',
-    serviceName: 'Mirror酱',
+    serviceName: 'Mirror醬',
     cdkHintAfterLink:
-      ' 是獨立的第三方更新加速服務。CDK 僅用於從 Mirror酱 CDN 下載「{{projectName}}」的更新包，不影響軟體功能，也不是「{{projectName}}」的收費項目；未填寫 CDK 時會自動回退到 GitHub 免費線路。CDK 需在 Mirror酱訂閱取得，部分訂閱收益會回饋專案開發者。',
+      ' 是獨立的第三方更新加速服務。CDK 僅用於從 Mirror醬 CDN 下載「{{projectName}}」的更新包，不影響軟體功能，也不是「{{projectName}}」的收費項目；未填寫 CDK 時會自動回退到 GitHub 免費線路。CDK 需在 Mirror醬訂閱取得，部分訂閱收益會回饋專案開發者。',
     getCdk: '沒有CDK？立即訂閱',
     cdkHint: '請檢查您的 CDK 是否正確或已過期',
     slowDownloadHint: '其他管道',
@@ -1915,7 +1946,8 @@ export default {
     viewDetails: '查看詳情',
     noDownloadUrl: '無可用下載連結，請填寫 CDK 或檢查網路環境',
     platformNoPackage: 'Linux 暫未發佈可安裝的更新包，這裡的「檢查更新」只比對上游版本號；需要升級請留意 GitHub Releases 的 Linux tar.gz 預編譯包。',
-    platformNoPackageMacOS: 'macOS 端的「檢查更新」僅用於比對並提示新版本；需要升級請前往 GitHub Releases 下載新版 macOS DMG，退出用戶端後整體替換 MaaPetit.app（使用者資料會保留）。',
+    platformNoPackageMacOS: '從 GitHub 下載並驗證新版，完成後自動重新啟動。請先停止任務。',
+    macInstall: '一鍵更新',
     githubToken: 'GitHub Token（選填）',
     githubTokenPlaceholder: 'ghp_... 或 github_pat_...',
     githubTokenHint:
@@ -1970,7 +2002,7 @@ export default {
     retry: '重試',
     preparingDownload: '準備下載...',
     downloadFromGitHub: '透過 海外渠道（GitHub）下載',
-    downloadFromMirrorChyan: '透過 Mirror酱 CDN 下載',
+    downloadFromMirrorChyan: '透過 Mirror醬 CDN 下載',
     // 更新安裝
     installing: '正在安裝更新...',
     installComplete: '安裝完成',
@@ -2007,7 +2039,7 @@ export default {
     updateCompleteMessage: '已成功更新到最新版本',
     previousVersion: '更新前版本',
     gotIt: '知道了',
-    // MirrorChyan API 錯誤码
+    // MirrorChyan API 錯誤碼
     errors: {
       1001: '參數不正確，請檢查設定',
       7001: 'CDK 已過期，請續費或更換 CDK',
@@ -2168,18 +2200,18 @@ export default {
     retry: '重試',
   },
 
-  // VC++ 執行库
+  // VC++ 執行庫
   vcredist: {
     missingBadge: "缺少執行階段元件",
     downloadingFile: "正在下載 {{filename}}",
     downloadBlockedHint: "若下載受阻，可點擊下方按鈕手動重試或前往微軟官方頁面取得。",
     title: '缺少執行庫或版本過舊',
     description: 'MaaFramework 需要最新版本的 Microsoft Visual C++ 執行庫才能正常工作。',
-    downloading: '正在下載執行库...',
+    downloading: '正在下載執行庫...',
     downloadFailed: '下載失敗',
     waitingInstall: '正在等待安裝完成，請在彈出的安裝程式中完成安裝...',
     retrying: '正在重新載入...',
-    success: '執行库安裝成功！',
+    success: '執行庫安裝成功！',
     stillFailed: '安裝完成，但載入仍然失敗。請重啟電腦後再試。',
     restartHint: '如果問題仍然存在，請重啟電腦後再試。',
     manualDownload: '手動下載',
@@ -2225,7 +2257,7 @@ export default {
     patchOverlayToast:
       '偵測到目錄殘留增量包檔案（changes.json），建議使用軟體內自動更新或覆蓋完整包，避免檔案錯亂。',
     downloadFull: '前往下載完整包',
-    hint: '小提示：建議解壓到一個專門的資料夾，比如「D:\\MaaXXX」，别放桌面或者下載資料夾，那樣更方便管理。',
+    hint: '小提示：建議解壓到一個專門的資料夾，比如「D:\\MaaXXX」，別放桌面或者下載資料夾，那樣更方便管理。',
     exit: '退出程式',
   },
   // 代理設定
@@ -2234,7 +2266,7 @@ export default {
     url: '代理位址',
     urlPlaceholder: '例如：http://127.0.0.1:7890',
     urlHint: '支援 HTTP/SOCKS5，留空時自動跟隨系統代理或直連',
-    urlHintDisabled: '已填寫 Mirror酱 CDK，代理功能已停用',
+    urlHintDisabled: '已填寫 Mirror醬 CDK，代理功能已停用',
     invalid: '代理位址格式不正確',
     examples: '示例格式',
   },
@@ -2723,6 +2755,7 @@ export default {
     spaceCustom: '自由圈定地形',
     unboundedBanner: '無限草地基準 · 自動求解並緊湊置中，外圈虛線提示需保留 1 格空草地（勿貼牆／貼河）',
     toCustomEdit: '轉入自由圈定微調',
+    customSizeExceeded: '目前陣型超過 {{size}}×{{size}}，無法完整轉入自由圈定地形。',
     boundaryLabel: '外框邊界',
     boundaryOpenGrass: '開放草地邊界',
     boundaryWalled: '封閉圍牆邊界',
@@ -2734,6 +2767,15 @@ export default {
     obstacleBadge: '障礙',
     clearObstacles: '清空障礙',
     reSolveBtn: '依約束重算',
+    optimizeLayout: '深度最佳化',
+    optimizingLayout: '最佳化中…',
+    cancelOptimization: '取消最佳化',
+    computingLayout: '快速計算中…',
+    optimizationUnavailable: '目前的環境不支援背景最佳化，已改用快速計算。',
+    autoBudgetTooSmall: '所選配方至少需要 {{count}} 株親本。請提高數量上限或減少目標。',
+    optimizationKept: '未找到更好的陣型，已保留原方案。',
+    optimizationApplied: '已採用更好的陣型。',
+    optimizationTimeout: '最佳化逾時，已保留原方案。',
     manualEditedBadge: '已手動微調',
     gardenSize: '畫布尺寸',
     rowsN: '{{n}} 列',
@@ -2746,7 +2788,7 @@ export default {
     obstacleCellTooltip: '障礙物（河／崖／建築／道路：不可種花，也不算有效空位；右鍵擦除）',
     blockedBadge: '受阻',
     emptyBadge: '空位',
-    paintHintObstacle: '左鍵點擊或拖動標記不可用地形障礙 · 右鍵擦除恢復空地（修改後自動重算最佳陣型）',
+    paintHintObstacle: '左鍵點擊或拖動標記不可用地形障礙 · 右鍵擦除恢復空地（修改後自動重算）',
     paintHintFlower: '左鍵點擊或拖動手動種植目前畫筆花色 · 右鍵直接擦除為空位',
     paintHintUnbounded: '在種花看板修改親本數量即可重新排陣，也可以指定數量臨時試算。',
     targetJudgments: '目標雜交判定',
@@ -2754,7 +2796,7 @@ export default {
     plantedAndSlots: '已種 / 有效空位',
     blockedCount: '受阻花株',
     compactSize: '佔地 {{rows}}×{{cols}}',
-    unusedFlowersHint: '目前已上場 {{used}} 株，另有 {{unused}} 株未放入（繼續擺入會堵死空位、超出圈定範圍或無法增加目標判定）。',
+    unusedFlowersHint: '目前陣型使用 {{used}} 株，另有 {{unused}} 株未放入。',
     outcomesTitle: '本陣型可觸發雜交產出分佈',
     targetTag: '目標',
     byproductTag: '串色',
@@ -2797,10 +2839,10 @@ export default {
     parentCountLabel: '{{name}} 數量',
     totalCountLabel: '總親本株數',
     unitPlant: '{{count}} 株',
-    recommendedSplit: '最佳配比推薦：{{nameA}} {{countA}} 株 + {{nameB}} {{countB}} 株',
-    recommendedSplitMulti: '最佳配比推薦：{{items}}',
+    recommendedSplit: '建議配比：{{nameA}} {{countA}} 株 + {{nameB}} {{countB}} 株',
+    recommendedSplitMulti: '建議配比：{{items}}',
     perTargetYieldTitle: '各目標花色預計日產',
-    unlimitedCustomHint: '不限株數模式：將在目前圈定地形內自動鋪設最高判定陣型。',
+    unlimitedCustomHint: '不限親本數量，依所選目標在圈定地形內排陣。',
     objectiveLabel: '求解優先順序',
     objectiveJudgments: '最高目標判定',
     objectiveExpected: '最高期望產出',
@@ -3710,6 +3752,43 @@ export default {
         keptRadiant: '保留煥彩 {{n}} 條（不計變現）',
         unpriced: '未識別/暫無價目 {{n}} 條未計入',
       },
+      compare: {
+        title: '單次場次與版本對比',
+        subtitle: '依單次自動釣魚紀錄與 App 版本號直觀對比效率、上魚率與失敗率變化',
+        tabLabel: '對比維度',
+        tabSessions: '場次對比',
+        tabVersions: '版本對比',
+        modeFilterLabel: '依釣魚模式篩選對比',
+        allModes: '全部模式',
+        emptySessions: '目前模式下暫無可對比的單次釣魚紀錄',
+        emptyVersions: '目前模式下暫無可依版本統計的釣魚紀錄',
+        chartTitle: '近期 {{n}} 場效率對比（條/時）',
+        chartHint: '點擊柱條設為對比項 B',
+        avgRateBadge: '加權均效 {{n}} 條/時',
+        selectA: '選擇基準場次 A',
+        selectB: '選擇對比場次 B',
+        quickPrev: '最新 vs 上一場',
+        quickBest: '對比最佳',
+        needTwoSessions: '完成至少 2 場自動釣魚後，即可解鎖雙場次 A vs B 深度對比',
+        versionSummary: '版本變化：{{latest}} 對比 {{prev}}',
+        latestBadge: '最新',
+        bestBadge: '最高效',
+        versionSample: '{{sessions}} 場 · {{catches}} 條 · {{duration}}',
+        bestSessionRate: '單場最高效率',
+        singleVersionHint: '升級至新版本並完成釣魚後，將自動展示跨版本效率、上魚率與失敗率對比',
+        legacyVersion: '歷史未標記版本',
+        rateShort: '{{n}} 條/時',
+        catchesShort: '{{n}} 條',
+        sessionVersionTitle: '紀錄於應用程式版本 {{ver}}',
+        metrics: {
+          cph: '釣魚效率',
+          catchRatePct: '上魚率',
+          failRatePct: '失敗率',
+          revenuePerHour: '時均預估收益',
+          catches: '單場漁獲',
+          durationMins: '單場耗時',
+        },
+      },
       dashboard: {
         scope: {
           label: '統計時間範圍',
@@ -4084,6 +4163,7 @@ export default {
     retry: '重播上次結果',
     retryTip: '讀取上一次掃描快取重新比對並儲存，無需重新操作遊戲',
     summaryTitle: '本次比對摘要',
+    pendingSummaryTitle: '待確認的比對預覽',
     rememberChoices: '在本機記住本次勾選，下次增量同步時自動套用',
     memoryCount: '本機校正紀錄：{{count}} 筆（僅增量）',
     clearMemory: '清空校正紀錄',
@@ -4096,6 +4176,7 @@ export default {
     reviewHint: '每個辨識原文最多選一項，不確定可留空。套用後重新比對整批結果，覆蓋仍須通過數量檢查。',
     blockedUnmatched: '未比對到',
     unmatchedHint: '有 {{count}} 筆名稱未能自動比對（已略過並保留其餘結果）：',
+    blankUnmatchedHint: '有 {{count}} 筆名稱未能辨識（影像內容為空白或過模糊，已略過並保留其餘結果）',
     confirmOverwrite: '確認覆蓋儲存',
     pendingTrigger: '待確認覆蓋',
     pendingOverwriteToast: '掃描已完成，覆蓋模式將移除 {{removed}} 筆本機紀錄，請開啟「同步圖鑑」確認儲存',
@@ -4118,6 +4199,11 @@ export default {
     saved: '同步完成：生物 {{creatures}}、作物 {{crops}}、花 {{flowers}}、菜餚 {{dishes}}',
     partialSaved: '已同步 {{size}} 個分頁，共比對 {{matched}} 項（新增 {{added}} 項）',
     savedWithUnmatched: '已儲存 {{matched}} 項（新增 {{added}} 項），另有 {{unmatched}} 項未能比對',
+    retrying: '正在重新比對...',
+    keepOneSection: '至少保留一個同步分類',
+    unmatchedMore: '另有 {{count}} 項未完整顯示',
+    driftRefreshed: '偵測到本機進度已變動，已依最新紀錄重新計算待移除數量（{{removed}} 筆），請再次確認覆蓋',
+    driftCancelled: '偵測到本機進度已變動，已取消本次覆蓋，請重新點擊「重播上次結果」確認',
   },
   docs: {
     center: '文件中心',

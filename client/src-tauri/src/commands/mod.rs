@@ -4,6 +4,9 @@
 //! 在此注册 IPC 命令。运行计划、配置提交和原生资源的生命周期由共享库管理。
 
 mod core_bridge;
+mod mac_update;
+mod recording_files;
+pub(crate) mod task_video;
 pub(crate) mod minimap;
 mod minimap_logic;
 pub(crate) mod overlay;
@@ -23,10 +26,14 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         core_bridge::read_album_sync,
         core_bridge::get_redeem_codes_state,
         core_bridge::set_redeem_code_status,
+        task_video::task_video_settings,
+        task_video::task_recordings,
+        task_video::task_recording_directory,
         core_bridge::get_fishing_stats,
         core_bridge::get_fishing_stats_readonly,
         core_bridge::clear_fishing_stats,
         core_bridge::reset_flick_calibration,
+        core_bridge::reset_cast_aim_calibration,
         core_bridge::get_harvest_stats,
         core_bridge::clear_harvest_stats,
         core_bridge::delete_stats_account,
@@ -122,6 +129,8 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         core_bridge::check_mirrorchyan_update,
         // 更新安装命令
         core_bridge::begin_update_install,
+        mac_update::install_mac_update,
+        mac_update::cancel_mac_update,
         core_bridge::end_update_install,
         core_bridge::extract_zip,
         core_bridge::check_changes_json,
