@@ -262,8 +262,8 @@ export function DesktopSidebar() {
         </div>
       </nav>
 
-      {/* Match the collapsed log drawer: h-10 header plus the 1px top border. */}
-      <div className="relative z-[1] h-[calc(var(--spacing)*10+1px)] shrink-0 border-t border-border-chrome px-3 flex items-center">
+      {/* Match the collapsed log drawer height. */}
+      <div className="relative z-[1] h-10 shrink-0 px-3 flex items-center">
         <button
           type="button"
           onClick={() => navigateRootPage('settings')}

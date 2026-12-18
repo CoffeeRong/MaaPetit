@@ -558,7 +558,7 @@ function OptionListRenderer({
     });
 
   return (
-    <div className="divide-y divide-border [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+    <div className="max-md:divide-y max-md:divide-border [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
       {renderGroupList(primaryGroups, 'primary')}
       {advancedKeys.length > 0 && (
         <div className="pt-3">
@@ -584,7 +584,7 @@ function OptionListRenderer({
             )}
           </button>
           {advancedExpanded && (
-            <div className="mt-3 divide-y divide-border [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+            <div className="mt-3 max-md:divide-y max-md:divide-border [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
               {renderGroupList(advancedGroups, 'advanced')}
             </div>
           )}

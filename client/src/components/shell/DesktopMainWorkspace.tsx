@@ -1022,7 +1022,7 @@ export function DesktopMainWorkspace() {
   return (
     <div key="main-view" className="mp-motion-scope flex-1 min-h-0 flex flex-col overflow-hidden bg-bg-canvas">
       {/* Chapter 8 Scheme A 56px Page Header (Mobile: compact 52px header with flow picker + ⋯ + Start/Stop) */}
-      <header className={clsx('mp-page-header', !isMobile && '!pl-2.5 !pr-4')}>
+      <header className={clsx('mp-page-header', !isMobile && '!pl-2.5 !pr-4 border-b-0')}>
         <div
           id="tab-bar-area"
           className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
@@ -1410,12 +1410,12 @@ export function DesktopMainWorkspace() {
             aria-label={t('taskList.title', 'Task Queue')}
             style={isNarrowSplit ? undefined : { width: `${effectiveQueueWidth}px` }}
             className={clsx(
-              'shrink-0 border-r border-border flex flex-col min-h-0 bg-bg-canvas overflow-hidden',
-              isNarrowSplit && 'flex-1 w-full border-r-0',
+              'shrink-0 flex flex-col min-h-0 bg-bg-canvas overflow-hidden',
+              isNarrowSplit && 'flex-1 w-full',
             )}
           >
             {/* 44px .queue-head */}
-            <div className="h-11 shrink-0 px-4 border-b border-border flex items-center justify-between gap-2 text-[13px] text-text-secondary select-none">
+            <div className="h-11 shrink-0 px-4 max-md:border-b max-md:border-border flex items-center justify-between gap-2 text-[13px] text-text-secondary select-none">
               {isRunning && runProgress ? (
                 isMobile ? (
                   <span className="tabular-nums text-[12.5px] text-text-secondary truncate">

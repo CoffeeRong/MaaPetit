@@ -359,7 +359,7 @@ export function LogsPanel({
       className={clsx(
         'flex flex-col overflow-hidden',
         drawerMode
-          ? 'relative shrink-0 border-t border-border bg-[var(--mp-log-bg)]'
+          ? 'relative shrink-0 max-md:border-t max-md:border-border bg-[var(--mp-log-bg)]'
           : 'bg-bg-secondary rounded-lg ring-1 ring-inset ring-border',
         !drawerMode &&
           (instanceId ? 'h-full min-h-0' : isMobile ? 'h-[calc(100dvh-3rem)]' : 'flex-1 min-h-50'),
@@ -382,7 +382,6 @@ export function LogsPanel({
           className={clsx(
             'h-10 flex items-center justify-between gap-3 shrink-0 select-none',
             isMobile ? 'px-3' : 'px-4',
-            drawerOpen && !isMobile && 'border-b border-border',
           )}
         >
           <button
