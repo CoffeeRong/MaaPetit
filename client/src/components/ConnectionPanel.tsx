@@ -1676,6 +1676,7 @@ export function ConnectionPanel({
   };
 
   const deviceList = getDeviceList();
+  const liveWindows = isDesktopWindowController ? deviceList.filter((item) => !item.isHistorical) : [];
 
   // 状态指示器
   const StatusIndicator = () => {
@@ -2010,7 +2011,7 @@ export function ConnectionPanel({
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[14px] font-semibold text-text-primary">
-                    {deviceList.some((d) => !d.isHistorical) ? t('controller.selectGameWindow') : t('controller.gameWindowNotFound')}
+                    {t('controller.selectGameWindow')}
                   </span>
                   <div className="flex items-center gap-3">
                   {isConnected && !isRunning && (
@@ -2028,6 +2029,7 @@ export function ConnectionPanel({
                     <button
                       type="button"
                       onClick={handleSearch}
+                      aria-busy={isSearching}
                       disabled={isSearching || isConnecting || isRunning}
                       aria-label={t('controller.rescan')}
                       className="mp-ghost-icon"
@@ -2042,41 +2044,40 @@ export function ConnectionPanel({
                   </div>
                 </div>
 
-                {deviceList.some((d) => !d.isHistorical) ? (
+                {liveWindows.length > 0 && (
                   <div className="space-y-2 max-h-56 overflow-y-auto">
-                    {deviceList
-                      .filter((d) => !d.isHistorical)
-                      .map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={item.onClick}
-                          disabled={isConnecting || isRunning}
-                          className={clsx(
-                            'w-full rounded-md px-2 py-2 text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-60',
-                            item.selected
-                              ? 'bg-[var(--mp-accent-soft)]'
-                              : 'hover:bg-bg-hover',
-                          )}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div title={item.name} className="text-[13.5px] font-semibold text-text-primary truncate">
-                              {item.name}
-                            </div>
-                            {deviceList.length > 1 && (
-                              <div className="text-[11.5px] text-text-muted truncate mt-0.5 font-mono">
-                                {item.description}
-                              </div>
-                            )}
+                    {liveWindows.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={item.onClick}
+                        disabled={isConnecting || isRunning}
+                        className={clsx(
+                          'w-full rounded-md px-2 py-2 text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-60',
+                          item.selected
+                            ? 'bg-[var(--mp-accent-soft)]'
+                            : 'hover:bg-bg-hover',
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div title={item.name} className="text-[13.5px] font-semibold text-text-primary truncate">
+                            {item.name}
                           </div>
-                          {item.selected && <Check className="w-4 h-4 text-accent shrink-0" />}
-                        </button>
-                      ))}
+                          {liveWindows.length > 1 && (
+                            <div className="text-[11.5px] text-text-muted truncate mt-0.5 font-mono">
+                              {item.description} · #{item.id}
+                            </div>
+                          )}
+                        </div>
+                        {item.selected && <Check className="w-4 h-4 text-accent shrink-0" />}
+                      </button>
+                    ))}
                   </div>
-                ) : (
-                    <div className="rounded-[8px] border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-5 text-warning">
-                      {deviceError || t('controller.noMatchingWindow')}
-                    </div>
+                )}
+                {(deviceError || (!isSearching && liveWindows.length === 0)) && (
+                  <div role="status" className="text-xs leading-5 text-warning">
+                    {deviceError || t('controller.noMatchingWindow')}
+                  </div>
                 )}
 
                 {(allResources.length > 1 || (allResources.length === 1 && currentResourceName !== allResources[0].name)) && (
