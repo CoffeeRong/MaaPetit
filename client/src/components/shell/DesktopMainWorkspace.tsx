@@ -67,6 +67,7 @@ import {
 import { getAllMxuSpecialTasks, getAllMxuSpecialTasksOptions } from '@/types/specialTasks';
 import type { SavedTask } from '@/types/config';
 import type { PresetItem } from '@/types/interface';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useShell } from './ShellContext';
 import { MobileSheet } from './MobileSheet';
@@ -650,6 +651,7 @@ export function DesktopMainWorkspace() {
   }, []);
 
   const handleOpenAddFlowMenu = () => {
+    setShowRecentlyClosed(false);
     if (addFlowOpen) {
       setAddFlowOpen(false);
       return;
@@ -1027,7 +1029,7 @@ export function DesktopMainWorkspace() {
   return (
     <div key="main-view" className="mp-motion-scope flex-1 min-h-0 flex flex-col overflow-hidden bg-bg-canvas">
       {/* Chapter 8 Scheme A 56px Page Header (Mobile: compact 52px header with flow picker + ⋯ + Start/Stop) */}
-      <header className={clsx('mp-page-header', !isMobile && '!px-5')}>
+      <header className={clsx('mp-page-header', !isMobile && '!pl-0 !pr-4')}>
         <div
           id="tab-bar-area"
           className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
@@ -1054,7 +1056,7 @@ export function DesktopMainWorkspace() {
               </span>
             )
           ) : hasFlows ? (
-            <div className="mp-rail min-w-0">
+            <div className="mp-rail mp-workflow-tabs min-w-0">
               <div className="relative min-w-0 flex-1 overflow-hidden flex items-center">
                 <div
                   ref={tabRailRef}
@@ -1230,9 +1232,22 @@ export function DesktopMainWorkspace() {
               {t('redesign.nav.instances', '自动流')}
             </span>
           )}
+          {!isMobile && (
+            <Tooltip content={t('redesign.nav.newInstance')}>
+              <button
+                ref={addFlowBtnRef}
+                type="button"
+                onClick={handleOpenAddFlowMenu}
+                aria-expanded={addFlowOpen}
+                aria-label={t('redesign.nav.newInstance')}
+                className="mp-ghost-icon"
+              >
+                <Plus className="size-4" />
+              </button>
+            </Tooltip>
+          )}
         </div>
 
-        {/* Right Header Cluster: Desktop [+ 新建自动流] [↺ 最近关闭] | Progress + Schedule + Start/Stop; Mobile [↺] + [⏰] + [Start/Stop] */}
         <div className={clsx('mp-page-header-right', isMobile && '!gap-1.5')}>
           {isMobile ? (
             recentlyClosed.length > 0 && (
@@ -1254,50 +1269,6 @@ export function DesktopMainWorkspace() {
             )
           ) : (
             <>
-              {hasFlows && (
-                <button
-                  ref={addFlowBtnRef}
-                  type="button"
-                  onClick={handleOpenAddFlowMenu}
-                  aria-expanded={addFlowOpen}
-                  title={t('redesign.nav.newInstance', '新建自动流')}
-                  className={clsx(
-                    'mp-header-action h-8 px-2 rounded-[8px] inline-flex items-center gap-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0',
-                    addFlowOpen
-                      ? 'bg-bg-panel text-text-primary'
-                      : 'text-text-secondary hover:bg-bg-panel hover:text-text-primary',
-                  )}
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span className="mp-header-action-label">
-                    {t('redesign.nav.newInstance', '新建自动流')}
-                  </span>
-                </button>
-              )}
-
-              {recentlyClosed.length > 0 && (
-                <button
-                  ref={recentBtnRef}
-                  type="button"
-                  onClick={() => setShowRecentlyClosed((v) => !v)}
-                  aria-expanded={showRecentlyClosed}
-                  title={t('recentlyClosed.title', '最近关闭')}
-                  className={clsx(
-                    'mp-header-action h-8 px-2 rounded-[8px] inline-flex items-center gap-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0',
-                    showRecentlyClosed
-                      ? 'bg-bg-panel text-text-primary'
-                      : 'text-text-secondary hover:bg-bg-panel hover:text-text-primary',
-                  )}
-                >
-                  <History className="w-3.5 h-3.5 shrink-0" />
-                  <span className="mp-header-action-label">
-                    {t('recentlyClosed.title', '最近关闭')}
-                  </span>
-                </button>
-              )}
-
-              {hasFlows && <span className="w-px h-4 bg-border-strong mx-1 shrink-0" aria-hidden="true" />}
-
               {hasFlows && isRunning && runProgress && (
                 <div className="hidden xl:inline-flex items-center gap-2 text-[12px] text-text-secondary tabular-nums whitespace-nowrap mr-1">
                   <span className="w-2 h-2 rounded-full bg-accent task-running-indicator shrink-0" />
@@ -1604,7 +1575,7 @@ export function DesktopMainWorkspace() {
             ref={addFlowMenuRef}
             role="menu"
             style={{ top: addFlowPos.top, left: addFlowPos.left }}
-            className="fixed z-[160] w-[280px] rounded-[8px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)]"
+            className="fixed z-[160] w-[280px] max-h-[75vh] overflow-y-auto rounded-[8px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)]"
           >
             <button
               type="button"
@@ -1615,6 +1586,20 @@ export function DesktopMainWorkspace() {
               <Plus className="w-4 h-4 text-text-secondary shrink-0" />
               <span>{t('redesign.nav.blankInstance', '新建空白自动流')}</span>
             </button>
+            {recentlyClosed.length > 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setAddFlowOpen(false);
+                  setShowRecentlyClosed(true);
+                }}
+                className="flex w-full h-9 items-center gap-2 rounded px-2 text-[13px] text-text-primary hover:bg-bg-hover"
+              >
+                <History className="size-4 text-text-secondary" />
+                {t('recentlyClosed.title')}
+              </button>
+            )}
             {presets.length > 0 && (
               <>
                 <div className="my-1 h-px bg-border" />
@@ -1976,7 +1961,7 @@ export function DesktopMainWorkspace() {
       {showRecentlyClosed && (
         <Suspense fallback={null}>
           <LazyRecentlyClosedPanel
-            anchorRef={recentBtnRef}
+            anchorRef={isMobile ? recentBtnRef : addFlowBtnRef}
             onClose={() => setShowRecentlyClosed(false)}
           />
         </Suspense>

@@ -1,3 +1,4 @@
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -2023,20 +2024,21 @@ export function ConnectionPanel({
                       <span>{t('controller.disconnect')}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={handleSearch}
-                    disabled={isSearching || isConnecting || isRunning}
-                    title={t('controller.rescan')}
-                    aria-label={t('controller.rescan')}
-                    className="mp-icon-btn text-text-secondary"
-                  >
-                    {isSearching ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                  <Tooltip content={t('controller.rescan')}>
+                    <button
+                      type="button"
+                      onClick={handleSearch}
+                      disabled={isSearching || isConnecting || isRunning}
+                      aria-label={t('controller.rescan')}
+                      className="mp-ghost-icon"
+                    >
+                      {isSearching ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </Tooltip>
                   </div>
                 </div>
 
