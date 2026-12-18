@@ -8,7 +8,7 @@ export default {
     detailLevel: 'Mức độ chi tiết thông báo',
     detailCompact: 'Gọn nhẹ',
     detailDetailed: 'Chi tiết',
-    includeFishingStats: 'Kèm thống kê câu cá',
+    includeFishingStats: 'Kèm thống kê câu cá trong báo cáo tiến độ và kết thúc',
     fishingCompactCatches: 'Câu được: {{value}}',
     fishingCompactDuration: 'Thời gian câu: {{value}}',
     fishingCompactQuality: 'Phẩm chất: Vàng {{gold}} · Tím {{purple}}',
@@ -45,6 +45,9 @@ export default {
     reportDispatchError: 'Lệnh gửi thông báo thất bại. Hãy kiểm tra cài đặt thông báo.',
   },
   notification: {
+    reportGroup: 'Báo cáo chạy',
+    addDestination: 'Thêm kênh',
+    botGroup: 'Lệnh bot',
     badUrl: 'URL không hợp lệ',
     badHeaders: 'Header không hợp lệ',
     badBody: 'Mẫu JSON không hợp lệ',

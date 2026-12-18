@@ -8,7 +8,7 @@ export default {
     detailLevel: '알림 상세 수준',
     detailCompact: '간결',
     detailDetailed: '상세',
-    includeFishingStats: '낚시 통계 포함',
+    includeFishingStats: '진행 및 종료 보고서에 낚시 통계 포함',
     fishingCompactCatches: '어획: {{value}}',
     fishingCompactDuration: '소요 시간: {{value}}',
     fishingCompactQuality: '품질: 금 {{gold}} · 보라 {{purple}}',
@@ -47,6 +47,9 @@ export default {
     reportDispatchError: '알림 명령 실행 실패. 알림 설정을 확인하세요.',
   },
   notification: {
+    reportGroup: '실행 보고서',
+    addDestination: '채널 추가',
+    botGroup: '봇 명령어',
     badUrl: "잘못된 URL",
     badHeaders: "잘못된 헤더",
     badBody: "잘못된 JSON 템플릿",

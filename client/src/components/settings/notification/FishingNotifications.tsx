@@ -6,6 +6,7 @@ import { fishingInterval, fishingProgressSpec } from '@/notifications/fishingInt
 import { useAppStore } from '@/stores/appStore';
 
 type Props = {
+  children: React.ReactNode;
   language: string;
   enabled: boolean;
   onChange: (enabled: boolean) => void;
@@ -13,7 +14,7 @@ type Props = {
   targets?: string[];
 };
 
-export function FishingNotifications({ language, enabled, onChange, automatic, targets }: Props) {
+export function FishingNotifications({ children, language, enabled, onChange, automatic, targets }: Props) {
   const { t } = useTranslation();
   const shell = useOptionalShell();
   const sample = { lng: catchPreviewLanguage(language) };
@@ -56,6 +57,7 @@ export function FishingNotifications({ language, enabled, onChange, automatic, t
     <>
       <h3 className="text-sm font-bold text-text-primary">{t('notification.fishing')}</h3>
       <div className="mp-card">
+        {children}
         <div className="mp-set-row">
           <div className="mp-set-row-left">
             <span className="mp-set-row-label">{t('notification.special')}</span>
@@ -65,13 +67,13 @@ export function FishingNotifications({ language, enabled, onChange, automatic, t
         </div>
         <div className="px-4 pb-3 space-y-2 text-xs text-text-secondary">
           {(!enabled || !automatic || targets) && <p>{t('notification.receivers', { names: enabled && automatic ? targets?.join(' · ') || t('notification.none') : t('notification.off') })}</p>}
-          <div className="rounded-lg bg-bg-canvas p-3 leading-5">
-            <span className="text-text-muted">{t('notificationReport.previewTitle')}</span>
+          <details>
+            <summary className="cursor-pointer text-accent">{t('notificationReport.previewTitle')}</summary>
             <div className="font-medium text-text-primary">{t('radiantCatch.notificationTitle', sample)}</div>
             {t('radiantCatch.notificationFallback', sample)}
-          </div>
+          </details>
         </div>
-        <p className="px-4 py-3 text-xs font-semibold border-t border-border">
+        <p className="px-4 py-3 text-xs font-semibold">
           {t(intervals?.length ? 'notification.intervals' : 'notification.noTasks')}
         </p>
         {intervals}

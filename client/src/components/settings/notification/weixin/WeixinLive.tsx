@@ -84,8 +84,12 @@ export function WeixinLive({ onClose }: { onClose: () => void }) {
             </span>
             {id && <span className="text-xs text-text-muted">
               {t('notification.wxHint')}{' '}
-              <button type="button" className="text-accent hover:underline" onClick={() =>
-                document.getElementById('notification-report-preview')?.scrollIntoView({ block: 'nearest' })}>
+              <button type="button" className="text-accent hover:underline" onClick={() => {
+                const preview = document.querySelector<HTMLDetailsElement>('#notification-report-preview');
+                if (!preview) return;
+                preview.open = true;
+                preview.scrollIntoView({ block: 'nearest' });
+              }}>
                 {t('notificationReport.previewTitle')}
               </button>
             </span>}

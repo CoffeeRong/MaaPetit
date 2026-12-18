@@ -92,7 +92,7 @@ function fishingToggle(markup: string): string | undefined {
   )?.[0];
 }
 
-it('keeps a paused channel testable above the results and report without exposing its URL', () => {
+it('keeps paused channel tests beside their results after report options without exposing the URL', () => {
   settings.webhook = true;
   try {
     const markup = renderToStaticMarkup(createElement(NotificationSection));
@@ -102,7 +102,7 @@ it('keeps a paused channel testable above the results and report without exposin
     expect(markup).toContain('aria-checked="true" aria-label="notification.channelCustomWebhook #2 · notification.channelAutomatic"');
     expect(markup).toContain('>notification.channelCustomWebhook #1</span>');
     expect(markup).toContain('>notification.channelCustomWebhook #2</span>');
-    expect(markup).toMatch(/notification\.channelAutomatic.*notification\.sendTest.*notification\.lastSend.*notificationReport\.detailLevel.*notificationReport\.includeFishingStats.*notificationReport\.previewTitle/s);
+    expect(markup).toMatch(/notificationReport\.includeFishingStats.*notificationReport\.detailLevel.*notificationReport\.previewTitle.*notification\.channelAutomatic.*notification\.sendTest.*notification\.lastSend/s);
   } finally {
     settings.webhook = false;
   }

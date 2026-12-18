@@ -8,7 +8,7 @@ export default {
     detailLevel: 'Notification detail',
     detailCompact: 'Compact',
     detailDetailed: 'Detailed',
-    includeFishingStats: 'Include fishing statistics',
+    includeFishingStats: 'Include fishing statistics in progress and final reports',
     fishingCompactCatches: 'Catch: {{value}}',
     fishingCompactDuration: 'Fishing time: {{value}}',
     fishingCompactQuality: 'Quality: Gold {{gold}} · Purple {{purple}}',
@@ -47,6 +47,9 @@ export default {
     reportDispatchError: 'The notification command failed. Check the notification settings.',
   },
   notification: {
+    reportGroup: 'Run reports',
+    addDestination: 'Add channel',
+    botGroup: 'Bot commands',
     badUrl: "Invalid URL",
     badHeaders: "Invalid headers",
     badBody: "Invalid JSON template",

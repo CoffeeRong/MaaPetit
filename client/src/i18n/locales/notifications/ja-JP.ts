@@ -8,7 +8,7 @@ export default {
     detailLevel: '通知の詳細度',
     detailCompact: '簡潔',
     detailDetailed: '詳細',
-    includeFishingStats: '釣り統計を含める',
+    includeFishingStats: '進捗と終了レポートに釣り統計を含める',
     fishingCompactCatches: '釣果：{{value}}',
     fishingCompactDuration: '所要時間：{{value}}',
     fishingCompactQuality: '品質：金 {{gold}} · 紫 {{purple}}',
@@ -47,6 +47,9 @@ export default {
     reportDispatchError: '通知コマンドの実行に失敗しました。通知設定を確認してください。',
   },
   notification: {
+    reportGroup: '実行レポート',
+    addDestination: 'チャンネルを追加',
+    botGroup: 'ボットコマンド',
     badUrl: "URL が無効です",
     badHeaders: "ヘッダーが無効です",
     badBody: "JSON テンプレートが無効です",

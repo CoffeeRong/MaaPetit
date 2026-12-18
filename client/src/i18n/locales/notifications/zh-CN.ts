@@ -8,7 +8,7 @@ export default {
     detailLevel: '通知详略',
     detailCompact: '简洁',
     detailDetailed: '详细',
-    includeFishingStats: '包含钓鱼统计',
+    includeFishingStats: '在进度和结算报告中附带钓鱼统计',
     fishingCompactCatches: '渔获：{{value}}',
     fishingCompactDuration: '用时：{{value}}',
     fishingCompactQuality: '品质：金 {{gold}} · 紫 {{purple}}',
@@ -47,6 +47,9 @@ export default {
     reportDispatchError: '通知命令执行失败，请检查通知设置。',
   },
   notification: {
+    reportGroup: '运行报告',
+    addDestination: '添加渠道',
+    botGroup: '机器人指令',
     badUrl: "地址无效",
     badHeaders: "请求头无效",
     badBody: "JSON 模板无效",

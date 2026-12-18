@@ -883,6 +883,14 @@ html.dark .mp-card {
   justify-content: space-between;
   gap: 20px;
 }
+#section-notification > h3 {
+  margin-top: 24px;
+}
+#section-notification .mp-set-row {
+  border-bottom: 0;
+  min-height: 42px;
+  padding-block: 7px;
+}
 .mp-set-row:last-child {
   border-bottom: none;
 }

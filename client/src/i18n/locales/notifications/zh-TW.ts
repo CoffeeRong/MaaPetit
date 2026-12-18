@@ -8,7 +8,7 @@ export default {
     detailLevel: '通知詳略',
     detailCompact: '簡潔',
     detailDetailed: '詳細',
-    includeFishingStats: '包含釣魚統計',
+    includeFishingStats: '在進度與結算報告中附上釣魚統計',
     fishingCompactCatches: '漁獲：{{value}}',
     fishingCompactDuration: '用時：{{value}}',
     fishingCompactQuality: '品質：金 {{gold}} · 紫 {{purple}}',
@@ -47,6 +47,9 @@ export default {
     reportDispatchError: '通知指令執行失敗，請檢查通知設定。',
   },
   notification: {
+    reportGroup: '執行報告',
+    addDestination: '新增管道',
+    botGroup: '機器人指令',
     badUrl: "網址無效",
     badHeaders: "標頭無效",
     badBody: "JSON 範本無效",
