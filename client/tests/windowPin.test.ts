@@ -8,11 +8,10 @@ describe('window pin settings', () => {
     useAppStore.setState({ windowPin: { ...defaultWindowPinSettings } });
   });
 
-  it('starts unpinned, opaque, click-through on', () => {
-    // 置顶与透明度不持久化，冷启动必须回到这个状态；穿透是持久化偏好，默认开启。
+  it('starts unpinned, opaque and interactive', () => {
     expect(defaultWindowPinSettings.enabled).toBe(false);
     expect(defaultWindowPinSettings.opacity).toBe(100);
-    expect(defaultWindowPinSettings.clickThrough).toBe(true);
+    expect(defaultWindowPinSettings.clickThrough).toBe(false);
     expect(defaultWindowPinSettings.opacityCustomized).toBe(false);
   });
 
@@ -37,8 +36,7 @@ describe('window pin settings', () => {
   it('keeps the persisted click-through preference', () => {
     expect(normalizeWindowPinSettings({ clickThrough: false }).clickThrough).toBe(false);
     expect(normalizeWindowPinSettings({ clickThrough: true }).clickThrough).toBe(true);
-    // 缺省时回到默认开启，而不是被 Boolean(undefined) 判成关闭
-    expect(normalizeWindowPinSettings({}).clickThrough).toBe(true);
+    expect(normalizeWindowPinSettings({}).clickThrough).toBe(false);
   });
 
   it('returns defaults for missing or invalid input', () => {
@@ -60,7 +58,7 @@ describe('window pin settings', () => {
 
   it('auto-applies the default opacity in the same update that pins the window', () => {
     // 置顶与 80% 必须在同一次状态更新里落定：分两步会先按 100% 同步给 Rust，窗口闪一下。
-    useAppStore.getState().setWindowPin({ enabled: true });
+    useAppStore.getState().setWindowPin({ enabled: true, clickThrough: true });
 
     const { windowPin } = useAppStore.getState();
     expect(windowPin.enabled).toBe(true);

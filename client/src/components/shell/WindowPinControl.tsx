@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { AlertTriangle, Pin, PinOff } from 'lucide-react';
+import { Pin, PinOff } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useAppStore } from '@/stores/appStore';
@@ -10,9 +10,6 @@ import { SwitchTrack } from '@/components/ui/SwitchTrack';
 
 /**
  * 状态栏「窗口置顶（Pin）」入口。
- *
- * 置顶且开启「点击穿透」后整窗收不到鼠标事件，因此弹层里必须把「按住 Alt 才能操作窗口」
- * 写得足够显眼——这是玩家解除穿透的唯一入口，藏起来等于把人锁在点不动的窗口里。
  *
  * 穿透与透明度是 Windows 专属能力（Rust 侧 `CLICK_THROUGH_SUPPORTED` 在其它平台为 false），
  * 非 Windows 后端只保留置顶开关，不渲染用不了的控件。
@@ -88,6 +85,11 @@ export function WindowPinControl() {
 
   return (
     <>
+      {clickThroughActive && (
+        <span role="status" className="font-medium whitespace-nowrap text-accent">
+          {t('windowPin.interact')}
+        </span>
+      )}
       <button
         ref={buttonRef}
         type="button"
@@ -130,8 +132,6 @@ export function WindowPinControl() {
               </button>
             </div>
 
-            <p className="leading-relaxed text-text-muted">{t('windowPin.hint')}</p>
-
             {isWindowsBackend && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
@@ -149,25 +149,6 @@ export function WindowPinControl() {
                     <SwitchTrack checked={windowPin.clickThrough} compact />
                   </button>
                 </div>
-                <p className="leading-relaxed text-text-muted">
-                  {t('windowPin.clickThroughHint')}
-                </p>
-              </div>
-            )}
-
-            {/* 穿透期间整窗收不到鼠标事件，Alt 是唯一的解除入口，必须一眼能看到。
-                只在穿透真正生效时出现：没置顶或关掉穿透时提示「按住 Alt」反而会误导。 */}
-            {clickThroughActive && (
-              <div className="rounded-md border border-warning/60 bg-warning/15 px-2.5 py-2 space-y-1 text-warning">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{t('windowPin.altTitle')}</span>
-                </div>
-                <p className="leading-relaxed text-text-secondary">
-                  {t('windowPin.altHintBefore')}
-                  <kbd className="mp-kbd mx-1 !h-5 !px-1.5 !rounded-[4px] align-middle">Alt</kbd>
-                  {t('windowPin.altHintAfter')}
-                </p>
               </div>
             )}
 
@@ -192,10 +173,6 @@ export function WindowPinControl() {
               </div>
             )}
 
-            <p className="leading-relaxed text-text-muted">
-              {t('windowPin.noPersistHint')}
-              {isWindowsBackend && ` ${t('windowPin.clickThroughRemembered')}`}
-            </p>
           </div>
         </ModalPortal>
       )}

@@ -872,12 +872,12 @@ describe('multi-client config sync stability (WebUI + Desktop)', () => {
     h.saved.length = 0;
 
     // 只切穿透开关、不动任何其它设置，也必须落盘——这是持久化订阅漏项时的典型回归。
-    useAppStore.getState().setWindowPin({ clickThrough: false });
+    useAppStore.getState().setWindowPin({ clickThrough: true });
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(h.saved).toHaveLength(1);
     expect((h.saved[0].config.settings as Record<string, unknown>).windowPinClickThrough).toBe(
-      false,
+      true,
     );
   });
 

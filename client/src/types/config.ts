@@ -426,7 +426,7 @@ export interface WindowPinSettings {
   enabled: boolean;
   /** 置顶态整窗不透明度百分比（40-100，100 表示不透明） */
   opacity: number;
-  /** 置顶时整窗点击穿透（持久化偏好，默认开启）；按住 Alt 临时恢复交互 */
+  /** 置顶时整窗点击穿透，按住 Alt 临时恢复交互 */
   clickThrough: boolean;
   /** 透明度是否被用户手动调过（仅本次会话有效，用于「首次自动套用 80%」） */
   opacityCustomized: boolean;
@@ -435,7 +435,7 @@ export interface WindowPinSettings {
 export const defaultWindowPinSettings: WindowPinSettings = {
   enabled: false,
   opacity: 100,
-  clickThrough: true,
+  clickThrough: false,
   opacityCustomized: false,
 };
 
@@ -507,7 +507,7 @@ export interface AppSettings {
   hdrBrightness?: number;
   /** 钓鱼数据悬浮窗设置（屏幕半透明 HUD） */
   fishingOverlay?: FishingOverlaySettings;
-  /** 置顶窗口是否点击穿透（本功能唯一持久化的字段，默认开启） */
+  /** 记住用户对点击穿透的选择，默认关闭 */
   windowPinClickThrough?: boolean;
   /** 是否开启视觉场景采样上报（钓鱼与白线路线，自动遮罩 UID），默认 true；调试 / 开发版本强制关闭 */
   helpImproveCoastalSamples?: boolean;

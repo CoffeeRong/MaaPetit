@@ -779,15 +779,10 @@ export default {
     title: 'Giữ trên cùng',
     pinned: 'Đã ghim trên cùng',
     enable: 'Luôn ở trên cùng',
-    hint: 'Nổi trên game ở chế độ cửa sổ hoặc toàn màn hình không viền. Toàn màn hình độc quyền do hệ thống quản lý nên không thể che phủ.',
     clickThrough: 'Nhấp xuyên qua khi đã ghim',
-    clickThroughHint: 'Thao tác nhấp sẽ đi thẳng xuống game bên dưới (đặt cây trồng, nhấn lời nhắc tình bạn). Chỉ áp dụng khi đã ghim.',
     opacity: 'Độ mờ đục',
-    altTitle: 'Cửa sổ đã ghim mặc định cho nhấp xuyên qua',
-    altHintBefore: 'Giữ',
-    altHintAfter: 'để tạm thời tương tác (kéo, chỉnh độ mờ đục, bỏ ghim). Nhấp xuyên qua sẽ tiếp tục ngay khi bạn thả phím.',
-    noPersistHint: 'Trạng thái ghim và độ mờ đục không được lưu — khởi động lại sẽ đặt lại chúng.',
-    clickThroughRemembered: 'Công tắc nhấp xuyên qua được ghi nhớ.',
+    interact: 'Giữ Alt để thao tác',
+    disableClickThrough: 'Tắt nhấp xuyên qua',
   },
 
   // Settings

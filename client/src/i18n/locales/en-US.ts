@@ -777,15 +777,10 @@ export default {
     title: 'Keep on top',
     pinned: 'Pinned on top',
     enable: 'Always on top',
-    hint: 'Floats above the game in windowed or borderless fullscreen. Exclusive fullscreen is owned by the system and cannot be covered.',
     clickThrough: 'Click through while pinned',
-    clickThroughHint: 'Clicks pass straight to the game underneath (placing crops, tapping friendship prompts). Only applies while pinned.',
     opacity: 'Opacity',
-    altTitle: 'Pinned windows click through by default',
-    altHintBefore: 'Hold',
-    altHintAfter: 'to interact with it temporarily (drag, adjust opacity, unpin). Click-through resumes as soon as you release it.',
-    noPersistHint: 'The pin and opacity are not saved — restarting resets them.',
-    clickThroughRemembered: 'The click-through toggle is remembered.',
+    interact: 'Hold Alt to interact',
+    disableClickThrough: 'Disable click-through',
   },
 
   // Settings
