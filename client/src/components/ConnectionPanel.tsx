@@ -2053,33 +2053,33 @@ export function ConnectionPanel({
                           onClick={item.onClick}
                           disabled={isConnecting || isRunning}
                           className={clsx(
-                            'w-full rounded-[10px] border px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-60',
+                            'w-full rounded-md px-2 py-2 text-left flex items-center justify-between gap-2 transition-colors disabled:opacity-60',
                             item.selected
-                              ? 'border-accent bg-[var(--mp-accent-soft)]'
-                              : 'border-border bg-bg-canvas hover:border-border-strong hover:bg-bg-hover/60',
+                              ? 'bg-[var(--mp-accent-soft)]'
+                              : 'hover:bg-bg-hover',
                           )}
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-[13.5px] font-semibold text-text-primary truncate">
+                            <div title={item.name} className="text-[13.5px] font-semibold text-text-primary truncate">
                               {item.name}
                             </div>
-                            <div className="text-[11.5px] text-text-muted truncate mt-0.5 font-mono">
-                              {item.description}
-                            </div>
+                            {deviceList.length > 1 && (
+                              <div className="text-[11.5px] text-text-muted truncate mt-0.5 font-mono">
+                                {item.description}
+                              </div>
+                            )}
                           </div>
                           {item.selected && <Check className="w-4 h-4 text-accent shrink-0" />}
                         </button>
                       ))}
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
                     <div className="rounded-[8px] border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-5 text-warning">
                       {deviceError || t('controller.noMatchingWindow')}
                     </div>
-                  </div>
                 )}
 
-                {allResources.length > 0 && (
+                {(allResources.length > 1 || (allResources.length === 1 && currentResourceName !== allResources[0].name)) && (
                   <div className="pt-3 border-t border-border flex items-center justify-between gap-3">
                     <span className="text-[12.5px] font-medium text-text-secondary shrink-0">
                       {t('resource.title', '资源包')}

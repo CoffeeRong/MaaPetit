@@ -1425,14 +1425,11 @@ export function DesktopMainWorkspace() {
             <div className="h-11 shrink-0 px-4 border-b border-border flex items-center justify-between gap-2 text-[13px] text-text-secondary select-none">
               {isRunning && runProgress ? (
                 <>
-                  <span className="tabular-nums text-[12.5px] text-text-secondary truncate">
-                    {t('redesign.task.selectedRunInOrder', {
-                      selected: enabledCount,
-                      total: tasks.length,
-                      defaultValue: `${enabledCount}/${tasks.length} 已选 · 按顺序执行`,
-                    })}
-                  </span>
-                  {!isMobile && (
+                  {isMobile ? (
+                    <span className="tabular-nums text-[12.5px] text-text-secondary truncate">
+                      {t('redesign.task.selectedRunInOrder', { selected: enabledCount, total: tasks.length })}
+                    </span>
+                  ) : (
                     <span className="tabular-nums text-[12px] text-text-muted shrink-0">
                       {t('redesign.task.completedProgress', {
                         completed: runProgress.completed,

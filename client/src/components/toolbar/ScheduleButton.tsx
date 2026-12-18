@@ -46,10 +46,11 @@ export function ScheduleButton({
 
   return (
     <div className="relative">
-      <Tooltip content={titleText}>
+      <Tooltip content={compactIconOnly ? titleText : undefined}>
         <button
           type="button"
           data-schedule-trigger="true"
+          title={compactIconOnly ? undefined : titleText}
           onClick={onToggle}
           aria-expanded={showPanel}
           aria-label={compactIconOnly ? compactAriaLabel : undefined}
