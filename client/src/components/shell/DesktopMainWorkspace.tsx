@@ -489,22 +489,6 @@ export function DesktopMainWorkspace() {
     [instances],
   );
 
-  useEffect(() => {
-    if (isMobile) return;
-    updateRailFade();
-    const rafId = window.requestAnimationFrame(updateRailFade);
-    const el = tabRailRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') {
-      return () => window.cancelAnimationFrame(rafId);
-    }
-    const ro = new ResizeObserver(updateRailFade);
-    ro.observe(el);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      ro.disconnect();
-    };
-  }, [tabLayoutSignature, isMobile, updateRailFade]);
-
   // Close the overflow quick-pick dropdown once all flow tabs fit inside the rail again
   useEffect(() => {
     if (!railOverflow && quickPickOpen) {
@@ -530,18 +514,27 @@ export function DesktopMainWorkspace() {
       if (Math.abs(nextScrollLeft - rail.scrollLeft) > 0.5) {
         rail.scrollLeft = nextScrollLeft;
       }
-      updateRailFade();
     },
-    [updateRailFade],
+    [],
   );
 
-  // Ensure the active flow tab (and its close button) scrolls into view when created or switched
-  const activeTabId = activeInstance?.id ?? null;
+  // Resizing the sidebar, renaming a tab or showing the picker changes the visible rail.
+  const activeTabId = activeInstance?.id;
   useEffect(() => {
-    if (isMobile || !activeTabId) return;
-    const rafId = window.requestAnimationFrame(() => scrollTabIntoView(activeTabId));
-    return () => window.cancelAnimationFrame(rafId);
-  }, [activeTabId, instances.length, railOverflow, isMobile, scrollTabIntoView]);
+    const rail = tabRailRef.current;
+    if (!rail || isMobile) return;
+    const syncRail = () => {
+      updateRailFade();
+      if (activeTabId) scrollTabIntoView(activeTabId);
+    };
+    const frame = window.requestAnimationFrame(syncRail);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncRail);
+    observer?.observe(rail);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+    };
+  }, [activeTabId, tabLayoutSignature, isMobile, scrollTabIntoView, updateRailFade]);
 
   // Close popovers on outside click / Escape
   useEffect(() => {
@@ -1424,21 +1417,18 @@ export function DesktopMainWorkspace() {
             {/* 44px .queue-head */}
             <div className="h-11 shrink-0 px-4 border-b border-border flex items-center justify-between gap-2 text-[13px] text-text-secondary select-none">
               {isRunning && runProgress ? (
-                <>
-                  {isMobile ? (
-                    <span className="tabular-nums text-[12.5px] text-text-secondary truncate">
-                      {t('redesign.task.selectedRunInOrder', { selected: enabledCount, total: tasks.length })}
-                    </span>
-                  ) : (
-                    <span className="tabular-nums text-[12px] text-text-muted shrink-0">
-                      {t('redesign.task.completedProgress', {
-                        completed: runProgress.completed,
-                        total: runProgress.total,
-                        defaultValue: `已完成 ${runProgress.completed}/${runProgress.total}`,
-                      })}
-                    </span>
-                  )}
-                </>
+                isMobile ? (
+                  <span className="tabular-nums text-[12.5px] text-text-secondary truncate">
+                    {t('redesign.task.selectedRunInOrder', { selected: enabledCount, total: tasks.length })}
+                  </span>
+                ) : (
+                  <span className="tabular-nums text-[12px] text-text-muted shrink-0">
+                    {t('redesign.task.completedProgress', {
+                      completed: runProgress.completed,
+                      total: runProgress.total,
+                    })}
+                  </span>
+                )
               ) : (
                 <>
                   <button
