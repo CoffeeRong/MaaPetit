@@ -1182,7 +1182,7 @@ html.dark .mp-conn-pill-connecting {
 }
 
 /* 状态栏接缝块：宽度沿用 .mp-nav-rail 的插值；左右内边距同时从 12px 收到 16px，
-   于是 56px 收起宽度里剩下的 24px 正好容纳 24px 圆点胶囊并居中。 */
+   让 24px 宽的连接状态按钮在 56px 图标栏内居中。 */
 .mp-nav-seam {
   padding-inline: 12px;
   transition:
@@ -1201,8 +1201,23 @@ html.dark .mp-conn-pill-connecting {
     min-width var(--mp-rail-duration) var(--mp-ease),
     padding-inline 160ms var(--mp-ease),
     gap 160ms var(--mp-ease),
-    background-color 120ms var(--mp-ease),
-    border-color 120ms var(--mp-ease);
+    color 120ms var(--mp-ease);
+}
+/* 仅缩进高亮背景，保留状态栏整高的点击区域。 */
+.mp-nav-conn::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  margin-block: auto;
+  height: 24px;
+  border-radius: 6px;
+  background-color: var(--color-bg-hover);
+  opacity: 0;
+  transition: opacity 120ms var(--mp-ease);
+}
+.mp-nav-conn:is(:hover, [aria-expanded='true'])::before {
+  opacity: 1;
 }
 .mp-nav-shell[data-nav-collapsed='true'] .mp-nav-conn {
   min-width: 24px;

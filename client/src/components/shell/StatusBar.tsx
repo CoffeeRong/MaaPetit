@@ -275,7 +275,7 @@ export function StatusBar() {
             onClick={(e) => toggleConnectPopover(e.currentTarget)}
             aria-expanded={connectPopoverOpen}
             aria-label={deviceLabel ? `${connectionPill.label}, ${deviceLabel}` : connectionPill.label}
-            className="mp-nav-conn flex w-full h-full items-center text-text-secondary hover:text-text-primary hover:bg-bg-hover"
+            className="mp-nav-conn relative isolate flex w-full h-full items-center text-text-secondary hover:text-text-primary aria-expanded:text-text-primary"
           >
             <span
               className={clsx('w-[7px] h-[7px] rounded-full shrink-0', connectionPill.dotClassName)}
