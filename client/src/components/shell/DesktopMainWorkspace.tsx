@@ -1025,6 +1025,7 @@ export function DesktopMainWorkspace() {
       <header className={clsx('mp-page-header', !isMobile && '!pl-2.5 !pr-4 border-b border-border')}>
         <div
           id="tab-bar-area"
+          data-tauri-drag-region
           className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
         >
           {isMobile ? (
@@ -1053,6 +1054,7 @@ export function DesktopMainWorkspace() {
               <div className="relative min-w-0 flex-1 overflow-hidden flex items-center">
                 <div
                   ref={tabRailRef}
+                  data-tauri-drag-region
                   onScroll={updateRailFade}
                   role="tablist"
                   aria-label={t('redesign.nav.instances', '自动流')}

@@ -8,7 +8,7 @@ import { TitleBar } from '@/components/TitleBar';
 import { Toolbar } from '@/components/Toolbar';
 import { ConnectionPanel } from '@/components/ConnectionPanel';
 import { ResidentAssistModal } from '@/components/ResidentAssistModal';
-import { isTauri } from '@/utils/paths';
+import { detectPlatform, isTauri } from '@/utils/paths';
 import { playInterfaceEntry } from '@/utils/interfaceMotion';
 import { DesktopSidebar } from './DesktopSidebar';
 import { StatusBar } from './StatusBar';
@@ -227,6 +227,7 @@ export function DesktopAppShell({
 
   return (
     <div
+      data-window-platform={isTauri() ? detectPlatform() : undefined}
       className={`h-[100dvh] md:h-full w-full flex flex-col overflow-x-auto overflow-y-hidden md:overflow-hidden bg-bg-canvas relative ${backgroundImageDataUrl ? 'has-background-image' : ''}`}
     >
       <div className={`${currentPage === 'aggregator' ? 'min-w-0' : 'min-w-[375px] md:min-w-0'} w-full flex-1 min-h-0 flex flex-col relative`}>
@@ -234,13 +235,10 @@ export function DesktopAppShell({
 
         <ConnectionLostOverlay />
 
-      {/* TitleBar stays at z-[200] so window controls remain reachable above dialogs */}
-      <div className="relative z-[200] shrink-0">
-        <TitleBar />
-      </div>
+      <TitleBar />
 
       {/* Non-blocking top banners sit below blocking modals (FirstRunSetup / DialogFrame z-[150+]) */}
-      <div className="relative z-20 shrink-0">
+      <div className="mp-shell-banners relative z-20 shrink-0">
         <WebUIBetaBanner />
         {topBanner}
       </div>
