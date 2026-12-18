@@ -2042,7 +2042,6 @@ export default {
   schedule: {
     weekdaysMonToFri: "Thứ 2 – Thứ 6",
     addPolicyBtn: "Thêm lịch trình",
-    clickPolicyHint: "Nhấn vào lịch trình để chỉnh sửa",
     editPolicyTitle: "Chỉnh sửa lịch trình",
     addPolicyTitle: "Thêm lịch trình mới",
     dialogDesc: "Áp dụng cho “{{name}}” · Lần lỡ hoặc lỗi sẽ tự động ghi vào nhật ký chạy",

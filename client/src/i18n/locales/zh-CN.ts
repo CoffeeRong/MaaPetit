@@ -2039,7 +2039,6 @@ export default {
   schedule: {
     weekdaysMonToFri: "周一至周五",
     addPolicyBtn: "新增策略",
-    clickPolicyHint: "点击策略弹出编辑窗口",
     editPolicyTitle: "编辑定时策略",
     addPolicyTitle: "新增定时策略",
     dialogDesc: "作用于当前实例「{{name}}」· 错过或失败记录自动写入运行日志",
@@ -4134,7 +4133,7 @@ export default {
   docs: {
     center: '文档中心',
     openCenterHint: '在浏览器中打开在线文档中心',
-    tutorial: '教程文档',
+    tutorial: '教程',
     openTutorialHint: '在文档中心查看对应教程',
     faq: '常见问题',
     openFaqHint: '在文档中心查看常见问题与排查指南',

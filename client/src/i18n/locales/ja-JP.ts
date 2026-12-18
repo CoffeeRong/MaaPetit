@@ -2066,7 +2066,6 @@ export default {
   schedule: {
     weekdaysMonToFri: "月〜金",
     addPolicyBtn: "ルールを追加",
-    clickPolicyHint: "ルールをクリックして編集画面を開く",
     editPolicyTitle: "スケジュールルールを編集",
     addPolicyTitle: "スケジュールルールを追加",
     dialogDesc: "現在のフロー「{{name}}」に適用 · スキップや失敗の記録は実行ログに自動保存されます",

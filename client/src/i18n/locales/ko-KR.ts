@@ -2056,7 +2056,6 @@ export default {
   schedule: {
     weekdaysMonToFri: "월~금",
     addPolicyBtn: "규칙 추가",
-    clickPolicyHint: "규칙을 클릭하여 편집 창 열기",
     editPolicyTitle: "예약 규칙 편집",
     addPolicyTitle: "예약 규칙 추가",
     dialogDesc: "현재 플로우 '{{name}}'에 적용 · 누락 또는 실패 기록은 실행 로그에 자동 저장됩니다",

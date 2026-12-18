@@ -2312,7 +2312,7 @@ export function TaskDetailPanel({
               className="inline-flex items-center gap-1 text-[13px] font-medium text-text-secondary hover:text-text-primary px-2 py-1 rounded-[6px] hover:bg-bg-hover transition-colors"
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{t('docs.tutorial', '教程文档')}</span>
+              <span>{t('docs.tutorial', '教程')}</span>
               <ExternalLink className="w-3 h-3 opacity-70 shrink-0" aria-hidden="true" />
             </button>
             {hasDescription && (

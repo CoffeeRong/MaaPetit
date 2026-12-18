@@ -2066,7 +2066,6 @@ export default {
   schedule: {
     weekdaysMonToFri: "Mon–Fri",
     addPolicyBtn: "Add schedule",
-    clickPolicyHint: "Click a schedule to edit",
     editPolicyTitle: "Edit schedule",
     addPolicyTitle: "Add schedule",
     dialogDesc: "Applies to “{{name}}” · Missed or failed runs are logged automatically",
