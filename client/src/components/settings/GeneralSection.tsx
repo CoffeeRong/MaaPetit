@@ -1004,6 +1004,7 @@ export function GeneralSection() {
             </>
           )}
 
+          {/* 寻路实时悬浮小地图自动弹出 */}
           <div className="mp-set-row">
             <div className="mp-set-row-left">
               <div className="mp-set-row-label">

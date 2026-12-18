@@ -1839,7 +1839,7 @@ function App() {
 
     let unlistenStart: (() => void) | null = null;
     let unlistenStop: (() => void) | null = null;
-let unlistenRestore: (() => void) | null = null;
+    let unlistenRestore: (() => void) | null = null;
     const setupTrayListeners = async () => {
       try {
         const { listen } = await import('@tauri-apps/api/event');
