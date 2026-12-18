@@ -17,6 +17,8 @@ import { isWin32Instance } from '@/utils/idleRelease';
 import { isTauri } from '@/utils/paths';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useShell } from './ShellContext';
+import { SelectDropdown } from '../ui/SelectDropdown';
+import { Tooltip } from '../ui/Tooltip';
 import { WindowPinControl } from './WindowPinControl';
 import { IntegrityBadge } from './IntegrityNotice';
 
@@ -124,11 +126,22 @@ export function StatusBar() {
           : rawDialogueHotkey;
 
   const resetCountdown = nextDailyResetCountdown(now, gameServer);
-  const serverLabel = (server: typeof GAME_SERVERS[number]) => {
+  const serverOptions = GAME_SERVERS.map((server) => {
     const key = server === 'cn' ? 'cn' : `gameta_${server}`;
+    const name = t(`settings.aggregatorSource.short.${key}`);
     const hours = SERVER_UTC_HOURS[server];
-    return `${t(`settings.aggregatorSource.short.${key}`)} (UTC${hours > 0 ? '+' : ''}${hours})`;
-  };
+    const offset = `UTC${hours > 0 ? '+' : ''}${hours}`;
+    return {
+      value: server,
+      label: `${name} (${offset})`,
+      renderLabel: (
+        <span className="flex items-baseline justify-between gap-3">
+          <span>{name}</span>
+          <span className="text-xs font-normal tabular-nums text-text-secondary">{offset}</span>
+        </span>
+      ),
+    };
+  });
   const tauriRuntime = isTauri();
   const isDark = resolveThemeMode(theme) === 'dark';
   const ThemeIcon = theme === 'system' ? Monitor : theme === 'light' ? Sun : Moon;
@@ -243,29 +256,33 @@ export function StatusBar() {
             : 'w-[var(--mp-sidebar-width)]',
         )}
       >
-        <button
-          id="connection-panel"
-          ref={connectAnchorRef}
-          type="button"
-          data-connect-trigger="true"
-          onClick={(e) => toggleConnectPopover(e.currentTarget)}
-          aria-expanded={connectPopoverOpen}
-          aria-label={deviceLabel ? `${connectionPill.label} · ${deviceLabel}` : connectionPill.label}
-          className="mp-nav-conn flex w-full h-full items-center text-text-secondary hover:text-text-primary hover:bg-bg-hover"
-          title={deviceLabel || connectionPill.label}
+        <Tooltip
+          content={deviceLabel || (sidebarCollapsed ? connectionPill.label : undefined)}
+          className={connectPopoverOpen ? 'hidden' : undefined}
         >
-          <span
-            className={clsx('w-[7px] h-[7px] rounded-full shrink-0', connectionPill.dotClassName)}
-          />
-          <span className="mp-nav-fade mp-nav-fade-conn inline-flex flex-1 items-center justify-between gap-1 min-w-0">
-            <span className="min-w-0 truncate">{connectionPill.label}</span>
-            {connectPopoverOpen ? (
-              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
-            ) : (
-              <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
-            )}
-          </span>
-        </button>
+          <button
+            id="connection-panel"
+            ref={connectAnchorRef}
+            type="button"
+            data-connect-trigger="true"
+            onClick={(e) => toggleConnectPopover(e.currentTarget)}
+            aria-expanded={connectPopoverOpen}
+            aria-label={deviceLabel ? `${connectionPill.label}, ${deviceLabel}` : connectionPill.label}
+            className="mp-nav-conn flex w-full h-full items-center text-text-secondary hover:text-text-primary hover:bg-bg-hover"
+          >
+            <span
+              className={clsx('w-[7px] h-[7px] rounded-full shrink-0', connectionPill.dotClassName)}
+            />
+            <span className="mp-nav-fade mp-nav-fade-conn inline-flex flex-1 items-center justify-between gap-1 min-w-0">
+              <span className="min-w-0 truncate">{connectionPill.label}</span>
+              {connectPopoverOpen ? (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+              )}
+            </span>
+          </button>
+        </Tooltip>
       </div>
 
       {/* Right main status bar zone */}
@@ -275,7 +292,6 @@ export function StatusBar() {
             <button
               type="button"
               onClick={() => navigateRootPage('assist')}
-              title={t('residentAssist.title')}
               className="inline-flex items-center gap-2 h-6 px-2 -ml-2 rounded-[4px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors whitespace-nowrap font-medium"
             >
               <span>{t('residentAssist.title', '常驻辅助')}</span>
@@ -298,7 +314,6 @@ export function StatusBar() {
                 data-update-state={updateState}
                 disabled={updateState === 'applying'}
                 onClick={handleUpdateClick}
-                title={updateLabel}
                 className={clsx(
                   'inline-flex items-center gap-1.5 h-6 px-3 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap tabular-nums disabled:opacity-60',
                   showStatusUpdatePanel
@@ -325,52 +340,50 @@ export function StatusBar() {
             </>
           )}
 
-          <label
-            className="relative tabular-nums whitespace-nowrap text-text-muted px-1 rounded hover:text-text-primary focus-within:ring-1 focus-within:ring-accent"
-            title={gameServer ? serverLabel(gameServer) : t('redesign.status.gameServer')}
-          >
-            {gameServer
-              ? t('redesign.status.dailyReset', { time: resetCountdown })
-              : t('redesign.status.gameServer')}
-            <select
-              className="absolute inset-0 w-full cursor-pointer opacity-0"
-              aria-label={t('redesign.status.gameServer')}
-              value={gameServer ?? ''}
-              onChange={({ currentTarget }) => {
-                const server = parseGameServer(currentTarget.value);
-                if (server) setGameServer(server);
-              }}
-            >
-              <option value="" disabled>{t('redesign.status.gameServer')}</option>
-              {GAME_SERVERS.map((server) => (
-                <option key={server} value={server}>{serverLabel(server)}</option>
-              ))}
-            </select>
-          </label>
+          <SelectDropdown
+            value={gameServer ?? ''}
+            options={serverOptions}
+            ariaLabel={t('redesign.status.gameServer')}
+            minMenuWidth={208}
+            triggerClassName="px-1.5 tabular-nums whitespace-nowrap"
+            compactTrigger={{
+              content: (
+                <>
+                  {gameServer
+                    ? t('redesign.status.dailyReset', { time: resetCountdown })
+                    : t('redesign.status.gameServer')}
+                  <ChevronUp aria-hidden="true" className="size-3 opacity-75" />
+                </>
+              ),
+              tooltip: serverOptions.find((option) => option.value === gameServer)?.label,
+            }}
+            onChange={(value) => {
+              const server = parseGameServer(value);
+              if (server) setGameServer(server);
+            }}
+          />
 
           <span className="w-px h-3 bg-border-strong shrink-0" aria-hidden="true" />
 
           {tauriRuntime && <WindowPinControl />}
 
-          <label
-            className="relative inline-flex size-6 items-center justify-center rounded hover:bg-bg-hover focus-within:ring-1 focus-within:ring-accent"
-            title={t('settings.theme')}
-          >
-            <ThemeIcon className="size-3.5" aria-hidden="true" />
-            <select
-              className="absolute inset-0 w-full cursor-pointer opacity-0"
-              aria-label={t('settings.theme')}
-              value={theme}
-              onChange={({ currentTarget }) => {
-                const mode = currentTarget.value;
-                if (mode === 'system' || mode === 'light' || mode === 'dark') setTheme(mode);
-              }}
-            >
-              <option value="system">{t('settings.themeSystem')}</option>
-              <option value="light">{t('settings.themeLight')}</option>
-              <option value="dark">{t('settings.themeDark')}</option>
-            </select>
-          </label>
+          <SelectDropdown
+            value={theme}
+            ariaLabel={t('settings.theme')}
+            minMenuWidth={152}
+            compactTrigger={{
+              content: <ThemeIcon className="size-3.5" aria-hidden="true" />,
+              tooltip: t('settings.theme'),
+            }}
+            options={[
+              { value: 'system', label: t('settings.themeSystem'), leading: <Monitor className="size-4" /> },
+              { value: 'light', label: t('settings.themeLight'), leading: <Sun className="size-4" /> },
+              { value: 'dark', label: t('settings.themeDark'), leading: <Moon className="size-4" /> },
+            ]}
+            onChange={(mode) => {
+              if (mode === 'system' || mode === 'light' || mode === 'dark') setTheme(mode);
+            }}
+          />
         </div>
       </div>
 

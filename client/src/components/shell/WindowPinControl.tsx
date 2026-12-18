@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { useAppStore } from '@/stores/appStore';
 import { ModalPortal } from '@/components/ui/Modal';
+import { Tooltip } from '../ui/Tooltip';
 import { SwitchTrack } from '@/components/ui/SwitchTrack';
 
 /**
@@ -90,24 +91,25 @@ export function WindowPinControl() {
           {t('windowPin.interact')}
         </span>
       )}
-      <button
-        ref={buttonRef}
-        type="button"
-        data-testid="statusbar-window-pin"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-        title={pinned ? t('windowPin.pinned') : t('windowPin.title')}
-        aria-label={pinned ? t('windowPin.pinned') : t('windowPin.title')}
-        className={clsx(
-          'w-6 h-6 rounded-[4px] inline-flex items-center justify-center transition-colors',
-          pinned
-            ? 'text-accent bg-[var(--mp-accent-soft)]'
-            : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
-        )}
-      >
-        {pinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
-      </button>
+      <Tooltip content={pinned ? t('windowPin.pinned') : t('windowPin.title')} className={open ? 'hidden' : undefined}>
+        <button
+          ref={buttonRef}
+          type="button"
+          data-testid="statusbar-window-pin"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen((prev) => !prev)}
+          aria-label={pinned ? t('windowPin.pinned') : t('windowPin.title')}
+          className={clsx(
+            'w-6 h-6 rounded-[4px] inline-flex items-center justify-center transition-colors',
+            pinned
+              ? 'text-accent bg-[var(--mp-accent-soft)]'
+              : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
+          )}
+        >
+          {pinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+        </button>
+      </Tooltip>
 
       {open && (
         <ModalPortal>
@@ -126,7 +128,7 @@ export function WindowPinControl() {
                 aria-checked={pinned}
                 onClick={() => setWindowPin({ enabled: !pinned })}
                 className="inline-flex items-center"
-                title={t('windowPin.enable')}
+                aria-label={t('windowPin.enable')}
               >
                 <SwitchTrack checked={pinned} compact />
               </button>
@@ -144,7 +146,7 @@ export function WindowPinControl() {
                     aria-checked={windowPin.clickThrough}
                     onClick={() => setWindowPin({ clickThrough: !windowPin.clickThrough })}
                     className="inline-flex items-center"
-                    title={t('windowPin.clickThrough')}
+                    aria-label={t('windowPin.clickThrough')}
                   >
                     <SwitchTrack checked={windowPin.clickThrough} compact />
                   </button>
