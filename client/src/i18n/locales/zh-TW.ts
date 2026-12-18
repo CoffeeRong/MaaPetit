@@ -3063,7 +3063,7 @@ export default {
       blankInstance: "新建空白自動流",
       instances: '實例',
       planning: '規劃',
-      handbooks: '圖鑑',
+      handbooks: '星布谷圖鑑',
       neighbor: '友鄰',
       creature: '生物',
       starsea: '星海探索',

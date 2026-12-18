@@ -1854,7 +1854,7 @@ export default {
   // Onboarding
   onboarding: {
     sidebarTitle: "Workflows",
-    sidebarMessage: "Open Workflows at the top of the sidebar. Planning, Handbooks and Tools are grouped below.",
+    sidebarMessage: "Open Workflows at the top of the sidebar. Planning, Handbook and Tools are grouped below.",
     startTitle: "Start running tasks",
     startMessage: "After configuring tasks and schedules, click Start Tasks in the top-right to run them in queue order; the bottom log drawer opens automatically while running.",
     title: 'Connect a Device',
@@ -3144,7 +3144,7 @@ export default {
       blankInstance: "New blank workflow",
       instances: 'Workflows',
       planning: 'Planning',
-      handbooks: 'Handbooks',
+      handbooks: 'Handbook',
       neighbor: 'Neighbors',
       creature: 'Creatures',
       starsea: 'Starsea',

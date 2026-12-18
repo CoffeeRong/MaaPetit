@@ -3078,7 +3078,7 @@ export default {
       blankInstance: "新建空白自动流",
       instances: '自动流',
       planning: '规划',
-      handbooks: '图鉴',
+      handbooks: '星布谷图鉴',
       neighbor: '友邻',
       creature: '生物',
       starsea: '星海探索',

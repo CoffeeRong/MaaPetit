@@ -221,7 +221,7 @@ export function DesktopSidebar() {
 
         {/* Group 2: 图鉴 */}
         <div className="space-y-1">
-          <NavGroupHeading label={t('redesign.nav.handbooks', '图鉴')} />
+          <NavGroupHeading label={t('redesign.nav.handbooks', '星布谷图鉴')} />
           <div className="space-y-1">{HANDBOOK_ITEMS.map(renderNavItem)}</div>
         </div>
         {/* Group 3: 社区与工具 */}
