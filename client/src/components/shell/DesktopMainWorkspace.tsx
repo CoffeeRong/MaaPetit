@@ -524,8 +524,8 @@ export function DesktopMainWorkspace() {
     const rail = tabRailRef.current;
     if (!rail || isMobile) return;
     const syncRail = () => {
-      updateRailFade();
       if (activeTabId) scrollTabIntoView(activeTabId);
+      updateRailFade();
     };
     const frame = window.requestAnimationFrame(syncRail);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncRail);

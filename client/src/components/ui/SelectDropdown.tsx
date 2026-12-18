@@ -554,10 +554,7 @@ export function SelectDropdown({
 
   return (
     <div className={clsx('relative', className)}>
-      <Tooltip
-        content={compactTrigger && (compactTrigger.tooltip || ariaLabel)}
-        className={open || !compactTrigger?.tooltip ? 'hidden' : undefined}
-      >
+      <Tooltip content={compactTrigger?.tooltip} className={open ? 'hidden' : undefined}>
         <button
           id={triggerId}
           ref={triggerRef}
