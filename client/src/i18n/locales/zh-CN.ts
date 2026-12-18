@@ -3103,7 +3103,11 @@ export default {
     },
     status: {
       gameServer: '选择游戏区服',
-      dailyReset: '距 06:00 日切 {{time}}',
+      dailyReset: '{{time}}后重置',
+      resetHoursMinutes: '{{hours}} 小时 {{minutes}} 分',
+      resetHours: '{{hours}} 小时',
+      resetMinutes: '{{minutes}} 分钟',
+      resetSchedule: '每日 {{time}} 重置',
       assistSummary: '常驻辅助 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '开',
       off: '关',

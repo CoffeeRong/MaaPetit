@@ -3169,7 +3169,11 @@ export default {
     },
     status: {
       gameServer: 'Select game server',
-      dailyReset: 'Daily reset in {{time}}',
+      dailyReset: 'Resets in {{time}}',
+      resetHoursMinutes: '{{hours}}h {{minutes}}m',
+      resetHours: '{{hours}}h',
+      resetMinutes: '{{minutes}}m',
+      resetSchedule: 'Resets daily at {{time}}',
       assistSummary: 'Assist {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'On',
       off: 'Off',

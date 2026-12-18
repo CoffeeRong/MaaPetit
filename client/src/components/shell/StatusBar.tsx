@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { resolveThemeMode } from '@/themes';
 import { useAppStore } from '@/stores/appStore';
 import { GAME_SERVERS, parseGameServer } from '@/types/config';
-import { nextDailyResetCountdown, SERVER_UTC_HOURS } from '@/stores/accountStateStore';
+import { dailyResetDuration, PETIT_DAILY_RESET_HOUR, SERVER_UTC_HOURS } from '@/stores/accountStateStore';
 import { useExplorationStore } from '@/services/explorationService';
 import { applyUpdateAndRestart } from '@/services/silentUpdater';
 import {
@@ -125,7 +125,12 @@ export function StatusBar() {
           ? t('mouseKey.middle')
           : rawDialogueHotkey;
 
-  const resetCountdown = nextDailyResetCountdown(now, gameServer);
+  const duration = dailyResetDuration(now, gameServer);
+  const resetCountdown = duration.hours === 0
+    ? t('redesign.status.resetMinutes', duration)
+    : duration.minutes === 0
+      ? t('redesign.status.resetHours', duration)
+      : t('redesign.status.resetHoursMinutes', duration);
   const serverOptions = GAME_SERVERS.map((server) => {
     const key = server === 'cn' ? 'cn' : `gameta_${server}`;
     const name = t(`settings.aggregatorSource.short.${key}`);
@@ -142,6 +147,7 @@ export function StatusBar() {
       ),
     };
   });
+  const selectedServer = serverOptions.find((option) => option.value === gameServer);
   const tauriRuntime = isTauri();
   const isDark = resolveThemeMode(theme) === 'dark';
   const ThemeIcon = theme === 'system' ? Monitor : theme === 'light' ? Sun : Moon;
@@ -355,7 +361,14 @@ export function StatusBar() {
                   <ChevronUp aria-hidden="true" className="size-3 opacity-75" />
                 </>
               ),
-              tooltip: serverOptions.find((option) => option.value === gameServer)?.label,
+              tooltip: selectedServer && (
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-medium">{selectedServer.label}</span>
+                  <span>{t('redesign.status.resetSchedule', {
+                    time: `${String(PETIT_DAILY_RESET_HOUR).padStart(2, '0')}:00`,
+                  })}</span>
+                </span>
+              ),
             }}
             onChange={(value) => {
               const server = parseGameServer(value);

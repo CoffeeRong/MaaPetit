@@ -3130,7 +3130,11 @@ export default {
     },
     status: {
       gameServer: 'サーバーを選択',
-      dailyReset: '06:00 リセットまで {{time}}',
+      dailyReset: 'リセットまで {{time}}',
+      resetHoursMinutes: '{{hours}}時間{{minutes}}分',
+      resetHours: '{{hours}}時間',
+      resetMinutes: '{{minutes}}分',
+      resetSchedule: '毎日 {{time}} にリセット',
       assistSummary: '常駐アシスト {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'オン',
       off: 'オフ',

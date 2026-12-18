@@ -99,10 +99,17 @@ function serverTimeUntilHour(now: number, hour: number, server: GameServer): num
   return next.getTime() - serverNow;
 }
 
-export function formatCountdownMs(ms: number): string {
+function countdownParts(ms: number) {
   const totalMinutes = Math.max(0, Math.ceil(ms / 60000));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
+  return { hours: Math.floor(totalMinutes / 60), minutes: totalMinutes % 60 };
+}
+
+export function dailyResetDuration(now: number, server: GameServer = 'cn') {
+  return countdownParts(serverTimeUntilHour(now, PETIT_DAILY_RESET_HOUR, server));
+}
+
+export function formatCountdownMs(ms: number): string {
+  const { hours, minutes } = countdownParts(ms);
   return hours > 0
     ? i18n.t('quickAssist.countdownHM', { hours, minutes: String(minutes).padStart(2, '0') })
     : i18n.t('quickAssist.countdownM', { minutes });

@@ -3118,7 +3118,11 @@ export default {
     },
     status: {
       gameServer: '게임 서버 선택',
-      dailyReset: '06:00 일일 초기화까지 {{time}}',
+      dailyReset: '초기화까지 {{time}}',
+      resetHoursMinutes: '{{hours}}시간 {{minutes}}분',
+      resetHours: '{{hours}}시간',
+      resetMinutes: '{{minutes}}분',
+      resetSchedule: '매일 {{time}} 초기화',
       assistSummary: '상주 보조 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '켜짐',
       off: '꺼짐',

@@ -283,7 +283,7 @@ export interface SelectDropdownProps {
   className?: string;
   triggerClassName?: string;
   /** A borderless trigger for toolbars. The menu and keyboard behavior stay the same. */
-  compactTrigger?: { content: ReactNode; tooltip?: string };
+  compactTrigger?: { content: ReactNode; tooltip?: ReactNode };
   minMenuWidth?: number;
   maxMenuHeight?: number;
   align?: 'start' | 'end';

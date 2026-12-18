@@ -3146,7 +3146,11 @@ export default {
     },
     status: {
       gameServer: 'Chọn máy chủ',
-      dailyReset: 'Làm mới hằng ngày sau {{time}}',
+      dailyReset: 'Làm mới sau {{time}}',
+      resetHoursMinutes: '{{hours}} giờ {{minutes}} phút',
+      resetHours: '{{hours}} giờ',
+      resetMinutes: '{{minutes}} phút',
+      resetSchedule: 'Làm mới hằng ngày lúc {{time}}',
       assistSummary: 'Hỗ trợ {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'Bật',
       off: 'Tắt',

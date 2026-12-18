@@ -3088,7 +3088,11 @@ export default {
     },
     status: {
       gameServer: '選擇遊戲伺服器',
-      dailyReset: '距 06:00 日切 {{time}}',
+      dailyReset: '{{time}}後重置',
+      resetHoursMinutes: '{{hours}} 小時 {{minutes}} 分',
+      resetHours: '{{hours}} 小時',
+      resetMinutes: '{{minutes}} 分鐘',
+      resetSchedule: '每日 {{time}} 重置',
       assistSummary: '常駐輔助 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '開',
       off: '關',
