@@ -253,11 +253,11 @@ export function StatusBar() {
   }
 
   return (
-    <footer className="h-8 shrink-0 bg-bg-chrome border-t border-border-chrome flex items-stretch text-xs text-text-secondary select-none">
+    <footer className="h-8 shrink-0 bg-bg-chrome flex items-stretch text-xs text-text-secondary select-none">
       {/* Left block flush-aligned with DesktopSidebar seam; follows the rail width when collapsed */}
       <div
         className={clsx(
-          'mp-nav-rail mp-nav-seam shrink-0 border-r border-border-chrome flex items-center min-w-0 overflow-hidden',
+          'mp-nav-rail mp-nav-seam shrink-0 flex items-center min-w-0 overflow-hidden',
           sidebarCollapsed
             ? 'w-[var(--mp-sidebar-collapsed-width)]'
             : 'w-[var(--mp-sidebar-width)]',
@@ -314,38 +314,35 @@ export function StatusBar() {
         <div className="flex items-center gap-2 shrink-0">
           <IntegrityBadge />
           {tauriRuntime && updateState !== 'hidden' && (
-            <>
-              <button
-                ref={updateLinkRef}
-                type="button"
-                data-testid="statusbar-update"
-                data-update-state={updateState}
-                disabled={updateState === 'applying'}
-                onClick={handleUpdateClick}
-                className={clsx(
-                  'inline-flex items-center gap-1.5 h-6 px-3 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap tabular-nums disabled:opacity-60',
-                  showStatusUpdatePanel
-                    ? 'bg-accent border-accent text-on-accent'
-                    : updateState === 'failed'
-                      ? 'border-error/35 bg-error/10 text-error'
-                      : updateState === 'attention'
-                        ? 'border-warning/35 bg-warning/10 text-warning'
-                        : updateState === 'ready'
-                          ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent hover:brightness-95'
-                          : 'border-border-strong bg-bg-elevated text-text-secondary font-medium',
-                )}
-              >
-                {updateState === 'attention' || updateState === 'failed' ? (
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                ) : updateState === 'downloading' || updateState === 'applying' ? (
-                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                )}
-                <span>{updateLabel}</span>
-              </button>
-              <span className="w-px h-3 bg-border-strong shrink-0" aria-hidden="true" />
-            </>
+            <button
+              ref={updateLinkRef}
+              type="button"
+              data-testid="statusbar-update"
+              data-update-state={updateState}
+              disabled={updateState === 'applying'}
+              onClick={handleUpdateClick}
+              className={clsx(
+                'inline-flex items-center gap-1.5 h-6 px-3 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap tabular-nums disabled:opacity-60',
+                showStatusUpdatePanel
+                  ? 'bg-accent border-accent text-on-accent'
+                  : updateState === 'failed'
+                    ? 'border-error/35 bg-error/10 text-error'
+                    : updateState === 'attention'
+                      ? 'border-warning/35 bg-warning/10 text-warning'
+                      : updateState === 'ready'
+                        ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent hover:brightness-95'
+                        : 'border-border-strong bg-bg-elevated text-text-secondary font-medium',
+              )}
+            >
+              {updateState === 'attention' || updateState === 'failed' ? (
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : updateState === 'downloading' || updateState === 'applying' ? (
+                <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>{updateLabel}</span>
+            </button>
           )}
 
           <SelectDropdown
@@ -377,8 +374,6 @@ export function StatusBar() {
               if (server) setGameServer(server);
             }}
           />
-
-          <span className="w-px h-3 bg-border-strong shrink-0" aria-hidden="true" />
 
           {tauriRuntime && <WindowPinControl />}
 
