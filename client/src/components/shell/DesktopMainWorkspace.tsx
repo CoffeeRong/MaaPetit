@@ -1022,7 +1022,7 @@ export function DesktopMainWorkspace() {
   return (
     <div key="main-view" className="mp-motion-scope flex-1 min-h-0 flex flex-col overflow-hidden bg-bg-canvas">
       {/* Chapter 8 Scheme A 56px Page Header (Mobile: compact 52px header with flow picker + ⋯ + Start/Stop) */}
-      <header className={clsx('mp-page-header', !isMobile && '!pl-0 !pr-4')}>
+      <header className={clsx('mp-page-header', !isMobile && '!pl-2.5 !pr-4')}>
         <div
           id="tab-bar-area"
           className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
