@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { Pin, PinOff } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -88,7 +88,10 @@ export function WindowPinControl() {
     <>
       {clickThroughActive && (
         <span role="status" className="font-medium whitespace-nowrap text-accent">
-          {t('windowPin.interact')}
+          <Trans
+            i18nKey="windowPin.interact"
+            components={{ keycap: <kbd className="mp-kbd mp-status-key" /> }}
+          />
         </span>
       )}
       <Tooltip content={pinned ? t('windowPin.pinned') : t('windowPin.title')} className={open ? 'hidden' : undefined}>

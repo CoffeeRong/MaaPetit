@@ -779,7 +779,7 @@ export default {
     enable: 'Always on top',
     clickThrough: 'Click-through',
     opacity: 'Opacity',
-    interact: 'Hold Alt to interact',
+    interact: 'Hold <keycap>Alt</keycap> to interact',
     disableClickThrough: 'Disable click-through',
   },
 

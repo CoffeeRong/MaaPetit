@@ -779,7 +779,7 @@ export default {
     enable: '常驻最前',
     clickThrough: '点击穿透',
     opacity: '不透明度',
-    interact: '按住 Alt 操作窗口',
+    interact: '按住 <keycap>Alt</keycap> 操作窗口',
     disableClickThrough: '关闭点击穿透',
   },
 

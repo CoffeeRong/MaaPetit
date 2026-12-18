@@ -779,7 +779,7 @@ export default {
     enable: '常に最前面',
     clickThrough: 'マウス透過',
     opacity: '不透明度',
-    interact: 'Alt 長押しで操作',
+    interact: '<keycap>Alt</keycap> 長押しで操作',
     disableClickThrough: 'クリック透過を解除',
   },
 

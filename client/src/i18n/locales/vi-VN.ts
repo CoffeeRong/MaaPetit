@@ -781,7 +781,7 @@ export default {
     enable: 'Luôn ở trên cùng',
     clickThrough: 'Nhấp xuyên qua',
     opacity: 'Độ mờ đục',
-    interact: 'Giữ Alt để thao tác',
+    interact: 'Giữ <keycap>Alt</keycap> để thao tác',
     disableClickThrough: 'Tắt nhấp xuyên qua',
   },
 

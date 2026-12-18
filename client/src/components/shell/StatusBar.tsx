@@ -304,7 +304,7 @@ export function StatusBar() {
               <span className={assistEnabled ? 'text-success' : 'text-text-muted'}>
                 {assistEnabled ? t('redesign.status.on') : t('redesign.status.off')}
               </span>
-              <kbd className="mp-kbd !h-5 !px-1.5 !rounded-[4px]">{dialogueHotkey}</kbd>
+              <kbd className="mp-kbd mp-status-key">{dialogueHotkey}</kbd>
             </button>
           )}
         </div>

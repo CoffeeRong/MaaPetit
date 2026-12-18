@@ -779,7 +779,7 @@ export default {
     enable: '항상 위에 표시',
     clickThrough: '마우스 통과',
     opacity: '불투명도',
-    interact: 'Alt를 누른 채 조작',
+    interact: '<keycap>Alt</keycap>를 누른 채 조작',
     disableClickThrough: '클릭 통과 해제',
   },
 
