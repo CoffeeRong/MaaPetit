@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState, Suspense, lazy } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { AlertTriangle, ArrowDownToLine, ChevronDown, ChevronUp, Loader2, Moon, Sun } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, ChevronDown, ChevronUp, Loader2, Monitor, Moon, Sun } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { resolveThemeMode } from '@/themes';
 import { useAppStore } from '@/stores/appStore';
 import { nextDailyResetCountdown } from '@/stores/accountStateStore';
 import { useExplorationStore } from '@/services/explorationService';
 import { applyUpdateAndRestart } from '@/services/silentUpdater';
-import { ASSIST_ITEMS } from '@/components/ResidentAssistModal';
 import {
   handleUpdateIndicatorAction,
   updateIndicatorState,
@@ -43,7 +42,6 @@ export function StatusBar() {
     activeInstanceId,
     instances,
     instanceConnectionStatus,
-    explorationSettings,
     releaseWindowWhenIdle,
     projectInterface,
     selectedController,
@@ -59,7 +57,6 @@ export function StatusBar() {
       activeInstanceId: state.activeInstanceId,
       instances: state.instances,
       instanceConnectionStatus: state.instanceConnectionStatus,
-      explorationSettings: state.explorationSettings,
       releaseWindowWhenIdle: state.releaseWindowWhenIdle,
       projectInterface: state.projectInterface,
       selectedController: state.selectedController,
@@ -121,14 +118,10 @@ export function StatusBar() {
           ? t('mouseKey.middle')
           : rawDialogueHotkey;
 
-  // Count strictly from upstream ASSIST_ITEMS (never counting AssistPickupMode in globalOptionValues)
-  const selectedCount = useMemo(
-    () => ASSIST_ITEMS.filter((item) => Boolean(explorationSettings[item.key])).length,
-    [explorationSettings],
-  );
   const resetCountdown = nextDailyResetCountdown(now);
   const tauriRuntime = isTauri();
   const isDark = resolveThemeMode(theme) === 'dark';
+  const ThemeIcon = theme === 'system' ? Monitor : theme === 'light' ? Sun : Moon;
 
   // Reuse upstream #166 silent updater state machine
   const updateState = tauriRuntime
@@ -276,17 +269,10 @@ export function StatusBar() {
               className="inline-flex items-center gap-2 h-6 px-2 -ml-2 rounded-[4px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors whitespace-nowrap font-medium"
             >
               <span>{t('residentAssist.title', '常驻辅助')}</span>
-              <kbd className="mp-kbd !h-5 !px-1.5 !rounded-[4px]">{dialogueHotkey}</kbd>
-              <span
-                className={clsx(
-                  'mp-pill !h-5',
-                  assistEnabled ? 'mp-pill-ok' : 'mp-pill-neutral',
-                )}
-              >
-                {assistEnabled
-                  ? `${t('redesign.status.on', '开')} · ${selectedCount}/${ASSIST_ITEMS.length}`
-                  : t('redesign.status.off', '关')}
+              <span className={assistEnabled ? 'text-success' : 'text-text-muted'}>
+                {assistEnabled ? t('redesign.status.on') : t('redesign.status.off')}
               </span>
+              <kbd className="mp-kbd !h-5 !px-1.5 !rounded-[4px]">{dialogueHotkey}</kbd>
             </button>
           )}
         </div>
@@ -337,15 +323,25 @@ export function StatusBar() {
 
           {tauriRuntime && <WindowPinControl />}
 
-          <button
-            type="button"
-            onClick={() => setTheme(isDark ? 'light' : 'dark')}
-            aria-label={isDark ? t('settings.themeLight', '浅色模式') : t('settings.themeDark', '深色模式')}
-            title={isDark ? t('settings.themeLight', '浅色模式') : t('settings.themeDark', '深色模式')}
-            className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors"
+          <label
+            className="relative inline-flex size-6 items-center justify-center rounded hover:bg-bg-hover focus-within:ring-1 focus-within:ring-accent"
+            title={t('settings.theme')}
           >
-            {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </button>
+            <ThemeIcon className="size-3.5" aria-hidden="true" />
+            <select
+              className="absolute inset-0 w-full cursor-pointer opacity-0"
+              aria-label={t('settings.theme')}
+              value={theme}
+              onChange={({ currentTarget }) => {
+                const mode = currentTarget.value;
+                if (mode === 'system' || mode === 'light' || mode === 'dark') setTheme(mode);
+              }}
+            >
+              <option value="system">{t('settings.themeSystem')}</option>
+              <option value="light">{t('settings.themeLight')}</option>
+              <option value="dark">{t('settings.themeDark')}</option>
+            </select>
+          </label>
         </div>
       </div>
 
