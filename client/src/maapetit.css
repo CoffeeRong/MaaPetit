@@ -1043,6 +1043,19 @@ html.dark .mp-conn-pill-connecting {
   cursor: col-resize;
   flex-shrink: 0;
 }
+.mp-resize-v::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 4px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--color-border-strong);
+}
+.mp-resize-v:is(:hover, :active)::before {
+  background: var(--color-accent);
+}
 .mp-resize-v::after {
   content: '';
   position: absolute;

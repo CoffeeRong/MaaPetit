@@ -160,7 +160,7 @@ export function DesktopSidebar() {
 
   const sidebarBody = () => (
     <>
-      <nav className="relative z-[1] flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-4">
+      <nav className="relative z-[1] flex-1 min-h-0 overflow-y-auto px-3 pt-3 flex flex-col gap-4">
         {/* Pinned primary entry: 自动流 */}
         <div>
           <button
