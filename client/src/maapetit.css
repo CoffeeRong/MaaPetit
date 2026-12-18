@@ -255,17 +255,21 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   }
 }
 
-/* Artideck 64px unified page header & flush underline tabs */
+/* Shared page header. Workflow tabs keep a baseline above the queue. */
 .mp-page-header {
   height: 56px;
   flex-shrink: 0;
   padding: 0 24px;
-  border-bottom: 1px solid var(--color-border);
   background: var(--color-bg-canvas, var(--color-bg-primary));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+@media (max-width: 767px) {
+  .mp-page-header {
+    border-bottom: 1px solid var(--color-border);
+  }
 }
 html.dark .mp-page-header {
   background: var(--color-bg-canvas, var(--color-bg-primary));

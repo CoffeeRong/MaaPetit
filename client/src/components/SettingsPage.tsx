@@ -382,7 +382,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
           <nav
             ref={settingsNavRef}
             aria-label={t('settings.title')}
-            className="relative w-[184px] flex-shrink-0 bg-bg-canvas border-r border-border p-3 space-y-0.5 overflow-y-auto"
+            className="relative w-[184px] flex-shrink-0 bg-bg-canvas p-3 space-y-0.5 overflow-y-auto"
           >
             <SelectionIndicator
               containerRef={settingsNavRef}
