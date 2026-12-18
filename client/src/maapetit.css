@@ -1211,7 +1211,7 @@ html.dark .mp-conn-pill-connecting {
   inset: 0;
   margin-block: auto;
   height: 24px;
-  border-radius: 6px;
+  border-radius: 9999px;
   background-color: var(--color-bg-hover);
   opacity: 0;
   transition: opacity 120ms var(--mp-ease);
