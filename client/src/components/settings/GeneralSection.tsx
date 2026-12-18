@@ -1,4 +1,3 @@
-import { MinimapToolbarButtons } from '@/components/MinimapToolbarButtons';
 import { ConfigTransfer } from './ConfigTransfer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -1005,9 +1004,6 @@ export function GeneralSection() {
             </>
           )}
 
-          <div className="hidden md:flex items-center gap-2">
-            <MinimapToolbarButtons />
-          </div>
           <div className="mp-set-row">
             <div className="mp-set-row-left">
               <div className="mp-set-row-label">

@@ -1966,7 +1966,7 @@ export function Toolbar({
 
   const barContent = desktopHeaderMode ? (
     <div className={clsx('inline-flex items-center gap-1.5 md:gap-2 shrink-0', className)}>
-      {isMobile && <MinimapToolbarButtons desktopHeaderMode />}
+      {isMobile && <MinimapToolbarButtons placement="header" />}
       {!isMobile ? (
         <div ref={scheduleAnchorRef} className="relative">
           <ScheduleButton

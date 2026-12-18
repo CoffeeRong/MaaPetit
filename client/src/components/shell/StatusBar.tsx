@@ -20,6 +20,7 @@ import { useShell } from './ShellContext';
 import { SelectDropdown } from '../ui/SelectDropdown';
 import { Tooltip } from '../ui/Tooltip';
 import { WindowPinControl } from './WindowPinControl';
+import { MinimapToolbarButtons } from '../MinimapToolbarButtons';
 import { IntegrityBadge } from './IntegrityNotice';
 
 const LazyUpdatePanel = lazy(async () => {
@@ -298,15 +299,16 @@ export function StatusBar() {
             <button
               type="button"
               onClick={() => navigateRootPage('assist')}
-              className="inline-flex items-center gap-2 h-6 px-2 -ml-2 rounded-[4px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors whitespace-nowrap font-medium"
+              className="inline-flex min-w-0 items-center gap-2 h-6 px-2 -ml-2 rounded-[4px] text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors whitespace-nowrap font-medium"
             >
-              <span>{t('residentAssist.title', '常驻辅助')}</span>
+              <span className="truncate">{t('residentAssist.title', '常驻辅助')}</span>
               <span className={assistEnabled ? 'text-success' : 'text-text-muted'}>
                 {assistEnabled ? t('redesign.status.on') : t('redesign.status.off')}
               </span>
               <kbd className="mp-kbd mp-status-key">{dialogueHotkey}</kbd>
             </button>
           )}
+          {tauriRuntime && <MinimapToolbarButtons placement="status" />}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
