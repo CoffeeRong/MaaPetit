@@ -363,9 +363,9 @@ export function StatusBar() {
                   <ChevronUp aria-hidden="true" className="size-3 opacity-75" />
                 </>
               ),
-              tooltip: selectedServer && (
+              tooltip: (
                 <span className="flex flex-col gap-0.5">
-                  <span className="font-medium">{selectedServer.label}</span>
+                  {selectedServer && <span className="font-medium">{selectedServer.label}</span>}
                   <span>{t('redesign.status.resetSchedule', {
                     time: `${String(PETIT_DAILY_RESET_HOUR).padStart(2, '0')}:00`,
                   })}</span>
