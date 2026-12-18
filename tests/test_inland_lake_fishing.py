@@ -1151,6 +1151,7 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
         for raw_strategy, expected_direct, expected_label in (
             (None, False, "落点复核微调"),
             ("flick_cast", True, "甩狙"),
+            ("adaptive_flick", True, "甩狙2.0"),
             ("center_recheck", False, "落点复核微调"),
         ):
             with self.subTest(cast_strategy=raw_strategy):
@@ -1195,6 +1196,7 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
                     "no_catch_stop_minutes": 0,
                     "approach_shore": False,
                 }
+                params["motion_lead"] = True
                 if raw_strategy is not None:
                     params["cast_strategy"] = raw_strategy
 
@@ -1208,8 +1210,10 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
                 self.assertTrue(result.succeeded)
                 self.assertEqual(len(aim_calls), 1)
                 self.assertEqual(aim_calls[0]["direct_first_move"], expected_direct)
+                self.assertEqual(aim_calls[0]["motion_lead"], raw_strategy == "adaptive_flick")
+                self.assertEqual(aim_calls[0]["adaptive_mode"], "pond" if raw_strategy == "adaptive_flick" else None)
                 self.assertTrue(aim_calls[0]["verify_fish_before_release"])
-                self.assertTrue(aim_calls[0]["predictive_lead"])
+                self.assertEqual(aim_calls[0]["predictive_lead"], raw_strategy != "adaptive_flick")
                 self.assertTrue(any(f"抛竿策略：{expected_label}" in msg for msg in world.logs))
 
     def test_knock_sound_option_arms_gate_at_release_and_stops_monitor(self) -> None:
@@ -4572,7 +4576,7 @@ class InlandPatrolOscillationRegressionTests(unittest.TestCase):
         cells = {(0, y): "path" for y in range(0, -6, -1)}
 
         # 1. Player is already right next to the right bank (80 px), even though the oblique ray to the fish
-        # reaches water at > 140 px -> 0 pulses, immediate air-wall skip.
+        # reaches water at > 140 px -> 0 approach steps, but still performs one brief facing turn tap toward the water.
         wm_close = np.zeros((720, 1280), dtype=np.uint8)
         wm_close[140:620, 720:1240] = 255  # 80 px to the right of player (640, 450)
         oblique_fish = FishShadow(
@@ -4581,20 +4585,55 @@ class InlandPatrolOscillationRegressionTests(unittest.TestCase):
         )
         world1 = _VirtualTileWorld(cells, start_xy=(0.0, -2.0), axe_equipped=True, route_style="line")
         frame1 = world1.capture()
-        res1 = ilf._approach_shore_airwall(
-            world1,
-            world1,
-            oblique_fish,
-            frame1,
-            detect_fish=lambda _f: [oblique_fish],
-            plan_line_fn=plan_white_line_contour_2d,
-            target_quality="all",
-            skip_zones=[],
-            water_mask=wm_close,
-        )
+        turn_taps: list[tuple[tuple[str, ...], float]] = []
+        orig_hold_fn = ilf._hold_keys_pulse
+
+        def _rec_turn(ad, ks, dur: float) -> None:
+            turn_taps.append((ks, dur))
+            orig_hold_fn(ad, ks, dur)
+
+        with patch.object(ilf, "_hold_keys_pulse", side_effect=_rec_turn):
+            res1 = ilf._approach_shore_airwall(
+                world1,
+                world1,
+                oblique_fish,
+                frame1,
+                detect_fish=lambda _f: [oblique_fish],
+                plan_line_fn=plan_white_line_contour_2d,
+                target_quality="all",
+                skip_zones=[],
+                water_mask=wm_close,
+            )
         self.assertTrue(res1.hit_airwall)
         self.assertEqual(res1.moved_pulses, 0)
         self.assertIs(res1.water_mask, wm_close)
+        self.assertEqual(len(turn_taps), 1)
+        self.assertIn("right", turn_taps[0][0])
+        self.assertAlmostEqual(turn_taps[0][1], ilf.SHORE_FACE_TURN_PULSE_S)
+
+        # 1b. Already at edge AND target is straight ahead -> 0 turn taps needed.
+        wm_front = np.zeros((720, 1280), dtype=np.uint8)
+        wm_front[120:390, 480:800] = 255  # 60 px straight ahead of player (640, 450)
+        front_fish = FishShadow(
+            cx=650.0, cy=250.0, area_px=900, peak_contrast=74.0,
+            box=(620, 230, 60, 40), dist_to_player=200.0, is_gold=False, source="ai_fish",
+        )
+        front_taps: list[tuple[tuple[str, ...], float]] = []
+        with patch.object(ilf, "_hold_keys_pulse", side_effect=lambda ad, ks, dur: front_taps.append((ks, dur))):
+            res1b = ilf._approach_shore_airwall(
+                world1,
+                world1,
+                front_fish,
+                frame1,
+                detect_fish=lambda _f: [front_fish],
+                plan_line_fn=plan_white_line_contour_2d,
+                target_quality="all",
+                skip_zones=[],
+                water_mask=wm_front,
+            )
+        self.assertTrue(res1b.hit_airwall)
+        self.assertEqual(res1b.moved_pulses, 0)
+        self.assertEqual(front_taps, [])
 
         # 2. One step reaches the water edge (150 px -> 80 px): stops immediately after 1 step with 0 wall-grind pulses.
         wm_far = np.zeros((720, 1280), dtype=np.uint8)
