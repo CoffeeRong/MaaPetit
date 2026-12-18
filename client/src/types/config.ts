@@ -425,7 +425,7 @@ export const defaultFishingOverlaySettings: FishingOverlaySettings = {
 /**
  * 主窗口置顶（Pin）设置。
  *
- * 只有「置顶窗口点击穿透」会被持久化（`settings.windowPinClickThrough`）；
+ * 只有「点击穿透」会被持久化（`settings.windowPinClickThrough`）；
  * 置顶本身与透明度属于「临时摆一下」的显示态，跨会话残留会让用户下次启动时
  * 面对一个自己没印象的置顶/半透明窗口，因此只作为运行期状态使用。
  */

@@ -777,7 +777,7 @@ export default {
     title: 'ウィンドウを最前面に固定',
     pinned: '最前面に固定中',
     enable: '常に最前面',
-    clickThrough: '固定中のマウス透過',
+    clickThrough: 'マウス透過',
     opacity: '不透明度',
     interact: 'Alt 長押しで操作',
     disableClickThrough: 'クリック透過を解除',

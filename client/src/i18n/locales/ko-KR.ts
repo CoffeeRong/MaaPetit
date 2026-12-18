@@ -777,7 +777,7 @@ export default {
     title: '창 항상 위',
     pinned: '항상 위 고정됨',
     enable: '항상 위에 표시',
-    clickThrough: '고정 중 마우스 통과',
+    clickThrough: '마우스 통과',
     opacity: '불투명도',
     interact: 'Alt를 누른 채 조작',
     disableClickThrough: '클릭 통과 해제',

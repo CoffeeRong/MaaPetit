@@ -777,7 +777,7 @@ export default {
     title: '窗口置顶',
     pinned: '已置顶',
     enable: '常驻最前',
-    clickThrough: '置顶窗口点击穿透',
+    clickThrough: '点击穿透',
     opacity: '不透明度',
     interact: '按住 Alt 操作窗口',
     disableClickThrough: '关闭点击穿透',

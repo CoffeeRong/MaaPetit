@@ -779,7 +779,7 @@ export default {
     title: 'Giữ trên cùng',
     pinned: 'Đã ghim trên cùng',
     enable: 'Luôn ở trên cùng',
-    clickThrough: 'Nhấp xuyên qua khi đã ghim',
+    clickThrough: 'Nhấp xuyên qua',
     opacity: 'Độ mờ đục',
     interact: 'Giữ Alt để thao tác',
     disableClickThrough: 'Tắt nhấp xuyên qua',

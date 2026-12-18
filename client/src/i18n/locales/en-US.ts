@@ -777,7 +777,7 @@ export default {
     title: 'Keep on top',
     pinned: 'Pinned on top',
     enable: 'Always on top',
-    clickThrough: 'Click through while pinned',
+    clickThrough: 'Click-through',
     opacity: 'Opacity',
     interact: 'Hold Alt to interact',
     disableClickThrough: 'Disable click-through',
