@@ -78,7 +78,8 @@ html.dark {
   --mp-shadow-cta: none;
   --mp-shadow-danger-cta: none;
   --mp-shadow-inset: none;
-  --mp-shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.32);
+  --mp-shadow-thumb: none;
+  --mp-thumb-bg: #2f3544;
   --mp-shadow-popover: 0 12px 32px rgb(0 0 0 / 0.48);
   --mp-shadow-dialog: 0 20px 48px rgb(0 0 0 / 0.58);
   --mp-medallion-bg: #2b3140;
@@ -493,9 +494,8 @@ html.dark :is(.mp-seg-item, .mp-segmented-item) {
   color: var(--color-text-muted);
 }
 html.dark :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
-  background: #2f3544;
+  background: var(--mp-thumb-bg);
   color: var(--color-text-primary);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 
 .mp-selection-indicator {
@@ -509,7 +509,6 @@ html.dark :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
 .mp-selection-indicator-nav {
   border-radius: 8px;
   background: var(--mp-selected-bg);
-  box-shadow: inset 0 0 0 1px var(--mp-selected-border);
 }
 .mp-selection-indicator-segmented {
   border-radius: 6px;
@@ -517,8 +516,7 @@ html.dark :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
   box-shadow: var(--mp-shadow-thumb);
 }
 html.dark .mp-selection-indicator-segmented {
-  background: #2f3544;
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  background: var(--mp-thumb-bg);
 }
 .mp-segmented.mp-has-selection-indicator :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active),
 .mp-rail-scroll.mp-has-selection-indicator > .mp-rail-tab:is(.active, .is-active) {
@@ -787,6 +785,7 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
   --mp-flow-tab-hover: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-bg-panel, #eef2f7));
 }
 html.dark .mp-flow-rail-scroll {
+  --mp-thumb-bg: #383f50;
   --mp-flow-tab-hover: color-mix(in srgb, var(--color-bg-hover, #2f3440) 60%, var(--color-bg-panel, #262a33));
 }
 .mp-flow-rail-scroll > .mp-rail-tab {
@@ -855,9 +854,8 @@ html.dark .mp-flow-rail-scroll {
   box-shadow: var(--mp-shadow-thumb);
 }
 html.dark .mp-rail-tab:is(.active, .is-active) {
-  background: #2f3544;
+  background: var(--mp-thumb-bg);
   color: var(--color-text-primary);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 
 /* Chapter 8 (.p-card) Tier-3 elevated card + hairline settings rows */
@@ -1748,7 +1746,6 @@ html.dark select:not([multiple]):not([size]) {
 
 .mp-row-selected {
   background: var(--mp-selected-bg);
-  box-shadow: inset 0 0 0 1px var(--mp-selected-border);
 }
 
 .mp-sprite-shadow {
