@@ -1448,7 +1448,10 @@ export function DesktopMainWorkspace() {
                     type="button"
                     disabled={!activeInstance || tasks.length === 0 || isRunning}
                     onClick={() => activeInstance && selectAllTasks(activeInstance.id, !allEnabled)}
-                    className="inline-flex items-center gap-2.5 text-[13px] text-text-secondary hover:text-text-primary disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                    role="checkbox"
+                    aria-checked={allEnabled || (someEnabled ? 'mixed' : false)}
+                    aria-label={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
+                    className="mp-ghost-icon -ml-2 disabled:cursor-not-allowed"
                     title={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
                   >
                     <span
@@ -1465,33 +1468,23 @@ export function DesktopMainWorkspace() {
                         <Minus className="w-3 h-3 stroke-[2.5]" />
                       ) : null}
                     </span>
-                    <span className="tabular-nums">
-                      {t('redesign.mobile.selectedCount', {
-                        selected: enabledCount,
-                        total: tasks.length,
-                        defaultValue: `${enabledCount}/${tasks.length} 已选`,
-                      })}
-                    </span>
                   </button>
 
-                  <button
-                    id="add-task-button"
-                    type="button"
-                    onClick={() => {
-                      toggleAddTaskPanel();
-                      if (isNarrowSplit) setNarrowPane('detail');
-                    }}
-                    className={clsx(
-                      'inline-flex items-center gap-[5px] text-[13px] leading-5 font-semibold px-2 py-[3px] rounded-[6px] transition-colors whitespace-nowrap',
-                      showAddTaskPanel
-                        ? 'bg-[var(--mp-selected-bg)] text-text-primary'
-                        : 'text-accent hover:bg-bg-hover',
-                    )}
-                    title={t('taskList.addTask')}
-                  >
-                    <Plus className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-                    <span>{t('taskList.addTask')}</span>
-                  </button>
+                  <Tooltip content={t('taskList.addTask')}>
+                    <button
+                      id="add-task-button"
+                      type="button"
+                      onClick={() => {
+                        toggleAddTaskPanel();
+                        if (isNarrowSplit) setNarrowPane('detail');
+                      }}
+                      className="mp-ghost-icon"
+                      aria-expanded={showAddTaskPanel}
+                      aria-label={t('taskList.addTask')}
+                    >
+                      <Plus className="size-4" />
+                    </button>
+                  </Tooltip>
                 </>
               )}
             </div>
