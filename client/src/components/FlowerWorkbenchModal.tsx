@@ -3180,7 +3180,7 @@ export function FlowerWorkbenchModal({
 
   if (isPage) {
     return (
-      <PageFrame>
+      <PageFrame scrollKey={tab}>
         {workbenchContent}
       </PageFrame>
     );

@@ -1,15 +1,21 @@
-import { useLayoutEffect, useRef, type ComponentPropsWithoutRef, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import clsx from 'clsx';
 
 type PageFrameProps = ComponentPropsWithoutRef<'div'> & {
   as?: 'div' | 'section';
   split?: boolean;
+  scrollKey?: string;
 };
 
 /** A single scroll surface by default. Split views keep independent pane scroll positions. */
-export function PageFrame({ as: Root = 'div', split, className, ...props }: PageFrameProps) {
+export function PageFrame({ as: Root = 'div', split, scrollKey, className, ...props }: PageFrameProps) {
+  const resetScroll = useCallback((frame: HTMLElement | null) => {
+    if (scrollKey !== undefined && frame) frame.scrollTop = 0;
+  }, [scrollKey]);
+
   return (
     <Root
+      ref={resetScroll}
       className={clsx('mp-page', split && 'mp-page-split', className)}
       {...props}
     />
