@@ -157,56 +157,17 @@ export function PhotoAlbumToolbar({
             ]}
           />
 
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={incremental}
-            onClick={onToggleIncremental}
-            data-mp-tooltip={t('photoAlbum.incrementalHint')}
-            className={clsx(
-              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border text-body font-medium transition-colors',
-              incremental
-                ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent'
-                : 'border-border bg-bg-elevated text-text-secondary hover:border-border-strong',
-            )}
-          >
-            <span
-              className={clsx(
-                'flex h-3.5 w-3.5 items-center justify-center rounded-xs border',
-                incremental
-                  ? 'mp-checkbox-checked'
-                  : 'border-border-strong bg-bg-canvas',
-              )}
-            >
-              {incremental && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-            </span>
-            <span>{t('photoAlbum.incrementalLabel')}</span>
-          </button>
-
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={createUidSubfolder}
-            onClick={onToggleUidSubfolder}
-            className={clsx(
-              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border text-body font-medium transition-colors',
-              createUidSubfolder
-                ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent'
-                : 'border-border bg-bg-elevated text-text-secondary hover:border-border-strong',
-            )}
-          >
-            <span
-              className={clsx(
-                'flex h-3.5 w-3.5 items-center justify-center rounded-xs border',
-                createUidSubfolder
-                  ? 'mp-checkbox-checked'
-                  : 'border-border-strong bg-bg-canvas',
-              )}
-            >
-              {createUidSubfolder && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-            </span>
-            <span>{t('photoAlbum.uidSubfolderLabel')}</span>
-          </button>
+          <ExportToggle
+            checked={incremental}
+            onToggle={onToggleIncremental}
+            hint={t('photoAlbum.incrementalHint')}
+            label={t('photoAlbum.incrementalLabel')}
+          />
+          <ExportToggle
+            checked={createUidSubfolder}
+            onToggle={onToggleUidSubfolder}
+            label={t('photoAlbum.uidSubfolderLabel')}
+          />
 
           <div className="inline-flex items-center gap-1">
             <button
@@ -313,5 +274,31 @@ export function PhotoAlbumToolbar({
         </div>
       )}
     </>
+  );
+}
+
+function ExportToggle({ checked, onToggle, hint, label }: {
+  checked: boolean;
+  onToggle: () => void;
+  hint?: string;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      onClick={onToggle}
+      data-mp-tooltip={hint}
+      className={clsx('mp-btn mp-btn-sm', checked && 'mp-btn-selected')}
+    >
+      <span className={clsx(
+        'flex h-3.5 w-3.5 items-center justify-center rounded-xs border',
+        checked ? 'mp-checkbox-checked' : 'border-border-strong bg-bg-canvas',
+      )}>
+        {checked && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+      </span>
+      <span>{label}</span>
+    </button>
   );
 }

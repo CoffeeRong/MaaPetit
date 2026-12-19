@@ -322,7 +322,6 @@ export function CreaturePlannerPanel({
               type="checkbox"
               checked={onlyMissingCompanions}
               onChange={(event) => setOnlyMissingCompanions(event.target.checked)}
-              className="accent-accent"
             />
             <span>{t('handbook.onlyMissingCompanions')}</span>
           </label>

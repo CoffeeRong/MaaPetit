@@ -266,7 +266,7 @@ export function ActionItem({
             checked={currentAction.enabled}
             onChange={() => {}}
             disabled={disabled}
-            className="w-4 h-4 rounded-lg border-border-strong accent-accent disabled:cursor-not-allowed"
+            className="w-4 h-4 rounded-lg border-border-strong disabled:cursor-not-allowed"
           />
         </label>
 

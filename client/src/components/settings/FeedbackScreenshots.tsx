@@ -238,7 +238,7 @@ export function FeedbackScreenshots({ report, logs, onCopyText, onPacking }: {
       {isTauri() && logs !== null && (
         <div className="space-y-1 text-xs leading-5">
           <label className="inline-flex items-center gap-2 text-text-primary">
-            <input type="checkbox" className="accent-accent" disabled={busy} checked={diagnostics}
+            <input type="checkbox" disabled={busy} checked={diagnostics}
               onChange={(e) => setDiagnostics(e.target.checked)} />
             {t('feedback.diagnostics')}
           </label>

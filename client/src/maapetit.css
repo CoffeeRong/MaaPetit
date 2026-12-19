@@ -210,6 +210,9 @@ html.dark .mp-btn:where(:not(.mp-btn-primary)):hover:not(:disabled) {
   border-color: transparent;
   font-weight: 600;
 }
+input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--color-cta-bg);
+}
 .mp-checkbox-checked {
   border-color: var(--color-cta-bg);
   background-color: var(--color-cta-bg);

@@ -529,7 +529,7 @@ export function FirstRunSetup() {
                               [preset.name]: e.target.checked,
                             }));
                           }}
-                          className="h-4 w-4 rounded accent-[var(--color-accent)] shrink-0 cursor-pointer"
+                          className="h-4 w-4 rounded shrink-0 cursor-pointer"
                         />
                         <span
                           className={clsx(
@@ -783,7 +783,7 @@ export function FirstRunSetup() {
                     type="checkbox"
                     checked={accepted}
                     onChange={(e) => setAccepted(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[var(--color-accent)] cursor-pointer shrink-0"
+                    className="h-4 w-4 rounded cursor-pointer shrink-0"
                   />
                   <span>{t('firstRun.acceptNotice')}</span>
                 </label>

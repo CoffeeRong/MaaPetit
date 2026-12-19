@@ -136,7 +136,7 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
             type="checkbox"
             checked={onlyOwned}
             onChange={(event) => setOnlyOwned(event.target.checked)}
-            className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+            className="h-3.5 w-3.5"
           />
           {t('flowerWorkbench.boardOnlyOwned')}
         </label>

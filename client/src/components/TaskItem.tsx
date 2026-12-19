@@ -1284,7 +1284,7 @@ export function TaskItem({
               type="checkbox"
               checked={false}
               disabled
-              className="w-3.5 h-3.5 rounded border-border-strong accent-accent cursor-not-allowed"
+              className="w-3.5 h-3.5 rounded border-border-strong cursor-not-allowed"
             />
           </label>
 

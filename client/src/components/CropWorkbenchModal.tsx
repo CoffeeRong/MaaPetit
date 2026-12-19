@@ -1879,7 +1879,7 @@ export function CropWorkbenchModal({
                         type="checkbox"
                         checked={isCurrentPeriod}
                         onChange={(e) => setIsCurrentPeriod(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
+                        className="h-3.5 w-3.5 rounded"
                       />
                       <span>{t('cropWorkbench.isCurrentPeriodLabel')}</span>
                     </label>
@@ -1888,7 +1888,7 @@ export function CropWorkbenchModal({
                         type="checkbox"
                         checked={useKingUnit}
                         onChange={(e) => setUseKingUnit(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
+                        className="h-3.5 w-3.5 rounded"
                       />
                       <span>{t('cropWorkbench.useKingPriceLabel')}</span>
                     </label>

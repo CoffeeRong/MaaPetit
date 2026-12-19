@@ -1226,7 +1226,7 @@ export function CookingWorkbenchModal({
                               type="checkbox"
                               checked={pantryExactOnly}
                               onChange={(e) => setPantryExactOnly(e.target.checked)}
-                              className="accent-accent h-3.5 w-3.5"
+                              className="h-3.5 w-3.5"
                             />
                             <span>{t('cookingWorkbench.pantryExactOnly')}</span>
                           </label>

@@ -151,7 +151,7 @@ export function FeedbackSection({ failure }: { failure?: FailureFeedback }) {
           <div className="mp-card-head flex-wrap">
             <h3 className="mp-card-title">{t('feedback.preview')}</h3>
             <label className="inline-flex items-center gap-2 text-xs text-text-secondary">
-              <input type="checkbox" className="accent-accent" checked={includeLogs} disabled={packing}
+              <input type="checkbox" checked={includeLogs} disabled={packing}
                 onChange={(e) => setIncludeLogs(e.target.checked)} />
               {t(failure ? 'feedback.includeFailure' : 'feedback.includeLogs')}
             </label>

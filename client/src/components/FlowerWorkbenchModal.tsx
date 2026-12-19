@@ -2857,7 +2857,7 @@ export function FlowerWorkbenchModal({
                             type="checkbox"
                             checked={strictNoByproduct}
                             onChange={(e) => reSolve({ strictNoByproduct: e.target.checked })}
-                            className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
+                            className="h-3.5 w-3.5 rounded"
                           />
                           <span>{t('flowerWorkbench.strictNoByproductLabel')}</span>
                         </label>

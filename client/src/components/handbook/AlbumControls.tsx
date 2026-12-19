@@ -200,7 +200,6 @@ export function AlbumControls() {
                     <label key={tab} className="flex items-center gap-1.5 select-none">
                       <input
                         type="checkbox"
-                        className="accent-accent"
                         checked={creatureTabs.includes(tab)}
                         disabled={controlsLocked || (creatureTabs.includes(tab) && creatureTabs.length === 1)}
                         onChange={() => toggleCreatureTab(tab)}
@@ -215,7 +214,6 @@ export function AlbumControls() {
                 <label className="flex items-center gap-1.5 select-none">
                   <input
                     type="checkbox"
-                    className="accent-accent"
                     checked={!overwrite && skipUnchanged}
                     disabled={controlsLocked || overwrite}
                     onChange={(event) => useAlbum.setState({ skipUnchanged: event.target.checked })}
@@ -260,7 +258,7 @@ export function AlbumControls() {
                 checked={overwrite}
                 disabled={controlsLocked}
                 onChange={(event) => setAlbumOverwrite(event.target.checked)}
-                className="mt-0.5 accent-accent"
+                className="mt-0.5"
               />
               <span className="font-medium text-text-primary">{t('album.replace')}</span>
             </label>
@@ -407,7 +405,7 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
       <p className="text-text-muted leading-relaxed">{t(review.report.status === 'failed' ? 'album.reviewFailedHint' : 'album.reviewHint')}</p>
       {!review.overwrite && review.report.status === 'succeeded' && (
         <label className="flex items-start gap-2 cursor-pointer select-none">
-          <input type="checkbox" className="mt-0.5 accent-accent" checked={remember}
+          <input type="checkbox" className="mt-0.5" checked={remember}
             onChange={(event) => setRemember(event.target.checked)} />
           {t('album.rememberChoices')}
         </label>
@@ -430,7 +428,6 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
                   <label key={name} className={clsx('mp-btn mp-btn-sm', taken ? 'opacity-50' : 'cursor-pointer')}>
                     <input
                       type="checkbox"
-                      className="accent-accent"
                       checked={selected}
                       disabled={taken}
                       onChange={() => {
