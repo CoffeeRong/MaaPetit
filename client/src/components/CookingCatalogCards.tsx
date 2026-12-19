@@ -199,7 +199,7 @@ function CookingApplianceCell({
   return (
     <span
       className={clsx(
-        'inline-flex items-center justify-start gap-1 min-h-[24px] text-[12px] leading-4 whitespace-nowrap shrink-0',
+        'inline-flex items-center justify-start gap-1 min-h-[24px] text-body leading-4 whitespace-nowrap shrink-0',
         iconSrc ? 'font-semibold text-text-secondary' : 'font-medium text-text-muted',
         className,
       )}
@@ -227,7 +227,7 @@ function StaticIngredientChips({
   const { t } = useTranslation();
   if (recipe.ingredients.length === 0) {
     return (
-      <span className="inline-flex items-center min-h-[24px] text-[11.5px] text-text-muted">
+      <span className="inline-flex items-center min-h-[24px] text-caption text-text-muted">
         {getZeroSlotHint(recipe, t)}
       </span>
     );
@@ -267,13 +267,13 @@ function CatalogBuffBadge({ recipe }: { recipe: CuisineRecipe }) {
   const { t } = useTranslation();
   if (recipe.buffFamily === 'none') {
     return (
-      <span className="inline-flex items-center h-[24px] px-2 rounded-[4px] bg-bg-panel text-[11.5px] font-medium leading-none text-text-secondary whitespace-nowrap">
+      <span className="inline-flex items-center h-[24px] px-2 rounded-xs bg-bg-panel text-caption font-medium leading-none text-text-secondary whitespace-nowrap">
         {t('cookingWorkbench.pureStamina')}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center h-[24px] px-2 rounded-[4px] bg-[var(--mp-accent-soft)] text-[var(--color-accent-hover)] dark:text-accent text-[11.5px] font-semibold leading-none whitespace-nowrap max-w-full truncate">
+    <span className="inline-flex items-center h-[24px] px-2 rounded-xs bg-[var(--mp-accent-soft)] text-accent text-caption font-semibold leading-none whitespace-nowrap max-w-full truncate">
       {getRecipeBuffLabel(recipe)}
     </span>
   );
@@ -289,18 +289,18 @@ function StaminaReadout({
   const { t } = useTranslation();
   if (stamina === null) {
     return (
-      <span className={clsx('text-[11.5px] text-text-muted whitespace-nowrap', className)}>
+      <span className={clsx('text-caption text-text-muted whitespace-nowrap', className)}>
         {t('cookingWorkbench.staminaTbd')}
       </span>
     );
   }
   return (
     <div className={clsx('inline-flex items-center gap-1 whitespace-nowrap tabular-nums', className)}>
-      <span className="text-[12px] font-semibold leading-none text-text-secondary">
+      <span className="text-body font-semibold leading-none text-text-secondary">
         {t('cookingWorkbench.staminaShort')}
       </span>
-      <span className="inline-flex items-center text-[13.5px] font-bold leading-none text-text-primary tracking-[-0.02em]">
-        <span className="text-[12px] font-bold leading-none mr-[0.5px] -translate-y-[0.5px]">+</span>
+      <span className="inline-flex items-center text-reading font-bold leading-none text-text-primary tracking-[-0.02em]">
+        <span className="text-body font-bold leading-none mr-[0.5px] -translate-y-[0.5px]">+</span>
         <span>{stamina}</span>
       </span>
     </div>
@@ -373,7 +373,7 @@ export function CookingCatalogGridCard({
   return (
     <article
       data-cooking-card={recipe.id}
-      className="relative [container-type:inline-size] w-full min-w-0 rounded-[10px] border border-border bg-bg-elevated py-[14px] px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] flex flex-col gap-3 transition-colors hover:border-border-strong text-text-primary"
+      className="relative [container-type:inline-size] w-full min-w-0 rounded-panel border border-border bg-bg-elevated py-[14px] px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] flex flex-col gap-3 transition-colors hover:border-border-strong text-text-primary"
     >
       <OwnedCheckButton
         isOwned={isOwned}
@@ -386,7 +386,7 @@ export function CookingCatalogGridCard({
       <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
         <div
           className={clsx(
-            'w-[72px] h-[72px] rounded-[10px] p-1 inline-flex items-center justify-center shrink-0 overflow-hidden',
+            'w-[72px] h-[72px] rounded-panel p-1 inline-flex items-center justify-center shrink-0 overflow-hidden',
             `mp-cook-thumb-${recipe.quality}`,
           )}
         >
@@ -401,7 +401,7 @@ export function CookingCatalogGridCard({
           <button
             type="button"
             onClick={onOpen}
-            className="text-left pr-[14px] text-[16px] font-bold leading-[22px] text-text-primary truncate hover:underline after:absolute after:inset-0 after:rounded-[10px]"
+            className="text-left pr-[14px] text-heading font-bold text-text-primary truncate hover:underline after:absolute after:inset-0 after:rounded-panel"
           >
             {displayName}
           </button>
@@ -448,7 +448,7 @@ export function CookingCatalogGridCard({
       </div>
 
       {/* Footer (位置 B 沉底) */}
-      <div className="mt-auto shrink-0 pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted whitespace-nowrap tabular-nums">
+      <div className="mt-auto shrink-0 pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-caption leading-4 text-text-muted whitespace-nowrap tabular-nums">
         {cost !== null ? (
           <>
             <span
@@ -460,14 +460,14 @@ export function CookingCatalogGridCard({
               )}
             >
               <span>{t('cookingWorkbench.materialPriceLabel')}</span>
-              <span className="text-[12.5px] font-semibold text-text-primary">
+              <span className="text-body font-semibold text-text-primary">
                 {formatMaterialCost(cost)}
               </span>
               <span>{t('cookingWorkbench.coinsUnit')}</span>
             </span>
             {eff !== null && (
               <span className="inline-flex items-baseline gap-[3px]">
-                <span className="text-[12.5px] font-semibold text-text-primary">
+                <span className="text-body font-semibold text-text-primary">
                   {formatStaminaPerCoin(eff)}
                 </span>
                 <span>{t('cookingWorkbench.staminaPerCoinUnit')}</span>
@@ -505,7 +505,7 @@ function CookingCatalogListRow({
   return (
     <article
       data-cooking-list-row={recipe.id}
-      className="mp-cook-list-row relative min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong text-text-primary"
+      className="mp-cook-list-row relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong text-text-primary"
     >
       {/* 1. 菜品图框 + 标题与标签 */}
       <div className="mp-cook-row-dish">
@@ -526,7 +526,7 @@ function CookingCatalogListRow({
             <button
               type="button"
               onClick={onOpen}
-              className="mp-cook-row-name text-left font-bold text-text-primary truncate hover:underline after:absolute after:inset-0 after:rounded-[10px]"
+              className="mp-cook-row-name text-left font-bold text-text-primary truncate hover:underline after:absolute after:inset-0 after:rounded-panel"
             >
               {displayName}
             </button>
@@ -579,7 +579,7 @@ function CookingCatalogListRow({
                 data-mp-tooltip={priceTooltip}
                 onClick={priceTooltip ? onOpen : undefined}
                 className={clsx(
-                  'inline-flex items-baseline gap-[3px] text-[12px] text-text-secondary',
+                  'inline-flex items-baseline gap-[3px] text-body text-text-secondary',
                   priceTooltip && 'relative z-10 cursor-pointer',
                 )}
               >
@@ -592,7 +592,7 @@ function CookingCatalogListRow({
               {eff !== null && (
                 <>
                   <span className="mp-cook-row-sep opacity-45" aria-hidden="true">·</span>
-                  <span className="inline-flex items-baseline gap-[2px] text-[11.5px] text-text-muted">
+                  <span className="inline-flex items-baseline gap-[2px] text-caption text-text-muted">
                     <strong className="font-semibold text-text-secondary">
                       {formatStaminaPerCoin(eff)}
                     </strong>
@@ -602,7 +602,7 @@ function CookingCatalogListRow({
               )}
             </>
           ) : (
-            <span className="text-[11.5px] text-text-muted">
+            <span className="text-caption text-text-muted">
               {t('cookingWorkbench.costFollowsBase')}
             </span>
           )}
@@ -638,7 +638,7 @@ export function CookingCatalogList({
 
   return (
     <section data-cooking-list-stage="true" className="mp-cook-list-stage">
-      <div className="mp-cook-l1-head text-[11px] font-semibold text-text-muted tracking-[0.01em]">
+      <div className="mp-cook-l1-head text-caption font-semibold text-text-muted tracking-[0.01em]">
         <span>{t('cookingWorkbench.listColDish')}</span>
         <span>{t('cookingWorkbench.appliance')}</span>
         <span>{t('cookingWorkbench.listColIngredients')}</span>

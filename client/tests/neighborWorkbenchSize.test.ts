@@ -45,7 +45,7 @@ describe('NeighborWorkbenchModal Artideck UI sizing', () => {
     expect(html).toContain('w-[72px] h-[72px] rounded-full p-1');
     expect(html).toContain('data-size="64"');
     expect(html).toContain('-top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full');
-    expect(html).toContain('text-[16px] font-bold leading-[22px]');
+    expect(html).toContain('text-heading font-bold');
     expect(html).toContain('px-[clamp(14px,5cqi,18px)]');
   });
 

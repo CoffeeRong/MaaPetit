@@ -231,7 +231,7 @@ export function ResidentAssistModal({
           <kbd className="mp-kbd">{hotkeyLabel}</kbd>
         </span>
         <label
-          className="relative flex cursor-pointer items-center gap-2 text-[13px] font-medium text-text-primary whitespace-nowrap"
+          className="relative flex cursor-pointer items-center gap-2 text-reading font-medium text-text-primary whitespace-nowrap"
           data-mp-tooltip={t('residentAssist.masterTooltip')}
         >
           <input
@@ -264,7 +264,7 @@ export function ResidentAssistModal({
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h2 className="text-[15px] font-semibold tracking-tight text-text-primary">
+            <h2 className="text-heading font-semibold tracking-tight text-text-primary">
               {t('residentAssist.modalTitle')}
             </h2>
             <span className="mp-kbd">{hotkeyLabel}</span>
@@ -409,7 +409,7 @@ export function ResidentAssistModal({
                     <button
                       type="button"
                       onClick={() => handleToggleCategory(category.id, !allOn)}
-                      className="mp-btn mp-btn-sm mp-btn-ghost !h-7 !px-2 text-xs"
+                      className="mp-btn mp-btn-xs mp-btn-ghost"
                     >
                       {allOn
                         ? t('residentAssist.disableGroup')
@@ -485,9 +485,9 @@ export function ResidentAssistModal({
                                   'leading-5 text-text-primary',
                                   isPage
                                     ? checked
-                                      ? 'text-[13.5px] font-semibold'
-                                      : 'text-[13.5px] font-medium'
-                                    : 'text-[13px] font-semibold',
+                                      ? 'text-reading font-semibold'
+                                      : 'text-reading font-medium'
+                                    : 'text-reading font-semibold',
                                 )}
                               >
                                 {itemLabel}

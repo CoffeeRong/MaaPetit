@@ -23,7 +23,7 @@ export function CreatureAlbum({ visible, owned, onOpen, onToggle }: Props) {
         <details
           key={`${kind}:${id}`}
           open
-          className="group rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)]"
+          className="group rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)]"
         >
           <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm [&::-webkit-details-marker]:hidden">
             <ChevronDown size={16} className="shrink-0 -rotate-90 group-open:rotate-0 text-text-secondary" />

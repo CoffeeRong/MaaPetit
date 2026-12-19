@@ -193,13 +193,13 @@ function RecipeCard({
   );
 
   return (
-    <div className="relative flex flex-col justify-between gap-3 rounded-[8px] border border-border bg-bg-elevated p-4 shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong">
+    <div className="relative flex flex-col justify-between gap-3 rounded-md border border-border bg-bg-elevated p-4 shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong">
       <div className="space-y-2.5">
         {/* 顶行：菜名、品质、厨具、回复力气 */}
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" onClick={onOpen} className="inline-flex items-center gap-2 text-left text-[15px] font-bold text-text-primary hover:underline after:absolute after:inset-0 after:rounded-[8px]">
+              <button type="button" onClick={onOpen} className="inline-flex items-center gap-2 text-left text-heading font-bold text-text-primary hover:underline after:absolute after:inset-0 after:rounded-md">
                 <HandbookItemIcon name={recipe.name} size={36} rounded />{displayName}
               </button>
               <QualityBadge quality={recipe.quality} />
@@ -768,14 +768,14 @@ export function CookingWorkbenchModal({
                 {/* Row 1: 搜索框 + 排序分段 + 快捷筛选 + 右侧视图切换 */}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex items-center gap-2 w-full md:w-auto md:flex-1 md:min-w-[176px] md:max-w-[260px]">
-                    <div className="relative flex items-center h-8 flex-1 min-w-0 rounded-[8px] border border-border bg-bg-elevated px-2.5 gap-2 focus-within:border-accent transition-colors">
+                    <div className="relative flex items-center h-8 flex-1 min-w-0 rounded-md border border-border bg-bg-elevated px-2.5 gap-2 focus-within:border-accent transition-colors">
                       <Search className="h-3.5 w-3.5 text-text-muted shrink-0 pointer-events-none" />
                       <input
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         placeholder={t('cookingWorkbench.searchPlaceholder')}
-                        className="w-full min-w-0 bg-transparent text-[13px] text-text-primary placeholder:text-text-secondary placeholder:opacity-100 focus:outline-none"
+                        className="w-full min-w-0 bg-transparent text-reading text-text-primary placeholder:text-text-secondary placeholder:opacity-100 focus:outline-none"
                       />
                       {query && (
                         <button
@@ -989,7 +989,7 @@ export function CookingWorkbenchModal({
                 </div>
 
                 {selectedBuffDef && (
-                  <p className="rounded-[8px] border border-accent/25 bg-[var(--mp-accent-soft)] px-3 py-1.5 text-xs text-text-secondary">
+                  <p className="rounded-md border border-accent/25 bg-[var(--mp-accent-soft)] px-3 py-1.5 text-xs text-text-secondary">
                     <span className="font-semibold text-text-primary">
                       {getBuffFamilyLabel(selectedBuffDef.id)}:{' '}
                     </span>
@@ -1037,7 +1037,7 @@ export function CookingWorkbenchModal({
                   />
                 )
               ) : (
-                <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center gap-3 rounded-[8px] border border-dashed border-border bg-bg-elevated p-8 text-center">
+                <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border bg-bg-elevated p-8 text-center">
                   <p className="text-sm font-medium text-text-secondary">
                     {t('cookingWorkbench.noMatch')}
                   </p>

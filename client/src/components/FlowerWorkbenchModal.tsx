@@ -228,26 +228,26 @@ function qualityTone(quality: string) {
 
 function qualityThumbClass(quality: string) {
   if (quality === 'gold') {
-    return 'bg-[#fff8e6] border-[#f3d796] dark:bg-[rgba(245,177,74,0.14)] dark:border-[rgba(245,177,74,0.38)]';
+    return 'mp-chip-gold';
   }
   if (quality === 'purple') {
-    return 'bg-[#f5effe] border-[#decdf9] dark:bg-[rgba(168,122,255,0.15)] dark:border-[rgba(168,122,255,0.38)]';
+    return 'mp-chip-purple';
   }
   if (quality === 'blue') {
-    return 'bg-[#edf5ff] border-[#c5ddfc] dark:bg-[rgba(96,165,250,0.16)] dark:border-[rgba(96,165,250,0.36)]';
+    return 'mp-chip-blue';
   }
   return 'bg-bg-panel border-border/70';
 }
 
 function qualityMetaTagClass(quality: string) {
   if (quality === 'gold') {
-    return 'bg-[#fff8e6] text-[#925c0b] dark:bg-[rgba(245,177,74,0.14)] dark:text-[#f7ca7c] font-semibold';
+    return 'mp-chip-gold font-semibold';
   }
   if (quality === 'purple') {
-    return 'bg-[#f5effe] text-[#6d31c8] dark:bg-[rgba(168,122,255,0.15)] dark:text-[#d1b5ff] font-semibold';
+    return 'mp-chip-purple font-semibold';
   }
   if (quality === 'blue') {
-    return 'bg-[#edf5ff] text-[#2563eb] dark:bg-[rgba(96,165,250,0.16)] dark:text-[#93c5fd] font-semibold';
+    return 'mp-chip-blue font-semibold';
   }
   return 'bg-bg-panel text-text-secondary font-medium';
 }
@@ -299,7 +299,7 @@ function FlowerRecipeCard({
   return (
     <article
       data-flower-card={color}
-      className="relative @container min-w-0 rounded-[10px] border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+      className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
     >
       <button
         type="button"
@@ -315,7 +315,7 @@ function FlowerRecipeCard({
       <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
         <div
           className={clsx(
-            'w-[72px] h-[72px] rounded-[10px] p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
+            'w-[72px] h-[72px] rounded-panel p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
             qualityThumbClass(quality),
           )}
         >
@@ -325,24 +325,24 @@ function FlowerRecipeCard({
           <button
             type="button"
             onClick={onOpen}
-            className="text-[16px] font-bold leading-[22px] text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+            className="text-heading font-bold text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-panel"
           >
             {name}
           </button>
           <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden">
             <span
               className={clsx(
-                'inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px] shrink-0',
+                'mp-badge shrink-0',
                 qualityMetaTagClass(quality),
               )}
             >
               {t(`handbook.labels.${quality}`)}
             </span>
-            <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary shrink-0">
+            <span className="mp-badge mp-badge-neutral font-medium text-text-secondary shrink-0">
               {genText}
             </span>
           </div>
-          <div className="flex items-center gap-1 min-h-[18px] text-[11.5px] text-text-muted tabular-nums">
+          <div className="flex items-center gap-1 min-h-[18px] text-caption text-text-muted tabular-nums">
             {price ? (
               <span className="font-semibold text-text-primary">
                 {t('flowerWorkbench.priceCoins', { price })}
@@ -354,16 +354,16 @@ function FlowerRecipeCard({
         </div>
       </div>
 
-      <div className="mt-auto pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-[11.5px]">
+      <div className="mt-auto pt-1.5 flex items-center justify-between gap-2 text-caption">
         {recipe ? (
           <>
             <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-xs border border-border bg-bg-canvas text-text-primary min-w-0">
                 <HandbookItemIcon name={getFlowerIconName(family, recipe.parentA)} size={15} />
                 <span className="truncate">{getColorName(family, recipe.parentA)}</span>
               </span>
               <span className="text-text-muted shrink-0">+</span>
-              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-xs border border-border bg-bg-canvas text-text-primary min-w-0">
                 <HandbookItemIcon name={getFlowerIconName(family, recipe.parentB)} size={15} />
                 <span className="truncate">{getColorName(family, recipe.parentB)}</span>
               </span>
@@ -371,7 +371,7 @@ function FlowerRecipeCard({
             <button
               type="button"
               onClick={() => onSimulate(recipe)}
-              className="relative z-10 mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
+              className="relative z-10 mp-btn mp-btn-xs shrink-0"
             >
               {t('flowerWorkbench.simulateRecipe')}
             </button>
@@ -380,7 +380,7 @@ function FlowerRecipeCard({
           <>
             <span className="text-text-muted truncate">{fallbackSource}</span>
             {generation === 0 && (
-              <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-text-muted shrink-0">
+              <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
                 {t('flowerWorkbench.baseParent')}
               </span>
             )}
@@ -414,7 +414,7 @@ function FlowerRecipeListRow({
   return (
     <article
       data-flower-list-row={color}
-      className="relative min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+      className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
     >
       <button
         type="button"
@@ -430,7 +430,7 @@ function FlowerRecipeListRow({
       <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
         <div
           className={clsx(
-            'w-[72px] h-[72px] rounded-[10px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-[9px] @[940px]:p-[3px] shrink-0 border inline-flex items-center justify-center overflow-hidden',
+            'w-[72px] h-[72px] rounded-panel p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-md @[940px]:p-[3px] shrink-0 border inline-flex items-center justify-center overflow-hidden',
             qualityThumbClass(quality),
           )}
         >
@@ -440,27 +440,27 @@ function FlowerRecipeListRow({
           <button
             type="button"
             onClick={onOpen}
-            className="text-[16px] @[940px]:text-[15px] font-bold leading-[22px] @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+            className="text-heading @[940px]:text-heading font-bold @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-panel"
           >
             {name}
           </button>
           <div className="flex flex-wrap items-center gap-1">
             <span
               className={clsx(
-                'inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px]',
+                'mp-badge',
                 qualityMetaTagClass(quality),
               )}
             >
               {t(`handbook.labels.${quality}`)}
             </span>
-            <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
+            <span className="mp-badge mp-badge-neutral font-medium text-text-secondary">
               {genText}
             </span>
           </div>
           {price ? (
             <div
               data-flower-l2-price={color}
-              className="flex @[940px]:hidden items-center min-h-[18px] text-[11.5px] font-semibold text-text-primary tabular-nums"
+              className="flex @[940px]:hidden items-center min-h-[18px] text-caption font-semibold text-text-primary tabular-nums"
             >
               {t('flowerWorkbench.priceCoins', { price })}
             </div>
@@ -471,22 +471,22 @@ function FlowerRecipeListRow({
       <div className="hidden @[940px]:flex items-center flex-wrap gap-1.5 min-w-0">
         {recipe ? (
           <>
-            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap">
+            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-xs border border-border bg-bg-canvas text-caption font-medium text-text-primary whitespace-nowrap">
               <HandbookItemIcon name={getFlowerIconName(family, recipe.parentA)} size={15} />
               <span>{getFlowerDisplayName(family, recipe.parentA)}</span>
             </span>
             <span className="text-xs text-text-muted">+</span>
-            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap">
+            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-xs border border-border bg-bg-canvas text-caption font-medium text-text-primary whitespace-nowrap">
               <HandbookItemIcon name={getFlowerIconName(family, recipe.parentB)} size={15} />
               <span>{getFlowerDisplayName(family, recipe.parentB)}</span>
             </span>
           </>
         ) : (
-          <span className="text-[11.5px] text-text-muted truncate">{fallbackSource}</span>
+          <span className="text-caption text-text-muted truncate">{fallbackSource}</span>
         )}
       </div>
 
-      <div className="hidden @[940px]:block text-right text-[12.5px] font-semibold text-text-primary tabular-nums whitespace-nowrap">
+      <div className="hidden @[940px]:block text-right text-body font-semibold text-text-primary tabular-nums whitespace-nowrap">
         {price ? t('flowerWorkbench.priceCoins', { price }) : '—'}
       </div>
 
@@ -495,16 +495,16 @@ function FlowerRecipeListRow({
           <button
             type="button"
             onClick={() => onSimulate(recipe)}
-            className="mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
+            className="mp-btn mp-btn-xs shrink-0"
           >
             {t('flowerWorkbench.simulateRecipe')}
           </button>
         ) : generation === 0 ? (
-          <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-[11.5px] text-text-muted whitespace-nowrap">
+          <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-caption text-text-muted whitespace-nowrap">
             {t('flowerWorkbench.baseParent')}
           </span>
         ) : (
-          <span className="text-[11.5px] text-text-muted">—</span>
+          <span className="text-caption text-text-muted">—</span>
         )}
       </div>
 
@@ -523,17 +523,17 @@ function FlowerRecipeListRow({
 
       <div
         data-flower-l2-footer={color}
-        className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px]"
+        className="mt-auto pt-1.5 flex @[940px]:hidden items-center justify-between gap-2 text-caption"
       >
         {recipe ? (
           <>
             <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-xs border border-border bg-bg-canvas text-text-primary min-w-0">
                 <HandbookItemIcon name={getFlowerIconName(family, recipe.parentA)} size={15} />
                 <span className="truncate">{getFlowerDisplayName(family, recipe.parentA)}</span>
               </span>
               <span className="text-text-muted shrink-0">+</span>
-              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-xs border border-border bg-bg-canvas text-text-primary min-w-0">
                 <HandbookItemIcon name={getFlowerIconName(family, recipe.parentB)} size={15} />
                 <span className="truncate">{getFlowerDisplayName(family, recipe.parentB)}</span>
               </span>
@@ -541,7 +541,7 @@ function FlowerRecipeListRow({
             <button
               type="button"
               onClick={() => onSimulate(recipe)}
-              className="relative z-10 mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
+              className="relative z-10 mp-btn mp-btn-xs shrink-0"
             >
               {t('flowerWorkbench.simulateRecipe')}
             </button>
@@ -550,7 +550,7 @@ function FlowerRecipeListRow({
           <>
             <span className="text-text-muted truncate">{fallbackSource}</span>
             {generation === 0 && (
-              <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-text-muted shrink-0">
+              <span className="inline-flex items-center h-6 px-2 rounded-xs bg-bg-panel text-text-muted shrink-0">
                 {t('flowerWorkbench.baseParent')}
               </span>
             )}
@@ -1229,7 +1229,7 @@ export function FlowerWorkbenchModal({
           {tab === 'recipes' && (
             <div className="space-y-3">
               {/* 统一筛选浮层卡片：工具行 + 花系芯片行 */}
-              <div className="rounded-[10px] border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-col gap-2.5">
+              <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
                     <HandbookSearch
@@ -1336,7 +1336,7 @@ export function FlowerWorkbenchModal({
                           />
                         )}
                         <span>{getFamilyName(fam.id)}</span>
-                        <span className="opacity-70 tabular-nums text-[10.5px]">
+                        <span className="opacity-70 tabular-nums text-caption">
                           {famOwned}/{tiers.length}
                         </span>
                       </button>
@@ -1349,7 +1349,7 @@ export function FlowerWorkbenchModal({
               {visibleColors.length > 0 ? (
                 layout === 'list' ? (
                   <div className="@container w-full" data-flower-list-stage="true">
-                    <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
+                    <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-caption font-semibold text-text-muted">
                       <span>{t('flowerWorkbench.listColFlower')}</span>
                       <span>{t('flowerWorkbench.listColFormulaSource')}</span>
                       <span className="text-right">{t('flowerWorkbench.listColPrice')}</span>
@@ -1981,7 +1981,7 @@ export function FlowerWorkbenchModal({
                                   <div
                                     key={`halo-${renderIdx}`}
                                     className={clsx(
-                                      'aspect-square border border-dashed border-success/35 bg-success/8 flex items-center justify-center text-[10px] font-medium text-text-primary',
+                                      'aspect-square border border-dashed border-success/35 bg-success/8 flex items-center justify-center text-micro font-medium text-text-primary',
                                       denseGrid ? 'rounded-md' : 'rounded-lg',
                                     )}
                                     data-mp-tooltip={t('flowerWorkbench.boundaryOpenHint')}
@@ -2071,7 +2071,7 @@ export function FlowerWorkbenchModal({
                                     <>
                                       <Ban className="h-3.5 w-3.5 opacity-75" />
                                       {!compactText && (
-                                        <span className="mt-0.5 text-[10px] font-semibold">
+                                        <span className="mt-0.5 text-micro font-semibold">
                                           {t('flowerWorkbench.obstacleBadge')}
                                         </span>
                                       )}
@@ -2082,9 +2082,9 @@ export function FlowerWorkbenchModal({
                                         className={clsx(
                                           'max-w-full truncate rounded bg-bg-primary px-0.5 font-bold leading-tight text-text-primary',
                                           denseGrid
-                                            ? 'text-[9px]'
+                                            ? 'text-micro'
                                             : compactText
-                                              ? 'text-[10px]'
+                                              ? 'text-micro'
                                               : 'text-xs',
                                         )}
                                       >
@@ -2094,7 +2094,7 @@ export function FlowerWorkbenchModal({
                                         <span
                                           className={clsx(
                                             'mt-0.5 rounded border border-error bg-bg-primary px-1 py-0.5 font-semibold text-text-primary leading-none',
-                                            denseGrid ? 'text-[8px]' : 'text-[10px]',
+                                            denseGrid ? 'text-micro' : 'text-micro',
                                           )}
                                         >
                                           {t('flowerWorkbench.blockedBadge')}
@@ -2103,7 +2103,7 @@ export function FlowerWorkbenchModal({
                                         <span
                                           className={clsx(
                                             'mt-0.5 inline-flex items-center gap-0.5 rounded bg-bg-primary px-1 py-0.5 font-mono font-semibold text-text-primary leading-none',
-                                            denseGrid ? 'text-[8px]' : 'text-[10px]',
+                                            denseGrid ? 'text-micro' : 'text-micro',
                                           )}
                                         >
                                           ×{info?.targetJudgments ?? 0}
@@ -2120,7 +2120,7 @@ export function FlowerWorkbenchModal({
                                       <span
                                         className={clsx(
                                           'font-medium text-text-secondary',
-                                          compactText ? 'text-[10px]' : 'text-xs',
+                                          compactText ? 'text-micro' : 'text-xs',
                                         )}
                                       >
                                         {t('flowerWorkbench.emptyBadge')}
@@ -2309,7 +2309,7 @@ export function FlowerWorkbenchModal({
                   {/* 期望 / 不空军率 / 撞格损耗 */}
                   <div className="grid grid-cols-3 gap-2.5">
                     <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
-                      <p className="text-[11px] font-medium text-text-secondary">
+                      <p className="text-caption font-medium text-text-secondary">
                         {t('flowerWorkbench.expectedDailyYield')}
                       </p>
                       <p className="mt-0.5 text-lg font-bold text-text-primary tabular-nums">
@@ -2319,7 +2319,7 @@ export function FlowerWorkbenchModal({
                       </p>
                     </div>
                     <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
-                      <p className="text-[11px] font-medium text-text-secondary">
+                      <p className="text-caption font-medium text-text-secondary">
                         {t('flowerWorkbench.atLeastOneProb')}
                       </p>
                       <p className="mt-0.5 text-lg font-bold text-text-primary tabular-nums">
@@ -2327,7 +2327,7 @@ export function FlowerWorkbenchModal({
                       </p>
                     </div>
                     <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
-                      <p className="text-[11px] font-medium text-text-secondary">
+                      <p className="text-caption font-medium text-text-secondary">
                         {t('flowerWorkbench.collisionLossLabel')}
                       </p>
                       <p
@@ -2361,7 +2361,7 @@ export function FlowerWorkbenchModal({
                                 value: item.expectedYield.toFixed(2),
                               })}
                             </span>
-                            <span className="text-[11px] text-text-secondary tabular-nums">
+                            <span className="text-caption text-text-secondary tabular-nums">
                               ({t('flowerWorkbench.judgmentsCount', { count: item.judgments })})
                             </span>
                           </div>
@@ -2422,7 +2422,7 @@ export function FlowerWorkbenchModal({
                           <ColorChip family={item.family} color={item.color} size="sm" showFamily />
                           <span
                             className={clsx(
-                              'rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                              'rounded px-1.5 py-0.5 text-micro font-semibold',
                               item.isTarget
                                 ? handbookSelected
                                 : 'bg-warning/20 text-text-primary',
@@ -2469,7 +2469,7 @@ export function FlowerWorkbenchModal({
                   </div>
 
                   {familySupportsMultiRecipe && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
                       {isMultiRecipe ? (
                         <>
                           <span className="inline-flex items-center gap-1 rounded-lg bg-accent/12 px-2 py-0.5 font-semibold text-text-primary">
@@ -2564,7 +2564,7 @@ export function FlowerWorkbenchModal({
                           );
                         })}
                       </ol>
-                      <p className="text-[11px] leading-relaxed text-text-secondary">
+                      <p className="text-caption leading-relaxed text-text-secondary">
                         {isManualOverride ? t('flowerWorkbench.priority.manualHint')
                           : t(`flowerWorkbench.priority.${priorityMode}Hint`)}
                       </p>
@@ -2768,7 +2768,7 @@ export function FlowerWorkbenchModal({
                                   />
                                   {label}
                                   {isHub && (
-                                    <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                                    <span className="rounded bg-accent/15 px-1.5 py-0.5 text-micro font-semibold text-accent">
                                       {t('flowerWorkbench.hubParentTag')}
                                     </span>
                                   )}
@@ -2829,7 +2829,7 @@ export function FlowerWorkbenchModal({
                             type="button"
                             onClick={saveParentCounts}
                             disabled={!pending}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent transition-colors enabled:hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-bg-tertiary disabled:text-text-secondary"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent transition-colors enabled:hover:bg-accent-hover enabled:hover:text-on-accent-hover disabled:cursor-not-allowed disabled:bg-bg-tertiary disabled:text-text-secondary"
                           >
                             <Save className="h-3.5 w-3.5" />
                             {t('flowerWorkbench.saveInventory')}

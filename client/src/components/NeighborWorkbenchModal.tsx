@@ -71,7 +71,7 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
   const { t } = useTranslation();
   return (
     <div className="@container w-full" data-neighbor-list-stage="true">
-      <div className="hidden @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
+      <div className="hidden @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-caption font-semibold text-text-muted">
         <span>{t('handbook.neighborColNeighbor')}</span>
         <span>{t('handbook.neighborColHobbies')}</span>
         <span>{t('handbook.signatureRecipe')}</span>
@@ -90,7 +90,7 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
             <article
               key={item.id}
               data-neighbor-list-row={item.id}
-              className="relative min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+              className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
             >
               <NeighborMetButton
                 checked={isMet}
@@ -107,20 +107,20 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
                   <button
                     type="button"
                     onClick={() => onSelect(item.id)}
-                    className="text-[16px] @[940px]:text-[15px] font-bold leading-[22px] @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+                    className="text-heading @[940px]:text-heading font-bold @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-panel"
                   >
                     {displayName}
                   </button>
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
+                    <span className="mp-badge mp-badge-neutral font-medium text-text-secondary">
                       {neighborText(item.nickname, language)}
                     </span>
-                    <span className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary tabular-nums">
+                    <span className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-xs bg-bg-panel text-caption font-medium text-text-secondary tabular-nums">
                       {t('handbook.birthday', item.birthday)}
                     </span>
                     <span
                       data-neighbor-l2-countdown={item.id}
-                      className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-[4px] bg-[var(--mp-accent-soft)] text-[11px] leading-[15px] font-medium text-accent tabular-nums"
+                      className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-xs bg-[var(--mp-accent-soft)] text-caption font-medium text-accent tabular-nums"
                     >
                       {daysLeft ? t('handbook.daysUntil', { count: daysLeft }) : t('handbook.today')}
                     </span>
@@ -129,21 +129,21 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
               </div>
 
               <div className="hidden @[940px]:flex items-center min-w-0">
-                <span className="mp-pill neutral !rounded-[4px] !h-6 !px-2 !text-[11.5px] truncate max-w-full">
+                <span className="mp-pill neutral !rounded-xs !h-6 !px-2 !text-caption truncate max-w-full">
                   {hobbiesText}
                 </span>
               </div>
 
               <div className="hidden @[940px]:flex items-center gap-1.5 min-w-0">
-                <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary max-w-full">
+                <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-xs border border-border bg-bg-canvas text-caption font-medium text-text-primary max-w-full">
                   <HandbookItemIcon name={item.recipe.names['zh-CN']} size={16} />
                   <span className="truncate">{recipeName}</span>
                 </span>
               </div>
 
               <div className="hidden @[940px]:flex flex-col items-end gap-0.5 tabular-nums whitespace-nowrap">
-                <span className="text-[12px] font-semibold text-text-primary">{t('handbook.birthday', item.birthday)}</span>
-                <span className="text-[11px] text-text-muted">
+                <span className="text-body font-semibold text-text-primary">{t('handbook.birthday', item.birthday)}</span>
+                <span className="text-caption text-text-muted">
                   {daysLeft ? t('handbook.daysUntil', { count: daysLeft }) : t('handbook.today')}
                 </span>
               </div>
@@ -156,12 +156,12 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
                 />
               </div>
 
-              <div className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted">
+              <div className="mt-auto pt-1.5 flex @[940px]:hidden items-center justify-between gap-2 text-caption leading-4 text-text-muted">
                 <span className="inline-flex items-center gap-1.5 min-w-0 text-text-primary font-medium">
                   <HandbookItemIcon name={item.recipe.names['zh-CN']} size={16} />
                   <span className="truncate">{recipeName}</span>
                 </span>
-                <span className="mp-pill neutral !rounded-[4px] !h-6 !px-2 !text-[11px] truncate max-w-[55%]">
+                <span className="mp-pill neutral !rounded-xs !h-6 !px-2 !text-caption truncate max-w-[55%]">
                   {hobbiesText}
                 </span>
               </div>
@@ -187,7 +187,7 @@ function NeighborGridView({ items, owned, language, onSelect, onToggle }: Neighb
           <article
             key={item.id}
             data-neighbor-card={item.id}
-            className="relative @container min-w-0 rounded-[10px] border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+            className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
           >
             <NeighborMetButton
               checked={isMet}
@@ -204,27 +204,27 @@ function NeighborGridView({ items, owned, language, onSelect, onToggle }: Neighb
                 <button
                   type="button"
                   onClick={() => onSelect(item.id)}
-                  className="text-[16px] font-bold leading-[22px] text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+                  className="text-heading font-bold text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-panel"
                 >
                   {displayName}
                 </button>
                 <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden min-w-0">
-                  <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary min-w-0 truncate">
+                  <span className="mp-badge mp-badge-neutral font-medium text-text-secondary min-w-0 truncate">
                     {neighborText(item.nickname, language)}
                   </span>
-                  <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary shrink-0 tabular-nums">
+                  <span className="mp-badge mp-badge-neutral font-medium text-text-secondary shrink-0 tabular-nums">
                     {t('handbook.birthday', item.birthday)}
                   </span>
                 </div>
                 <div className="flex items-center min-h-[22px]">
-                  <span className="mp-pill neutral !h-[22px] !rounded-[4px] !px-2 !text-[11px] truncate max-w-full">
+                  <span className="mp-pill neutral !h-[22px] !rounded-xs !px-2 !text-caption truncate max-w-full">
                     {hobbiesText}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="mt-auto pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted">
+            <div className="mt-auto pt-1.5 flex items-center justify-between gap-2 text-caption leading-4 text-text-muted">
               <span className="inline-flex items-center gap-1.5 min-w-0 text-text-primary font-medium">
                 <HandbookItemIcon name={item.recipe.names['zh-CN']} size={18} />
                 <span className="truncate">{recipeName}</span>
@@ -337,14 +337,14 @@ export function NeighborWorkbenchModal({
           {(['love', 'like', 'dislike'] as const).map((kind) => (
             <div
               key={kind}
-              className="min-w-0 space-y-2 rounded-[8px] border border-border bg-bg-canvas p-3"
+              className="min-w-0 space-y-2 rounded-md border border-border bg-bg-canvas p-3"
             >
               <h4 className="text-sm font-semibold">{t(`handbook.${kind}`)}</h4>
               {neighbor.gifts[kind]?.map((gift) =>
                 gift.kind === 'tag' ? (
                   <div
                     key={gift.name}
-                    className="rounded-[6px] border border-border bg-bg-elevated p-2 text-xs"
+                    className="rounded-sm border border-border bg-bg-elevated p-2 text-xs"
                   >
                     <p>
                       <strong>{nt(gift.name.replace(/^#/, ''))}</strong> ·{' '}
@@ -422,7 +422,7 @@ export function NeighborWorkbenchModal({
           {neighbor.abilities.map((ability) => (
             <li
               key={ability.name}
-              className={`rounded-[8px] border p-2.5 text-sm ${ability.common ? 'border-border bg-bg-canvas' : 'border-accent/40 bg-[var(--mp-accent-soft)]'}`}
+              className={`rounded-md border p-2.5 text-sm ${ability.common ? 'border-border bg-bg-canvas' : 'border-accent/40 bg-[var(--mp-accent-soft)]'}`}
             >
               <strong>
                 Lv.{ability.level} · {nt(ability.name)}
@@ -434,7 +434,7 @@ export function NeighborWorkbenchModal({
       </HandbookSection>
 
       <HandbookSection title={t('handbook.bond')}>
-        <ul className="divide-y divide-border rounded-[8px] border border-border bg-bg-canvas">
+        <ul className="divide-y divide-border rounded-md border border-border bg-bg-canvas">
           {neighbor.bond.map(({ level, unlock }) => {
             const reward = neighbor.rewards.find((r) => r.level === level);
             return (
@@ -514,7 +514,7 @@ export function NeighborWorkbenchModal({
         detailContent
       ) : (
         <div className="space-y-3">
-          <div className="rounded-[10px] border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
               <HandbookSearch
                 value={query}

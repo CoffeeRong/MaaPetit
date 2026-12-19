@@ -58,7 +58,7 @@ export function StarseaMap({
       <div
         role="group"
         aria-label={name}
-        className="relative flex flex-1 min-h-[260px] md:min-h-[380px] w-full items-center justify-center overflow-hidden rounded-[12px] border border-[#23375a] bg-[radial-gradient(ellipse_at_50%_45%,#1a2e55_0%,#0d1930_75%,#091224_100%)] p-2 md:p-4 select-none [container-type:size]"
+        className="relative flex flex-1 min-h-[260px] md:min-h-[380px] w-full items-center justify-center overflow-hidden rounded-lg border border-[#23375a] bg-[radial-gradient(ellipse_at_50%_45%,#1a2e55_0%,#0d1930_75%,#091224_100%)] p-2 md:p-4 select-none [container-type:size]"
       >
         {/* Single aspect-locked box shared by WebP base image + % pins so drawer open/close never shifts alignment */}
         <div
