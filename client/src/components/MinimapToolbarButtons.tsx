@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { AppWindow, Layers, Lock, Map as MapIcon, Pencil } from 'lucide-react';
+import { AppWindow, X, Layers, Lock, Map as MapIcon, Pencil } from 'lucide-react';
 import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
@@ -251,12 +251,13 @@ export function MinimapToolbarButtons({
         )}
         {showMenu && menuPosition && (
           <ContextMenu
+            iconOnly
             position={menuPosition}
             onClose={() => setMenuPosition(null)}
             items={[
-              { id: 'edit', label: editTitle, onClick: handleToggleEdit },
-              { id: 'mode', label: modeTitle, onClick: handleToggleWindowMode },
-              { id: 'close', label: toggleTitle, onClick: handleToggleWindow },
+              { id: 'edit', icon: editing ? Lock : Pencil, label: editTitle, onClick: handleToggleEdit },
+              { id: 'mode', icon: isWindowed ? Layers : AppWindow, label: modeTitle, onClick: handleToggleWindowMode },
+              { id: 'close', icon: X, label: toggleTitle, onClick: handleToggleWindow },
             ]}
           />
         )}
