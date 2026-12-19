@@ -113,7 +113,7 @@ impl Summary {
             for (index, (id, status)) in record.tasks.iter().enumerate() {
                 let (position, task) = lookup(*id).unwrap_or((index + 1, None));
                 match status {
-                    TaskStatus::Succeeded => succeeded.push(ReportJob::new(position, None)),
+                    TaskStatus::Succeeded => succeeded.push(ReportJob::new(position, task)),
                     TaskStatus::Failed => failed.push(ReportJob::new(position, task)),
                     _ => (),
                 }
@@ -598,6 +598,35 @@ mod tests {
         server.abort();
         drop(config);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn named_successes_preserve_builtin_labels_and_fallback_positions() {
+        use maapetit_maa::BuiltinTask;
+        let mut record = Run::new("private-instance", Trigger::Manual).finish(Err(Outcome::Stopped));
+        record.expected = 3;
+        record.tasks = [
+            (101, TaskStatus::Succeeded),
+            (102, TaskStatus::Succeeded),
+            (103, TaskStatus::Failed),
+        ]
+        .into();
+        let lookup = |id| match id {
+            101 => Some((1, BuiltinTask::named("fishing_coastal"))),
+            102 => Some((2, None)),
+            103 => Some((3, BuiltinTask::named("claim_mail"))),
+            _ => None,
+        };
+        let report = Summary::summarize(&record, lookup).report.unwrap();
+        for detailed in [false, true] {
+            let (_, zh) = report.render(&chrono::Utc, Some("zh-CN"), detailed, false, None);
+            assert!(zh.contains("#1 海岸巡逻自动钓鱼、#2"), "{zh}");
+            assert!(zh.contains("#3 领取飞件箱"), "{zh}");
+            assert!(!zh.contains("private-instance"), "{zh}");
+            let (_, en) = report.render(&chrono::Utc, Some("en-US"), detailed, false, None);
+            assert!(en.contains("#1 Coastal Patrol Auto-Fishing, #2"), "{en}");
+            assert!(en.contains("#3 Claim Mailbox"), "{en}");
+        }
     }
 
     #[test]
