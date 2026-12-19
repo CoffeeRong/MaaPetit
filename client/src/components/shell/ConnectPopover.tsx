@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { isTargetInsideOwnedSelectMenu } from '@/components/ui/SelectDropdown';
 import { useShell } from './ShellContext';
-import { computeAnchoredPopoverStyle } from './popoverPosition';
+import { positionSidebarPopover, sidebarSurface } from './SidebarPopover';
 import { MobileSheet } from './MobileSheet';
 
 export function ConnectPopover() {
@@ -21,7 +21,6 @@ export function ConnectPopover() {
   } = useShell();
   const panelRef = useRef<HTMLDivElement>(null);
   const prevPageRef = useRef(currentPage);
-  const [positionStyle, setPositionStyle] = useState<CSSProperties>({ bottom: 40, left: 16 });
 
   useEffect(() => {
     if (prevPageRef.current !== currentPage) {
@@ -32,27 +31,17 @@ export function ConnectPopover() {
     }
   }, [currentPage, connectPopoverOpen, setConnectPopoverOpen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!connectPopoverOpen) {
       setConnectionSlotEl(null);
       return;
     }
     if (isMobile) return;
 
-    const updatePosition = () => {
-      const anchor = activeConnectAnchorEl?.isConnected
-        ? activeConnectAnchorEl
-        : connectAnchorRef.current;
-      if (anchor?.isConnected) {
-        const rect = anchor.getBoundingClientRect();
-        setPositionStyle(
-          computeAnchoredPopoverStyle(rect, { panelWidth: 360, estimatedHeight: 360 }),
-        );
-      }
-    };
-    updatePosition();
-    window.addEventListener('resize', updatePosition);
-    return () => window.removeEventListener('resize', updatePosition);
+    const anchor = activeConnectAnchorEl?.isConnected ? activeConnectAnchorEl : connectAnchorRef.current;
+    if (anchor && panelRef.current) {
+      return positionSidebarPopover(anchor, panelRef.current, sidebarCollapsed && anchor === connectAnchorRef.current);
+    }
   }, [
     connectPopoverOpen,
     isMobile,
@@ -108,8 +97,7 @@ export function ConnectPopover() {
       ref={panelRef}
       role="dialog"
       aria-label={t('connection.title')}
-      style={positionStyle}
-      className="mxu-overlay-surface fixed z-40 w-[min(360px,calc(100vw-24px))] rounded-[12px] border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)] overflow-hidden animate-in"
+      className={`${sidebarSurface} z-40 w-[min(360px,calc(100vw-24px))] overflow-hidden`}
     >
       <div ref={setConnectionSlotEl} className="max-h-[min(480px,calc(100vh-110px))] overflow-y-auto" />
     </div>
