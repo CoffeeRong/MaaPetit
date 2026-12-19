@@ -796,7 +796,6 @@ body {
 
 /* 背景图片模式下让UI元素背景半透明 */
 .has-background-image {
-  --mp-selected-bg: color-mix(in srgb, var(--mp-selection-fill) 82%, transparent);
   --mp-log-bg: transparent;
   --mp-dimmed-task-opacity: 0.94;
   --color-text-muted: color-mix(in srgb, var(--color-text-primary) 85%, var(--color-bg-canvas));
