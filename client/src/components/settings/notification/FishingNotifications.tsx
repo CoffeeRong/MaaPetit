@@ -1,4 +1,4 @@
-import { DisclosureSummary } from '@/components/ui/Disclosure';
+import { NotificationPreview } from './NotificationPreview';
 import { useTranslation } from 'react-i18next';
 import { SwitchButton } from '@/components/FormControls';
 import { useOptionalShell } from '@/components/shell/ShellContext';
@@ -66,15 +66,18 @@ export function FishingNotifications({ children, language, enabled, onChange, au
           </div>
           <SwitchButton ariaLabel={t('notification.special')} value={enabled} onChange={onChange} />
         </div>
-        <div className="px-4 pb-3 space-y-2 text-xs text-text-secondary">
-          {(!enabled || !automatic || targets) && <p>{t('notification.receivers', { names: enabled && automatic ? targets?.join(' · ') || t('notification.none') : t('notification.off') })}</p>}
-          <details>
-            <DisclosureSummary className="text-accent">{t('notificationReport.previewTitle')}</DisclosureSummary>
-            <div className="font-medium text-text-primary">{t('radiantCatch.notificationTitle', sample)}</div>
+        {(!enabled || !automatic || targets) && (
+          <p className="px-4 pb-3 text-xs text-text-secondary">
+            {t('notification.receivers', { names: enabled && automatic ? targets?.join(' · ') || t('notification.none') : t('notification.off') })}
+          </p>
+        )}
+        <NotificationPreview title={t('notificationReport.catchPreviewTitle')}>
+          <div className="rounded-lg border border-border bg-bg-canvas p-3 text-sm leading-6 text-text-primary">
+            <div className="font-medium">{t('radiantCatch.notificationTitle', sample)}</div>
             {t('radiantCatch.notificationFallback', sample)}
-          </details>
-        </div>
-        <p className="px-4 py-3 text-xs font-semibold">
+          </div>
+        </NotificationPreview>
+        <p className="border-t border-border px-4 py-3 text-xs font-semibold">
           {t(intervals?.length ? 'notification.intervals' : 'notification.noTasks')}
         </p>
         {intervals}

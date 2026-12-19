@@ -1,5 +1,6 @@
 import { SegmentedButton } from '../ui/Segmented';
-import { DisclosureChevron, DisclosureSummary } from '@/components/ui/Disclosure';
+import { DisclosureChevron } from '@/components/ui/Disclosure';
+import { NotificationPreview } from './notification/NotificationPreview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -429,47 +430,42 @@ export function NotificationSection() {
             </div>
           </div>
         </div>
-        <details id="notification-report-preview" className="px-4 pb-3">
-          <DisclosureSummary className="py-2 text-sm text-accent">
-            {t('notificationReport.previewTitle')}
-          </DisclosureSummary>
-          <div className="flex flex-col gap-3 pt-2">
-            <p className="text-xs text-text-muted">{t('notificationReport.previewHint')}</p>
-            <div className="mp-segmented flex-wrap self-start" role="group" aria-label={t('notification.qqFormat')}>
-              {(['plain', 'markdown', 'json'] as const).map(item => (
-                <SegmentedButton key={item} active={item === previewFormat}
-                  onClick={() => setPreviewFormat(item)}>
-                  {item === 'plain' ? t('notification.qqPlain') : item === 'markdown' ? 'QQ Markdown' : 'Webhook JSON'}
-                </SegmentedButton>
-              ))}
-            </div>
-            <div className="mp-segmented self-start" role="group" aria-label={t('notificationReport.previewTitle')}>
-              {samples.map(({ kind, label }) => (
-                <SegmentedButton key={kind}
-                  active={kind === previewKind}
-                  onClick={() => setPreviewKind(kind)}>
-                  {label}
-                </SegmentedButton>
-              ))}
-            </div>
-            {samples.map(({ kind, example, label }) => (
-              <figure key={kind} hidden={kind !== previewKind} className="m-0 min-w-0">
-                <figcaption className="sr-only">{label}</figcaption>
-                <div className="rounded-lg border border-border bg-bg-canvas p-3 text-sm leading-6 text-text-primary">
-                  {previewFormat === 'markdown' ? (
-                    <QqMarkdownPreview markdown={reportMarkdownPreview(example)} />
-                  ) : (
-                    <pre className="whitespace-pre-wrap break-words font-sans">
-                      {previewFormat === 'json'
-                        ? JSON.stringify({ title: example.title, content: example.content }, null, 2)
-                        : [example.title, example.content].join('\n')}
-                    </pre>
-                  )}
-                </div>
-              </figure>
+        <NotificationPreview id="notification-report-preview" title={t('notificationReport.previewTitle')}>
+          <p className="text-xs text-text-muted">{t('notificationReport.previewHint')}</p>
+          <div className="mp-segmented flex-wrap self-start" role="group" aria-label={t('notification.qqFormat')}>
+            {(['plain', 'markdown', 'json'] as const).map(item => (
+              <SegmentedButton key={item} active={item === previewFormat}
+                onClick={() => setPreviewFormat(item)}>
+                {item === 'plain' ? t('notification.qqPlain') : item === 'markdown' ? 'QQ Markdown' : 'Webhook JSON'}
+              </SegmentedButton>
             ))}
           </div>
-        </details>
+          <div className="mp-segmented self-start" role="group" aria-label={t('notificationReport.previewTitle')}>
+            {samples.map(({ kind, label }) => (
+              <SegmentedButton key={kind}
+                active={kind === previewKind}
+                onClick={() => setPreviewKind(kind)}>
+                {label}
+              </SegmentedButton>
+            ))}
+          </div>
+          {samples.map(({ kind, example, label }) => (
+            <figure key={kind} hidden={kind !== previewKind} className="m-0 min-w-0">
+              <figcaption className="sr-only">{label}</figcaption>
+              <div className="rounded-lg border border-border bg-bg-canvas p-3 text-sm leading-6 text-text-primary">
+                {previewFormat === 'markdown' ? (
+                  <QqMarkdownPreview markdown={reportMarkdownPreview(example)} />
+                ) : (
+                  <pre className="whitespace-pre-wrap break-words font-sans">
+                    {previewFormat === 'json'
+                      ? JSON.stringify({ title: example.title, content: example.content }, null, 2)
+                      : [example.title, example.content].join('\n')}
+                  </pre>
+                )}
+              </div>
+            </figure>
+          ))}
+        </NotificationPreview>
       </div>
 
       {hasLocked && (

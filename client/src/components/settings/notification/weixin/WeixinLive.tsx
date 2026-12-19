@@ -84,7 +84,7 @@ export function WeixinLive({ onClose }: { onClose: () => void }) {
             </span>
             {id && <span className="text-xs text-text-muted">
               {t('notification.wxHint')}{' '}
-              <button type="button" className="text-accent hover:underline" onClick={() => {
+              <button type="button" className="font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary" onClick={() => {
                 const preview = document.querySelector<HTMLDetailsElement>('#notification-report-preview');
                 if (!preview) return;
                 preview.open = true;

@@ -204,7 +204,7 @@ it('publishes the confirmed replacement even if the old delivery is revoked duri
   finish();
   expect(await saving).toBe(true);
   expect(currentWeixin()?.id).toBe('new');
-  expect(renderPanel()).toContain('通知示意预览');
+  expect(renderPanel()).toContain('预览任务报告');
   expect(renderPanel()).toContain('启用后向已绑定的微信发送任务报告');
 });
 
