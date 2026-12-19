@@ -270,6 +270,7 @@ body {
 /* Custom theme utilities */
 /* Tailwind resolves text-* here before the shared fill/border palette. */
 @theme inline {
+  --color-switch-off: color-mix(in srgb, var(--color-text-muted) 60%, var(--color-bg-secondary));
   --text-color-accent: var(--color-accent-text);
   --text-color-accent-hover: var(--color-accent-hover-text);
   --text-color-success: var(--color-success-text);

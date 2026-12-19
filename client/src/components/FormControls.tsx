@@ -39,7 +39,7 @@ export function SwitchButton({ value, onChange, disabled, tabIndex, ariaLabel }:
       tabIndex={tabIndex}
       className={clsx(
         'relative w-11 h-6 rounded-full transition-colors flex-shrink-0',
-        value ? 'bg-accent' : 'bg-bg-active',
+        value ? 'bg-cta-bg' : 'bg-switch-off',
         disabled && 'cursor-not-allowed opacity-60',
       )}
     >
