@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -731,46 +732,28 @@ class TestCookingVision(unittest.TestCase):
                 self.assertEqual(rt.keys, [])
                 self.assertTrue(any("清理背包" in msg for msg in rt.logs))
 
-    def test_unlimited_cooking_stops_after_two_missing_rewards(self) -> None:
+    def test_unlimited_cooking_continues_after_consecutive_missing_rewards(self) -> None:
         normal = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
         menu = self._make_main_screen([normal, normal])
-        skip = self._make_skip_screen()
-        reward = self._make_reward_screen()
         end = self._make_main_screen([], enabled=False, button_variant="insufficient")
-        # One confirmed batch, then two animations returning to an unchanged menu.
-        # Extra frames expose a third click without letting a regression loop forever.
-        frames = [menu] * 3 + [skip, reward] + ([menu] * 3 + [skip]) * 2 + [menu] * 4 + [end]
-        rt = _FakeAutoCookRuntime(frames)
+        batch = [menu] * 3 + [self._make_skip_screen()]
+        rt = _FakeAutoCookRuntime(batch * 3 + [self._make_reward_screen(), end, end])
         result = run_auto_cook_loop(rt, self.vision, max_rounds=0, auto_max_batch=False)
-        self.assertEqual((result.rounds, result.stop_reason), (1, "reward_unconfirmed"))
+        self.assertEqual((result.rounds, result.stop_reason), (3, "ingredients_exhausted"))
         self.assertEqual(sum(x > 1050 for x, _ in rt.clicks), 3)
-        self.assertFalse(any("已完成第 2 轮" in msg for msg in rt.logs))
 
-    def test_confirmed_reward_resets_unlimited_cooking_miss_streak(self) -> None:
+    def test_limited_cooking_counts_menu_returns_without_reward_banner(self) -> None:
         normal = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
         menu = self._make_main_screen([normal, normal])
-        skip = self._make_skip_screen()
-        reward = self._make_reward_screen()
-        end = self._make_main_screen([], enabled=False, button_variant="insufficient")
-        # Two isolated misses with a confirmed reward between them must not trigger the guard.
-        batch = [menu] * 3 + [skip]
-        rt = _FakeAutoCookRuntime(batch + batch + [reward] + batch + batch + [reward, menu, end])
-        result = run_auto_cook_loop(rt, self.vision, max_rounds=0, auto_max_batch=False)
-        self.assertEqual((result.rounds, result.stop_reason), (2, "ingredients_exhausted"))
-        self.assertEqual(sum(x > 1050 for x, _ in rt.clicks), 4)
-
-    def test_missing_reward_never_retries_a_limited_run(self) -> None:
-        normal = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
-        menu = self._make_main_screen([normal, normal])
-        end = self._make_main_screen([], enabled=False, button_variant="insufficient")
+        batch = [menu] * 3 + [self._make_skip_screen()]
         for limit in (1, 5):
             with self.subTest(limit=limit):
-                rt = _FakeAutoCookRuntime([menu] * 3 + [self._make_skip_screen()] + [menu] * 4 + [end])
+                rt = _FakeAutoCookRuntime(batch * limit + [menu])
                 result = run_auto_cook_loop(rt, self.vision, max_rounds=limit, auto_max_batch=False)
-                self.assertEqual((result.rounds, result.stop_reason), (0, "reward_unconfirmed"))
-                self.assertEqual(len(rt.clicks), 1)
+                self.assertEqual((result.rounds, result.stop_reason), (limit, "max_rounds_reached"))
+                self.assertEqual(len(rt.clicks), limit)
 
-    def test_unlimited_cooking_retry_keeps_quality_and_backpack_guards(self) -> None:
+    def test_missing_reward_keeps_quality_and_backpack_guards(self) -> None:
         normal = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
         purple = tuple(int(c) for c in SLOT_SWATCH_PURPLE_BGR)
         menu = self._make_main_screen([normal, normal])
@@ -784,7 +767,7 @@ class TestCookingVision(unittest.TestCase):
                     [SimpleNamespace(text="背包已满，请先清理背包")] if frame is toast else []
                 ))
                 result = run_auto_cook_loop(rt, self.vision, max_rounds=0, auto_max_batch=False)
-                self.assertEqual((result.rounds, result.stop_reason), (0, reason))
+                self.assertEqual((result.rounds, result.stop_reason), (1, reason))
                 self.assertEqual(sum(x > 1050 for x, _ in rt.clicks), starts)
                 self.assertEqual(rt.keys, [27])
 
@@ -1051,6 +1034,29 @@ class TestCookingVision(unittest.TestCase):
         self.assertNotIn("安全", zh_i18n["task.auto_cook.label"])
         self.assertEqual(en_i18n["task.auto_cook.label"], "Auto-Cooking")
         self.assertNotIn("Safe", en_i18n["task.auto_cook.label"])
+
+    def test_custom_cooking_rounds_only_override_the_custom_case(self) -> None:
+        options = json.loads((ROOT / "tasks/Cooking.json").read_text(encoding="utf-8"))["option"]
+        rounds = options["AutoCook_MaxRounds"]
+        self.assertEqual(rounds["default_case"], "unlimited")
+        cases = {case["name"]: case for case in rounds["cases"]}
+        for name, count in (("unlimited", 0), ("5", 5), ("10", 10), ("20", 20), ("50", 50)):
+            self.assertNotIn("AutoCook_CustomRounds", cases[name].get("option", []))
+            node = cases[name]["pipeline_override"]["MaaPetit_AutoCook"]
+            self.assertEqual(node["custom_action_param"]["max_rounds"], count)
+        self.assertEqual(cases["custom"]["option"], ["AutoCook_CustomRounds"])
+        custom = options["AutoCook_CustomRounds"]
+        field, = custom["inputs"]
+        self.assertEqual(custom.get("min_filled"), 1)
+        self.assertEqual(custom["min_filled_msg"], field["pattern_msg"])
+        self.assertEqual(field["label"], custom["label"])
+        self.assertEqual(field["pipeline_type"], "int")
+        params = custom["pipeline_override"]["MaaPetit_AutoCook"]["custom_action_param"]
+        self.assertEqual(params, {"max_rounds": "{" + field["name"] + "}"})
+        for value in (field["default"], "1", "7", "123", "999"):
+            self.assertIsNotNone(re.fullmatch(field["verify"], value))
+        for value in ("", "0", "-1", "1.5", "1000", "abc"):
+            self.assertIsNone(re.fullmatch(field["verify"], value))
 
     def test_auto_cook_action_parses_custom_action_param_from_argv(self) -> None:
         from types import SimpleNamespace

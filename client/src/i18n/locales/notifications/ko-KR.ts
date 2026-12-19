@@ -1,8 +1,8 @@
 export default {
   radiantCatch: {
     notificationTitle: '✨ 빛나는 어획 ✨',
-    notificationFish: '{{name}} · 해안 순찰',
-    notificationFallback: '빛나는 물고기 · 해안 순찰',
+    notificationFish: '{{name}} · 해안 순찰 / 연못',
+    notificationFallback: '빛나는 물고기 · 해안 순찰 / 연못',
   },
   notificationReport: {
     detailLevel: '알림 상세 수준',
@@ -129,7 +129,7 @@ export default {
     inland_lake: "연못 자동 낚시",
     bazaar_bridge: "은하 바자르 다리 순찰 자동 낚시",
     coastal: "해안 순찰",
-    specialHint: "해안 순찰에서 빛나는 물고기를 잡으면 즉시 알립니다. 진행 간격 및 결과 통계와 독립적이며 스크린샷과 창 효과에는 영향이 없습니다.",
+    specialHint: "해안 순찰 또는 연못 자동 낚시에서 빛나는 물고기를 잡으면 즉시 알립니다. 진행 간격 및 결과 통계와 독립적이며 스크린샷과 창 효과에는 영향이 없습니다.",
     special: "특별 어획 알림",
     fishing: "낚시",
     edit: "편집",

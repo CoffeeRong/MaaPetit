@@ -166,6 +166,7 @@ export function HandbookModal({
         <div
           ref={dialog}
           role="dialog"
+          data-mp-expand=""
           aria-modal="true"
           aria-labelledby={titleId}
           tabIndex={-1}

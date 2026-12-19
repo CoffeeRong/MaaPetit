@@ -198,7 +198,7 @@ export function SelectionIndicator({
         );
         currentAnimation = playSelectionTraversal(indicator, poses, true);
       } else {
-        currentAnimation = playSelectionIndicator(indicator, currentPose, next, true);
+        currentAnimation = playSelectionIndicator(indicator, currentPose, next, true, variant === 'segmented');
       }
       if (currentAnimation) {
         const animation = currentAnimation;
@@ -239,7 +239,7 @@ export function SelectionIndicator({
       reducedMotion?.removeEventListener?.('change', scheduleUpdate);
       if (updateRef.current === update) updateRef.current = null;
     };
-  }, [containerRef]);
+  }, [containerRef, variant]);
 
   useEffect(() => {
     activeKeyRef.current = activeKey;

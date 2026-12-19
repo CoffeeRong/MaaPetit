@@ -1,8 +1,8 @@
 export default {
   radiantCatch: {
     notificationTitle: '✨ 焕彩鱼获 ✨',
-    notificationFish: '{{name}} · 海岸巡逻',
-    notificationFallback: '焕彩鱼 · 海岸巡逻',
+    notificationFish: '{{name}} · 海岸巡逻 / 鱼塘',
+    notificationFallback: '焕彩鱼 · 海岸巡逻 / 鱼塘',
   },
   notificationReport: {
     detailLevel: '通知详略',
@@ -129,7 +129,7 @@ export default {
     inland_lake: "鱼塘自动钓鱼",
     bazaar_bridge: "星空街市绕桥自动钓鱼",
     coastal: "海岸巡逻",
-    specialHint: "仅海岸巡逻钓获焕彩鱼时即时提醒。独立于进度间隔和结算统计，不影响截图或窗口动效。",
+    specialHint: "海岸巡逻或鱼塘自动钓鱼钓获焕彩鱼时即时提醒。独立于进度间隔和结算统计，不影响截图或窗口动效。",
     special: "渔获特殊通知",
     fishing: "钓鱼",
     edit: "展开编辑",

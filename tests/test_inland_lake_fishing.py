@@ -1482,6 +1482,90 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
         self.assertIsNone(calls[0]["screenshot_dir"])
         self.assertTrue(any("焕彩截图目录无效，本次不保存截图" in msg for msg in logs))
 
+    def test_radiant_catch_event_emitted_without_screenshot_or_harvest(self) -> None:
+        cells = {(0, y): "path" for y in range(0, -5, -1)}
+
+        def _run_case(
+            outcomes: CastCaught | list[CastCaught],
+            *,
+            stop_runtime_on_reel: bool = False,
+        ):
+            world = _VirtualTileWorld(
+                cells,
+                start_xy=(0.0, 0.0),
+                axe_equipped=True,
+                enable_camera_yaw=True,
+                camera_yaw_deg=0.0,
+                route_style="line",
+            )
+            reel_calls: list[dict[str, object]] = []
+            pending = [outcomes] if isinstance(outcomes, CastCaught) else list(outcomes)
+
+            def _detect_fish(_frame) -> list[FishShadow]:
+                if len(reel_calls) >= len(pending) or not -2.5 <= world.wy <= -0.8:
+                    return []
+                return [
+                    FishShadow(
+                        cx=360.0, cy=360.0, area_px=950, peak_contrast=72.0,
+                        box=(330, 340, 60, 40), dist_to_player=286.0, is_gold=False, source="ai_fish",
+                    )
+                ]
+
+            def _fake_reel(*_args, **kwargs):
+                reel_calls.append(kwargs)
+                outcome = pending[len(reel_calls) - 1]
+                if stop_runtime_on_reel:
+                    world.stopped = True
+                return outcome
+
+            with patch.object(ilf, "emit_radiant_catch") as emit:
+                self._run_world(
+                    world,
+                    params={
+                        "route_end_mode": "stop",
+                        "max_grid_steps": 40,
+                        "no_catch_stop_minutes": 0,
+                        "approach_shore": False,
+                        "record_harvest": False,
+                    },
+                    fish_detector_fn=_detect_fish,
+                    aim_side_effect=lambda *_a, **_kw: AimResult(
+                        "hit_cast", world.capture(), drop_xy=(360, 360)
+                    ),
+                    reel_side_effect=_fake_reel,
+                )
+            return reel_calls, emit
+
+        # Species-name tracking off returns CastCaught(name=None, is_radiant=True).
+        calls, emit = _run_case(CastCaught(name=None, is_radiant=True))
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0]["detect_radiant"])
+        self.assertFalse(calls[0]["record_harvest"])
+        self.assertIsNone(calls[0]["screenshot_dir"])
+        emit.assert_called_once_with(mode="inland_lake", fish_name=None, cast_index=1)
+
+        _, emit = _run_case(CastCaught(name=None))
+        emit.assert_not_called()
+
+        _, emit = _run_case(CastCaught(name=None, is_radiant=True, stopped=True))
+        emit.assert_not_called()
+
+        _, emit = _run_case(CastCaught(name=None, is_radiant=True), stop_runtime_on_reel=True)
+        emit.assert_not_called()
+
+        calls, emit = _run_case([
+            CastCaught(name=None, is_radiant=True),
+            CastCaught(name=None, is_radiant=True),
+        ])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            [call.kwargs for call in emit.call_args_list],
+            [
+                {"mode": "inland_lake", "fish_name": None, "cast_index": 1},
+                {"mode": "inland_lake", "fish_name": None, "cast_index": 2},
+            ],
+        )
+
     def test_dead_end_turnaround_mode_rotates_180_and_catches_on_return_pass(self) -> None:
         cells = {(0, y): "path" for y in range(0, -5, -1)}
         world = _VirtualTileWorld(

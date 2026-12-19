@@ -31,6 +31,7 @@ class ClientEventTests(unittest.TestCase):
     def test_radiant_catch_event_has_versioned_wire_contract(self) -> None:
         with patch.object(ce, "_write_event_line") as write_line:
             ce.emit_radiant_catch(
+                mode="coastal",
                 fish_name=" 青鱼\n焕彩个体 ",
                 cast_index=12,
             )
@@ -49,13 +50,32 @@ class ClientEventTests(unittest.TestCase):
 
     def test_radiant_catch_event_normalizes_unknown_name_and_negative_cast(self) -> None:
         with patch.object(ce, "_write_event_line") as write_line:
-            ce.emit_radiant_catch(fish_name="  ", cast_index=-3)
+            ce.emit_radiant_catch(mode="coastal", fish_name="  ", cast_index=-3)
 
         event = json.loads(
             write_line.call_args.args[0].removeprefix(ce.CLIENT_EVENT_PREFIX)
         )
         self.assertIsNone(event["data"]["fish_name"])
         self.assertEqual(event["data"]["cast_index"], 0)
+
+    def test_radiant_catch_event_encodes_inland_lake_mode(self) -> None:
+        with patch.object(ce, "_write_event_line") as write_line:
+            ce.emit_radiant_catch(mode="inland_lake", fish_name="鲤鱼", cast_index=4)
+
+        event = json.loads(
+            write_line.call_args.args[0].removeprefix(ce.CLIENT_EVENT_PREFIX)
+        )
+        self.assertEqual(event["data"], {
+            "mode": "inland_lake",
+            "fish_name": "鲤鱼",
+            "cast_index": 4,
+        })
+
+    def test_radiant_catch_event_rejects_unsupported_mode(self) -> None:
+        with patch.object(ce, "_write_event_line") as write_line:
+            with self.assertRaisesRegex(ValueError, "unsupported radiant-catch mode"):
+                ce.emit_radiant_catch(mode="spot", fish_name="青鱼", cast_index=1)  # type: ignore[arg-type]
+        write_line.assert_not_called()
 
 
 class CoastalRadiantEmissionTests(unittest.TestCase):
@@ -83,7 +103,7 @@ class CoastalRadiantEmissionTests(unittest.TestCase):
             result = self._call_wrapper(outcome)
 
         self.assertIs(result, outcome)
-        emit.assert_called_once_with(fish_name="青鱼", cast_index=7)
+        emit.assert_called_once_with(mode="coastal", fish_name="青鱼", cast_index=7)
 
     def test_does_not_emit_for_normal_or_stopped_catch(self) -> None:
         with patch.object(cf, "emit_radiant_catch") as emit:

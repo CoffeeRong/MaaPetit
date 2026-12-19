@@ -1,8 +1,8 @@
 export default {
   radiantCatch: {
     notificationTitle: '✨ Cá Rực Rỡ ✨',
-    notificationFish: '{{name}} · Tuần tra bờ biển',
-    notificationFallback: 'Cá Rực Rỡ · Tuần tra bờ biển',
+    notificationFish: '{{name}} · Tuần tra bờ biển / Ao',
+    notificationFallback: 'Cá Rực Rỡ · Tuần tra bờ biển / Ao',
   },
   notificationReport: {
     detailLevel: 'Mức độ chi tiết thông báo',
@@ -121,7 +121,7 @@ export default {
     every: 'Mỗi {{minutes}} phút',
     inland_lake: 'Tự động câu cá ở ao',
     coastal: 'Tuần tra bờ biển',
-    specialHint: 'Cảnh báo tức thì khi câu được cá Rực Rỡ (chỉ áp dụng cho Tuần tra bờ biển). Độc lập với chu kỳ báo tiến độ và thống kê báo cáo; không làm thay đổi ảnh chụp hay hiệu ứng cửa sổ.',
+    specialHint: 'Cảnh báo tức thì khi câu được cá Rực Rỡ ở Tuần tra bờ biển hoặc Tự động câu cá ở ao. Độc lập với chu kỳ báo tiến độ và thống kê báo cáo; không làm thay đổi ảnh chụp hay hiệu ứng cửa sổ.',
     special: 'Cảnh báo cá đặc biệt',
     fishing: 'Câu cá',
     edit: 'Chỉnh sửa',

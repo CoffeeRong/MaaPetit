@@ -1,3 +1,5 @@
+export type RadiantCatchMode = 'coastal' | 'inland_lake';
+
 export interface RadiantCatchAgentEvent {
   v: 1;
   event_id: string;
@@ -5,7 +7,7 @@ export interface RadiantCatchAgentEvent {
   occurred_at: string;
   instance_id: string;
   data: {
-    mode: 'coastal';
+    mode: RadiantCatchMode;
     fish_name: string | null;
     cast_index: number | null;
   };

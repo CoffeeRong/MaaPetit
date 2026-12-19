@@ -1,8 +1,8 @@
 export default {
   radiantCatch: {
     notificationTitle: '✨ 煥彩魚獲 ✨',
-    notificationFish: '{{name}} · 海岸巡邏',
-    notificationFallback: '煥彩魚 · 海岸巡邏',
+    notificationFish: '{{name}} · 海岸巡邏 / 魚塘',
+    notificationFallback: '煥彩魚 · 海岸巡邏 / 魚塘',
   },
   notificationReport: {
     detailLevel: '通知詳略',
@@ -129,7 +129,7 @@ export default {
     inland_lake: "魚塘自動釣魚",
     bazaar_bridge: "星空街市繞橋自動釣魚",
     coastal: "海岸巡邏",
-    specialHint: "僅海岸巡邏釣到煥彩魚時即時提醒。獨立於進度間隔與結算統計，不影響截圖或視窗動畫。",
+    specialHint: "海岸巡邏或魚塘自動釣魚釣到煥彩魚時即時提醒。獨立於進度間隔與結算統計，不影響截圖或視窗動畫。",
     special: "漁獲特殊通知",
     fishing: "釣魚",
     edit: "展開編輯",

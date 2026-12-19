@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { animateDialog } from '../../utils/dialogMotion';
 import { createPortal } from 'react-dom';
 
 const FOCUSABLE_SELECTOR = [
@@ -40,6 +41,11 @@ export function useModalFocusTrap({
 }: ModalFocusTrapOptions): () => boolean {
   const onEscapeRef = useRef(onEscape);
   const tokenRef = useRef<symbol>(Symbol('modal-trap'));
+
+  useLayoutEffect(() => {
+    const panel = containerRef.current;
+    if (active && panel?.dataset?.mpExpand !== undefined) return animateDialog(panel);
+  }, [active, containerRef]);
 
   useEffect(() => {
     onEscapeRef.current = onEscape;

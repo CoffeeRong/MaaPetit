@@ -44,6 +44,7 @@ from maapetit.agent.claim_assist import (
     warn_if_invalid_scheduled_footprints_time,
 )
 from maapetit.agent.client_config import parse_custom_param
+from maapetit.agent.client_events import emit_radiant_catch
 from maapetit.agent.coastal_ai import get_fish_detector
 from maapetit.agent.coastal_samples import CoastalSampleCollector, submit_aim_samples
 from maapetit.agent.coastal_vision import (
@@ -2764,6 +2765,7 @@ def _fish_confirmed_target(
                 reel_timeout=reel_timeout,
                 record_harvest=record_harvest,
                 cast_idx=counters.casts + 1,
+                detect_radiant=True,
                 screenshot_dir=screenshot_dir,
                 mask_screenshot_uid=mask_screenshot_uid,
                 detect_reticle=(
@@ -2777,6 +2779,17 @@ def _fish_confirmed_target(
                 reset_escape=reset_escape,
                 knock_gate=knock_gate,
             )
+            if (
+                isinstance(loop_outcome, CastCaught)
+                and loop_outcome.is_radiant
+                and not loop_outcome.stopped
+                and not runtime.stopped
+            ):
+                emit_radiant_catch(
+                    mode="inland_lake",
+                    fish_name=loop_outcome.name,
+                    cast_index=counters.casts + 1,
+                )
 
         if isinstance(loop_outcome, CastStopped) or (runtime.stopped and not isinstance(loop_outcome, CastCaught)):
             counters.stop_reason = "手动停止"

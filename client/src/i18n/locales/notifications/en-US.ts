@@ -1,8 +1,8 @@
 export default {
   radiantCatch: {
     notificationTitle: '✨ Radiant Catch ✨',
-    notificationFish: '{{name}} · Coastal Patrol',
-    notificationFallback: 'Radiant fish · Coastal Patrol',
+    notificationFish: '{{name}} · Coastal Patrol / Pond',
+    notificationFallback: 'Radiant fish · Coastal Patrol / Pond',
   },
   notificationReport: {
     detailLevel: 'Notification detail',
@@ -129,7 +129,7 @@ export default {
     inland_lake: "Pond Auto-Fishing",
     bazaar_bridge: "Galactic Bazaar Bridge Auto-Fishing",
     coastal: "Coastal Patrol",
-    specialHint: "Instant alerts for radiant catches on Coastal Patrol only. Independent of progress intervals and report statistics. Screenshots and window effects are unchanged.",
+    specialHint: "Instant alerts for radiant catches on Coastal Patrol and Pond Auto-Fishing. Independent of progress intervals and report statistics. Screenshots and window effects are unchanged.",
     special: "Special catch alerts",
     fishing: "Fishing",
     edit: "Edit",

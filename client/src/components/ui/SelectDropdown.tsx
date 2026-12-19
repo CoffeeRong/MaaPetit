@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import { Tooltip } from './Tooltip';
+import { motionAllowed } from '../../utils/controlMotion';
 
 export interface SelectDropdownOption {
   value: string;
@@ -211,11 +212,17 @@ export function useDropdownPosition({
 
   useLayoutEffect(() => {
     if (!open) {
+      // Keep a non-interactive surface just long enough to fold back. Reopening
+      // cancels the pending unmount before a new position is measured.
+      if (menuRef.current?.inert && motionAllowed()) {
+        const timer = window.setTimeout(() => setPosition(null), 145);
+        return () => window.clearTimeout(timer);
+      }
       setPosition(null);
       return;
     }
     updatePosition();
-  }, [open, updatePosition]);
+  }, [open, updatePosition, menuRef]);
 
   // Register menu element with ownerId while open
   useLayoutEffect(() => {
@@ -474,8 +481,10 @@ export function SelectDropdown({
   const effectiveLeading = selectedOption?.leading ?? triggerLeading;
 
   const menuContent =
-    open && !isDisabled && position ? (
+    !isDisabled && position ? (
       <div
+        inert={!open}
+        aria-hidden={!open}
         id={listboxId}
         ref={menuRef}
         role="listbox"
@@ -488,9 +497,10 @@ export function SelectDropdown({
           left: position.left,
           width: position.width,
           maxHeight: position.maxHeight,
+          transformOrigin: position.bottom != null ? 'bottom' : 'top',
         }}
         className={clsx(
-          'mxu-overlay-surface fixed overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)] outline-none animate-in fade-in zoom-in-95 duration-100 motion-reduce:animate-none',
+          'mxu-overlay-surface fixed overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)] outline-none',
           portalZClass,
         )}
       >
@@ -506,6 +516,7 @@ export function SelectDropdown({
               role="option"
               tabIndex={-1}
               data-option-index={index}
+              style={{ animationDelay: Math.min(5, position.bottom != null ? options.length - index - 1 : index) * 22 + 'ms' }}
               aria-selected={isSelected}
               aria-disabled={opt.disabled || undefined}
               disabled={opt.disabled}

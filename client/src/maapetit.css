@@ -1660,6 +1660,64 @@ html.dark select:not([multiple]):not([size]) {
   vertical-align: middle;
 }
 
+[data-mp-origin] {
+  opacity: 0 !important;
+}
+
+/* The panel catches early taps so they cannot fall through to the backdrop. */
+[data-mp-entering] * {
+  pointer-events: none !important;
+}
+
+@keyframes mp-option-in {
+  from { opacity: 0; translate: 0 -5px; }
+  to { translate: 0 0; }
+}
+
+@keyframes mp-check-in {
+  from { scale: .5; rotate: -12deg; }
+  to { scale: 1; rotate: 0deg; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-mp-motion='off']) {
+    --mp-pop: cubic-bezier(.22, 1.55, .4, 1);
+  }
+  html:not([data-mp-motion='off']) .mp-drag-header {
+    touch-action: pan-x;
+    user-select: none;
+    cursor: grab;
+  }
+  html:not([data-mp-motion='off']) .mp-drag-header:active {
+    cursor: grabbing;
+  }
+  html:not([data-mp-motion='off']) .mp-switch-thumb {
+    transition: translate 320ms var(--mp-pop), transform 320ms var(--mp-pop), scale 190ms var(--mp-pop);
+  }
+  html:not([data-mp-motion='off']) :is(button, label):active:not(:disabled):not(:has(:disabled)) .mp-switch-thumb {
+    scale: 1.18 .92;
+  }
+  html:not([data-mp-motion='off']) [data-mp-select-menu] {
+    transition: scale 290ms var(--mp-pop), opacity 145ms ease-out;
+    @starting-style {
+      opacity: 0;
+      scale: .93 .72;
+    }
+  }
+  html:not([data-mp-motion='off']) [data-mp-select-menu][inert] {
+    scale: .94 .78;
+    opacity: 0;
+    transition: scale 140ms ease-in, opacity 130ms ease-in;
+    pointer-events: none;
+  }
+  html:not([data-mp-motion='off']) [data-mp-select-menu] :is([data-option-index], [role='option'][data-index]) {
+    animation: mp-option-in 205ms ease-out backwards;
+  }
+  html:not([data-mp-motion='off']) :is(button[role='checkbox'][aria-checked]:not([aria-checked='false']) > svg, input[type='checkbox']:checked:not(.sr-only), input[type='radio']:checked) {
+    animation: mp-check-in 310ms var(--mp-pop);
+  }
+}
+
 .mp-dialog-panel {
   width: min(var(--mp-dialog-width, 480px), calc(100vw - 32px));
   max-height: calc(100vh - var(--mp-titlebar-height, 0px) - 32px);

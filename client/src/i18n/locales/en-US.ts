@@ -657,7 +657,11 @@ export default {
       "succeeded": "Arrived at {{target}}'s planet. You can now continue in-game.",
       "cancelled": "Star Code visit cancelled.",
       "timeout": "Timed out waiting for visit confirmation. Check in-game prompts; no duplicate request was sent.",
-      "failedFallback": "Star Code visit did not complete. Check in-game prompts and try again."
+      "failedFallback": "Star Code visit did not complete. Check in-game prompts and try again.",
+      "copyConfirmTitle": "Overwrite the clipboard?",
+      "copyConfirmMessage": "Visit will copy Star Code {{code}} to the clipboard and replace anything already there, including images and files.",
+      "copyConfirmSkipToday": "Don't ask again today",
+      "copyFailed": "Could not copy the Star Code to the clipboard. The visit will still be attempted."
     },
     "mine": "Your post",
     "search": "Search channel",
@@ -1522,7 +1526,7 @@ export default {
     collapse: 'Collapse panels above',
     scrollToLogs: 'View logs',
     freeOpenSourceNotice:
-      '[Free & Open-Source Notice] MaaPetit is 100% free and open-source and is never sold by the authors. If you paid for it, request a refund and report the seller immediately! Repo: https://github.com/architect9331/MaaPetit · Official QQ Groups: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '[Free & Open-Source Notice] MaaPetit is 100% free and open-source and is never sold by the authors. If you paid for it, request a refund and report the seller immediately! Repo: https://github.com/architect9331/MaaPetit · Official QQ Groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // Log messages
     messages: {
       // Connection messages
@@ -1597,7 +1601,7 @@ export default {
     freeNoticeTitle: 'Free & Open-Source Statement',
     freeNoticeBody:
       'MaaPetit is 100% free and open-source. The authors never sell it on any marketplace or via paid activation keys. If you paid to obtain this software, please request a refund and report the seller immediately!',
-    freeNoticeChannels: 'Official QQ groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 · Official repository:',
+    freeNoticeChannels: 'Official QQ groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · Official repository:',
     freeNoticeMirrorNote:
       'Note: MirrorChyan is only an optional third-party high-speed download mirror. MaaPetit itself is completely free and unaffiliated with any reseller.',
   },
@@ -2582,7 +2586,7 @@ export default {
     freeNoticeBody:
       'MaaPetit is 100% free and open-source. The authors never sell it on any marketplace or via paid activation keys. If you paid to obtain this software, please request a refund and report the seller immediately!',
     freeNoticeChannels:
-      'Official repository: https://github.com/architect9331/MaaPetit · Official QQ groups: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+      'Official repository: https://github.com/architect9331/MaaPetit · Official QQ groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
       'Note: MirrorChyan is only an optional third-party high-speed download mirror. MaaPetit itself is completely free and unaffiliated with any reseller.',
     disclaimerBody:
@@ -2614,7 +2618,7 @@ export default {
     welcomeTitle: 'Welcome to MaaPetit',
     welcomeSubtitle: 'Desktop automation & farming planner for Petit Planet. Finish {{count}} steps to get started.',
     githubRepo: 'Official GitHub Repo',
-    qqGroup: 'Official QQ Groups: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+    qqGroup: 'Official QQ Groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     agreeContinue: 'Agree & Continue',
     createQueueTitle: 'Create Your First Task Queue',
     recommended: 'Recommended',
@@ -2903,10 +2907,10 @@ export default {
     rowsN: '{{n}} Rows',
     colsN: '{{n}} Cols',
     clearGarden: 'Clear Flowers',
-    cellBlockedTooltip: '{{name}}: No empty tile in its 3×3 neighborhood (8 surrounding tiles); cannot trigger breeding!',
+    cellBlockedTooltip: '{{name}} has no empty tile sharing an edge. Other plants can still pair with it.',
     cellActiveTooltip: '{{name}}: {{target}} target checks{{byproduct}}',
     cellByproductSuffix: ' · {{count}} byproduct checks',
-    emptyCellTooltip: 'Empty tile (provides budding space for surrounding 3×3 flowers)',
+    emptyCellTooltip: 'Plants sharing an edge with this tile can produce a bud here.',
     obstacleCellTooltip: 'Obstacle (river/cliff/building/path: cannot plant or spawn buds; right-click to clear)',
     blockedBadge: 'Blocked',
     emptyBadge: 'Empty',
@@ -2973,7 +2977,7 @@ export default {
       'Note: adjacent same-color parents can produce "{{colors}}". Avoided automatically on ties; check above to forbid strictly.',
     probPanelTitle: 'Next-Day Target Yield Estimate & Distribution (Reference)',
     probDisclaimer:
-      'Note: Base per-check breeding probability is resolved server-side and is not published in client files, so exact expected yields cannot be guaranteed. Estimates below combine official watering bonuses with slot-collision math to compare crowding and distribution trends.',
+      'The calculator pairs plants in all eight directions. Buds need an empty tile directly above, below, left or right. Yield estimates account for the reference success rate, watering bonuses and competition for space. Actual results may vary.',
     baseRateLabel: 'Base Check Rate (Ref)',
     effectiveRateLabel: 'Boosted Ref Rate',
     expectedDailyYield: 'Expected Daily Yield',
@@ -2990,7 +2994,7 @@ export default {
       'Solves for open grass or custom irregular terrain with parent counts, byproduct avoidance, slot collisions, and compact footprint.',
     generate: 'Select',
     blockedWarning:
-      '{{count}} flower(s) have no empty tile in their 8-tile (3×3) neighborhood and will not breed today.',
+      'Blocked plants ({{count}}) have no empty tile sharing an edge. They get zero checks of their own. Other plants can still pair with them.',
     collectionTitle: 'Flower Catalog Collection Progress',
     collectionDesc:
       'Check off colors you already own to automatically see which new hybrids you can breed next.',

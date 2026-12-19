@@ -16,8 +16,10 @@ const validEvent = {
 } as const;
 
 describe('radiant catch client event', () => {
-  it('accepts the versioned coastal event contract', () => {
+  it('accepts the versioned coastal and inland lake event contracts', () => {
     expect(parseRadiantCatchEvent(validEvent)).toEqual(validEvent);
+    const inland = { ...validEvent, data: { ...validEvent.data, mode: 'inland_lake' } } as const;
+    expect(parseRadiantCatchEvent(inland)).toEqual(inland);
   });
 
   it('rejects unsupported modes, invalid ids, and oversized fish names', () => {
@@ -25,6 +27,10 @@ describe('radiant catch client event', () => {
     expect(parseRadiantCatchEvent({
       ...validEvent,
       data: { ...validEvent.data, mode: 'spot' },
+    })).toBeNull();
+    expect(parseRadiantCatchEvent({
+      ...validEvent,
+      data: { ...validEvent.data, mode: 'bazaar_bridge' },
     })).toBeNull();
     expect(parseRadiantCatchEvent({ ...validEvent, event_id: 'bad id' })).toBeNull();
     expect(parseRadiantCatchEvent({

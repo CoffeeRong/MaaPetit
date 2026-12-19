@@ -1,8 +1,8 @@
 export default {
   radiantCatch: {
     notificationTitle: '✨ 輝く魚獲 ✨',
-    notificationFish: '{{name}} · 海岸巡回',
-    notificationFallback: '輝く魚 · 海岸巡回',
+    notificationFish: '{{name}} · 海岸巡回 / 池',
+    notificationFallback: '輝く魚 · 海岸巡回 / 池',
   },
   notificationReport: {
     detailLevel: '通知の詳細度',
@@ -129,7 +129,7 @@ export default {
     inland_lake: "池の自動釣り",
     bazaar_bridge: "星海マーケット橋巡回自動釣り",
     coastal: "海岸巡回",
-    specialHint: "海岸巡回で輝く魚を釣ったときだけ即時通知します。進捗間隔や集計とは独立し、スクリーンショットや演出に影響しません。",
+    specialHint: "海岸巡回または池の自動釣りで輝く魚を釣ったときに即時通知します。進捗間隔や集計とは独立し、スクリーンショットや演出に影響しません。",
     special: "特別な釣果の通知",
     fishing: "釣り",
     edit: "編集",

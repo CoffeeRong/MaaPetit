@@ -138,7 +138,7 @@ fn parse_agent_event_line(line: &str) -> Result<Option<AgentEventPayload>, Strin
     if raw.kind != "fishing.radiant_catch" {
         return Err(format!("unsupported client event kind: {}", raw.kind));
     }
-    if raw.data.mode != "coastal" {
+    if !matches!(raw.data.mode.as_str(), "coastal" | "inland_lake") {
         return Err(format!("unsupported radiant-catch mode: {}", raw.data.mode));
     }
     if raw.event_id.is_empty()
@@ -1466,6 +1466,20 @@ mod agent_runtime_tests {
     }
 
     #[test]
+    fn parses_inland_lake_radiant_catch_event() {
+        let line = concat!(
+            "__MAAPETIT_EVENT_V1__",
+            r#"{"v":1,"event_id":"1d8ee7b79ce34f92bbf2281c64ec93ab","kind":"fishing.radiant_catch","occurred_at":"2026-12-12T16:08:01.284+08:00","data":{"mode":"inland_lake","fish_name":"鲤鱼","cast_index":4}}"#
+        );
+        let event = parse_agent_event_line(line)
+            .expect("parse client event")
+            .expect("recognized client event");
+        assert_eq!(event.data.mode, "inland_lake");
+        assert_eq!(event.data.fish_name.as_deref(), Some("鲤鱼"));
+        assert_eq!(event.data.cast_index, Some(4));
+    }
+
+    #[test]
     fn ignores_plain_output_and_rejects_malformed_client_events() {
         assert!(parse_agent_event_line("normal agent output")
             .expect("plain output")
@@ -1479,6 +1493,11 @@ mod agent_runtime_tests {
         assert!(parse_agent_event_line(concat!(
             "__MAAPETIT_EVENT_V1__",
             r#"{"v":1,"event_id":"bad id","kind":"fishing.radiant_catch","occurred_at":"now","data":{"mode":"coastal","fish_name":null,"cast_index":null}}"#
+        ))
+        .is_err());
+        assert!(parse_agent_event_line(concat!(
+            "__MAAPETIT_EVENT_V1__",
+            r#"{"v":1,"event_id":"1d8ee7b79ce34f92bbf2281c64ec93ab","kind":"fishing.radiant_catch","occurred_at":"now","data":{"mode":"spot","fish_name":null,"cast_index":null}}"#
         ))
         .is_err());
     }

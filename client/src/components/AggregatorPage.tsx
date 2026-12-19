@@ -21,6 +21,7 @@ import { AggregatorItemVisual } from './aggregator/AggregatorItemVisual';
 import { AggregatorTabRail, type AggregatorTabItem } from './aggregator/AggregatorTabRail';
 import { catalogAttributeLabel, catalogTagLabel, expandLocalizedMarketSearch, marketItemName } from './aggregator/aggregatorLocale';
 import { AggregatorShopFilterBar } from './aggregator/AggregatorShopFilterBar';
+import { StarVisitCopyDialog } from './aggregator/StarVisitCopyDialog';
 import {
   clearShopFilterGroup,
   collectAggregatorShopFacets,
@@ -56,12 +57,12 @@ import {
   getStarVisitAvailability,
   getStarVisitUnavailableHintKey,
   normalizeVisitStarCode,
-  startOneClickStarVisit,
   stopStarVisit,
   useStarVisitStore,
   type StarVisitAvailability,
   type StarVisitState,
 } from '@/services/starVisitService';
+import { requestOneClickStarVisit } from '@/services/starVisitCopyConfirm';
 
 type Overlay = { type: 'identity' } | { type: 'my_posts' } | { type: 'publish' } | { type: 'confirm'; item: AggregatorItem; action: AggregatorMutateRequest } | { type: 'help'; item: AggregatorItem } | { type: 'offers'; item: AggregatorItem } | { type: 'matches'; items: AggregatorItem[] } | { type: 'report_risk'; item: AggregatorItem } | null;
 type AggregatorPanel = 'channel' | 'favorites' | 'subscriptions' | 'priceSubscriptions';
@@ -1051,6 +1052,7 @@ export default function AggregatorPage() {
     {overlay?.type === 'help' && <HelpDialog item={overlay.item} onClose={() => setOverlay(null)} onSuccess={id => { setOfferIds(setMyWantedOfferId(id, true)); setOverlay(null); void feed.load(true); }} />}
     {overlay?.type === 'offers' && <OffersDialog item={overlay.item} ownerToken={owners[String(overlay.item.id)]} starVisit={starVisit} starVisitAvailability={starVisitAvailability} onClose={() => setOverlay(null)} onClaimed={() => { setOverlay(null); void feed.load(true); }} />}
     {overlay?.type === 'matches' && <AggregatorDialog title={t('aggregator.matchesTitle')} onClose={() => setOverlay(null)}><p className="text-sm text-text-secondary">{t('aggregator.matchesHint')}</p>{overlay.items.map(item => <div key={String(item.id)} className="py-3 border-b border-border flex items-center justify-between gap-3"><span className="text-sm min-w-0 truncate">{itemName(item)}</span><div className="flex items-center gap-1.5 shrink-0"><button type="button" className={buttonClass} onClick={() => void copy(getItemStarCode(item) || getItemAuthorUid(item))}><Copy className="w-3.5 h-3.5" />{getItemStarCode(item) || getItemAuthorUid(item) || t('aggregator.noCode')}</button>{renderVisitButton(getItemStarCode(item), getItemAuthorName(item) || itemName(item), activeStatus(item))}</div></div>)}</AggregatorDialog>}
+    <StarVisitCopyDialog />
   </section>;
 }
 
@@ -1106,7 +1108,7 @@ export function StarVisitButton({
           event.stopPropagation();
         }
         if (isVisitingThis) stopStarVisit();
-        else void startOneClickStarVisit(visitCode, targetLabel);
+        else requestOneClickStarVisit(visitCode, targetLabel);
       }}
       title={title}
       aria-label={`${label} ${visitCode}`}

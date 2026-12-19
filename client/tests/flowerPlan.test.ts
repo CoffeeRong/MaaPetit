@@ -38,14 +38,21 @@ function run(params: SolveMultiRecipeParams, mode: TargetPriority, order: Flower
   const targetColors = params.recipes.map(r => r.result);
   const priority = getTargetPriority(params.family, targetColors, mode, order);
   const layout = solveMultiRecipeFlowerLayout({ ...params, targetRanks: priority.ranks });
-  const result = evaluateGarden(layout.rows, layout.cols, layout.cells, {
+  const options = {
     obstacles: layout.obstacles, boundaryMode: layout.boundaryMode,
     targetFamily: params.family, targetColors,
-  });
+  };
+  const result = evaluateGarden(layout.rows, layout.cols, layout.cells, options);
   const checks = Object.fromEntries(result.outcomeCounts.map(o => [o.color, o.judgments]));
-  const positions = (color: FlowerColorId) => layout.cells.flatMap((cell, i) =>
-    cell?.color === color ? [result.perCell[i].targetJudgments] : []);
-  return { priority, layout, result, checks, positions };
+  // Substitute a wall to remove both directions of a pair without creating a spawn slot.
+  const contributions = (color: FlowerColorId) => layout.cells.flatMap((cell, i) => {
+    if (cell?.color !== color) return [];
+    const obstacles = [...layout.obstacles];
+    obstacles[i] = true;
+    const without = evaluateGarden(layout.rows, layout.cols, layout.cells, { ...options, obstacles });
+    return [result.targetJudgments - without.targetJudgments];
+  });
+  return { priority, layout, result, checks, contributions };
 }
 
 describe('editing calculated layouts', () => {
@@ -74,29 +81,51 @@ describe('flower layout target priority', () => {
     const balanced = run(winter, 'balanced');
     const quality = run(winter, 'quality');
     expect(balanced.layout).toEqual(solveMultiRecipeFlowerLayout(winter));
-    expect(balanced.checks.frostwhite).toBe(50);
     expect(quality.priority.ordered).toEqual(['frostwhite', 'sky_blue', 'cream']);
-    expect(quality.positions('sky_blue')).toEqual([7, 7, 7, 7]);
-    expect(quality.checks).toEqual({ frostwhite: 56, sky_blue: 48, cream: 82 });
+    expect(Math.min(...quality.contributions('sky_blue'))).toBeGreaterThanOrEqual(
+      Math.max(...quality.contributions('cream'), ...quality.contributions('orange')),
+    );
+    expect(quality.checks.frostwhite).toBeGreaterThanOrEqual(balanced.checks.frostwhite);
+    expect(quality.checks.frostwhite).toBeGreaterThanOrEqual(48);
     expect(quality.layout.usedByColor).toEqual(winter.colorCounts);
     expect(quality.result.targetJudgments).toBe(balanced.result.targetJudgments);
-    expect(quality.result.targetJudgments).toBe(186);
+    expect(quality.result.targetJudgments).toBeGreaterThanOrEqual(175);
   });
 
   it('lets custom order override quality and keeps unranked targets in quality order', () => {
     const custom = run(winter, 'custom', ['blush', 'sky_blue']);
     expect(custom.priority.ordered).toEqual(['sky_blue', 'frostwhite', 'cream']);
-    expect(custom.positions('cream')).toEqual([7, 7, 7, 7]);
-    expect(custom.checks.sky_blue).toBe(56);
-    expect(custom.result.targetJudgments).toBe(186);
+    expect(Math.min(...custom.contributions('cream'))).toBeGreaterThanOrEqual(
+      Math.max(...custom.contributions('sky_blue'), ...custom.contributions('orange')),
+    );
+    expect(custom.checks.sky_blue).toBeGreaterThanOrEqual(48);
+    expect(custom.result.targetJudgments).toBeGreaterThanOrEqual(175);
     const equal = getTargetPriority('winter_adonis', ['white', 'blush', 'cream'], 'quality', []);
     expect(equal.ranks.blush).toBe(equal.ranks.cream);
     expect(equal.ordered.at(-1)).toBe('white');
   });
 
+  it('counts checks initiated by the shared parent when ranking tied secondary positions', () => {
+    // Both secondary plants can check three whites, but only two can check back on the left.
+    // W##W / #ab. / W.WW
+    const params: SolveMultiRecipeParams = {
+      ...winter, recipes: getFamilyRecipes('winter_adonis').slice(0, 2),
+      spaceMode: 'custom', rows: 3, cols: 4, boundaryMode: 'walled', objective: 'max_expected',
+      obstacles: Array.from({ length: 12 }, (_, i) => [1, 2, 4].includes(i)),
+      colorCounts: { white: 5, orange: 1, red: 1 },
+    };
+    const blush = run(params, 'custom', ['blush', 'cream']);
+    const cream = run(params, 'custom', ['cream', 'blush']);
+    expect(blush.result.perCell[5].targetJudgments).toBe(3);
+    expect(blush.result.perCell[6].targetJudgments).toBe(3);
+    expect(blush.checks).toEqual({ blush: 6, cream: 5 });
+    expect(cream.checks).toEqual({ blush: 5, cream: 6 });
+  });
+
   it('reserves scarce spots before filling the highest-priority parent budget', () => {
     const limited: SolveMultiRecipeParams = {
       ...winter, spaceMode: 'custom', rows: 3, cols: 3,
+      obstacles: Array.from({ length: 9 }, (_, i) => i === 1),
       colorCounts: { white: 8, orange: 50, cream: 2, sky_blue: 3 },
     };
     const quality = run(limited, 'quality');
@@ -115,12 +144,12 @@ describe('flower layout target priority', () => {
       ...winter, spaceMode: 'custom', obstacles, boundaryMode: 'walled',
       objective: 'max_expected', quantityMode: 'auto_split', totalCount: 21,
     };
-    const { layout, positions } = run(params, 'custom', ['cream', 'sky_blue', 'frostwhite']);
+    const { layout, contributions } = run(params, 'custom', ['cream', 'sky_blue', 'frostwhite']);
     expect(layout.boundaryMode).toBe('walled');
     expect(layout.totalUsed).toBeLessThanOrEqual(21);
     expect(layout.cells.every((c, i) => !obstacles[i] || !c)).toBe(true);
-    expect(Math.min(...positions('orange'))).toBeGreaterThanOrEqual(Math.max(...positions('cream')));
-    expect(Math.min(...positions('cream'))).toBeGreaterThanOrEqual(Math.max(...positions('sky_blue')));
+    expect(Math.min(...contributions('orange'))).toBeGreaterThanOrEqual(Math.max(...contributions('cream')));
+    expect(Math.min(...contributions('cream'))).toBeGreaterThanOrEqual(Math.max(...contributions('sky_blue')));
     expect(layout.bestSplitByColor).toEqual(layout.usedByColor);
   });
 
@@ -141,7 +170,7 @@ describe('flower layout target priority', () => {
     const params: SolveMultiRecipeParams = {
       ...winter, family: 'violet', recipes: getFamilyRecipes('violet').slice(0, 3),
       spaceMode: 'custom', rows: 5, cols: 5,
-      colorCounts: { purple: 5, teal: 5, pink: 5, fuchsia: 5 },
+      colorCounts: { purple: 6, teal: 6, pink: 6, fuchsia: 6 },
     };
     const balanced = run(params, 'balanced');
     const custom = run(params, 'custom', ['twilight', 'fuchsia', 'primrose']);

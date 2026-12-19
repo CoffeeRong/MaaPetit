@@ -45,7 +45,7 @@ export function SwitchButton({ value, onChange, disabled, tabIndex, ariaLabel }:
     >
       <span
         className={clsx(
-          'absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200',
+          'mp-switch-thumb absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200',
           value ? 'translate-x-5' : 'translate-x-0',
         )}
       />

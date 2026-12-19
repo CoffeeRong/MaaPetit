@@ -142,10 +142,11 @@ export function ChangelogModal({ onClose, initialTab = 'current' }: ChangelogMod
         <div
           ref={panelRef}
           role="dialog"
+          data-mp-expand=""
           aria-modal="true"
           aria-labelledby={titleId}
           data-testid="changelog-modal"
-          className="mxu-overlay-surface relative w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary text-text-primary shadow-2xl animate-in fade-in zoom-in-95 duration-200"
+          className="mxu-overlay-surface relative w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary text-text-primary shadow-2xl"
         >
           {/* 标题栏 */}
           <header className="px-5 py-4 border-b border-border flex items-center justify-between gap-3 shrink-0">

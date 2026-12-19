@@ -23,6 +23,7 @@ import MinimapOverlay from './windows/MinimapOverlay';
 import { DebugOverlayApp } from './components/DebugOverlayApp';
 import { installAutoTruncateTitle } from './utils/autoTruncateTitle';
 import { installTabBarWheelScroll } from './utils/tabBarWheelScroll';
+import { installControlMotion } from './utils/controlMotion';
 import i18n from './i18n';
 import { useTranslation } from 'react-i18next';
 import './index.css';
@@ -102,6 +103,8 @@ if (isFishingOverlay) {
 } else if (!isDebugOverlay) {
   installAutoTruncateTitle();
   installTabBarWheelScroll();
+  const removeControlMotion = installControlMotion();
+  import.meta.hot?.dispose(removeControlMotion);
 }
 
 function BrowserSession() {

@@ -977,7 +977,7 @@ class CoastalFishingAction(CustomAction):
             and outcome.is_radiant
             and not outcome.stopped
         ):
-            emit_radiant_catch(fish_name=outcome.name, cast_index=cast_idx)
+            emit_radiant_catch(mode="coastal", fish_name=outcome.name, cast_index=cast_idx)
         return outcome
 
     @staticmethod

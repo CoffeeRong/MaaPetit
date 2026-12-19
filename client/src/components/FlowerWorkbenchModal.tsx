@@ -2229,7 +2229,7 @@ export function FlowerWorkbenchModal({
                     </span>
                   </div>
 
-                  {/* 服务端未公开基础概率的透明说明 */}
+                  {/* 出苗规则与产量估算说明 */}
                   <div className="flex items-start gap-2 rounded-xl border border-border/80 bg-bg-secondary/75 px-3 py-2 text-xs text-text-secondary leading-relaxed">
                     <Info className="h-4 w-4 mt-0.5 shrink-0 text-accent" />
                     <span>{t('flowerWorkbench.probDisclaimer')}</span>
@@ -3201,7 +3201,7 @@ export function FlowerWorkbenchModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('flowerWorkbench.title')} tabIndex={-1} className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl">
+      <div ref={dialog} data-mp-expand="" role="dialog" aria-modal="true" aria-label={t('flowerWorkbench.title')} tabIndex={-1} className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl">
         {workbenchContent}
       </div>
     </div>,

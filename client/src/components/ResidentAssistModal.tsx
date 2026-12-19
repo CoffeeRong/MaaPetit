@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { animateDialog } from '../utils/dialogMotion';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -124,6 +125,10 @@ export function ResidentAssistModal({
   const { enabled: assistEnabled, status: assistStatus, error: assistError } =
     useExplorationStore();
   const isPage = variant === 'page';
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open && !isPage && panelRef.current) return animateDialog(panelRef.current);
+  }, [open, isPage]);
 
   useEffect(() => {
     if (!open || isPage) return;
@@ -679,6 +684,7 @@ export function ResidentAssistModal({
     >
       <div
         role="dialog"
+        ref={panelRef}
         aria-modal="true"
         aria-label={t('residentAssist.modalTitle')}
         className="flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl"

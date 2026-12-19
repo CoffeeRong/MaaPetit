@@ -52,6 +52,24 @@ describe('radiant catch event service', () => {
     expect(listener).toHaveBeenCalledWith(event);
   });
 
+  it('fans out a valid inland lake event as well as coastal', async () => {
+    const service = await import('@/services/radiantCatchEventService');
+    const listener = vi.fn();
+    service.subscribeRadiantCatch(listener);
+    const inland = {
+      ...event,
+      event_id: 'inland-1',
+      data: { ...event.data, mode: 'inland_lake' },
+    };
+
+    backendHandler(event);
+    backendHandler(inland);
+
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenNthCalledWith(1, event);
+    expect(listener).toHaveBeenNthCalledWith(2, inland);
+  });
+
   it('drops malformed events and isolates throwing listeners', async () => {
     const service = await import('@/services/radiantCatchEventService');
     const good = vi.fn();

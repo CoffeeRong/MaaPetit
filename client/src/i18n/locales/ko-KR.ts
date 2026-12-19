@@ -657,7 +657,11 @@ export default {
       "succeeded": "{{target}}의 행성에 도착했습니다. 게임에서 바로 진행할 수 있습니다.",
       "cancelled": "스타 코드 방문을 취소했습니다.",
       "timeout": "방문 결과 확인 시간이 초과되었습니다. 게임 내 안내를 확인해 주세요(중복 요청 없음).",
-      "failedFallback": "스타 코드 방문을 완료하지 못했습니다. 게임 내 안내를 확인한 후 다시 시도해 주세요."
+      "failedFallback": "스타 코드 방문을 완료하지 못했습니다. 게임 내 안내를 확인한 후 다시 시도해 주세요.",
+      "copyConfirmTitle": "클립보드를 덮어씁니다",
+      "copyConfirmMessage": "원클릭 방문은 스타 코드 {{code}}를 클립보드에 복사합니다. 클립보드에 있던 내용(이미지와 파일 포함)은 바뀝니다.",
+      "copyConfirmSkipToday": "오늘은 다시 묻지 않기",
+      "copyFailed": "스타 코드를 클립보드에 복사하지 못했습니다. 방문은 그대로 시도합니다."
     },
     "mine": "내 게시물",
     "search": "채널 검색",
@@ -1517,7 +1521,7 @@ export default {
     collapse: '상단 패널 접기',
     scrollToLogs: '로그 보기',
     freeOpenSourceNotice:
-      '[무료 오픈소스 안내] MaaPetit은 100% 무료 오픈소스 도구이며 공식적으로 판매하지 않습니다. 유료로 구매하셨다면 즉시 환불을 신청하고 판매자를 신고하세요! 공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '[무료 오픈소스 안내] MaaPetit은 100% 무료 오픈소스 도구이며 공식적으로 판매하지 않습니다. 유료로 구매하셨다면 즉시 환불을 신청하고 판매자를 신고하세요! 공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // 로그 메시지
     messages: {
       // 연결 메시지
@@ -1591,7 +1595,7 @@ export default {
     freeNoticeTitle: '무료 오픈소스 및 되팔이 주의 안내',
     freeNoticeBody:
       'MaaPetit은 100% 무료 오픈소스 도구이며, 개발자는 어떤 플랫폼에서도 유료로 판매하거나 유료 인증키를 발급하지 않습니다. 비용을 지불하고 구매하셨다면 즉시 환불을 신청하고 판매자를 신고해 주세요!',
-    freeNoticeChannels: '공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 · 공식 저장소:',
+    freeNoticeChannels: '공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · 공식 저장소:',
     freeNoticeMirrorNote:
       '참고: MirrorChyan은 선택 사항인 제3자 고속 다운로드 미러일 뿐이며, 소프트웨어 본체는 완전히 무료입니다.',
   },
@@ -2566,7 +2570,7 @@ export default {
     freeNoticeBody:
       'MaaPetit은 100% 무료 오픈소스 도구이며, 개발자는 어떤 플랫폼에서도 유료로 판매하거나 유료 인증키를 발급하지 않습니다. 비용을 지불하고 구매하셨다면 즉시 환불을 신청하고 판매자를 신고해 주세요!',
     freeNoticeChannels:
-      '공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
       '참고: MirrorChyan은 선택 사항인 제3자 고속 다운로드 미러일 뿐이며, 소프트웨어 본체는 완전히 무료입니다.',
     disclaimerBody: 'MaaPetit은 비공식 오픈소스 도구로 게임 개발사와 무관합니다. 게임 파일을 수정하거나 메모리를 읽고 쓰지 않고 화면 캡처와 키보드·마우스 입력 시뮬레이션만으로 Petit Planet을 조작하지만, 서드파티 도구는 여전히 게임 약관에 위배될 수 있습니다. ',
@@ -2590,7 +2594,7 @@ export default {
     welcomeTitle: 'MaaPetit에 오신 것을 환영합니다',
     welcomeSubtitle: '데스크톱 자동화 및 재배 플래너. {{count}}단계만 마치면 바로 시작할 수 있습니다.',
     githubRepo: '공식 GitHub 저장소',
-    qqGroup: '공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+    qqGroup: '공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     agreeContinue: '동의하고 계속',
     createQueueTitle: '첫 작업 대기열 만들기',
     recommended: '추천',
@@ -2864,10 +2868,10 @@ export default {
     rowsN: '{{n}}행',
     colsN: '{{n}}열',
     clearGarden: '꽃 비우기',
-    cellBlockedTooltip: '{{name}}: 주변 8칸(3×3 범위)에 빈 자리가 없어 교배 판정에 참여할 수 없습니다!',
+    cellBlockedTooltip: '{{name}}의 상하좌우에 빈칸이 없습니다. 다른 꽃의 교배 상대는 될 수 있습니다.',
     cellActiveTooltip: '{{name}}: 목표 판정 {{target}}회{{byproduct}}',
     cellByproductSuffix: ' · 부산물 판정 {{count}}회',
-    emptyCellTooltip: '빈 칸 (주변 3×3 꽃의 교배 발아 공간 제공)',
+    emptyCellTooltip: '상하좌우에 있는 꽃에서 새싹이 자랄 수 있는 빈칸입니다.',
     obstacleCellTooltip: '장애물 (강/절벽/건물/도로: 심기 및 발아 불가, 우클릭으로 지우기)',
     blockedBadge: '막힘',
     emptyBadge: '빈칸',
@@ -2932,7 +2936,7 @@ export default {
     strictNoByproductLabel: '엄격 혼색 방지 (부모 자가 교배 부산물 금지)',
     byproductRiskNotice: '참고: 이 레시피는 같은 색 부모가 인접하면 \'{{colors}}\' 부산물이 나올 수 있습니다. 동점 시 자동 회피하며, 위 항목을 체크하면 엄격하게 차단합니다.',
     probPanelTitle: '익일 목표 수확 기대치 및 확률 분포 (추정 참고)',
-    probDisclaimer: '안내: 단일 교배의 기본 성공 확률은 서버에서 연산되며 클라이언트에 공개되어 있지 않아 절대적으로 정확한 기댓값을 보장할 수 없습니다. 아래 수치는 공식 물주기 보너스와 빈 칸 충돌 모델을 결합한 참고 추정치로, 배치별 밀집 손실과 분포 경향을 비교하는 데 활용됩니다.',
+    probDisclaimer: '계산기는 주변 8칸에서 교배 상대를 찾고 상하좌우의 빈칸만 발아 위치로 계산합니다. 예상 수확량은 참고 성공률, 물주기 보너스, 빈칸 경쟁을 반영한 추정치로 실제 결과와 다를 수 있습니다.',
     baseRateLabel: '단일 기본 성공률 (참고)',
     effectiveRateLabel: '보너스 적용 참고 확률',
     expectedDailyYield: '일일 목표 기대 수확',
@@ -2947,7 +2951,7 @@ export default {
     optimalTitle: '{{rows}}×{{cols}} 최적 고판정 배치 생성',
     optimalDesc: '무제한 잔디 또는 사용자 지정 불규칙 지형에서 부모 수량, 부산물 회피, 빈 칸 충돌 및 밀집도를 함께 고려해 실시간 최적 배치를 계산합니다.',
     generate: '선택',
-    blockedWarning: '현재 {{count}}그루의 꽃이 주변 8칸(3×3 범위)에 유효한 빈 칸이 없어 오늘 교배 판정에 참여하지 않습니다.',
+    blockedWarning: '꽃 {{count}}그루는 상하좌우에 빈칸이 없어 자체 교배 판정이 0회입니다. 다른 꽃의 교배 상대는 될 수 있습니다.',
     collectionTitle: '전체 꽃 도감 수집 현황',
     collectionDesc: '이미 보유한 꽃 색상을 체크하면 현재 바로 교배할 수 있는 새로운 색상을 자동으로 추천합니다.',
     resetToBase: '기본 색상만 남기기',

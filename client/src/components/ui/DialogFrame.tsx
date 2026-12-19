@@ -1,4 +1,5 @@
-import { useId, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useRef, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { motionAllowed } from '../../utils/controlMotion';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
 import { ModalPortal, useModalFocusTrap } from './Modal';
@@ -58,8 +59,56 @@ export function DialogFrame({
   const descriptionId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const backdropMouseDownRef = useRef(false);
+  const drag = useRef<{ id: number; start: number; time: number } | null>(null);
+  const draggable = !busy && closeOnBackdrop && !hideCloseButton;
+
+  const beginDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!draggable || !event.isPrimary || event.button !== 0 || !motionAllowed()) return;
+    if ((event.target as Element).closest('button,a,input,select,textarea,p,[role="button"],[contenteditable]')) return;
+    // Prevent native text selection/drag from stealing a second pull after rebound.
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, start: event.clientY, time: event.timeStamp };
+  };
+
+  const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const panel = containerRef.current;
+    if (!panel || drag.current?.id !== event.pointerId) return;
+    // An unmounted portal may never deliver lostpointercapture. A reopened
+    // header must not follow the same mouse pointer without a new press.
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+      drag.current = null;
+      return;
+    }
+    const y = Math.max(0, event.clientY - drag.current.start);
+    if (y <= 4 && !panel.style.transform) return;
+    panel.style.transform = `translateY(${y}px) scale(${1 - Math.min(.18, y * .0009)})`;
+  };
+
+  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const panel = containerRef.current;
+    if (!panel || drag.current?.id !== event.pointerId) return;
+    const y = event.clientY - drag.current.start;
+    const speed = y / Math.max(1, event.timeStamp - drag.current.time);
+    drag.current = null;
+    const transform = panel.style.transform;
+    if (!transform) return;
+    if (draggable && event.type === 'pointerup' && (y > 96 || (y > 24 && speed > .6))) {
+      panel.dispatchEvent(new Event('mp-dialog-drag'));
+      onClose();
+    }
+    requestAnimationFrame(() => {
+      if (!panel.isConnected || drag.current) return;
+      panel.style.transform = '';
+      if (motionAllowed()) panel.animate([{ transform }, { transform: 'none' }],
+        { duration: 285, easing: 'cubic-bezier(.22,1.4,.4,1)' });
+    });
+  };
 
   const handleClose = () => {
+    if (drag.current && !busy) {
+      containerRef.current?.dispatchEvent(new Event('mp-dialog-drag'));
+    }
     if (!busy) onClose();
   };
 
@@ -105,6 +154,7 @@ export function DialogFrame({
           ref={containerRef}
           tabIndex={-1}
           role="dialog"
+          data-mp-expand=""
           aria-modal="true"
           aria-busy={busy || undefined}
           aria-labelledby={titleId}
@@ -115,7 +165,14 @@ export function DialogFrame({
             className,
           )}
         >
-          <div className="flex items-start justify-between gap-4 px-5 pt-4 pb-3 border-b border-border shrink-0">
+          <div
+            className={clsx('flex items-start justify-between gap-4 px-5 pt-4 pb-3 border-b border-border shrink-0', draggable && 'mp-drag-header')}
+            onPointerDown={beginDrag}
+            onPointerMove={moveDrag}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onLostPointerCapture={endDrag}
+          >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                 <h2

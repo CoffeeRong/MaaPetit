@@ -244,6 +244,7 @@ export function playSelectionIndicator(
   previous: SelectionIndicatorPose,
   next: SelectionIndicatorPose,
   enabled: boolean,
+  spring = false,
 ): Animation | null {
   if (!element) return null;
 
@@ -268,8 +269,8 @@ export function playSelectionIndicator(
     { transform: transforms.from },
     { transform: transforms.to },
   ], {
-    duration: 220,
-    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    duration: spring ? 300 : 220,
+    easing: spring ? 'cubic-bezier(0.22, 1.35, 0.38, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)',
   });
   activeSelections.set(element, animation);
   return animation;
