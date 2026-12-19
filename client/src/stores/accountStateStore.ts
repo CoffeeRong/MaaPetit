@@ -126,6 +126,7 @@ export function cropMarketWindowInfo(now = Date.now(), server: GameServer = 'cn'
     return {
       label: i18n.t('quickAssist.marketEvening'),
       nextLabel: i18n.t('quickAssist.marketNextMorning'),
+      nextShortLabel: i18n.t('quickAssist.marketMorning'),
       countdown: nextDailyResetCountdown(now, server),
     };
   }
@@ -133,12 +134,14 @@ export function cropMarketWindowInfo(now = Date.now(), server: GameServer = 'cn'
     return {
       label: i18n.t('quickAssist.marketMidday'),
       nextLabel: i18n.t('quickAssist.marketNextEvening'),
+      nextShortLabel: i18n.t('quickAssist.marketEvening'),
       countdown: formatCountdownMs(serverTimeUntilHour(now, evening, server)),
     };
   }
   return {
     label: i18n.t('quickAssist.marketMorning'),
     nextLabel: i18n.t('quickAssist.marketNextMidday'),
+    nextShortLabel: i18n.t('quickAssist.marketMidday'),
     countdown: formatCountdownMs(serverTimeUntilHour(now, midday, server)),
   };
 }
