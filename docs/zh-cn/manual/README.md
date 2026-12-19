@@ -32,6 +32,7 @@ MaaPetit 是《星布谷地》（Petit Planet）PC 端的桌面辅助工具，�
 | [自动砍树](features/tree-chopping.md) | 沿白线路线自动砍树，路线铺法与参数选项 |
 | [常驻辅助（11 项）](features/resident-assist.md) | 手动跑图时的自动对话、自动拾取三开关与黑白名单、自动提竿、节奏挑战等 11 项辅助 |
 | [内置规划工作台](features/workbenches.md) | 17 作物与堆肥 N-P-K、13 花系双约束杂交排阵、165 道料理速查与手头食材反查 |
+| [消息通知与排障](notifications.md) | 绑定渠道、任务提醒与投递历史 |
 | [设置、主题与更新](settings.md) | 语言与 8 套强调色、游戏键位、局域网 Web 服务、在线增量更新与匿名诊断采样 |
 | [AI 助手与 MCP 接入](ai-assistant.md) | 使用自有 Codex 或 Claude Code 通过本地 stdio MCP 读取手册与修改配置 |
 | [常见问题与排障](faq.md) | 框架加载失败、黑屏、模拟按键无响应、钓鱼漏抛、HDR 偏色与日志打包反馈 |

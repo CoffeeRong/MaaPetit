@@ -4,7 +4,7 @@
 
 ## Interval notifications
 
-Enable external notifications and configure a channel. Turn on interval notifications in the advanced options of each task. The switch is off by default. The default interval is 30 minutes. Enter a whole number from 1 to 9999. Invalid values pause the timer. In notification settings, use **Open task** beside the numbered task to distinguish identical names.
+See [Notifications and Troubleshooting](../notifications.md) for setup. Enable external notifications and configure a channel. Turn on interval notifications in the advanced options of each task. The switch is off by default. The default interval is 30 minutes. Enter a whole number from 1 to 9999. Invalid values pause the timer. In notification settings, use **Open task** beside the numbered task to distinguish identical names.
 
 An unchecked task started manually still sends progress updates. Changing queue checkboxes during a run does not interrupt or reset the timer.
 

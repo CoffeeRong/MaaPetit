@@ -20,6 +20,8 @@ Practical setup and feature guides for *Petit Planet* PC players.
   - [Auto Tree Chopping](manual/features/tree-chopping.md): Chops trees along a white-line route; route layout and options.
   - [Resident Assist (11 Items)](manual/features/resident-assist.md): Real-time exploration helpers, global hotkeys, dialogue menu protection, and 3-toggle pickup filters.
   - [Planning Workbenches](manual/features/workbenches.md): Offline calculators and trackers for 17 crops & N-P-K compost, 13 flower families, and all 165 cooking recipes.
+- [Notifications and Troubleshooting](manual/notifications.md) explains channel setup, alerts and receipts.
+
 - [Settings, Themes & Updates](manual/settings.md): UI languages, 8 accent palettes, game keybinds, local web server, incremental updates, and optional diagnostics.
 - [AI Assistant & MCP Setup](manual/ai-assistant.md): Connect your own Claude Code or Codex client over local stdio MCP for guided setup and backed-up config edits.
 - [FAQ & Troubleshooting](manual/faq.md): Fixes for runtime load errors, black captures, blocked input, HDR washout, missed casts, antivirus false positives, and log export.

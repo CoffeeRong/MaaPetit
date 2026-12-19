@@ -90,3 +90,7 @@ MaaPetit 是完全公开源码与 GitHub Actions 构建流程的开源软件。�
 - **与便携版共存时的保护**：系统凭据库（服务名 `com.maapetit.mxu`）在同一 Windows 账户下按项目名共享。如果你同时保留了便携版，卸载安装版时请选择「否」保留数据，避免清除共享配置加密主密钥导致便携版无法解密已有配置；反之，直接卸载未注册为主安装的次目录/便携目录时，卸载器会自动跳过凭据清理。
 - **取消 UAC 弹窗或主程序已缺失时的手动清理**：如果卸载时取消了清理高权限开机自启计划任务的 UAC 确认，可在管理员终端执行 `schtasks /delete /tn "MXU-MaaPetit" /f`（及旧版 `schtasks /delete /tn "MXU" /f`）；如需清理遗留凭据，可打开 Windows「凭据管理器 → Windows 凭据」删除 `com.maapetit.mxu/*` 条目，或运行 `MaaPetit.exe --clear-credentials --project <项目名>`（不带 `--project` 时会删除 `com.maapetit.mxu` 下**所有项目**的凭据，请仅在确认不再使用其他项目时使用）。
 - **macOS / Linux 手动清理**：请先在应用设置中关闭开机自启（或移除对应 LaunchAgent / autostart `.desktop` 文件），再从系统钥匙串（macOS 钥匙串访问 / Linux Secret Service）中删除服务名为 `com.maapetit.mxu` 的条目，或执行 `./MaaPetit --clear-credentials --project <项目名>` 一键清理（不带 `--project` 同样会清理该服务下的所有项目凭据，请仅在确认不再使用其他项目时使用）。
+
+## 为什么测试成功却没收到任务报告
+
+手测可绕过自动发送开关。先在桌面端核对自动接收列表和本轮结果选项，再按[消息通知与排障](notifications.md)检查投递历史和重复渠道。

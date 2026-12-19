@@ -20,6 +20,8 @@
   - [自动砍树](manual/features/tree-chopping.md)：沿白线路线自动砍树，路线铺法与参数选项。
   - [常驻辅助（11 项）](manual/features/resident-assist.md)：手动探索期间的 11 项后台辅助、全局热键、对话菜单避让与自动拾取过滤。
   - [内置规划工作台](manual/features/workbenches.md)：农作物与堆肥 N-P-K、13 花系杂交排阵、165 道料理食谱与手头食材反查。
+- [消息通知与排障](manual/notifications.md) 介绍如何配置渠道、设置提醒和核对回执。
+
 - [设置、主题与更新](manual/settings.md)：语言与 8 套配色主题、游戏键位、局域网 Web 服务、在线增量更新与匿名诊断采样。
 - [AI 助手与 MCP 接入](manual/ai-assistant.md)：连接你自己的 Codex 或 Claude Code，通过本地 stdio MCP 读取手册或修改配置。
 - [常见问题与排障](manual/faq.md)：运行库报错、截图黑屏、按键无响应、HDR 偏色、钓鱼漏抛与日志导出反馈。

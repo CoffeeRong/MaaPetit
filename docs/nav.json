@@ -133,6 +133,15 @@
           ]
         },
         {
+          "slug": "manual/notifications",
+          "file": "manual/notifications.md",
+          "title": { "zh-cn": "消息通知与排障", "en-us": "Notifications and Troubleshooting" },
+          "description": {
+            "zh-cn": "绑定渠道、设置任务提醒、查看投递历史与排查漏发或重复。",
+            "en-us": "Connect channels, choose events, and investigate missing or duplicate alerts."
+          }
+        },
+        {
           "slug": "manual/settings",
           "file": "manual/settings.md",
           "title": { "zh-cn": "设置、主题与更新", "en-us": "Settings, Themes & Updates" },
