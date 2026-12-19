@@ -340,7 +340,7 @@ function DescriptionContent({
       {/* 内容 */}
       {html && (
         <div
-          className="text-xs leading-relaxed break-words text-text-secondary [&_p]:my-0.5 [&_a]:text-accent [&_a]:hover:underline [&_img]:max-w-full"
+          className="break-words text-text-secondary [&_p]:my-0.5 [&_a]:text-accent [&_a]:hover:underline [&_img]:max-w-full"
           dangerouslySetInnerHTML={{ __html: html }}
         />
       )}
@@ -1989,7 +1989,7 @@ export function TaskItem({
           <div className={clsx('min-h-0', task.expanded ? 'overflow-visible' : 'overflow-hidden')}>
             <div className="border-t border-border bg-bg-primary px-4 py-3 rounded-b-xl">
               {hasDescription && (
-                <div className={clsx((hasOptions || isIncompatible) && 'mb-3')}>
+                <div className={clsx('text-xs leading-relaxed', (hasOptions || isIncompatible) && 'mb-3')}>
                   <DescriptionContent
                     html={resolvedDescription.html}
                     loading={resolvedDescription.loading}
@@ -2280,7 +2280,7 @@ export function TaskDetailPanel({
                 </p>
               )}
               {hasDescription && descOpen && (
-                <div className="mt-1 text-reading text-text-secondary break-words">
+                <div className="mt-0.5 text-reading">
                   <DescriptionContent
                     html={resolvedDescription.html}
                     loading={resolvedDescription.loading}
