@@ -1,7 +1,7 @@
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { settingsPages, resolveSettingsTarget } from './settings/navigation';
-import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Fragment, type UIEvent, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
 import clsx from 'clsx';
@@ -31,6 +31,10 @@ import {
   AboutSection,
   CustomAccentModal,
 } from './settings';
+
+function trackPaneScroll({ currentTarget }: UIEvent<HTMLElement>) {
+  currentTarget.toggleAttribute('data-scrolled', currentTarget.scrollTop > 0);
+}
 
 interface SettingsPageProps {
   onClose?: () => void;
@@ -282,13 +286,14 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
       {mobileToolbar}
 
       {/* 主体区域：左侧纯文本目录 + 右侧单分组全宽内容 */}
-      <div className="mp-page-panes flex-1 min-h-0 flex overflow-hidden relative">
+      <div className={clsx('mp-page-panes flex-1 min-h-0 flex overflow-hidden relative', !isMobile && 'mp-panes-under-header')}>
         {/* 桌面端：左侧固定目录索引 */}
         {!isMobile && (
           <FloatingScroll
             as="nav"
             frameClassName="w-[184px] shrink-0"
             ref={settingsNavRef}
+            onScroll={trackPaneScroll}
             aria-label={t('settings.title')}
             className="mp-pane-scroll relative flex flex-col gap-0.5 p-3"
           >
@@ -335,7 +340,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
         )}
 
         {/* 右侧单分组全宽内容 */}
-        <FloatingScroll className="mp-pane-scroll" ref={scrollContainerRef}>
+        <FloatingScroll className="mp-pane-scroll" ref={scrollContainerRef} onScroll={trackPaneScroll}>
           <div className="w-full min-h-full flex flex-col px-3 py-4 md:px-6 md:py-5">
             {effectiveSection === 'appearance' && (
               <AppearanceSection

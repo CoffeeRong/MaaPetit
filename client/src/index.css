@@ -892,8 +892,8 @@ html.dark .has-background-image .mp-nav-shell {
   background-color: transparent !important;
 }
 
-/* Split panes scroll below the controls so no toolbar needs its own fill. */
-.has-background-image .mp-page-panes,
+/* Keep toolbar panes below the controls unless they share the header glass. */
+.has-background-image .mp-page-panes:not(.mp-panes-under-header),
 .has-background-image .mp-queue-toolbar + .mp-floating-scroll {
   --mp-pane-inset: 0px;
 }
@@ -905,7 +905,7 @@ html.dark .has-background-image .mp-nav-shell {
   );
   box-shadow: inset -1px 0 color-mix(in srgb, var(--color-text-primary) 6%, transparent);
 }
-.has-background-image .mp-page:not([data-scrolled]) > .mp-page-header::before {
+.has-background-image .mp-page:not([data-scrolled]):not(:has(> .mp-panes-under-header > .mp-floating-scroll > [data-scrolled])) > .mp-page-header::before {
   opacity: 0;
 }
 
