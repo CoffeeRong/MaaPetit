@@ -439,7 +439,7 @@ export function EmptyInstanceGuide({
 
   if (variant === 'pane') {
     return (
-      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-6 flex flex-col">
+      <div className="mp-pane-scroll flex-1 min-h-0 overflow-y-auto px-6 py-6 flex flex-col">
         {innerContent}
       </div>
     );
@@ -745,7 +745,7 @@ export function TaskList({
       <>
         <div
           className={clsx(
-            'flex-1 flex flex-col overflow-y-auto',
+            'mp-pane-scroll flex-1 flex flex-col overflow-y-auto',
             showPreActions && 'p-3 gap-2',
           )}
           onContextMenu={handleListContextMenu}
@@ -791,7 +791,7 @@ export function TaskList({
       <div
         ref={scrollContainerRef}
         className={clsx(
-          'flex-1 overflow-y-auto overflow-x-hidden',
+          'mp-pane-scroll flex-1 overflow-y-auto overflow-x-hidden',
           desktopMode ? 'p-2.5' : 'p-3',
         )}
         onClick={() => !desktopMode && showAddTaskPanel && setShowAddTaskPanel(false)}

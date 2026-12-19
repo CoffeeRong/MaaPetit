@@ -311,6 +311,35 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 .mp-page-split {
   overflow: hidden;
 }
+/* Extend each independently scrolling pane behind the same page header. */
+.mp-page-panes {
+  --mp-pane-inset: var(--mp-page-inset, 0px);
+  margin-top: calc(-1 * var(--mp-pane-inset));
+}
+.mp-page-panes .mp-pane-scroll {
+  scroll-padding-top: var(--mp-pane-inset);
+}
+.mp-page-panes .mp-pane-scroll::before {
+  content: '';
+  display: block;
+  flex-shrink: 0;
+  height: var(--mp-pane-inset);
+}
+.mp-page-pane:not(:has(> .mp-pane-scroll)),
+.mp-page-panes > .mp-resize-v {
+  margin-top: var(--mp-pane-inset);
+}
+.mp-queue-toolbar {
+  position: relative;
+  z-index: 10;
+  margin-top: var(--mp-pane-inset);
+  height: 2.75rem;
+  background: var(--color-bg-canvas);
+}
+.mp-queue-toolbar + .mp-pane-scroll {
+  --mp-pane-inset: calc(var(--mp-page-inset, 0px) + 2.75rem);
+  margin-top: calc(-1 * var(--mp-pane-inset));
+}
 .mp-page-header {
   height: var(--mp-header-height, 56px);
   flex-shrink: 0;

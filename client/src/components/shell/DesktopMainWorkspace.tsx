@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { migrateSharedTab } from '@/utils/spotFishingMigration';
 import {
   lazy,
@@ -930,10 +931,46 @@ export function DesktopMainWorkspace() {
     [instances],
   );
 
+  const mobileToolbar = isMobile && hasFlows && !emptyFlow && (
+    <div className="h-10 shrink-0 px-3 flex items-center justify-between gap-2">
+      <div className="mp-segmented shrink-0">
+        <button
+          type="button"
+          onClick={() => setNarrowPane('queue')}
+          className={clsx('mp-seg-item !h-7 !px-2.5 text-xs', narrowPane === 'queue' && 'active')}
+        >
+          {t('redesign.mobile.queueTab', '队列')} · {tasks.length}
+        </button>
+        <button
+          type="button"
+          onClick={() => setNarrowPane('detail')}
+          className={clsx('mp-seg-item !h-7 !px-2.5 text-xs', narrowPane === 'detail' && 'active')}
+        >
+          {t('redesign.mobile.configTab', '配置')}
+        </button>
+      </div>
+      {isRunning && runProgress ? (
+        <div className="inline-flex items-center gap-1.5 text-xs text-text-secondary tabular-nums min-w-0">
+          <span className="font-semibold text-accent shrink-0">
+            {runProgress.currentIndex}/{runProgress.total}
+          </span>
+          <span className="font-mono text-text-muted shrink-0">{formatElapsed(runElapsedSec)}</span>
+        </div>
+      ) : narrowPane === 'detail' ? (
+        <span className="text-xs text-text-muted tabular-nums truncate">
+          {t('redesign.mobile.selectedCount', {
+            selected: enabledCount,
+            total: tasks.length,
+            defaultValue: `${enabledCount}/${tasks.length} 已选`,
+          })}
+        </span>
+      ) : null}
+    </div>
+  );
+
   return (
-    <div key="main-view" className="mp-motion-scope flex-1 min-h-0 flex flex-col overflow-hidden bg-bg-canvas">
-      {/* Chapter 8 Scheme A 56px Page Header (Mobile: compact 52px header with flow picker + ⋯ + Start/Stop) */}
-      <header data-tauri-drag-region className={clsx('mp-page-header', !isMobile && '!pl-2.5 !pr-4')}>
+    <PageFrame key="main-view" split className="mp-motion-scope">
+      <PageHeader toolbar={mobileToolbar} className={!isMobile ? "!pl-2.5 !pr-4" : undefined}>
         <div
           id="tab-bar-area"
           data-tauri-drag-region
@@ -1130,45 +1167,7 @@ export function DesktopMainWorkspace() {
             className={clsx('inline-flex items-center gap-1.5 md:gap-2 shrink-0', !hasFlows && 'hidden')}
           />
         </div>
-      </header>
-
-      {/* Mobile unified Queue / Detail subbar (Q4: single-pane switch across entire 375–767px range) */}
-      {isMobile && hasFlows && !emptyFlow && (
-        <div className="h-10 shrink-0 px-3 border-b border-border bg-bg-canvas flex items-center justify-between gap-2">
-          <div className="mp-segmented shrink-0">
-            <button
-              type="button"
-              onClick={() => setNarrowPane('queue')}
-              className={clsx('mp-seg-item !h-7 !px-2.5 text-xs', narrowPane === 'queue' && 'active')}
-            >
-              {t('redesign.mobile.queueTab', '队列')} · {tasks.length}
-            </button>
-            <button
-              type="button"
-              onClick={() => setNarrowPane('detail')}
-              className={clsx('mp-seg-item !h-7 !px-2.5 text-xs', narrowPane === 'detail' && 'active')}
-            >
-              {t('redesign.mobile.configTab', '配置')}
-            </button>
-          </div>
-          {isRunning && runProgress ? (
-            <div className="inline-flex items-center gap-1.5 text-xs text-text-secondary tabular-nums min-w-0">
-              <span className="font-semibold text-accent shrink-0">
-                {runProgress.currentIndex}/{runProgress.total}
-              </span>
-              <span className="font-mono text-text-muted shrink-0">{formatElapsed(runElapsedSec)}</span>
-            </div>
-          ) : narrowPane === 'detail' ? (
-            <span className="text-xs text-text-muted tabular-nums truncate">
-              {t('redesign.mobile.selectedCount', {
-                selected: enabledCount,
-                total: tasks.length,
-                defaultValue: `${enabledCount}/${tasks.length} 已选`,
-              })}
-            </span>
-          ) : null}
-        </div>
-      )}
+      </PageHeader>
 
       {/* Zero-Flows Empty State (Chapter 8 m1-05-empty-no-flows.html) */}
       {!hasFlows ? (
@@ -1231,7 +1230,7 @@ export function DesktopMainWorkspace() {
       ) : (
         <>
           {/* Split Workspace: Resizable Queue column (default 320px, 260–440px) + Fluid Detail/AddTask Pane */}
-          <div ref={setSplitContainerEl} className="flex-1 min-h-0 flex overflow-hidden relative">
+          <div ref={setSplitContainerEl} className="mp-page-panes flex-1 min-h-0 flex overflow-hidden relative">
         {!emptyFlow && (!isNarrowSplit || narrowPane === 'queue') && (
           <section
             id="task-queue-area"
@@ -1243,7 +1242,7 @@ export function DesktopMainWorkspace() {
             )}
           >
             {/* 44px .queue-head */}
-            <div className="h-11 shrink-0 px-4 max-md:border-b max-md:border-border flex items-center justify-between gap-2 text-[13px] text-text-secondary select-none">
+            <div className="mp-queue-toolbar shrink-0 px-4 flex items-center justify-between gap-2 text-[13px] text-text-secondary select-none">
               {isRunning && runProgress ? (
                 isMobile ? (
                   <span className="tabular-nums text-[12.5px] text-text-secondary truncate">
@@ -1338,7 +1337,7 @@ export function DesktopMainWorkspace() {
                   ? t('preset.emptyTitle')
                   : t('taskItem.options', 'Task Options')
             }
-            className="flex-1 min-w-0 flex flex-col min-h-0 bg-bg-canvas overflow-hidden"
+            className="mp-page-pane flex-1 min-w-0 flex flex-col min-h-0 bg-bg-canvas overflow-hidden"
           >
             {showAddTaskPanel ? (
               <AddTaskPanel desktopMode onDone={() => setShowAddTaskPanel(false)} />
@@ -1799,6 +1798,6 @@ export function DesktopMainWorkspace() {
           onCancel={() => setCloseConfirm(null)}
         />
       )}
-    </div>
+    </PageFrame>
   );
 }

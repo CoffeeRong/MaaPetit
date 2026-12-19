@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -325,10 +326,32 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
     }
   }, [projectInterface, settingsTargetSection, setSettingsTargetSection, tocItems]);
 
+  const mobileToolbar = isMobile && (
+    <nav
+      aria-label={t('settings.title')}
+      className="shrink-0 px-3"
+    >
+      <div className="mp-tabs">
+        {tocItems.map((item) => {
+          const isActive = effectiveSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => selectSection(item.id)}
+              className={clsx('mp-tab', isActive && 'active')}
+            >
+              <span>{t(item.labelKey)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+
   return (
-    <div className="mp-motion-scope flex-1 min-h-0 flex flex-col bg-bg-canvas">
-      {/* 顶部导航 */}
-      <header data-tauri-drag-region className="mp-page-header">
+    <PageFrame split className="mp-motion-scope">
+      <PageHeader toolbar={mobileToolbar}>
         <div data-tauri-drag-region className="mp-page-header-left">
           {!isDesktopShell && (
             <button
@@ -349,40 +372,16 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                 : t('settings.autoSaveHint', '所有修改自动保存')}
           </span>
         </div>
-      </header>
-
-      {/* 移动端：顶部横向可滚动分组条 */}
-      {isMobile && (
-        <nav
-          aria-label={t('settings.title')}
-          className="shrink-0 border-b border-border bg-bg-canvas px-3"
-        >
-          <div className="mp-tabs">
-            {tocItems.map((item) => {
-              const isActive = effectiveSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={clsx('mp-tab', isActive && 'active')}
-                >
-                  <span>{t(item.labelKey)}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-      )}
+      </PageHeader>
 
       {/* 主体区域：左侧纯文本目录 + 右侧单分组全宽内容 */}
-      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+      <div className="mp-page-panes flex-1 min-h-0 flex overflow-hidden relative">
         {/* 桌面端：左侧固定目录索引 */}
         {!isMobile && (
           <nav
             ref={settingsNavRef}
             aria-label={t('settings.title')}
-            className="relative w-[184px] flex-shrink-0 bg-bg-canvas p-3 space-y-0.5 overflow-y-auto"
+            className="mp-pane-scroll relative w-[184px] flex-shrink-0 bg-bg-canvas p-3 space-y-0.5 overflow-y-auto"
           >
             <SelectionIndicator
               containerRef={settingsNavRef}
@@ -414,7 +413,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
         )}
 
         {/* 右侧单分组全宽内容 */}
-        <div className="flex-1 min-w-0 overflow-y-auto" ref={scrollContainerRef}>
+        <div className="mp-pane-scroll flex-1 min-w-0 overflow-y-auto" ref={scrollContainerRef}>
           <div className="w-full min-h-full flex flex-col px-3 py-4 md:px-6 md:py-5">
             {effectiveSection === 'appearance' && (
               <AppearanceSection
@@ -504,6 +503,6 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
           </div>
         </div>
       )}
-    </div>
+    </PageFrame>
   );
 }

@@ -2205,7 +2205,7 @@ export function TaskDetailPanel({
     instances.some((i) => i.id !== instanceId && i.isRunning);
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4 md:px-5 md:py-5 lg:px-8 lg:py-6 @container">
+    <div className="mp-pane-scroll flex-1 min-h-0 overflow-y-auto px-3 py-4 md:px-5 md:py-5 lg:px-8 lg:py-6 @container">
       <div className="w-full flex flex-col gap-4 md:gap-5">
         {isMobile && (
           <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5 p-1.5 rounded-[10px] border border-border bg-bg-panel/70">
