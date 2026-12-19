@@ -531,7 +531,7 @@ export function CreaturePlannerPanel({
                           onClick={() => onTogglePinPlan(plan)}
                           className={clsx(
                             'mp-btn mp-btn-sm',
-                            pinned && 'border-accent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
+                            pinned && 'border-transparent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
                           )}
                         >
                           <Pin size={13} />

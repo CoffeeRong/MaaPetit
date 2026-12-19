@@ -829,20 +829,19 @@ body {
 html:not(.dark) .has-background-image:has([data-lift-selection]) {
   --mp-wallpaper-selection: color-mix(in srgb, var(--color-bg-secondary) 38%, transparent);
 }
-.has-background-image :is(.mp-selection-indicator-nav, .mp-row-selected) {
-  --mp-selected-bg: var(--mp-wallpaper-selection);
-}
 .has-background-image :is(.mp-nav-shell, .mp-window-controls) {
+  --mp-selected-bg: var(--mp-wallpaper-selection);
   --color-bg-hover: color-mix(in srgb, var(--mp-wallpaper-selection) 50%, transparent);
 }
 
 /* Surfaces with their own fill should not inherit the wallpaper's brightness. */
 .has-background-image :is(
-  .mp-card, .mp-card-panel, .mp-dialog-panel, .mxu-overlay-surface,
+  .mp-card, .mp-card-panel, .mp-starsea-aurora, .mp-dialog-panel, .mxu-overlay-surface,
   .mp-segmented:not(.mp-page-header *), .mp-rail:not(.mp-workflow-tabs, .mp-page-header *),
   .bg-bg-elevated, .bg-bg-panel, .bg-bg-primary, .bg-bg-secondary, .bg-bg-tertiary,
   [role="menu"], [role="listbox"], [role="dialog"]
 ) {
+  --mp-selected-bg: var(--color-bg-active);
   --color-bg-hover: var(--mp-surface-hover);
 }
 

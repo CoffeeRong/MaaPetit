@@ -240,7 +240,7 @@ export function DebugSection() {
                       }
                       className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-center transition-colors ${
                         debugOverlay.position === pos
-                          ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
+                          ? 'bg-[var(--mp-selected-bg)] border-transparent text-text-primary font-semibold'
                           : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                       }`}
                     >

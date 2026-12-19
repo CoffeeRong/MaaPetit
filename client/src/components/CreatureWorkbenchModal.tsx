@@ -413,7 +413,7 @@ export function CreatureWorkbenchModal({
             aria-pressed={isCreatureTargeted}
             className={clsx(
               'mp-btn mp-btn-sm',
-              isCreatureTargeted && 'border-accent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
+              isCreatureTargeted && 'border-transparent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
             )}
           >
             <Target size={14} />
@@ -639,7 +639,7 @@ export function CreatureWorkbenchModal({
                         className={clsx(
                           'mp-btn mp-btn-sm',
                           currentScenarioPinned &&
-                            'border-accent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
+                            'border-transparent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
                         )}
                       >
                         <Pin size={13} />

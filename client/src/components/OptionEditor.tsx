@@ -814,6 +814,7 @@ export function OptionEditor({
               <button
                 key={caseItem.name}
                 type="button"
+                aria-pressed={isChecked}
                 onClick={() => {
                   if (isCaseDisabled) return;
                   const newCases = isChecked
@@ -828,7 +829,7 @@ export function OptionEditor({
                 className={clsx(
                   'min-w-0 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors',
                   isChecked
-                    ? 'border-accent bg-accent/10 font-medium text-text-primary'
+                    ? 'mp-btn-selected'
                     : 'border-border bg-bg-secondary text-text-secondary hover:bg-bg-hover',
                   isCaseDisabled && 'opacity-60 cursor-not-allowed',
                 )}
@@ -1515,7 +1516,7 @@ export function SwitchGrid({ instanceId, taskId, items, disabled = false }: Swit
         const itemDisabled = disabled || !!item.controllerIncompatible;
         return (
           <div key={item.optionKey} className={clsx('group/option flex items-center gap-1 px-2.5 py-2 text-xs rounded-lg border transition-colors min-w-0',
-            item.isChecked ? 'border-accent bg-accent/10 font-medium text-text-primary' : 'bg-bg-secondary text-text-secondary border-border hover:bg-bg-hover',
+            item.isChecked ? 'mp-btn-selected' : 'bg-bg-secondary text-text-secondary border-border hover:bg-bg-hover',
             itemDisabled && 'opacity-60')}>
             <Tooltip content={item.controllerIncompatible ? t('optionEditor.incompatibleController') : undefined}>
             <button

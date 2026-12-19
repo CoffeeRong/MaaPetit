@@ -14,7 +14,7 @@ export type ProgressFilter = 'all' | 'missing' | 'owned';
 export const handbookControl =
   'rounded-md border border-border bg-bg-elevated px-3 py-1.5 text-reading text-text-primary hover:border-border-strong transition-colors';
 export const handbookSelected =
-  'border-accent! bg-accent/15! text-text-primary font-semibold ring-1 ring-accent/35';
+  'border-transparent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold';
 export const handbookGrid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
 
 export function WorkbenchBackPill({
@@ -448,7 +448,7 @@ export function HandbookLink({
   const className = clsx(
     handbookControl,
     'inline-flex min-w-0 max-w-full items-center gap-2 [overflow-wrap:anywhere] text-left',
-    active && 'border-accent bg-[var(--mp-accent-soft)]',
+    active && handbookSelected,
   );
   return onClick ? (
     <button type="button" className={className} onClick={onClick}>

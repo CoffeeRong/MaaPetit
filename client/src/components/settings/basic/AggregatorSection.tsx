@@ -70,7 +70,7 @@ export function AggregatorSection({ embedded = false }: { embedded?: boolean } =
                 className={clsx(
                   'flex items-start justify-between gap-3 rounded-panel border p-3 text-left transition-all',
                   selected
-                    ? 'border-accent bg-[var(--mp-selected-bg)] ring-1 ring-accent/30'
+                    ? 'border-transparent bg-[var(--mp-selected-bg)]'
                     : 'border-border bg-bg-canvas hover:border-border-strong hover:bg-bg-hover/60',
                 )}
               >
