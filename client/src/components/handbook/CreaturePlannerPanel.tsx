@@ -1,3 +1,4 @@
+import { CollectionCheck } from './CollectionCheck';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -607,15 +608,12 @@ export function CreaturePlannerPanel({
                                     </span>
                                     <span className="text-text-muted">{'★'.repeat(item.rank)}</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    aria-pressed={isOwned}
-                                    aria-label={`${t('handbook.markOwned')} · ${handbookName(item.names, language)}`}
-                                    onClick={() => onToggleOwned(item.id)}
-                                    className={clsx('mp-dex-check !h-5 !w-5', isOwned && 'on')}
-                                  >
-                                    <Check size={11} strokeWidth={2.5} />
-                                  </button>
+                                  <CollectionCheck
+                                    compact
+                                    checked={isOwned}
+                                    label={`${t('handbook.markOwned')} · ${handbookName(item.names, language)}`}
+                                    onToggle={() => onToggleOwned(item.id)}
+                                  />
                                 </div>
                               );
                             })}

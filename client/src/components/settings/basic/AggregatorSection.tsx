@@ -106,7 +106,7 @@ export function AggregatorSection({ embedded = false }: { embedded?: boolean } =
                   className={clsx(
                     'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
                     selected
-                      ? 'border-accent bg-accent text-on-accent'
+                      ? 'mp-checkbox-checked'
                       : 'border-border-strong bg-bg-elevated',
                   )}
                 >

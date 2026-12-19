@@ -1,9 +1,10 @@
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
-import { ArrowLeft, Check, Grid2X2, List, Search, X } from 'lucide-react';
+import { ArrowLeft, Grid2X2, List, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
+import { CollectionCheck } from './CollectionCheck';
 import { HandbookItemIcon } from './HandbookItemIcon';
 
 export type HandbookLayout = 'grid' | 'list';
@@ -316,29 +317,6 @@ export function HandbookLayoutToggle({
   );
 }
 
-export function HandbookMark({
-  checked,
-  label,
-  onToggle,
-}: {
-  checked: boolean;
-  label: string;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={checked}
-      onClick={onToggle}
-      data-mp-tooltip={label}
-      aria-label={label}
-      className={clsx('mp-dex-check', checked && 'on')}
-    >
-      <Check size={14} strokeWidth={2.5} />
-    </button>
-  );
-}
-
 export function HandbookCard({
   name,
   icon,
@@ -392,7 +370,7 @@ export function HandbookCard({
       </button>
       {mark && (
         <div className="absolute right-3 top-3">
-          <HandbookMark {...mark} />
+          <CollectionCheck {...mark} />
         </div>
       )}
     </article>
