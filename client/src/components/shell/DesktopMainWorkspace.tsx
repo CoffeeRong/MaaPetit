@@ -982,7 +982,6 @@ export function DesktopMainWorkspace() {
       <PageHeader className={!isMobile ? "!pl-2.5 !pr-4" : undefined}>
         <div
           id="tab-bar-area"
-          data-tauri-drag-region
           className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
         >
           {isMobile ? (
@@ -1002,7 +1001,7 @@ export function DesktopMainWorkspace() {
                 <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" />
               </button>
             ) : (
-              <span data-tauri-drag-region className="mp-page-title">
+              <span className="mp-page-title">
                 {t('redesign.nav.instances', '自动流')}
               </span>
             )
@@ -1115,7 +1114,7 @@ export function DesktopMainWorkspace() {
           )}
         </div>
 
-        <div data-tauri-drag-region className={clsx('mp-page-header-right', isMobile && '!gap-1.5')}>
+        <div className={clsx('mp-page-header-right', isMobile && '!gap-1.5')}>
           {isMobile ? (
             recentlyClosed.length > 0 && (
               <button

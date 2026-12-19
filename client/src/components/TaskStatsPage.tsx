@@ -885,7 +885,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
   return (
     <PageFrame>
       <PageHeader>
-        <div data-tauri-drag-region className="mp-page-header-left">
+        <div className="mp-page-header-left">
           {!isDesktopShell && (
             <button
               type="button"
@@ -960,7 +960,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        <div data-tauri-drag-region className="mp-page-header-right">
+        <div className="mp-page-header-right">
           {isMobile ? (
             <div className="inline-flex items-center gap-1.5 shrink-0">
               <button

@@ -255,7 +255,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
   return (
     <PageFrame split className="mp-motion-scope">
       <PageHeader>
-        <div data-tauri-drag-region className="mp-page-header-left">
+        <div className="mp-page-header-left">
           {!isDesktopShell && (
             <button
               onClick={onClose ?? (() => setCurrentPage('main'))}
@@ -264,9 +264,9 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
               <ArrowLeft className="w-5 h-5 text-text-secondary" />
             </button>
           )}
-          <h1 data-tauri-drag-region className="mp-page-title">{t('settings.title')}</h1>
+          <h1 className="mp-page-title">{t('settings.title')}</h1>
         </div>
-        <div data-tauri-drag-region className="mp-page-header-right">
+        <div className="mp-page-header-right">
           <span className="text-xs text-text-muted whitespace-nowrap">
             {effectiveSection === 'about'
               ? null

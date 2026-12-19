@@ -65,8 +65,8 @@ export function PhotoAlbumHeader({
 
   return (
     <PageHeader>
-      <div data-tauri-drag-region className="mp-page-header-left overflow-hidden">
-        <h1 data-tauri-drag-region className="mp-page-title truncate">{t('photoAlbum.title')}</h1>
+      <div className="mp-page-header-left overflow-hidden">
+        <h1 className="mp-page-title truncate">{t('photoAlbum.title')}</h1>
         <span
           className="hidden xl:inline-flex items-center gap-1 rounded-full border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-2 h-5 text-[11px] font-medium text-accent shrink-0"
           data-mp-tooltip={t('photoAlbum.readOnlyTooltip')}
@@ -81,7 +81,7 @@ export function PhotoAlbumHeader({
         )}
       </div>
 
-      <div data-tauri-drag-region className="mp-page-header-right">
+      <div className="mp-page-header-right">
         {accounts.length > 0 && (
           <div className="flex items-center gap-1">
             {accounts.length > 1 ? (

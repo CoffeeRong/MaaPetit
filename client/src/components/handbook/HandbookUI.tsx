@@ -119,16 +119,16 @@ export function HandbookModal({
     return (
       <PageFrame>
         <PageHeader backBanner={backBanner}>
-          <div data-tauri-drag-region className="mp-page-header-left">
+          <div className="mp-page-header-left">
             {headerLeft ? (
               headerLeft
             ) : (
-              <h1 data-tauri-drag-region id={titleId} className="mp-page-title">
+              <h1 id={titleId} className="mp-page-title">
                 {title}
               </h1>
             )}
           </div>
-          {headerExtra && <div data-tauri-drag-region className="mp-page-header-right">{headerExtra}</div>}
+          {headerExtra && <div className="mp-page-header-right">{headerExtra}</div>}
         </PageHeader>
         {saveFailed && (
           <p
