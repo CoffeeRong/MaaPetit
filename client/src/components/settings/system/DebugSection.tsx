@@ -239,7 +239,7 @@ export function DebugSection() {
                           customY: undefined,
                         })
                       }
-                      className={`px-2.5 py-1.5 text-xs font-medium rounded-[8px] border text-center transition-colors ${
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-center transition-colors ${
                         debugOverlay.position === pos
                           ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                           : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
@@ -250,7 +250,7 @@ export function DebugSection() {
                   ))}
                 </div>
                 {debugOverlay.position === 'custom' && (
-                  <p className="text-[11px] text-text-muted">
+                  <p className="text-caption text-text-muted">
                     {t('debug.debugOverlayCustomPos', {
                       x: debugOverlay.customX ?? 0,
                       y: debugOverlay.customY ?? 0,

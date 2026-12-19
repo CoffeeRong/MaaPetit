@@ -37,7 +37,7 @@ function TransferButton({
     <Tooltip content={label}>
       <button
         type="button"
-        className="mp-btn mp-btn-sm mp-btn-ghost !px-2"
+        className="mp-btn mp-btn-sm mp-btn-ghost"
         aria-label={label}
         onClick={onClick}
       >
@@ -147,7 +147,7 @@ export function ConfigTransfer() {
                 disabled={busy}
                 ariaLabel={t('transfer.restore')}
                 minMenuWidth={228}
-                triggerClassName="px-2 text-[13px] font-medium tabular-nums"
+                triggerClassName="px-2 text-reading font-medium tabular-nums"
                 compactTrigger={{
                   content: (
                     <>

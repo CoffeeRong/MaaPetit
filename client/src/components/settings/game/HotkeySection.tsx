@@ -239,7 +239,7 @@ export function HotkeySection({ embedded = false }: { embedded?: boolean } = {})
         </div>
 
         {hasConflict && (
-          <div className="flex items-center gap-2 rounded-[8px] border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning">
+          <div className="flex items-center gap-2 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>
               {t('settings.hotkeysConflict')}
@@ -249,7 +249,7 @@ export function HotkeySection({ embedded = false }: { embedded?: boolean } = {})
         )}
 
         {globalHotkeyError && (
-          <div className="flex items-start gap-2 rounded-[8px] border border-error/35 bg-error/10 px-3 py-2 text-xs text-error">
+          <div className="flex items-start gap-2 rounded-md border border-error/35 bg-error/10 px-3 py-2 text-xs text-error">
             <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
             <span>
               {globalHotkeyError.conflict

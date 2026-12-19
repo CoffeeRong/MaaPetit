@@ -303,7 +303,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                   {tocItems[index - 1]?.group !== item.group && (
                     <div
                       className={clsx(
-                        'px-3 pb-1 text-[11px] font-semibold text-text-muted',
+                        'px-3 pb-1 text-caption font-semibold text-text-muted',
                         index ? 'pt-3' : 'pt-1',
                         item.group === 'support' && 'mt-auto',
                       )}
@@ -317,7 +317,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                     onClick={() => selectSection(item.id)}
                     data-selection-key={item.id}
                     className={clsx(
-                      'relative z-[1] w-full h-8 shrink-0 flex items-center px-3 rounded-[8px] text-[13px] transition-colors text-left',
+                      'relative z-[1] w-full h-8 shrink-0 flex items-center px-3 rounded-md text-reading transition-colors text-left',
                       isActive
                         ? 'text-accent font-semibold'
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',

@@ -329,7 +329,7 @@ export function WebServerSection({ compact = false }: { compact?: boolean }) {
             onChange={(e) => setPortInput(e.target.value)}
             onBlur={handlePortBlur}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-            className="mp-input !h-8 w-24 no-spinner font-mono text-center tabular-nums"
+            className="mp-input mp-control-sm w-24 no-spinner font-mono text-center tabular-nums"
           />
         </div>
 
@@ -354,7 +354,7 @@ export function WebServerSection({ compact = false }: { compact?: boolean }) {
                   value={selected.value}
                   options={dropdownOptions}
                   className="max-w-full"
-                  triggerClassName="!h-8 rounded-lg border border-border bg-bg-elevated/90 px-3 text-[13px]"
+                  triggerClassName="mp-control-sm"
                   minMenuWidth={280}
                   onChange={handleSelectIp}
                 />
@@ -382,7 +382,7 @@ export function WebServerSection({ compact = false }: { compact?: boolean }) {
 
         {/* Restart prompt pinned to the very bottom of the Web Server card (Scheme A: mp-btn-warn) */}
         {showRestartPrompt && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-[var(--mp-warn-btn-bg)]/70 px-4 py-3 text-[13px]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-[var(--mp-warn-btn-bg)]/70 px-4 py-3 text-reading">
             <span className="inline-flex items-center gap-2 text-[var(--mp-warn-btn-text)]">
               <RotateCw size={15} className="shrink-0 text-warning" aria-hidden />
               {t('webserver.restartMessage')}

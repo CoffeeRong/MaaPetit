@@ -131,7 +131,7 @@ export function AboutSection() {
               <img
                 src={resolvedContent.iconPath}
                 alt={projectName}
-                className="w-14 h-14 rounded-[8px] object-contain shrink-0"
+                className="w-14 h-14 rounded-md object-contain shrink-0"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
                   e.currentTarget.nextElementSibling?.classList.remove('hidden');
@@ -140,7 +140,7 @@ export function AboutSection() {
             ) : null}
             <div
               className={clsx(
-                'w-14 h-14 rounded-[8px] bg-accent flex items-center justify-center shrink-0',
+                'w-14 h-14 rounded-md bg-accent flex items-center justify-center shrink-0',
                 resolvedContent.iconPath && 'hidden',
               )}
             >
@@ -158,7 +158,7 @@ export function AboutSection() {
                 )}
               </div>
               {resolvedContent.description && (
-                <div className="mt-1 text-[13px] text-text-secondary">
+                <div className="mt-1 text-reading text-text-secondary">
                   {renderMarkdown(resolvedContent.description)}
                 </div>
               )}
@@ -220,7 +220,7 @@ export function AboutSection() {
       </div>
 
       {/* 客户端完整性校验状态 */}
-      <div className="rounded-[8px] border border-border bg-bg-panel px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+      <div className="rounded-md border border-border bg-bg-panel px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2.5 min-w-0">
           {!integrityReport ? (
             integrityError && !integrityLoading ? (
@@ -246,7 +246,7 @@ export function AboutSection() {
                       : t('integrity.status.checking')}
             </div>
             {integrityReport && isIntegrityWarningStatus(integrityReport.status) && (
-              <div className="text-[11px] leading-4 text-text-secondary">
+              <div className="text-caption leading-4 text-text-secondary">
                 {getIntegrityWarningText(t, integrityReport)}
               </div>
             )}
@@ -264,9 +264,9 @@ export function AboutSection() {
       </div>
 
       {/* 免费开源防骗声明（统一 1px 细边框，禁左侧 4px 粗彩条） */}
-      <div className="rounded-[8px] border border-error/25 bg-error/6 px-4 py-3.5 space-y-1.5">
+      <div className="rounded-md border border-error/25 bg-error/6 px-4 py-3.5 space-y-1.5">
         <div className="text-sm font-bold text-error">{t('about.freeNoticeTitle')}</div>
-        <p className="text-[13px] leading-5 text-text-primary">{t('about.freeNoticeBody')}</p>
+        <p className="text-reading leading-5 text-text-primary">{t('about.freeNoticeBody')}</p>
         <p className="text-xs leading-5 text-text-secondary">
           {t('about.freeNoticeChannels')}{' '}
           <a

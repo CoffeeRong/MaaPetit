@@ -18,7 +18,7 @@ const CREATE_TOKEN_URL =
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-1.5">
-      <h3 className="text-[13px] font-medium text-text-primary">{title}</h3>
+      <h3 className="text-reading font-medium text-text-primary">{title}</h3>
       {children}
     </section>
   );
@@ -108,7 +108,7 @@ export function GithubTokenGuideDialog({
           </ul>
         </Section>
 
-        <p className="rounded-[8px] border border-border bg-bg-canvas px-3 py-2">
+        <p className="rounded-md border border-border bg-bg-canvas px-3 py-2">
           {t('mirrorChyan.githubTokenGuideWhereToPaste')}
         </p>
       </div>

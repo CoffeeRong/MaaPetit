@@ -97,7 +97,7 @@ export function OverlaySection() {
                         }
                       }}
                       className="w-[216px]"
-                      triggerClassName="!h-8 text-[12.5px]"
+                      triggerClassName="mp-control-sm"
                       minMenuWidth={216}
                       options={[
                         { value: 'classic', label: t('settings.fishingOverlayUiClassic') },
@@ -130,7 +130,7 @@ export function OverlaySection() {
                                 type="button"
                                 onClick={() => setFishingOverlay({ islandTheme: opt.value })}
                                 className={clsx(
-                                  'px-2.5 py-1.5 text-xs font-medium rounded-[8px] border transition-colors text-center',
+                                  'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-center',
                                   active
                                     ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                                     : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -172,7 +172,7 @@ export function OverlaySection() {
                                 type="button"
                                 onClick={() => setFishingOverlay({ islandCollapseMode: opt.value })}
                                 className={clsx(
-                                  'px-2.5 py-1.5 text-xs font-medium rounded-[8px] border transition-colors text-left',
+                                  'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-left',
                                   active
                                     ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                                     : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -186,7 +186,7 @@ export function OverlaySection() {
 
                         {fishingOverlay.islandCollapseMode === 'auto-dot' && (
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5">
-                            <span className="text-[11px] text-text-secondary">
+                            <span className="text-caption text-text-secondary">
                               {t('settings.fishingIslandAutoCollapseSec')}
                             </span>
                             <div className="flex items-center gap-1.5">
@@ -200,7 +200,7 @@ export function OverlaySection() {
                                       setFishingOverlay({ islandAutoCollapseSec: sec })
                                     }
                                     className={clsx(
-                                      'px-2 py-1 text-[11px] font-medium rounded-[7px] border tabular-nums transition-colors',
+                                      'px-2 py-1 text-caption font-medium rounded-md border tabular-nums transition-colors',
                                       active
                                         ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                                         : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -299,7 +299,7 @@ export function OverlaySection() {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[11px] leading-relaxed text-text-secondary">
+                      <p className="text-caption leading-relaxed text-text-secondary">
                         {fishingOverlay.placementMode === 'desktop'
                           ? t('settings.fishingOverlayDesktopOnlyHint')
                           : t('settings.fishingOverlayGameOnlyHint')}
@@ -408,7 +408,7 @@ export function OverlaySection() {
                         </div>
                       </div>
                       {fishingOverlay.placementMode === 'desktop' && (
-                        <p className="text-[11px] leading-relaxed text-text-secondary">
+                        <p className="text-caption leading-relaxed text-text-secondary">
                           {t('settings.fishingOverlayDesktopDragTip')}
                         </p>
                       )}
@@ -471,7 +471,7 @@ export function OverlaySection() {
                                 }
                               }}
                               className={clsx(
-                                'px-2.5 py-1.5 text-xs font-medium rounded-[8px] border transition-colors text-center',
+                                'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-center',
                                 active
                                   ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                                   : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -524,7 +524,7 @@ export function OverlaySection() {
                                 type="button"
                                 onClick={() => setFishingOverlay({ collapsed: opt.value })}
                                 className={clsx(
-                                  'px-2.5 py-1.5 text-xs font-medium rounded-[8px] border transition-colors text-center',
+                                  'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-center',
                                   active
                                     ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                                     : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -556,7 +556,7 @@ export function OverlaySection() {
                               type="button"
                               onClick={() => setFishingOverlay({ clickThroughLocked: opt.value })}
                               className={clsx(
-                                'px-2.5 py-1.5 text-xs font-medium rounded-[8px] border transition-colors text-left',
+                                'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-left',
                                 active
                                   ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                                   : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',

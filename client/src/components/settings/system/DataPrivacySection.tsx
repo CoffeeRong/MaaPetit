@@ -330,7 +330,7 @@ export function DataPrivacySection() {
                 value={String(logRetentionDays)}
                 ariaLabel={t('debug.logRetention')}
                 className="min-w-[140px]"
-                triggerClassName="!h-8 text-xs"
+                triggerClassName="mp-control-sm"
                 minMenuWidth={160}
                 onChange={(val) => {
                   const days = Number(val);

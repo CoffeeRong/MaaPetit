@@ -253,7 +253,7 @@ export function FeedbackScreenshots({ report, logs, onCopyText, onPacking }: {
         <button type="button" disabled={busy || !report} className="mp-btn mp-btn-sm px-2"
           onClick={() => output('zip')}><Archive size={15} />{t('feedback.zip')}</button>
         <button type="button" disabled={busy || !report}
-          className="inline-flex h-8 items-center gap-1 text-[13px] text-accent hover:underline disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-1 text-reading text-accent hover:underline disabled:opacity-50"
           onClick={() => output('copy')}><Images size={15} />{t('feedback.copyImage')}</button>
       </div>
       {shot && (

@@ -53,7 +53,7 @@ function CopyBlock({
           type="button"
           onClick={copy}
           aria-label={t('aiAssistantSection.copyAria', { title })}
-          className="h-6 px-2 rounded-[4px] border border-border bg-bg-elevated hover:bg-bg-hover inline-flex items-center gap-1 text-xs font-medium text-text-secondary transition-colors"
+          className="h-6 px-2 rounded-xs border border-border bg-bg-elevated hover:bg-bg-hover inline-flex items-center gap-1 text-xs font-medium text-text-secondary transition-colors"
         >
           {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? t('aiAssistantSection.copied') : t('aiAssistantSection.copy')}</span>
@@ -62,8 +62,8 @@ function CopyBlock({
       <pre
         className={
           prose
-            ? 'whitespace-pre-wrap break-words rounded-[8px] border border-border bg-bg-canvas p-3 font-sans text-[13px] leading-5 text-text-primary'
-            : 'overflow-x-auto whitespace-pre-wrap break-all rounded-[8px] border border-border bg-bg-canvas p-3 font-mono text-xs leading-5 text-text-primary'
+            ? 'whitespace-pre-wrap break-words rounded-md border border-border bg-bg-canvas p-3 font-sans text-reading leading-5 text-text-primary'
+            : 'overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-border bg-bg-canvas p-3 font-mono text-xs leading-5 text-text-primary'
         }
       >
         {text}

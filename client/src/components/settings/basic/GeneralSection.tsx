@@ -150,7 +150,7 @@ export function GeneralSection() {
                 value={autoStartInstanceId ?? ''}
                 onChange={(val) => setAutoStartInstanceId(val || undefined)}
                 className="w-[180px]"
-                triggerClassName="!h-8 text-[13px]"
+                triggerClassName="mp-control-sm"
                 minMenuWidth={180}
                 options={dropdownOptions}
               />
