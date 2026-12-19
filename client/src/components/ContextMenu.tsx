@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Tooltip } from './ui/Tooltip';
 import clsx from 'clsx';
 import { Check, ChevronRight } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -27,7 +26,6 @@ interface MenuPosition {
 
 // 右键菜单属性
 interface ContextMenuProps {
-  iconOnly?: boolean;
   items: MenuItem[];
   position: MenuPosition;
   onClose: () => void;
@@ -125,7 +123,7 @@ function MenuItemComponent({
 }
 
 // 右键菜单组件
-export function ContextMenu({ iconOnly, items, position, onClose }: ContextMenuProps) {
+export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [submenuDirection, setSubmenuDirection] = useState<'left' | 'right'>('right');
 
@@ -191,8 +189,7 @@ export function ContextMenu({ iconOnly, items, position, onClose }: ContextMenuP
     <div
       ref={menuRef}
       className={clsx(
-        'fixed z-[9999]',
-        iconOnly ? 'flex gap-1' : 'min-w-[180px] max-w-[280px]',
+        'fixed z-[9999] min-w-[180px] max-w-[280px]',
         'bg-bg-secondary border border-border rounded-lg shadow-lg',
         'py-1 px-1',
         'animate-in fade-in zoom-in-95 duration-100',
@@ -200,17 +197,7 @@ export function ContextMenu({ iconOnly, items, position, onClose }: ContextMenuP
       style={{ left: position.x, top: position.y }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item, index) => iconOnly && item.icon ? (
-        <Tooltip key={item.id} content={item.label}>
-          <button type="button" className="mp-icon-btn" aria-label={item.label}
-            disabled={item.disabled} onClick={() => {
-              item.onClick?.();
-              onClose();
-            }}>
-            <item.icon className="size-4" aria-hidden="true" />
-          </button>
-        </Tooltip>
-      ) : (
+      {items.map((item, index) => (
         <MenuItemComponent
           key={item.divider ? `divider-${index}` : item.id}
           item={item}

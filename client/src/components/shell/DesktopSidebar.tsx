@@ -347,7 +347,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           {tauriRuntime && (
             <>
               <MinimapToolbarButtons placement="sidebar" collapsed={collapsed} />
-              <WindowPinControl />
+              <WindowPinControl collapsed={collapsed} />
             </>
           )}
         </div>

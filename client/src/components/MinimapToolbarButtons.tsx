@@ -7,7 +7,7 @@ import { AppWindow, X, Layers, Lock, Map as MapIcon, Pencil } from 'lucide-react
 import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
-import { ContextMenu } from './ContextMenu';
+import { SidebarPopover } from './shell/SidebarPopover';
 import { ButtonGroup } from './ui/ButtonGroup';
 import { Tooltip } from './ui/Tooltip';
 
@@ -33,7 +33,8 @@ export function MinimapToolbarButtons({
   const minimap = useAppStore((state) => state.minimapSettings);
   const updateMinimapSettings = useAppStore((state) => state.updateMinimapSettings);
   const [visible, setVisible] = useState(false);
-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const mapRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -41,7 +42,7 @@ export function MinimapToolbarButtons({
   const lastOpenedAtRef = useRef(0);
 
   useEffect(() => {
-    if (!collapsed || !visible) setMenuPosition(null);
+    if (!collapsed || !visible) setMenuOpen(false);
   }, [collapsed, visible]);
 
   const reportError = (action: string, err: unknown) => {
@@ -211,19 +212,40 @@ export function MinimapToolbarButtons({
         ? 'text-accent bg-[var(--mp-accent-soft)]'
         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
     );
+    const runAction = (action: () => Promise<void>) => {
+      setMenuOpen(false);
+      void action();
+    };
+    const actions = (
+      <>
+        <Tooltip content={editTitle}>
+          <button type="button" aria-label={editTitle} aria-pressed={editing} disabled={busy}
+            onClick={() => runAction(handleToggleEdit)} className={buttonClass(editing)}>
+            {editing ? <Lock className="size-4" /> : <Pencil className="size-4" />}
+          </button>
+        </Tooltip>
+        <Tooltip content={modeTitle}>
+          <button type="button" aria-label={modeTitle} aria-pressed={isWindowed} disabled={busy}
+            onClick={() => runAction(handleToggleWindowMode)} className={buttonClass(isWindowed)}>
+            {isWindowed ? <Layers className="size-4" /> : <AppWindow className="size-4" />}
+          </button>
+        </Tooltip>
+      </>
+    );
     return (
       <div role="group" aria-label={t('minimap.toggleTitle')} className="contents">
-        <Tooltip content={mapLabel} className={menuPosition ? 'hidden' : undefined}>
+        <Tooltip content={mapLabel} className={menuOpen ? 'hidden' : undefined}>
           <button
             type="button"
+            ref={mapRef}
+            aria-haspopup={showMenu ? 'dialog' : undefined}
             aria-label={mapLabel}
             aria-pressed={visible}
-            aria-expanded={showMenu ? !!menuPosition : undefined}
+            aria-expanded={showMenu ? menuOpen : undefined}
             disabled={busy}
-            onClick={(event) => {
+            onClick={() => {
               if (showMenu) {
-                const rect = event.currentTarget.getBoundingClientRect();
-                setMenuPosition({ x: rect.right + 8, y: rect.top });
+                setMenuOpen(open => !open);
               } else {
                 void handleToggleWindow();
               }
@@ -233,33 +255,18 @@ export function MinimapToolbarButtons({
             <MapIcon className="size-4" aria-hidden="true" />
           </button>
         </Tooltip>
-        {!collapsed && visible && (
-          <>
-            <Tooltip content={editTitle}>
-              <button type="button" aria-label={editTitle} aria-pressed={editing} disabled={busy}
-                onClick={handleToggleEdit} className={buttonClass(editing)}>
-                {editing ? <Lock className="size-4" /> : <Pencil className="size-4" />}
+        {!collapsed && visible && actions}
+        {showMenu && menuOpen && (
+          <SidebarPopover anchorRef={mapRef} collapsed label={mapLabel}
+            onClose={() => setMenuOpen(false)} className="flex gap-1 p-1">
+            {actions}
+            <Tooltip content={toggleTitle}>
+              <button type="button" aria-label={toggleTitle} disabled={busy}
+                onClick={() => runAction(handleToggleWindow)} className={buttonClass(false)}>
+                <X className="size-4" />
               </button>
             </Tooltip>
-            <Tooltip content={modeTitle}>
-              <button type="button" aria-label={modeTitle} aria-pressed={isWindowed} disabled={busy}
-                onClick={handleToggleWindowMode} className={buttonClass(isWindowed)}>
-                {isWindowed ? <Layers className="size-4" /> : <AppWindow className="size-4" />}
-              </button>
-            </Tooltip>
-          </>
-        )}
-        {showMenu && menuPosition && (
-          <ContextMenu
-            iconOnly
-            position={menuPosition}
-            onClose={() => setMenuPosition(null)}
-            items={[
-              { id: 'edit', icon: editing ? Lock : Pencil, label: editTitle, onClick: handleToggleEdit },
-              { id: 'mode', icon: isWindowed ? Layers : AppWindow, label: modeTitle, onClick: handleToggleWindowMode },
-              { id: 'close', icon: X, label: toggleTitle, onClick: handleToggleWindow },
-            ]}
-          />
+          </SidebarPopover>
         )}
       </div>
     );
