@@ -258,26 +258,22 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 
 /* Keep a draggable strip before the caption buttons even when every tab is occupied. */
 .mp-window-controls {
-  height: 32px;
+  height: var(--mp-header-height);
   padding-left: 48px;
 }
 .mp-window-controls > button {
-  width: var(--mp-caption-button, 48px);
+  width: var(--mp-header-height);
 }
 [data-window-platform='windows'] {
-  --mp-header-height: 56px;
-  --mp-caption-button: clamp(40px, 4vw, 48px);
-  --mp-caption-space: calc(48px + 3 * var(--mp-caption-button));
-}
-[data-window-platform='windows'] .mp-window-controls:has(+ .mp-shell-banners:empty) {
-  height: var(--mp-header-height);
+  --mp-header-height: 48px;
+  --mp-caption-space: calc(48px + 3 * var(--mp-header-height));
 }
 [data-window-platform='windows'] .mp-page-header {
   padding-right: var(--mp-caption-space) !important;
 }
 [data-window-platform='windows'] .mp-shell-banners:not(:empty) {
   padding-right: var(--mp-caption-space);
-  min-height: 32px;
+  min-height: var(--mp-header-height);
 }
 [data-window-platform='windows'] .mp-shell-banners:not(:empty) ~ * .mp-page-header {
   padding-right: 16px !important;
