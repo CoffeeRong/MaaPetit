@@ -167,11 +167,8 @@ export function FishingQualityDonutCard({
                     opacity={isDimmed ? 0.38 : 1}
                     className="cursor-pointer transition-[stroke-width,opacity] duration-150 ease-out"
                     onMouseEnter={() => setHoveredId(slice.id)}
-                  >
-                    <title>
-                      {`${labelForSegment(slice.id)}: ${num(slice.count)} (${slice.pct}%)`}
-                    </title>
-                  </circle>
+                    aria-label={`${labelForSegment(slice.id)}: ${num(slice.count)} (${slice.pct}%)`}
+                  />
                 );
               })}
             </svg>

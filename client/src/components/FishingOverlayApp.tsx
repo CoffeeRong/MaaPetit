@@ -424,7 +424,7 @@ export function FishingOverlayApp() {
       <div
         ref={headerRef}
         onPointerDown={handleHeaderPointerDown}
-        title={t('fishingOverlay.headerHint')}
+        data-mp-tooltip={t('fishingOverlay.headerHint')}
         className="flex items-center justify-between gap-2 px-3 py-2 cursor-grab active:cursor-grabbing border-b border-white/10"
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -477,7 +477,7 @@ export function FishingOverlayApp() {
             type="button"
             data-no-drag="true"
             onClick={toggleClickThroughLock}
-            title={
+            data-mp-tooltip={
               config.clickThroughLocked
                 ? t('fishingOverlay.lockTooltipLocked')
                 : t('fishingOverlay.lockTooltipSmart')
@@ -499,7 +499,7 @@ export function FishingOverlayApp() {
             type="button"
             data-no-drag="true"
             onClick={toggleCollapsed}
-            title={config.collapsed ? t('fishingOverlay.expandTooltip') : t('fishingOverlay.collapseTooltip')}
+            data-mp-tooltip={config.collapsed ? t('fishingOverlay.expandTooltip') : t('fishingOverlay.collapseTooltip')}
             className="flex h-5 w-5 items-center justify-center rounded text-slate-300/80 hover:bg-white/10 hover:text-white transition-colors"
           >
             {config.collapsed ? (

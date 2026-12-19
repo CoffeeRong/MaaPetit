@@ -128,7 +128,7 @@ export function FishRarityBadge({
   const meta = FISH_RARITY_META[rarity];
   return (
     <span
-      title={meta.label}
+      data-mp-tooltip={meta.label}
       className={clsx(
         'mp-pill shrink-0',
         rarity === 'gold' ? 'mp-pill-gold' : 'mp-pill-purple',
@@ -797,7 +797,7 @@ export function FishingReportPanel({
               type="button"
               onClick={handleExportJson}
               disabled={loading || !availableDayKeys.length || !clearTarget}
-              title={T('toolbar.exportTitle')}
+              data-mp-tooltip={T('toolbar.exportTitle')}
               className="mp-btn mp-btn-sm"
             >
               <Download className="h-3.5 w-3.5" />
@@ -809,7 +809,7 @@ export function FishingReportPanel({
                 if (clearTarget) setPendingClearTarget(clearTarget);
               }}
               disabled={clearing || loading || !availableDayKeys.length || !clearTarget}
-              title={T('toolbar.clearTitle')}
+              data-mp-tooltip={T('toolbar.clearTitle')}
               className="mp-btn mp-btn-sm mp-btn-ghost text-error"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -1242,13 +1242,13 @@ export function FishingReportPanel({
                                   {hasRadiantFish && (
                                     <span
                                       className="h-1.5 w-1.5 rounded-full bg-fuchsia-500"
-                                      title={T('calendar.dotRadiant', { n: s!.radiant_catches })}
+                                      data-mp-tooltip={T('calendar.dotRadiant', { n: s!.radiant_catches })}
                                     />
                                   )}
                                   {(hasGoldFish || hasGoldShadow) && (
                                     <span
                                       className="h-1.5 w-1.5 rounded-full bg-amber-500"
-                                      title={
+                                      data-mp-tooltip={
                                         hasGoldFish
                                           ? hasGoldShadow
                                             ? T('calendar.dotGoldWithEdge', { n: rc.gold, edge: s!.gold_catches })
@@ -1260,7 +1260,7 @@ export function FishingReportPanel({
                                   {hasPurpleFish && (
                                     <span
                                       className="h-1.5 w-1.5 rounded-full bg-purple-500"
-                                      title={T('calendar.dotPurple', { n: rc.purple })}
+                                      data-mp-tooltip={T('calendar.dotPurple', { n: rc.purple })}
                                     />
                                   )}
                                 </span>
@@ -1523,7 +1523,7 @@ export function FishingReportPanel({
                         <button
                           key={name}
                           type="button"
-                          title={chipTitle ? `${chipTitle}\n${chipHint}` : chipHint}
+                          data-mp-tooltip={chipTitle ? `${chipTitle}\n${chipHint}` : chipHint}
                           onClick={(event) => handleSpeciesChipClick(name, active, event)}
                           onDoubleClick={() => handleSpeciesChipDoubleClick(name, active)}
                           className={clsx(
@@ -1640,7 +1640,7 @@ export function FishingReportPanel({
                             {session.app_version && (
                               <span
                                 className="mp-pill mp-pill-neutral font-mono"
-                                title={t('stats.fishing.compare.sessionVersionTitle', {
+                                data-mp-tooltip={t('stats.fishing.compare.sessionVersionTitle', {
                                   ver: formatAppVersionTag(session.app_version),
                                 })}
                               >
@@ -1681,7 +1681,7 @@ export function FishingReportPanel({
                             {sessionProfit.pricedCount > 0 && (
                               <span
                                 className="font-semibold text-text-primary"
-                                title={T('sessions.profitTitle', {
+                                data-mp-tooltip={T('sessions.profitTitle', {
                                   direct: formatDough(sessionProfit.directWeighted),
                                   min: formatDough(sessionProfit.directMin),
                                   max: formatDough(sessionProfit.directMax),
@@ -1734,7 +1734,7 @@ export function FishingReportPanel({
                                   <button
                                     key={name}
                                     type="button"
-                                    title={chipHint}
+                                    data-mp-tooltip={chipHint}
                                     onClick={(event) =>
                                       handleSpeciesChipClick(
                                         name,

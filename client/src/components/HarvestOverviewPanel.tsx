@@ -392,7 +392,7 @@ export function HarvestOverviewPanel({
                             })
                           : undefined;
                       return (
-                        <tr key={row.name} title={rowPriceTitle}>
+                        <tr key={row.name} data-mp-tooltip={rowPriceTitle}>
                           <td className="!pl-4">
                             <span className="inline-flex items-center gap-2 font-medium text-text-primary">
                               <span>{row.displayName}</span>

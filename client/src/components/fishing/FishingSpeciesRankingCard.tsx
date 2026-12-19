@@ -129,7 +129,7 @@ export function FishingSpeciesRankingCard({
                     {/* Clickable fish info & proportional bar */}
                     <button
                       type="button"
-                      title={rowTitle}
+                      data-mp-tooltip={rowTitle}
                       onClick={(event) => onSelectSpecies(item.name, active, event)}
                       onDoubleClick={() => onFilterSpecies(item.name, active)}
                       className="flex flex-1 min-w-0 items-center gap-2.5 text-left"
@@ -171,7 +171,7 @@ export function FishingSpeciesRankingCard({
                     <button
                       type="button"
                       onClick={() => onFilterSpecies(item.name, active)}
-                      title={active ? T('clearFilter') : T('filterByFish', { name: displayName })}
+                      data-mp-tooltip={active ? T('clearFilter') : T('filterByFish', { name: displayName })}
                       aria-label={active ? T('clearFilter') : T('filterByFish', { name: displayName })}
                       aria-pressed={active}
                       className={clsx(

@@ -313,7 +313,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
                           onInteract();
                           if (!isA) setSelectedBId(s.id);
                         }}
-                        title={`${s.compactLabel} · ${MODE_LABELS[s.mode]} · ${s.catches}条 · ${s.cph > 0 ? `${formatOne(s.cph)}条/时` : '不足30秒'}${s.appVersion ? ` · v${s.appVersion}` : ''}`}
+                        data-mp-tooltip={`${s.compactLabel} · ${MODE_LABELS[s.mode]} · ${s.catches}条 · ${s.cph > 0 ? `${formatOne(s.cph)}条/时` : '不足30秒'}${s.appVersion ? ` · v${s.appVersion}` : ''}`}
                         className="group flex h-full flex-col items-center justify-end gap-0.5"
                       >
                         <span

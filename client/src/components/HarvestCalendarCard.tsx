@@ -117,7 +117,7 @@ export function HarvestCalendarCard({
                     ? 'border-border-strong'
                     : 'border-transparent hover:border-border-strong',
               )}
-              title={t('stats.harvest.calendar.cellTitle', { day, n: count, unit: meta.unit })}
+              data-mp-tooltip={t('stats.harvest.calendar.cellTitle', { day, n: count, unit: meta.unit })}
             >
               <span className="text-xs leading-tight">{Number(day.slice(-2))}</span>
               <span className="text-[10px] leading-tight text-text-secondary">

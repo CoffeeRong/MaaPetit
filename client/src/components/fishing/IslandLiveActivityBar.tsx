@@ -62,7 +62,7 @@ export function IslandDotOrb({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onPointerDown={onPointerDown}
-      title="悬停自动展示灵动岛 · 点击展开 · 按住拖动"
+      data-mp-tooltip="悬停自动展示灵动岛 · 点击展开 · 按住拖动"
       className="pointer-events-auto relative flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center"
     >
       <svg

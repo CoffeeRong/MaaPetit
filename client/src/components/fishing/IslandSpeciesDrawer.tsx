@@ -88,7 +88,7 @@ function IslandSpeciesRow({
                 ? 'text-slate-800'
                 : 'text-slate-100',
           )}
-          title={item.isRadiant ? `焕彩 · ${item.name}` : item.name}
+          data-mp-tooltip={item.isRadiant ? `焕彩 · ${item.name}` : item.name}
         >
           {item.name}
         </span>

@@ -213,21 +213,21 @@ export function HarvestProfitCard({
                     <div
                       className="h-full bg-amber-500"
                       style={{ width: `${goldShare}%` }}
-                      title={t('stats.harvest.profit.shareGold', { pct: goldShare })}
+                      data-mp-tooltip={t('stats.harvest.profit.shareGold', { pct: goldShare })}
                     />
                   )}
                   {purpleShare > 0 && (
                     <div
                       className="h-full bg-purple-500"
                       style={{ width: `${purpleShare}%` }}
-                      title={t('stats.harvest.profit.sharePurple', { pct: purpleShare })}
+                      data-mp-tooltip={t('stats.harvest.profit.sharePurple', { pct: purpleShare })}
                     />
                   )}
                   {normalShare > 0 && (
                     <div
                       className="h-full bg-slate-400/70"
                       style={{ width: `${normalShare}%` }}
-                      title={t('stats.harvest.profit.shareNormal', { pct: normalShare })}
+                      data-mp-tooltip={t('stats.harvest.profit.shareNormal', { pct: normalShare })}
                     />
                   )}
                 </div>

@@ -755,7 +755,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 onClick={() => void loadStats()}
                 disabled={loading}
                 aria-label={t('redesign.mobile.refreshStats', '刷新统计')}
-                title={t('redesign.mobile.refreshStats', '刷新统计')}
+                data-mp-tooltip={t('redesign.mobile.refreshStats', '刷新统计')}
                 className="mp-icon-btn"
               >
                 <RefreshCw className={clsx('w-4 h-4', loading && 'animate-spin')} />
@@ -764,7 +764,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 type="button"
                 onClick={() => setMobileMoreOpen(true)}
                 aria-label={t('redesign.mobile.moreActions', '更多操作')}
-                title={t('redesign.mobile.moreActions', '更多操作')}
+                data-mp-tooltip={t('redesign.mobile.moreActions', '更多操作')}
                 className="mp-icon-btn"
               >
                 <MoreHorizontal className="w-4 h-4" />
@@ -899,7 +899,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={handleExportJson}
               disabled={loading || !availableDayKeys.length || !clearTarget}
-              title={t(`stats.page.export.${reportKind}`)}
+              data-mp-tooltip={t(`stats.page.export.${reportKind}`)}
               className="mp-btn mp-btn-sm mp-header-action"
             >
               <Download className="h-3.5 w-3.5" />
@@ -1391,7 +1391,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                                   ? 'bg-purple-400'
                                   : 'bg-sky-400';
                             return (
-                              <tr key={row.name} title={rowPriceTitle}>
+                              <tr key={row.name} data-mp-tooltip={rowPriceTitle}>
                                 <td className="!pl-4">
                                   {creatureId ? (
                                     <button

@@ -470,7 +470,7 @@ export function HarvestReportPanel({
                   return (
                     <span
                       key={row.name}
-                      title={title}
+                      data-mp-tooltip={title}
                       className={clsx(
                         'inline-flex items-center gap-1.5 rounded-[7px] border px-2.5 py-1 text-xs font-medium tabular-nums',
                         pillTone,

@@ -278,7 +278,7 @@ export function FishingComparisonCard({
                             if (s.id === sessionA?.id) return;
                             setSelectedBId(s.id);
                           }}
-                          title={formatSessionOption(s)}
+                          data-mp-tooltip={formatSessionOption(s)}
                           className="group flex h-full flex-col items-center justify-end gap-1"
                         >
                           <span

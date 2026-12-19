@@ -4,7 +4,7 @@ export function RadiantBadge({ count }: { count?: number }) {
   if (count !== undefined && count <= 0) return null;
   return (
     <span
-      title={
+      data-mp-tooltip={
         count && count > 1
           ? i18n.t('stats.fishing.radiant.titleCount', { n: count })
           : i18n.t('stats.fishing.radiant.title')

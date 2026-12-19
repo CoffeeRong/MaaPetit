@@ -535,7 +535,7 @@ export function FishingDynamicIsland({
           <div
             ref={headerRef}
             onPointerDown={handlePointerDown}
-            title="轻点展开/收起折线图与对比面板 · 按住拖动位置"
+            data-mp-tooltip="轻点展开/收起折线图与对比面板 · 按住拖动位置"
             className="cursor-grab active:cursor-grabbing px-3.5 pt-2 pb-2.5 space-y-1.5"
           >
             {/* 顶部微条：本次 / 今日 维度切换 + 场次耗时 + App 版本 + 较均效对比徽章 */}
@@ -624,7 +624,7 @@ export function FishingDynamicIsland({
 
                 {deltaVsAvg !== null && (
                   <span
-                    title="本次效率较历史均值涨跌幅"
+                    data-mp-tooltip="本次效率较历史均值涨跌幅"
                     className={clsx(
                       'inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-[0.5px] text-[8.5px] font-bold',
                       deltaVsAvg >= 0
@@ -763,7 +763,7 @@ export function FishingDynamicIsland({
                     markActivity();
                     onToggleLock();
                   }}
-                  title={
+                  data-mp-tooltip={
                     clickThroughLocked
                       ? '已锁定全窗穿透（按住 Alt 悬停可解锁）'
                       : '点击锁定全窗穿透'
@@ -793,7 +793,7 @@ export function FishingDynamicIsland({
                       setVisualState('dot');
                       onFocusGame();
                     }}
-                    title="立即收缩为灵动点"
+                    data-mp-tooltip="" aria-label="立即收缩为灵动点"
                     className={clsx(
                       'flex h-6 w-6 items-center justify-center rounded-lg transition-colors',
                       isLight
@@ -814,7 +814,7 @@ export function FishingDynamicIsland({
                     setVisualState(isExpanded ? 'pill' : 'expanded');
                     onFocusGame();
                   }}
-                  title={isExpanded ? '收起为灵动胶囊' : '向下展开折线图与鱼种'}
+                  data-mp-tooltip={isExpanded ? '收起为灵动胶囊' : '向下展开折线图与鱼种'}
                   className={clsx(
                     'flex h-6 w-6 items-center justify-center rounded-lg transition-colors',
                     isLight

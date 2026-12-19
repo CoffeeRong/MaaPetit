@@ -121,7 +121,7 @@ function buttonByName(dom: Dom, text: string) {
 function allCopy(dom: Dom): string {
   const attrs = dom.document.body
     .elements()
-    .flatMap((el) => ['aria-label', 'title', 'placeholder'].map((name) => el.getAttribute(name) ?? ''));
+    .flatMap((el) => ['aria-label', 'data-mp-tooltip', 'placeholder'].map((name) => el.getAttribute(name) ?? ''));
   return [dom.document.body.textContent, ...attrs].join('\n');
 }
 
