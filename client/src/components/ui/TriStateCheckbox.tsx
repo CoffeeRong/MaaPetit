@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { Check, CircleDot } from 'lucide-react';
+import { Check, CircleDot, Minus } from 'lucide-react';
 import clsx from 'clsx';
 
 export type TaskCheckboxState = 'off' | 'on' | 'once';
@@ -8,6 +8,23 @@ export function getTaskCheckboxState(enabled: boolean, runOnce: boolean): TaskCh
   if (runOnce) return 'once';
   if (enabled) return 'on';
   return 'off';
+}
+
+export function TaskCheckboxMark({ state }: { state: TaskCheckboxState | 'mixed' }) {
+  return (
+    <span
+      className={clsx(
+        'w-4 h-4 rounded-sm border flex items-center justify-center flex-shrink-0 transition-colors',
+        state === 'off' && 'border-border-strong bg-bg-primary hover:border-accent/60',
+        (state === 'on' || state === 'mixed') && 'mp-checkbox-checked',
+        state === 'once' && 'border-accent bg-accent/15 text-accent hover:bg-accent/25',
+      )}
+    >
+      {state === 'on' && <Check className="w-3 h-3" strokeWidth={3} />}
+      {state === 'mixed' && <Minus className="w-3 h-3" strokeWidth={3} />}
+      {state === 'once' && <CircleDot className="w-3 h-3" />}
+    </span>
+  );
 }
 
 interface TriStateCheckboxProps {
@@ -37,16 +54,9 @@ export function TriStateCheckbox({
         if (!disabled) onClick();
       }}
       onContextMenu={onContextMenu}
-      className={clsx(
-        'w-4 h-4 rounded-sm border flex items-center justify-center flex-shrink-0 transition-colors',
-        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-        state === 'off' && 'border-border-strong bg-bg-primary hover:border-accent/60',
-        state === 'on' && 'mp-checkbox-checked',
-        state === 'once' && 'border-accent bg-accent/15 text-accent hover:bg-accent/25',
-      )}
+      className={clsx('shrink-0', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
     >
-      {state === 'on' && <Check className="w-3 h-3" strokeWidth={3} />}
-      {state === 'once' && <CircleDot className="w-3 h-3" />}
+      <TaskCheckboxMark state={state} />
     </button>
   );
 }

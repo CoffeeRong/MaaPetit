@@ -25,7 +25,6 @@ import {
   Download,
   FileText,
   History,
-  Minus,
   Pencil,
   Plus,
   X,
@@ -44,6 +43,7 @@ import {
 } from '@/stores/helpers';
 import { TaskList, AddTaskPanel, LogsPanel } from '@/components';
 import { EmptyInstanceGuide } from '@/components/TaskList';
+import { TaskCheckboxMark } from '@/components/ui/TriStateCheckbox';
 import { TaskDetailPanel } from '@/components/TaskItem';
 import { ContextMenu, useContextMenu, type MenuItem } from '@/components/ContextMenu';
 import {
@@ -1272,23 +1272,10 @@ export function DesktopMainWorkspace() {
                     role="checkbox"
                     aria-checked={allEnabled || (someEnabled ? 'mixed' : false)}
                     aria-label={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
-                    className="mp-ghost-icon -ml-2 disabled:cursor-not-allowed"
+                    className="mp-ghost-icon -ml-1 disabled:cursor-not-allowed"
                     data-mp-tooltip={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
                   >
-                    <span
-                      className={clsx(
-                        'w-4 h-4 rounded-xs inline-flex items-center justify-center border transition-colors shrink-0',
-                        allEnabled || someEnabled
-                          ? 'mp-checkbox-checked'
-                          : 'bg-bg-elevated border-border-strong',
-                      )}
-                    >
-                      {allEnabled ? (
-                        <Check className="w-3 h-3 stroke-[2.5]" />
-                      ) : someEnabled ? (
-                        <Minus className="w-3 h-3 stroke-[2.5]" />
-                      ) : null}
-                    </span>
+                    <TaskCheckboxMark state={allEnabled ? 'on' : someEnabled ? 'mixed' : 'off'} />
                   </button>
 
                   <Tooltip content={t('taskList.addTask')}>
