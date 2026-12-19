@@ -2546,3 +2546,26 @@ details[open] > summary > .mp-details-chevron {
 img[data-thumbnail-pending] {
   opacity: 0;
 }
+
+/* Keep the content canvas opaque. Custom wallpapers own both surfaces. */
+@media not (prefers-reduced-transparency: reduce) {
+  html[data-system-backdrop] body:has([data-window-platform]:not(.has-background-image) .mp-nav-rail),
+  html[data-system-backdrop] [data-window-platform]:not(.has-background-image):has(.mp-nav-rail) {
+    background-color: transparent;
+  }
+
+  html[data-system-backdrop] [data-window-platform]:not(.has-background-image) .mp-nav-rail {
+    background-color: color-mix(in srgb, var(--color-bg-chrome) var(--mp-chrome-tint, 32%), transparent);
+  }
+
+  /* Keep text legible when macOS vibrancy and the app use opposite appearances. */
+  @media (prefers-color-scheme: light) {
+    html.dark [data-window-platform="macos"] { --mp-chrome-tint: 84%; }
+  }
+  @media (prefers-color-scheme: dark) {
+    html:not(.dark) [data-window-platform="macos"] { --mp-chrome-tint: 84%; }
+  }
+
+  /* GTK compositors may provide alpha without blur. */
+  [data-window-platform="linux"] { --mp-chrome-tint: 94%; }
+}

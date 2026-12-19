@@ -1407,7 +1407,10 @@ function App() {
       if (!isTauri() || !isWindowsOS()) return;
       const color = document.documentElement.style.getPropertyValue('--color-bg-canvas');
       if (color) {
-        void invoke('set_main_canvas', { color }).catch(err => log.warn('同步窗口背景色失败:', err));
+        const dark = document.documentElement.classList.contains('dark');
+        void invoke<boolean>('set_main_canvas', { color, dark }).then((enabled) => {
+          document.documentElement.toggleAttribute('data-system-backdrop', enabled);
+        }).catch(err => log.warn('同步窗口背景色失败:', err));
       }
     };
     syncBackground();

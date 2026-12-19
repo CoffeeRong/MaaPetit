@@ -8,9 +8,12 @@ use maapetit_core as runtime;
 pub use maapetit_core::{init_cli, is_elevated, maybe_run_maintenance_cli};
 use maapetit_maa::MaaState;
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
 #[cfg(target_os = "macos")]
-use tauri::{LogicalPosition, TitleBarStyle};
+use tauri::{
+    window::{Effect, EffectsBuilder},
+    LogicalPosition, TitleBarStyle,
+};
+use tauri::{Emitter, Manager};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
 /// Tauri 桌面宿主事件接收器：将核心层 [`maapetit_maa::CoreEvent`] 桥接到原 Tauri 事件名与载荷。
@@ -479,14 +482,26 @@ pub fn run() {
                             builder.data_directory(data_dir.join("cache").join("webview_data"));
                     }
                     // Windows 下移除系统标题栏（使用自定义标题栏）
-                    builder = builder.decorations(false);
+                    builder = builder.decorations(false).transparent(resize::supports_mica());
                 }
                 #[cfg(target_os = "macos")]
                 {
                     builder = builder
+                        .effects(EffectsBuilder::new().effect(Effect::Sidebar).build())
                         .title_bar_style(TitleBarStyle::Overlay)
                         .hidden_title(true)
                         .traffic_light_position(LogicalPosition::new(12.0, 12.0));
+                }
+                #[cfg(target_os = "linux")]
+                let backdrop = gdk::Screen::default()
+                    .is_some_and(|screen| screen.is_composited() && screen.rgba_visual().is_some());
+                #[cfg(target_os = "macos")]
+                let backdrop = true;
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                if backdrop {
+                    builder = builder.transparent(true).initialization_script(
+                        "document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('data-system-backdrop', ''), { once: true });",
+                    );
                 }
                 // WebKitGTK 在映射之前不会运行页面脚本，而前端首屏流程又要自己调用 show()，
                 // 于是 Linux 上窗口会永远停在隐藏状态。这里建窗后直接显示；Windows 仍由前端控制，
