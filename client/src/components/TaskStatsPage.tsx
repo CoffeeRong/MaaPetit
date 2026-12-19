@@ -800,7 +800,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       </header>
 
       {/* 报告类型切换条：渔获报告 / 赶海报告 / 捕虫报告 */}
-      <div className="shrink-0 max-md:border-b max-md:border-border px-3 py-2 md:px-6 flex items-center gap-2">
+      <div className="shrink-0 px-3 py-2 md:px-6 flex items-center gap-2">
         <div
           role="tablist"
           aria-label={t('stats.page.reportKinds.label')}
@@ -913,7 +913,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
 
       {/* Mobile Subbar: Account selector + Live badge + Month stepper */}
       {isMobile && (hasMobileSubbarLeading || activeTab === 'daily') && (
-        <div className="shrink-0 px-3 py-2 max-md:border-b max-md:border-border bg-bg-canvas flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 px-3 py-2 bg-bg-canvas flex flex-wrap items-center justify-between gap-2">
           {hasMobileSubbarLeading && (
             <div className="flex items-center gap-2 min-w-0">
               {sortedAccounts.length > 1 ? (

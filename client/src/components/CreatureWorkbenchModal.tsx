@@ -674,7 +674,7 @@ export function CreatureWorkbenchModal({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2">
                   {!isPage && (
                     <HandbookChoice
                       value={filters.kind}

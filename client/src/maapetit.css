@@ -308,11 +308,6 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   justify-content: space-between;
   gap: 16px;
 }
-@media (max-width: 767px) {
-  .mp-page-header {
-    border-bottom: 1px solid var(--color-border);
-  }
-}
 html.dark .mp-page-header {
   background: var(--color-bg-canvas, var(--color-bg-primary));
 }
