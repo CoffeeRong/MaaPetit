@@ -422,7 +422,7 @@ export function LogsPanel({
                 disabled={(exportModal.show && exportModal.status === 'exporting')}
                 className={clsx(
                   'p-1 rounded-lg transition-colors',
-                  'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
+                  'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                 )}
                 data-mp-tooltip="" aria-label={t('debug.exportLogs')}
               >
@@ -437,7 +437,7 @@ export function LogsPanel({
                 'p-1 rounded-lg transition-colors',
                 !isTauri() && logs.length === 0
                   ? 'text-text-muted cursor-not-allowed'
-                  : 'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
+                  : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
               )}
               data-mp-tooltip="" aria-label={t('logs.clear')}
             >
@@ -449,7 +449,7 @@ export function LogsPanel({
                 onClick={onToggleDrawer}
                 aria-label={drawerOpen ? t('redesign.task.collapseLogs') : t('redesign.task.expandLogs')}
                 data-mp-tooltip={drawerOpen ? t('redesign.task.collapseLogs') : t('redesign.task.expandLogs')}
-                className="p-1 rounded-lg text-text-secondary hover:bg-bg-tertiary hover:text-text-primary transition-colors"
+                className="p-1 rounded-lg text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors"
               >
                 {drawerOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
               </button>
@@ -489,7 +489,7 @@ export function LogsPanel({
               disabled={(exportModal.show && exportModal.status === 'exporting')}
               className={clsx(
                 'p-1 rounded-lg transition-colors',
-                'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
+                'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
               )}
               data-mp-tooltip="" aria-label={t('debug.exportLogs')}
             >
@@ -505,7 +505,7 @@ export function LogsPanel({
                 'p-1 rounded-lg transition-colors',
                 !isTauri() && logs.length === 0
                   ? 'text-text-muted cursor-not-allowed'
-                  : 'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
+                  : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
               )}
               data-mp-tooltip="" aria-label={t('logs.clear')}
             >

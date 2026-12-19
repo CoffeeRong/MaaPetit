@@ -819,7 +819,10 @@ body {
   backdrop-filter: blur(12px);
 }
 
-/* Wallpaper rows use one neutral tint, at half strength for hover. */
+/* Capture the theme hover before the transparent workspace overrides it. */
+:root {
+  --mp-surface-hover: var(--color-bg-hover);
+}
 .has-background-image {
   --mp-wallpaper-selection: var(--color-bg-active);
 }
@@ -829,8 +832,18 @@ html:not(.dark) .has-background-image:has([data-lift-selection]) {
 .has-background-image :is(.mp-selection-indicator-nav, .mp-row-selected) {
   --mp-selected-bg: var(--mp-wallpaper-selection);
 }
-.has-background-image :is(.mp-nav-row, .mp-task-row) {
+.has-background-image :is(.mp-nav-shell, .mp-window-controls) {
   --color-bg-hover: color-mix(in srgb, var(--mp-wallpaper-selection) 50%, transparent);
+}
+
+/* Surfaces with their own fill should not inherit the wallpaper's brightness. */
+.has-background-image :is(
+  .mp-card, .mp-card-panel, .mp-dialog-panel, .mxu-overlay-surface,
+  .mp-segmented, .mp-rail:not(.mp-workflow-tabs),
+  .bg-bg-elevated, .bg-bg-panel, .bg-bg-primary, .bg-bg-secondary, .bg-bg-tertiary,
+  [role="menu"], [role="listbox"], [role="dialog"]
+) {
+  --color-bg-hover: var(--mp-surface-hover);
 }
 
 .has-background-image .mp-nav-row[aria-current="page"] {
