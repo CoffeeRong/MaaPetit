@@ -1,3 +1,4 @@
+import { FloatingScroll } from '@/components/shell/FloatingScroll';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { settingsPages, resolveSettingsTarget } from './settings/navigation';
 import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -284,80 +285,84 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
       <div className="mp-page-panes flex-1 min-h-0 flex overflow-hidden relative">
         {/* 桌面端：左侧固定目录索引 */}
         {!isMobile && (
-          <nav
-            ref={settingsNavRef}
-            aria-label={t('settings.title')}
-            className="mp-pane-scroll relative flex w-[184px] shrink-0 flex-col gap-0.5 overflow-y-auto bg-bg-canvas p-3"
-          >
-            <SelectionIndicator
-              containerRef={settingsNavRef}
-              activeKey={effectiveSection}
-              variant="nav"
-              layoutKey={settingsNavLayoutKey}
-              traverseOrdered
-            />
-            {tocItems.map((item, index) => {
-              const isActive = effectiveSection === item.id;
-              return (
-                <Fragment key={item.id}>
-                  {tocItems[index - 1]?.group !== item.group && (
-                    <div
+          <FloatingScroll viewport={settingsNavRef} className="w-[184px] shrink-0">
+            <nav
+              ref={settingsNavRef}
+              aria-label={t('settings.title')}
+              className="mp-pane-scroll relative flex flex-1 min-h-0 flex-col gap-0.5 overflow-y-auto bg-bg-canvas p-3"
+            >
+              <SelectionIndicator
+                containerRef={settingsNavRef}
+                activeKey={effectiveSection}
+                variant="nav"
+                layoutKey={settingsNavLayoutKey}
+                traverseOrdered
+              />
+              {tocItems.map((item, index) => {
+                const isActive = effectiveSection === item.id;
+                return (
+                  <Fragment key={item.id}>
+                    {tocItems[index - 1]?.group !== item.group && (
+                      <div
+                        className={clsx(
+                          'px-3 pb-1 text-caption font-semibold text-text-muted',
+                          index ? 'pt-3' : 'pt-1',
+                          item.group === 'support' && 'mt-auto',
+                        )}
+                      >
+                        {t('settings.navGroups.' + item.group)}
+                      </div>
+                    )}
+                    <button
+                      data-mp-tooltip={t(item.labelKey)}
+                      type="button"
+                      onClick={() => selectSection(item.id)}
+                      data-selection-key={item.id}
                       className={clsx(
-                        'px-3 pb-1 text-caption font-semibold text-text-muted',
-                        index ? 'pt-3' : 'pt-1',
-                        item.group === 'support' && 'mt-auto',
+                        'relative z-[1] w-full h-8 shrink-0 flex items-center px-3 rounded-md text-reading transition-colors text-left',
+                        isActive
+                          ? 'text-accent font-semibold'
+                          : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                       )}
                     >
-                      {t('settings.navGroups.' + item.group)}
-                    </div>
-                  )}
-                  <button
-                    data-mp-tooltip={t(item.labelKey)}
-                    type="button"
-                    onClick={() => selectSection(item.id)}
-                    data-selection-key={item.id}
-                    className={clsx(
-                      'relative z-[1] w-full h-8 shrink-0 flex items-center px-3 rounded-md text-reading transition-colors text-left',
-                      isActive
-                        ? 'text-accent font-semibold'
-                        : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
-                    )}
-                  >
-                    <span className="truncate">{t(item.labelKey)}</span>
-                  </button>
-                </Fragment>
-              );
-            })}
-          </nav>
+                      <span className="truncate">{t(item.labelKey)}</span>
+                    </button>
+                  </Fragment>
+                );
+              })}
+            </nav>
+          </FloatingScroll>
         )}
 
         {/* 右侧单分组全宽内容 */}
-        <div className="mp-pane-scroll flex-1 min-w-0 overflow-y-auto" ref={scrollContainerRef}>
-          <div className="w-full min-h-full flex flex-col px-3 py-4 md:px-6 md:py-5">
-            {effectiveSection === 'appearance' && (
-              <AppearanceSection
-                onOpenCreateAccentModal={openCreateAccentModal}
-                onOpenEditAccentModal={openEditAccentModal}
-                onDeleteAccent={handleDeleteAccent}
-              />
-            )}
+        <FloatingScroll viewport={scrollContainerRef} className="flex-1 min-w-0">
+          <div className="mp-pane-scroll flex-1 min-w-0 overflow-y-auto" ref={scrollContainerRef}>
+            <div className="w-full min-h-full flex flex-col px-3 py-4 md:px-6 md:py-5">
+              {effectiveSection === 'appearance' && (
+                <AppearanceSection
+                  onOpenCreateAccentModal={openCreateAccentModal}
+                  onOpenEditAccentModal={openEditAccentModal}
+                  onDeleteAccent={handleDeleteAccent}
+                />
+              )}
 
-            {effectiveSection === 'startup' && <GeneralSection />}
-            {effectiveSection === 'notification' && <NotificationSection />}
-            {effectiveSection === 'overlays' && <OverlaySection />}
-            {effectiveSection === 'game-engine' && <GameEngineSection />}
-            {effectiveSection === 'runtime-hotkeys' && <RuntimeHotkeysSection />}
-            {effectiveSection === 'remote' && <RemoteAccessSection />}
-            {effectiveSection === 'data-privacy' && <DataPrivacySection />}
-            {effectiveSection === 'update' && <UpdateSection />}
+              {effectiveSection === 'startup' && <GeneralSection />}
+              {effectiveSection === 'notification' && <NotificationSection />}
+              {effectiveSection === 'overlays' && <OverlaySection />}
+              {effectiveSection === 'game-engine' && <GameEngineSection />}
+              {effectiveSection === 'runtime-hotkeys' && <RuntimeHotkeysSection />}
+              {effectiveSection === 'remote' && <RemoteAccessSection />}
+              {effectiveSection === 'data-privacy' && <DataPrivacySection />}
+              {effectiveSection === 'update' && <UpdateSection />}
 
-            {effectiveSection === 'debug' && <DebugSection />}
+              {effectiveSection === 'debug' && <DebugSection />}
 
-            {effectiveSection === 'feedback' && <FeedbackSection failure={failure} />}
+              {effectiveSection === 'feedback' && <FeedbackSection failure={failure} />}
 
-            {effectiveSection === 'about' && <AboutSection />}
+              {effectiveSection === 'about' && <AboutSection />}
+            </div>
           </div>
-        </div>
+        </FloatingScroll>
       </div>
 
       {/* 自定义强调色编辑模态框 */}

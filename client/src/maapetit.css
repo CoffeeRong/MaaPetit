@@ -1294,7 +1294,7 @@ html.dark .mp-conn-pill-connecting {
   container-type: inline-size;
 }
 /* 导航与底部工具共用两侧留白，滚动条出现时不挤窄导航按钮。 */
-.mp-sidebar-content > nav > div {
+.mp-sidebar-content > .mp-floating-scroll > nav > div {
   width: calc(100cqw - 1.5rem);
 }
 
