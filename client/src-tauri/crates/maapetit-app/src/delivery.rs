@@ -332,13 +332,21 @@ pub(super) async fn dispatch(
 #[derive(Default)]
 struct Catches(std::collections::VecDeque<(String, String)>);
 
+/// Resident assist keeps local history but never sends external notifications.
+pub(super) fn external_notifications(id: &str) -> bool {
+    id != maapetit_maa::EXPLORATION_INSTANCE_ID
+}
+
 impl Catches {
     fn message(
         &mut self,
         settings: &Value,
         event: maapetit_maa::AgentEventPayload,
     ) -> Option<(String, String)> {
-        if event.kind != "fishing.radiant_catch" || event.data.mode != "coastal" {
+        if !external_notifications(&event.instance_id)
+            || event.kind != "fishing.radiant_catch"
+            || event.data.mode != "coastal"
+        {
             return None;
         }
         let key = (event.instance_id, event.event_id);
@@ -464,6 +472,9 @@ mod tests {
                 cast_index: Some(3),
             },
         };
+        let mut assist = event.clone();
+        assist.instance_id = maapetit_maa::EXPLORATION_INSTANCE_ID.into();
+        assert!(Catches::default().message(&json!({}), assist).is_none());
         bus.emit(CoreEvent::AgentEvent(event.clone()));
         bus.emit(CoreEvent::FishingStatsChanged);
         let mut catches = Catches::default();
