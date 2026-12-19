@@ -1384,7 +1384,7 @@ export function TaskItem({
 
         <TaskMedallion taskName={task.taskName} size="sm" dimmed={isDimmed} />
 
-        <div className={clsx('flex-1 min-w-0 flex flex-col justify-center', isDimmed && 'opacity-65')}>
+        <div className={clsx('flex-1 min-w-0 flex flex-col justify-center', isDimmed && 'opacity-[var(--mp-dimmed-task-opacity,0.65)]')}>
           {isEditing ? (
             <div onClick={(e) => e.stopPropagation()}>
               <InlineNameEditor

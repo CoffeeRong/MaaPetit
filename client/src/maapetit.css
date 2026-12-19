@@ -364,12 +364,10 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 }
 @supports (backdrop-filter: blur(1px)) {
   @media not (prefers-reduced-transparency: reduce) {
-    .has-background-image .mp-queue-toolbar,
     .mp-page-header::before {
       background: color-mix(in srgb, var(--color-bg-canvas) 72%, transparent);
       backdrop-filter: blur(16px) saturate(130%);
     }
-    html.dark .has-background-image .mp-queue-toolbar,
     html.dark .mp-page-header::before {
       background: color-mix(in srgb, var(--color-bg-canvas) 60%, transparent);
       backdrop-filter: blur(16px) saturate(145%);

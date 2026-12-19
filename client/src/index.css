@@ -809,14 +809,17 @@ body {
 
 /* 背景图片模式下让UI元素背景半透明 */
 .has-background-image {
-  --mp-log-bg: color-mix(in srgb, var(--color-log-bg, var(--color-bg-canvas)) 62%, transparent);
+  --mp-log-bg: transparent;
+  --mp-dimmed-task-opacity: 0.94;
+  --color-text-muted: color-mix(in srgb, var(--color-text-primary) 85%, var(--color-bg-canvas));
+  --color-text-secondary: color-mix(in srgb, var(--color-text-primary) 93%, var(--color-bg-canvas));
   --mxu-bg-primary: color-mix(in srgb, var(--color-bg-primary) 45%, transparent);
   --mxu-bg-secondary: color-mix(in srgb, var(--color-bg-secondary) 40%, transparent);
   --mxu-bg-tertiary: color-mix(in srgb, var(--color-bg-tertiary) 40%, transparent);
   --mxu-bg-hover: color-mix(in srgb, var(--color-bg-hover) 40%, transparent);
   --mxu-bg-panel: color-mix(in srgb, var(--color-bg-panel) 48%, transparent);
   --mxu-bg-chrome: color-mix(in srgb, var(--color-bg-chrome) 56%, transparent);
-  --mxu-bg-elevated: color-mix(in srgb, var(--color-bg-elevated) 50%, transparent);
+  --mxu-bg-elevated: color-mix(in srgb, var(--color-bg-elevated) 72%, transparent);
 }
 
 /* 悬浮层（下拉、弹出面板、抽屉、模态框）：比页面面板更实并叠加毛玻璃，
@@ -848,10 +851,31 @@ body {
   background-color: var(--mxu-bg-primary) !important;
 }
 
-/* The main canvas already tints the wallpaper. Keep nested page layers clear. */
+/* Tint the whole workspace once, including the rail, header and log. */
+.has-background-image .mp-nav-shell {
+  --mp-wallpaper-tint: 66%;
+  background: linear-gradient(to right,
+    color-mix(in srgb, var(--color-bg-canvas) calc(var(--mp-wallpaper-tint) + 9%), transparent),
+    color-mix(in srgb, var(--color-bg-canvas) var(--mp-wallpaper-tint), transparent) 55%);
+}
+html.dark .has-background-image .mp-nav-shell {
+  --mp-wallpaper-tint: 74%;
+}
+.has-background-image .mp-nav-shell > :is(main, .mp-nav-rail),
+.has-background-image .mp-queue-toolbar,
 .has-background-image .mp-page,
+.has-background-image .mp-page > footer.bg-bg-canvas,
 .has-background-image .mp-page-panes > .bg-bg-canvas {
   background-color: transparent !important;
+}
+
+/* Split panes scroll below the controls so no toolbar needs its own fill. */
+.has-background-image .mp-page-panes,
+.has-background-image .mp-queue-toolbar + .mp-pane-scroll {
+  --mp-pane-inset: 0px;
+}
+.has-background-image .mp-page:not([data-scrolled]) > .mp-page-header::before {
+  content: none;
 }
 
 .has-background-image .mp-card {

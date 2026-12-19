@@ -8,7 +8,7 @@ type PageFrameProps = ComponentPropsWithoutRef<'div'> & {
 };
 
 /** A single scroll surface by default. Split views keep independent pane scroll positions. */
-export function PageFrame({ as: Root = 'div', split, scrollKey, className, ...props }: PageFrameProps) {
+export function PageFrame({ as: Root = 'div', split, scrollKey, className, onScroll, ...props }: PageFrameProps) {
   const resetScroll = useCallback((frame: HTMLElement | null) => {
     if (scrollKey !== undefined && frame) frame.scrollTop = 0;
   }, [scrollKey]);
@@ -16,6 +16,11 @@ export function PageFrame({ as: Root = 'div', split, scrollKey, className, ...pr
   return (
     <Root
       ref={resetScroll}
+      onScroll={split ? onScroll : (event) => {
+        const page = event.currentTarget;
+        page.toggleAttribute('data-scrolled', page.scrollTop > 0);
+        onScroll?.(event);
+      }}
       className={clsx('mp-page', split && 'mp-page-split', className)}
       {...props}
     />
