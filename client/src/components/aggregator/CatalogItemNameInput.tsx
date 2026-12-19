@@ -132,7 +132,7 @@ export function CatalogItemNameInput({
         <ul
           role="listbox"
           aria-label={t('aggregator.catalog.suggestionsLabel')}
-          className="absolute left-0 right-0 z-30 mt-1 max-h-48 overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated py-1 shadow-lg"
+          className="absolute left-0 right-0 z-30 mt-1 max-h-48 overflow-y-auto rounded-panel border border-border-strong bg-bg-elevated py-1 shadow-lg"
         >
           {suggestions.map((entry, index) => (
             <li key={entry.id || entry.itemName} role="option" aria-selected={index === highlighted}>

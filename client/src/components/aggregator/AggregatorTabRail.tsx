@@ -377,7 +377,7 @@ export function AggregatorTabRail({
                   maxHeight: position.maxHeight,
                 }}
                 className={clsx(
-                  'mxu-overlay-surface overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)]',
+                  'mxu-overlay-surface overflow-y-auto rounded-panel border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)]',
                   portalZClass,
                 )}
               >
@@ -390,7 +390,7 @@ export function AggregatorTabRail({
                       role="menuitemradio"
                       aria-checked={selected}
                       className={clsx(
-                        'w-full flex items-center justify-between gap-2.5 rounded-[7px] px-2.5 py-2 text-left text-[13px] transition-colors',
+                        'w-full flex items-center justify-between gap-2.5 rounded-md px-2.5 py-2 text-left text-reading transition-colors',
                         selected
                           ? 'bg-[var(--mp-accent-soft)] text-accent font-semibold'
                           : 'text-text-primary hover:bg-bg-hover font-medium',

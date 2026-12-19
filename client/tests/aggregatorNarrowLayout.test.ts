@@ -141,13 +141,13 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
     expect(html).toContain('@container');
     expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4');
     // Card horizontal padding resolves 5cqi against the card @container rather than self-querying #aggregator-panel
-    expect(html).toContain('<article data-aggregator-card="shop" class="mp-card @container !rounded-[10px] flex flex-col min-w-0 hover:border-border-strong transition-colors"><div class="flex-1 min-w-0 py-3.5 px-[clamp(14px,5cqi,18px)] flex flex-col gap-3">');
+    expect(html).toContain('<article data-aggregator-card="shop" class="mp-card @container mp-card-panel flex flex-col min-w-0 hover:border-border-strong transition-colors"><div class="flex-1 min-w-0 py-3.5 px-[clamp(14px,5cqi,18px)] flex flex-col gap-3">');
 
     // Card visuals match Artideck 72×72 card thumb spec (inner 64×64)
-    expect(html).toContain('w-[72px] h-[72px] rounded-[10px] p-1');
+    expect(html).toContain('w-[72px] h-[72px] rounded-panel p-1');
     // Empty visual placeholder is hidden below sm so narrow cards reclaim horizontal space
     expect(html).toContain('data-item-visual-empty="true"');
-    expect(html).toContain('hidden sm:flex shrink-0 w-[72px] h-[72px] rounded-[10px]');
+    expect(html).toContain('hidden sm:flex shrink-0 w-[72px] h-[72px] rounded-panel');
 
     // Card structure keeps price badge prominent, author+time aligned, and shop like+favorite+close using compact buttons
     expect(html).toContain('data-aggregator-card="shop"');
@@ -155,7 +155,7 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
     expect(html).toContain('1280');
     expect(html).toContain('aggregator.addFavorite');
     expect(html).toContain('aggregator.closePost');
-    expect(html).toContain('!px-2 sm:!px-2.5 !py-1 !min-h-8 text-xs whitespace-nowrap');
+    expect(html).toContain('mp-btn mp-btn-sm');
     expect(html).toContain('line-clamp-2 lg:line-clamp-3');
     expect(html).toContain('<time');
   });
@@ -173,7 +173,7 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
     expect(html).not.toContain('grid-cols-1 md:grid-cols-2 xl:grid-cols-3');
     expect(html).toContain('aggregator.searchFavorite');
     expect(html).toContain('aggregator.removeFavorite');
-    expect(html).toContain('!px-2 sm:!px-2.5 !py-1 !min-h-8 text-xs whitespace-nowrap');
+    expect(html).toContain('mp-btn mp-btn-sm');
   });
 
   it('keeps multi-button consignment and wanted cards wrapped cleanly with header status badges', () => {

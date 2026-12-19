@@ -26,7 +26,7 @@ export function AggregatorItemVisual({
           data-item-visual="card"
           data-item-visual-empty="true"
           aria-hidden="true"
-          className="hidden sm:flex shrink-0 w-[72px] h-[72px] rounded-[10px] border border-dashed border-border/80 bg-bg-canvas items-center justify-center text-text-muted/50"
+          className="hidden sm:flex shrink-0 w-[72px] h-[72px] rounded-panel border border-dashed border-border/80 bg-bg-canvas items-center justify-center text-text-muted/50"
         >
           <Package className="w-5 h-5" strokeWidth={1.5} />
         </div>
@@ -43,15 +43,15 @@ export function AggregatorItemVisual({
   const size =
     variant === 'list'
       ? count === 1
-        ? 'w-[50px] h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] rounded-[9px] p-[3px] flex items-center justify-center'
+        ? 'w-[50px] h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] rounded-md p-[3px] flex items-center justify-center'
         : count === 2
-          ? 'w-[50px] h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] rounded-[9px] p-[3px] grid grid-cols-2 items-center justify-items-center gap-0.5'
-          : 'w-[50px] h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] rounded-[9px] p-[3px] grid grid-cols-2 grid-rows-2 items-center justify-items-center gap-0.5'
+          ? 'w-[50px] h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] rounded-md p-[3px] grid grid-cols-2 items-center justify-items-center gap-0.5'
+          : 'w-[50px] h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] rounded-md p-[3px] grid grid-cols-2 grid-rows-2 items-center justify-items-center gap-0.5'
       : count === 1
-        ? 'w-[72px] h-[72px] rounded-[10px] p-1 flex items-center justify-center'
+        ? 'w-[72px] h-[72px] rounded-panel p-1 flex items-center justify-center'
         : count === 2
-          ? 'w-[72px] h-[72px] rounded-[10px] p-1 grid grid-cols-2 items-center justify-items-center gap-1'
-          : 'w-[72px] h-[72px] rounded-[10px] p-1 grid grid-cols-2 grid-rows-2 items-center justify-items-center gap-1';
+          ? 'w-[72px] h-[72px] rounded-panel p-1 grid grid-cols-2 items-center justify-items-center gap-1'
+          : 'w-[72px] h-[72px] rounded-panel p-1 grid grid-cols-2 grid-rows-2 items-center justify-items-center gap-1';
 
   return (
     <div
@@ -102,10 +102,10 @@ export function AggregatorItemVisual({
       ))}
       {remaining > 0 && (
         <span
-          className={`flex items-center justify-center font-semibold tabular-nums rounded-[4px] bg-bg-panel border border-border text-text-secondary leading-none ${
+          className={`flex items-center justify-center font-semibold tabular-nums rounded-xs bg-bg-panel border border-border text-text-secondary leading-none ${
             variant === 'list'
-              ? 'w-[19px] h-[19px] @[1120px]:w-5 @[1120px]:h-5 @[1400px]:w-[22px] @[1400px]:h-[22px] text-[10px] @[1400px]:text-[11px]'
-              : 'w-7 h-7 text-[11px]'
+              ? 'w-[19px] h-[19px] @[1120px]:w-5 @[1120px]:h-5 @[1400px]:w-[22px] @[1400px]:h-[22px] text-micro @[1400px]:text-caption'
+              : 'w-7 h-7 text-caption'
           }`}
           data-mp-tooltip={title}
         >

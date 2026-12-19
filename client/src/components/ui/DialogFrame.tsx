@@ -23,8 +23,6 @@ export interface DialogFrameProps {
   onBackdropBlocked?: () => void;
   /** Target desktop dialog width in pixels (clamped automatically to calc(100vw - 32px)). */
   width?: number;
-  /** Optional portal scope class such as `aggregator-surface`. */
-  surfaceClassName?: string;
   className?: string;
   bodyClassName?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
@@ -46,7 +44,6 @@ export function DialogFrame({
   closeOnBackdrop = true,
   onBackdropBlocked,
   width = 480,
-  surfaceClassName,
   className,
   bodyClassName,
   initialFocusRef,
@@ -93,10 +90,7 @@ export function DialogFrame({
       <div
         data-mp-blocking-modal="true"
         data-testid={testId}
-        className={clsx(
-          'fixed inset-x-0 bottom-0 top-[var(--mp-titlebar-height,0px)] z-[150] flex items-center justify-center p-4',
-          surfaceClassName,
-        )}
+        className="fixed inset-x-0 bottom-0 top-[var(--mp-titlebar-height,0px)] z-[150] flex items-center justify-center p-4"
         style={{ backgroundColor: 'var(--color-backdrop, rgba(15, 23, 42, 0.36))' }}
         onMouseDown={handleBackdropMouseDown}
         onClick={handleBackdropClick}
@@ -120,7 +114,7 @@ export function DialogFrame({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                 <h2
                   id={titleId}
-                  className="text-[16px] font-semibold leading-6 text-text-primary truncate min-w-0"
+                  className="text-heading font-semibold leading-6 text-text-primary truncate min-w-0"
                 >
                   {title}
                 </h2>
