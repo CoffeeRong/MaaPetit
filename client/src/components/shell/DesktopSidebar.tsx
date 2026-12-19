@@ -199,6 +199,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           className={clsx(
             'w-full rounded-[8px] flex items-center text-[13px] select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
             RAIL_ROW,
+            assist && 'relative',
             active
               ? 'text-accent font-semibold'
               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium',
@@ -219,9 +220,12 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
             />
           ) : null}
           <span className={RAIL_LABEL}>{label}</span>
+          {assist && assistEnabled && collapsed && (
+            <span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-success" />
+          )}
           {assist && (
             <span className="mp-nav-fade flex shrink-0 items-center gap-1.5 text-xs">
-              <span className={clsx('size-1.5 rounded-full', assistEnabled ? 'bg-success' : 'bg-text-muted')} />
+              {assistEnabled && <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />}
               <kbd className="mp-kbd mp-status-key max-w-12 truncate">{dialogueHotkey}</kbd>
             </span>
           )}
@@ -342,7 +346,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           </Tooltip>
           {tauriRuntime && (
             <>
-              <MinimapToolbarButtons placement="sidebar" />
+              <MinimapToolbarButtons placement="sidebar" collapsed={collapsed} />
               <WindowPinControl />
             </>
           )}
@@ -379,7 +383,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
       data-collapsed={collapsed ? 'true' : 'false'}
       aria-label={t('redesign.nav.sidebarLabel', 'Navigation')}
       className={clsx(
-        'mp-nav-rail relative shrink-0 group/sidebar bg-bg-chrome flex flex-col min-h-0 select-none',
+        'mp-nav-rail relative shrink-0 bg-bg-chrome flex flex-col min-h-0 select-none',
         sidebarCollapsed
           ? 'w-[var(--mp-sidebar-collapsed-width)]'
           : 'w-[var(--mp-sidebar-width)]',
