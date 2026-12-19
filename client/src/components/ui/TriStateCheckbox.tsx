@@ -41,7 +41,7 @@ export function TriStateCheckbox({
         'w-4 h-4 rounded-sm border flex items-center justify-center flex-shrink-0 transition-colors',
         disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
         state === 'off' && 'border-border-strong bg-bg-primary hover:border-accent/60',
-        state === 'on' && 'border-cta-bg bg-cta-bg text-cta-text',
+        state === 'on' && 'mp-checkbox-checked',
         state === 'once' && 'border-accent bg-accent/15 text-accent hover:bg-accent/25',
       )}
     >

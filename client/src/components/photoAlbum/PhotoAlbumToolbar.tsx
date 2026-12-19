@@ -174,7 +174,7 @@ export function PhotoAlbumToolbar({
               className={clsx(
                 'flex h-3.5 w-3.5 items-center justify-center rounded-xs border',
                 incremental
-                  ? 'border-accent bg-accent text-on-accent'
+                  ? 'mp-checkbox-checked'
                   : 'border-border-strong bg-bg-canvas',
               )}
             >
@@ -199,7 +199,7 @@ export function PhotoAlbumToolbar({
               className={clsx(
                 'flex h-3.5 w-3.5 items-center justify-center rounded-xs border',
                 createUidSubfolder
-                  ? 'border-accent bg-accent text-on-accent'
+                  ? 'mp-checkbox-checked'
                   : 'border-border-strong bg-bg-canvas',
               )}
             >

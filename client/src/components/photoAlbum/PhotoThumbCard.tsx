@@ -112,7 +112,7 @@ export function PhotoThumbCard({
           className={clsx(
             'absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-md border transition-all',
             selected
-              ? 'border-accent bg-accent text-on-accent opacity-100 shadow-sm'
+              ? 'mp-checkbox-checked opacity-100 shadow-sm'
               : 'border-white/70 bg-black/45 text-white opacity-0 group-hover:opacity-100',
           )}
         >

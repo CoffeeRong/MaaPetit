@@ -209,6 +209,11 @@ html.dark .mp-btn:where(:not(.mp-btn-primary)):hover:not(:disabled) {
   color: var(--color-accent-text);
   border-color: var(--mp-selected-border);
 }
+.mp-checkbox-checked {
+  border-color: var(--color-cta-bg);
+  background-color: var(--color-cta-bg);
+  color: var(--color-cta-text);
+}
 .mp-btn-primary {
   border: none;
   background: var(--color-cta-bg, var(--color-accent));
