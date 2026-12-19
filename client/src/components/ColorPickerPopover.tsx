@@ -116,7 +116,7 @@ export function ColorPickerPopover({
           'focus:outline-none focus:ring-2 focus:ring-accent/50 focus:border-accent/50',
         )}
         style={{ backgroundColor: color }}
-        title={label}
+        data-mp-tooltip={label}
       />
 
       {open && (

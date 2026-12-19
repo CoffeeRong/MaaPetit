@@ -220,7 +220,6 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                   <div className="flex items-center gap-2">
                     <div
                       className="flex-1 text-sm font-medium text-text-primary truncate"
-                      title={item.name}
                     >
                       {item.name}
                     </div>
@@ -238,14 +237,14 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                           handleReopen(item.id);
                         }}
                         className="p-1 rounded-lg hover:bg-accent/10 text-accent transition-colors"
-                        title={t('recentlyClosed.reopen')}
+                        data-mp-tooltip="" aria-label={t('recentlyClosed.reopen')}
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={(e) => handleRemove(e, item.id)}
                         className="p-1 rounded-lg hover:bg-error/10 text-text-muted hover:text-error transition-colors"
-                        title={t('recentlyClosed.remove')}
+                        data-mp-tooltip="" aria-label={t('recentlyClosed.remove')}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -257,7 +256,7 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                     {item.controllerName && (
                       <span
                         className="flex items-center gap-1 shrink-0"
-                        title={t('controller.title')}
+                        data-mp-tooltip={t('controller.title')}
                       >
                         <Gamepad2 className="w-3 h-3" />
                         <span className="max-w-[80px] truncate">
@@ -276,7 +275,7 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                     {item.resourceName && (
                       <span
                         className="flex items-center gap-1 shrink-0"
-                        title={t('resource.title')}
+                        data-mp-tooltip={t('resource.title')}
                       >
                         <Package className="w-3 h-3" />
                         <span className="max-w-[80px] truncate">
@@ -295,7 +294,7 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                     {item.tasks.length > 0 && (
                       <span
                         className="flex items-center gap-1 truncate"
-                        title={formatTasksSummary(
+                        data-mp-tooltip={formatTasksSummary(
                           item,
                           t,
                           projectInterface,
@@ -347,7 +346,7 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                 type="button"
                 onClick={handleClearAll}
                 className="w-7 h-7 rounded-[6px] inline-flex items-center justify-center hover:bg-bg-hover transition-colors text-text-muted hover:text-error"
-                title={t('recentlyClosed.clearAll')}
+                data-mp-tooltip={t('recentlyClosed.clearAll')}
                 aria-label={t('recentlyClosed.clearAll')}
               >
                 <Trash2 className="w-4 h-4" />
@@ -383,7 +382,7 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                   <button
                     onClick={handleClearAll}
                     className="p-1 rounded-lg hover:bg-bg-hover transition-colors text-text-muted hover:text-error"
-                    title={t('recentlyClosed.clearAll')}
+                    data-mp-tooltip="" aria-label={t('recentlyClosed.clearAll')}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

@@ -91,7 +91,7 @@ function OptionCollapseArrow({
       disabled={disabled}
       aria-expanded={!collapsed}
       aria-label={collapsed ? t('optionEditor.expandOptions') : t('optionEditor.collapseOptions')}
-      title={collapsed ? t('optionEditor.expandOptions') : t('optionEditor.collapseOptions')}
+      data-mp-tooltip={collapsed ? t('optionEditor.expandOptions') : t('optionEditor.collapseOptions')}
       // ml-auto：吸收行内剩余空白（label 受 max-w-[60%] 限制无法全部吸收），
       // 让箭头紧贴开关/下拉框，空隙只留在箭头左侧
       className="p-1 rounded-lg hover:bg-bg-hover flex-shrink-0 ml-auto disabled:cursor-not-allowed disabled:opacity-50"
@@ -378,7 +378,7 @@ export function MaskedOptionInput({
       />
       <button
         type="button"
-        title={hint}
+        data-mp-tooltip={hint}
         aria-label={hint}
         aria-pressed={visible}
         disabled={disabled}
@@ -837,7 +837,7 @@ export function OptionEditor({
                     : 'border-border bg-bg-secondary text-text-secondary hover:bg-bg-hover',
                   isCaseDisabled && 'opacity-60 cursor-not-allowed',
                 )}
-                title={
+                data-mp-tooltip={
                   !isChecked && isAtMaximum
                     ? `${caseLabel} — ${t('optionEditor.checkboxMaximumReached', { max: maxCount })}`
                     : caseLabel
@@ -1401,7 +1401,7 @@ function OptionSelectComboBox({
                   )}
                   role="option"
                   aria-selected={isSelected}
-                  title={stripInlineRichText(opt.label)}
+                  data-mp-tooltip={stripInlineRichText(opt.label)}
                 >
                   <span className="flex items-center gap-2 min-w-0 flex-1">
                     {opt.icon && (
@@ -1446,7 +1446,7 @@ function OptionSelectComboBox({
         aria-expanded={open}
         aria-controls={listboxId}
         aria-label={triggerAriaLabel}
-        title={selectedPlainLabel || undefined}
+        data-mp-tooltip={selectedPlainLabel || undefined}
       >
         <span className="flex items-center gap-2 min-w-0 flex-1">
           {selectedOption?.icon && (
@@ -1529,7 +1529,7 @@ export function SwitchGrid({ instanceId, taskId, items, disabled = false }: Swit
               disabled={itemDisabled}
               className={clsx('min-w-0 flex-1 truncate text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
                 itemDisabled && 'cursor-not-allowed')}
-              title={stripInlineRichText(item.label)}
+              data-mp-tooltip="" aria-label={stripInlineRichText(item.label)}
               aria-pressed={item.isChecked}
             >
               <RichLabel text={item.label} />

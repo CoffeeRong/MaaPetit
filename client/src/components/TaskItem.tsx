@@ -263,7 +263,7 @@ function OptionPreviewTag({
         'inline-flex min-w-0 max-w-full shrink-0 items-center gap-1 px-1.5 py-0.5 text-xs rounded-lg',
         'text-text-tertiary',
       )}
-      title={`${plainLabel}: ${plainValue}`}
+      data-mp-tooltip={`${plainLabel}: ${plainValue}`}
     >
       {type === 'switch' ? (
         // Switch 类型：显示选项名 + 状态圆点
@@ -1358,7 +1358,7 @@ export function TaskItem({
             'flex items-center relative shrink-0',
             (isInstanceRunning || isIncompatible) && 'opacity-55',
           )}
-          title={
+          data-mp-tooltip={
             isIncompatible
               ? incompatibleReason
               : checkboxState === 'once'
@@ -1406,7 +1406,7 @@ export function TaskItem({
                 <button
                   type="button"
                   onClick={handleNameClick}
-                  title={isIncompatible ? incompatibleReason : displayName}
+                  data-mp-tooltip={isIncompatible ? incompatibleReason : displayName}
                   className={clsx(
                     'min-w-0 text-left text-[14px] leading-5 truncate rounded focus-visible:outline-2 focus-visible:outline-accent',
                     isSelected ? 'font-semibold text-text-primary' : 'font-medium',
@@ -1424,7 +1424,7 @@ export function TaskItem({
                 {periodLabel && (
                   <span
                     className="shrink-0 text-[11px] text-text-muted rounded-md bg-bg-panel px-1.5 py-0.5"
-                    title={
+                    data-mp-tooltip={
                       accountError
                         ? t('taskItem.accountStateFailed', { error: accountError })
                         : completedPeriod
@@ -1443,7 +1443,7 @@ export function TaskItem({
                         ? 'bg-accent/15 text-accent font-medium'
                         : 'bg-bg-panel text-text-muted',
                     )}
-                    title={redeemBadge.tooltip}
+                    data-mp-tooltip={redeemBadge.tooltip}
                   >
                     {redeemBadge.label}
                   </span>
@@ -1501,7 +1501,7 @@ export function TaskItem({
               <button
                 type="button"
                 aria-label={t('redesign.mobile.taskActions', '任务操作')}
-                title={t('redesign.mobile.taskActions', '任务操作')}
+                data-mp-tooltip={t('redesign.mobile.taskActions', '任务操作')}
                 onClick={(e) => {
                   e.stopPropagation();
                   setMobileActionOpen(true);
@@ -1540,7 +1540,7 @@ export function TaskItem({
                       setShowDeleteConfirm(true);
                     }}
                     className="p-1 rounded-md text-text-muted hover:bg-error/10 hover:text-error transition-colors"
-                    title={t('taskItem.remove')}
+                    data-mp-tooltip="" aria-label={t('taskItem.remove')}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1692,7 +1692,7 @@ export function TaskItem({
             'absolute left-0 top-0 bottom-0 w-1.5 transition-colors',
             getStatusIndicatorClass(),
           )}
-          title={t(`taskItem.status.${taskRunStatus}`)}
+          data-mp-tooltip={t(`taskItem.status.${taskRunStatus}`)}
         />
       )}
 
@@ -1719,7 +1719,7 @@ export function TaskItem({
             'flex items-center relative',
             isInstanceRunning || isIncompatible ? 'opacity-50' : '',
           )}
-          title={
+          data-mp-tooltip={
             isIncompatible
               ? incompatibleReason
               : checkboxState === 'once'
@@ -1760,7 +1760,7 @@ export function TaskItem({
                 <button
                   type="button"
                   onClick={handleNameClick}
-                  title={isIncompatible ? incompatibleReason : displayName}
+                  data-mp-tooltip={isIncompatible ? incompatibleReason : displayName}
                   className={clsx(
                     'min-w-0 text-left text-sm font-medium truncate rounded focus-visible:outline-2 focus-visible:outline-accent',
                     completedPeriod || isIncompatible
@@ -1777,7 +1777,7 @@ export function TaskItem({
                 {periodLabel && (
                   <span
                     className="shrink-0 text-[11px] text-text-muted rounded-md bg-bg-panel px-1.5 py-0.5"
-                    title={
+                    data-mp-tooltip={
                       accountError
                         ? t('taskItem.accountStateFailed', { error: accountError })
                         : completedPeriod
@@ -1796,7 +1796,7 @@ export function TaskItem({
                         ? 'bg-accent/15 text-accent font-medium'
                         : 'bg-bg-panel text-text-muted',
                     )}
-                    title={redeemBadge.tooltip}
+                    data-mp-tooltip={redeemBadge.tooltip}
                   >
                     {redeemBadge.label}
                   </span>
@@ -1835,7 +1835,7 @@ export function TaskItem({
                     : 'cursor-pointer',
                 )}
                 onClick={handleNameClick}
-                title={
+                data-mp-tooltip={
                   isIncompatible
                     ? incompatibleReason
                     : desktopMode
@@ -1857,7 +1857,7 @@ export function TaskItem({
                 </span>
                 {periodLabel && (
                   <span className="shrink-0 text-[11px] text-text-muted rounded-lg bg-bg-tertiary px-1.5 py-0.5"
-                    title={accountError ? t('taskItem.accountStateFailed', { error: accountError }) : completedPeriod ? t('taskItem.accountSkipHint') : t('taskItem.accountRecheckHint')}>
+                    data-mp-tooltip={accountError ? t('taskItem.accountStateFailed', { error: accountError }) : completedPeriod ? t('taskItem.accountSkipHint') : t('taskItem.accountRecheckHint')}>
                     {accountError ? t('taskItem.accountStateFailedShort') : periodLabel}
                   </span>
                 )}
@@ -1869,7 +1869,7 @@ export function TaskItem({
                         ? 'bg-accent/15 text-accent font-medium'
                         : 'bg-bg-tertiary text-text-muted',
                     )}
-                    title={redeemBadge.tooltip}
+                    data-mp-tooltip={redeemBadge.tooltip}
                   >
                     {redeemBadge.label}
                   </span>
@@ -1905,7 +1905,7 @@ export function TaskItem({
                     }
                   }}
                   className="flex-1 min-w-0 flex items-center self-stretch min-h-[28px] cursor-pointer"
-                  title={
+                  data-mp-tooltip={
                     desktopMode
                       ? undefined
                       : task.expanded
@@ -1983,7 +1983,7 @@ export function TaskItem({
               'p-1 rounded-lg opacity-0 group-hover:opacity-100 transition-all',
               'text-text-muted hover:bg-error/10 hover:text-error',
             )}
-            title={t('taskItem.remove')}
+            data-mp-tooltip="" aria-label={t('taskItem.remove')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -2238,7 +2238,7 @@ export function TaskDetailPanel({
                 setShowDeleteConfirm(true);
               }}
               aria-label={t('taskItem.remove')}
-              title={t('taskItem.remove')}
+              data-mp-tooltip={t('taskItem.remove')}
               className="w-8 h-8 rounded-[6px] border border-error/30 bg-bg-elevated text-error inline-flex items-center justify-center disabled:opacity-45 disabled:cursor-not-allowed hover:bg-error/10 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -2308,7 +2308,7 @@ export function TaskDetailPanel({
               type="button"
               data-testid="task-detail-docs-link"
               onClick={() => void openDocsPage(taskDocsPath, language)}
-              title={t('docs.openTutorialHint', '在文档中心查看对应教程')}
+              data-mp-tooltip={t('docs.openTutorialHint', '在文档中心查看对应教程')}
               className="inline-flex items-center gap-1 text-[13px] font-medium text-text-secondary hover:text-text-primary px-2 py-1 rounded-[6px] hover:bg-bg-hover transition-colors"
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -2321,7 +2321,7 @@ export function TaskDetailPanel({
                 onClick={() => setDescOpen((prev) => !prev)}
                 aria-expanded={descOpen}
                 aria-label={t('taskItem.usageGuide')}
-                title={t('taskItem.usageGuide')}
+                data-mp-tooltip={t('taskItem.usageGuide')}
                 className="mp-ghost-icon"
               >
                 <ChevronDown

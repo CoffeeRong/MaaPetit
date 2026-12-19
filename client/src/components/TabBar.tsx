@@ -154,7 +154,7 @@ function SortableTabItem({
               ? 'cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-60 hover:!opacity-100 focus-visible:opacity-100'
               : 'cursor-not-allowed opacity-30',
           )}
-          title={dragHint}
+          data-mp-tooltip={dragHint}
           aria-label={dragHint}
         >
           <GripVertical className="w-3 h-3" />
@@ -205,7 +205,7 @@ function SortableTabItem({
           {isRunning && (
             <span className="w-2 h-2 rounded-full bg-accent task-running-indicator flex-shrink-0" />
           )}
-          <span className="flex-1 truncate text-[15px]" title={renameHint}>
+          <span className="flex-1 truncate text-[15px]" data-mp-tooltip={renameHint}>
             {name}
           </span>
           {!isClosing && (
@@ -218,7 +218,7 @@ function SortableTabItem({
                   ? 'opacity-0 group-hover:opacity-100 text-text-muted hover:bg-error/10 hover:text-error'
                   : 'opacity-30 cursor-not-allowed',
               )}
-              title={closeHint}
+              data-mp-tooltip="" aria-label={closeHint}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -596,7 +596,7 @@ export function TabBar() {
         <button
           onClick={handleNewTab}
           className="flex shrink-0 items-center justify-center w-10 h-full hover:bg-bg-hover transition-colors"
-          title={t('titleBar.newTab')}
+          data-mp-tooltip="" aria-label={t('titleBar.newTab')}
         >
           <Plus className="w-5 h-5 text-text-secondary" />
         </button>
@@ -614,7 +614,7 @@ export function TabBar() {
         <button
           onClick={() => setCurrentPage('statistics')}
           className="p-2 rounded-lg hover:bg-bg-hover transition-colors text-text-secondary"
-          title={t('titleBar.statistics')}
+          data-mp-tooltip={t('titleBar.statistics')}
           aria-label={t('titleBar.statistics')}
         >
           <BarChart3 className="w-5 h-5" />
@@ -631,7 +631,7 @@ export function TabBar() {
                 ? 'bg-accent/10 text-accent'
                 : 'hover:bg-bg-hover text-text-secondary',
             )}
-            title={t('recentlyClosed.title')}
+            data-mp-tooltip="" aria-label={t('recentlyClosed.title')}
           >
             <History className="w-5 h-5" />
           </button>
@@ -639,7 +639,7 @@ export function TabBar() {
         <button
           onClick={toggleTheme}
           className="p-2 rounded-lg hover:bg-bg-hover transition-colors"
-          title={
+          data-mp-tooltip={
             resolveThemeMode(theme) === 'light' ? t('settings.themeDark') : t('settings.themeLight')
           }
         >
@@ -652,7 +652,7 @@ export function TabBar() {
         <button
           onClick={() => setCurrentPage('settings')}
           className="p-2 rounded-lg hover:bg-bg-hover transition-colors"
-          title={t('titleBar.settings')}
+          data-mp-tooltip="" aria-label={t('titleBar.settings')}
         >
           <Settings className="w-5 h-5 text-text-secondary" />
         </button>

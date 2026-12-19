@@ -135,7 +135,7 @@ async function waitForWorkbenchBack() {
 
 async function openNeighborFlow() {
   expect(neighborFlow).toBeDefined();
-  const launcher = buttons().find((entry) => entry.getAttribute('title') === 'handbook.neighbors');
+  const launcher = buttons().find((entry) => entry.getAttribute('data-mp-tooltip') === 'handbook.neighbors');
   expect(launcher, 'neighbor launcher').toBeDefined();
   launcher!.focus();
   await click(launcher!);

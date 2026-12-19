@@ -42,7 +42,7 @@ describe('cast-aim calibration reset', () => {
   it('disables reset when a different instance is running', () => {
     data.running = true;
     try {
-      expect(render('InlandLakeFishing_CastStrategy', 'independent_reticle')).toMatch(/title="optionEditor.castAimResetBusy"[^>]*disabled/);
+      expect(render('InlandLakeFishing_CastStrategy', 'independent_reticle')).toMatch(/data-mp-tooltip="optionEditor.castAimResetBusy"[^>]*disabled/);
     } finally {
       data.running = false;
     }

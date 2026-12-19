@@ -406,7 +406,7 @@ function SinglePolicyEditorModal({
                     key={day}
                     type="button"
                     onClick={() => toggleWeekday(day)}
-                    title={weekdayLabels[day]}
+                    data-mp-tooltip={weekdayLabels[day]}
                     className={clsx(
                       'w-8 h-8 rounded-[7px] border text-xs font-medium transition-colors inline-flex items-center justify-center',
                       active
@@ -557,7 +557,7 @@ function PolicyCard({
         <button
           onClick={() => onUpdate({ enabled: !policy.enabled })}
           className="p-1 rounded-lg hover:bg-bg-hover"
-          title={policy.enabled ? t('schedule.disable') : t('schedule.enable')}
+          data-mp-tooltip={policy.enabled ? t('schedule.disable') : t('schedule.enable')}
         >
           {policy.enabled ? (
             <ToggleRight className="w-5 h-5 text-accent" />
@@ -578,7 +578,7 @@ function PolicyCard({
             else onDelete();
           }}
           className="p-1 rounded-lg hover:bg-error/10 text-text-muted hover:text-error"
-          title={t('common.delete')}
+          data-mp-tooltip="" aria-label={t('common.delete')}
         >
           <Trash2 className="w-4 h-4" />
         </button>

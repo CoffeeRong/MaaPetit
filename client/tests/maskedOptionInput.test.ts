@@ -50,7 +50,7 @@ describe('MaskedOptionInput & sensitive TextInput', () => {
     expect(markup).toContain('spellCheck="false"');
     expect(markup).toContain('aria-pressed="false"');
     expect(markup).toContain('aria-label="taskRuntime.showInput:目标星空码"');
-    expect(markup).toContain('title="taskRuntime.showInput:目标星空码"');
+    expect(markup).toContain('data-mp-tooltip="taskRuntime.showInput:目标星空码"');
     expect(markup).not.toContain('disabled=""');
   });
 

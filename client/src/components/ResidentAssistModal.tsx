@@ -219,7 +219,7 @@ export function ResidentAssistModal({
           type="button"
           data-testid="resident-assist-docs-link"
           onClick={() => void openDocsPage('manual/features/resident-assist/', language)}
-          title={t('docs.openTutorialHint', '在文档中心查看对应教程')}
+          data-mp-tooltip={t('docs.openTutorialHint', '在文档中心查看对应教程')}
           className="mp-btn mp-btn-sm mp-header-action"
         >
           <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -231,7 +231,7 @@ export function ResidentAssistModal({
         </span>
         <label
           className="relative flex cursor-pointer items-center gap-2 text-[13px] font-medium text-text-primary whitespace-nowrap"
-          title={t('residentAssist.masterTooltip')}
+          data-mp-tooltip={t('residentAssist.masterTooltip')}
         >
           <input
             type="checkbox"
@@ -314,7 +314,7 @@ export function ResidentAssistModal({
               : 'border-border/80 bg-bg-secondary text-text-primary hover:border-accent/35 hover:bg-bg-hover',
             selectedCount === 0 && !assistEnabled && 'opacity-50 cursor-not-allowed',
           )}
-          title={t('residentAssist.masterTooltip')}
+          data-mp-tooltip={t('residentAssist.masterTooltip')}
         >
           <span>{t('residentAssist.masterSwitchLabel')}</span>
           <input
@@ -501,7 +501,6 @@ export function ResidentAssistModal({
                                 'mt-0.5 text-xs leading-[18px] text-text-muted',
                                 isPage && 'line-clamp-2',
                               )}
-                              title={itemHint}
                             >
                               {itemHint}
                             </p>

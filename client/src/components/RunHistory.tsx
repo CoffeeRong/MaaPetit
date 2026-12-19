@@ -24,7 +24,7 @@ export function RunHistory({ instance }: { instance?: string | null }) {
   const title = t('runHistory.title');
   return <>
     <button type="button" className="p-1 text-text-secondary hover:text-text-primary"
-      title={title} aria-label={title} disabled={loading} onClick={async event => {
+      data-mp-tooltip={title} aria-label={title} disabled={loading} onClick={async event => {
         event.stopPropagation();
         setLoading(true);
         setError(false);

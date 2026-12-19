@@ -370,7 +370,7 @@ export function LogsPanel({
           role="separator"
           aria-orientation="horizontal"
           aria-label={t('logs.title')}
-          title={t('logs.resizeHeightHint')}
+          data-mp-tooltip={t('logs.resizeHeightHint')}
           onPointerDown={onResizeDrawerPointerDown}
           onDoubleClick={onResetDrawerHeight}
           className="mp-resize-h"
@@ -424,7 +424,7 @@ export function LogsPanel({
                   'p-1 rounded-lg transition-colors',
                   'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
                 )}
-                title={t('debug.exportLogs')}
+                data-mp-tooltip="" aria-label={t('debug.exportLogs')}
               >
                 <Archive className="w-3.5 h-3.5" />
               </button>
@@ -439,7 +439,7 @@ export function LogsPanel({
                   ? 'text-text-muted cursor-not-allowed'
                   : 'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
               )}
-              title={t('logs.clear')}
+              data-mp-tooltip="" aria-label={t('logs.clear')}
             >
               <Eraser className="w-3.5 h-3.5" />
             </button>
@@ -448,7 +448,7 @@ export function LogsPanel({
                 type="button"
                 onClick={onToggleDrawer}
                 aria-label={drawerOpen ? t('redesign.task.collapseLogs') : t('redesign.task.expandLogs')}
-                title={drawerOpen ? t('redesign.task.collapseLogs') : t('redesign.task.expandLogs')}
+                data-mp-tooltip={drawerOpen ? t('redesign.task.collapseLogs') : t('redesign.task.expandLogs')}
                 className="p-1 rounded-lg text-text-secondary hover:bg-bg-tertiary hover:text-text-primary transition-colors"
               >
                 {drawerOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
@@ -491,7 +491,7 @@ export function LogsPanel({
                 'p-1 rounded-lg transition-colors',
                 'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
               )}
-              title={t('debug.exportLogs')}
+              data-mp-tooltip="" aria-label={t('debug.exportLogs')}
             >
               <Archive className="w-3.5 h-3.5" />
             </button>
@@ -507,7 +507,7 @@ export function LogsPanel({
                   ? 'text-text-muted cursor-not-allowed'
                   : 'text-text-secondary hover:bg-bg-tertiary hover:text-text-primary',
               )}
-              title={t('logs.clear')}
+              data-mp-tooltip="" aria-label={t('logs.clear')}
             >
               <Eraser className="w-3.5 h-3.5" />
             </button>
@@ -559,7 +559,7 @@ export function LogsPanel({
                   ? 'text-text-muted cursor-not-allowed'
                   : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
               )}
-              title={t('logs.clear')}
+              data-mp-tooltip={t('logs.clear')}
               aria-label={t('logs.clear')}
             >
               <Eraser className="w-3.5 h-3.5" />

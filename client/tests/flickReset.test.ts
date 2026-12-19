@@ -41,7 +41,7 @@ describe('flick calibration reset', () => {
   it('disables reset when a different instance is running', () => {
     data.running = true;
     try {
-      expect(render('InlandLakeFishing_CastStrategy', 'flick_cast')).toMatch(/title="optionEditor.flickResetBusy"[^>]*disabled/);
+      expect(render('InlandLakeFishing_CastStrategy', 'flick_cast')).toMatch(/data-mp-tooltip="optionEditor.flickResetBusy"[^>]*disabled/);
     } finally {
       data.running = false;
     }

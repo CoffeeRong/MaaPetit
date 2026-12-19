@@ -461,7 +461,7 @@ export function FileInput({
             'transition-colors',
             disabled && 'opacity-60 cursor-not-allowed',
           )}
-          title={browseTitle || t('action.browse')}
+          data-mp-tooltip={browseTitle || t('action.browse')}
           aria-label={browseTitle || t('action.browse')}
         >
           <FolderOpen className="w-4 h-4" />
@@ -472,7 +472,7 @@ export function FileInput({
           type="button"
           onClick={handleOpen}
           disabled={opening}
-          title={t('silentUpdate.openDirectory')}
+          data-mp-tooltip={t('silentUpdate.openDirectory')}
           aria-label={t('silentUpdate.openDirectory')}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-2.5 py-1.5 text-sm text-text-secondary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
         >

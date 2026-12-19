@@ -1751,7 +1751,6 @@ export function ConnectionPanel({
         ) : isConnected ? (
           <span
             className="flex items-center gap-1 text-success text-xs"
-            title={getDeviceStatusText()}
           >
             <Wifi className="w-3 h-3" />
             {getDeviceStatusText()}
@@ -1759,7 +1758,6 @@ export function ConnectionPanel({
         ) : hasHistoricalDevice() && currentController ? (
           <span
             className="flex items-center gap-1 text-text-muted text-xs"
-            title={getDeviceStatusText()}
           >
             <WifiOff className="w-3 h-3" />
             {getDeviceStatusText()}
@@ -1773,7 +1771,7 @@ export function ConnectionPanel({
         {isResourceLoaded && currentResource && (
           <span
             className="flex items-center gap-1 text-success text-xs"
-            title={getResourceDisplayName(currentResource)}
+            data-mp-tooltip={getResourceDisplayName(currentResource)}
           >
             <CheckCircle className="w-3 h-3" />
             {truncateText(getResourceDisplayName(currentResource), 6)}
@@ -1862,7 +1860,7 @@ export function ConnectionPanel({
                     return (
                       <button
                         key={controller.name}
-                        title={desc || undefined}
+                        data-mp-tooltip={desc || undefined}
                         onClick={async () => {
                           // 点击当前已选中的控制器，不做任何操作
                           if (currentControllerName === controller.name) return;
@@ -1993,7 +1991,7 @@ export function ConnectionPanel({
                         ? 'bg-bg-tertiary border-border opacity-50 cursor-not-allowed'
                         : 'bg-accent border-accent text-on-accent hover:bg-accent-hover',
                   )}
-                  title={t('controller.connect')}
+                  data-mp-tooltip={t('controller.connect')}
                 >
                   {isConnecting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-text-secondary" />
@@ -2060,7 +2058,7 @@ export function ConnectionPanel({
                         )}
                       >
                         <div className="min-w-0 flex-1">
-                          <div title={item.name} className="text-[13.5px] font-semibold text-text-primary truncate">
+                          <div className="text-[13.5px] font-semibold text-text-primary truncate">
                             {item.name}
                           </div>
                           {liveWindows.length > 1 && (
@@ -2261,7 +2259,7 @@ export function ConnectionPanel({
                       ? 'opacity-50 cursor-not-allowed'
                       : 'hover:bg-bg-hover hover:border-accent',
                   )}
-                  title={
+                  data-mp-tooltip={
                     isDesktopWindowController
                       ? t('controller.refreshWindows')
                       : t('controller.refreshDevices')
@@ -2321,7 +2319,7 @@ export function ConnectionPanel({
                         ? 'opacity-60 cursor-not-allowed'
                         : 'hover:border-accent cursor-pointer',
                     )}
-                    title={
+                    data-mp-tooltip={
                       webuiHotSwitchBlocked
                         ? t('resource.webuiHotSwitchUnsupported')
                         : isSelectedIncompatible
@@ -2394,7 +2392,7 @@ export function ConnectionPanel({
                             : 'hover:bg-bg-hover cursor-pointer',
                           isSelected && !isIncompatible && 'bg-accent/10',
                         )}
-                        title={isIncompatible ? reason : undefined}
+                        data-mp-tooltip={isIncompatible ? reason : undefined}
                       >
                         <div className="min-w-0 flex-1">
                           <div

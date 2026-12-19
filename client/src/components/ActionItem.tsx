@@ -43,7 +43,7 @@ function ActionPreviewTag({ label, on }: { label: string; on: boolean }) {
   return (
     <span
       className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs rounded-lg text-text-tertiary max-w-[140px]"
-      title={`${label}: ${on ? 'ON' : 'OFF'}`}
+      data-mp-tooltip={`${label}: ${on ? 'ON' : 'OFF'}`}
     >
       <span className="truncate">{label}</span>
       <span
@@ -350,7 +350,7 @@ export function ActionItem({
               'p-1 rounded-lg opacity-0 group-hover:opacity-100 transition-all',
               'text-text-muted hover:bg-error/10 hover:text-error',
             )}
-            title={t('common.delete')}
+            data-mp-tooltip="" aria-label={t('common.delete')}
           >
             <X className="w-3.5 h-3.5" />
           </button>

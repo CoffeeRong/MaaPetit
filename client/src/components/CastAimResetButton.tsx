@@ -36,7 +36,7 @@ export function CastAimResetButton({ mode, disabled }: { mode: 'coastal' | 'pond
         type="button"
         className="ml-auto inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-border px-2 text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
         aria-label={title}
-        title={running ? t('optionEditor.castAimResetBusy') : title}
+        data-mp-tooltip={running ? t('optionEditor.castAimResetBusy') : title}
         disabled={blocked}
         onClick={(event) => {
           event.stopPropagation();

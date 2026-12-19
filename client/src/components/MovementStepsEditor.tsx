@@ -44,7 +44,7 @@ function SortableMovementStep({
       data-testid="movement-step" data-dragging={isDragging}>
       <button type="button" {...attributes} {...listeners} disabled={disabled}
         className="flex min-h-9 min-w-9 touch-none cursor-grab items-center justify-center gap-1 rounded-md text-text-secondary hover:bg-bg-hover active:cursor-grabbing"
-        title={t('movementSteps.drag')} aria-label={`${t('movementSteps.drag')} ${index + 1}`}>
+        data-mp-tooltip={t('movementSteps.drag')} aria-label={`${t('movementSteps.drag')} ${index + 1}`}>
         <GripVertical size={17} /><span className="text-xs tabular-nums">{index + 1}</span>
       </button>
       <select className={control} value={direction} aria-label={`${t('movementSteps.direction')} ${index + 1}`}
@@ -58,16 +58,16 @@ function SortableMovementStep({
         {t('movementSteps.seconds')}
       </label>
       <div className="col-span-full flex items-center justify-end @min-[400px]:col-span-1">
-        <button type="button" title={t('movementSteps.up')} aria-label={`${t('movementSteps.up')} ${index + 1}`}
+        <button type="button" data-mp-tooltip={t('movementSteps.up')} aria-label={`${t('movementSteps.up')} ${index + 1}`}
           disabled={disabled || index === 0} onClick={() => onMove(-1)}
           className="rounded-md p-1.5 text-text-secondary hover:bg-bg-hover disabled:opacity-30"><ArrowUp size={16} /></button>
-        <button type="button" title={t('movementSteps.down')} aria-label={`${t('movementSteps.down')} ${index + 1}`}
+        <button type="button" data-mp-tooltip={t('movementSteps.down')} aria-label={`${t('movementSteps.down')} ${index + 1}`}
           disabled={disabled || index === total - 1} onClick={() => onMove(1)}
           className="rounded-md p-1.5 text-text-secondary hover:bg-bg-hover disabled:opacity-30"><ArrowDown size={16} /></button>
-        <button type="button" title={t('movementSteps.copy')} aria-label={`${t('movementSteps.copy')} ${index + 1}`}
+        <button type="button" data-mp-tooltip={t('movementSteps.copy')} aria-label={`${t('movementSteps.copy')} ${index + 1}`}
           disabled={disabled} onClick={onDuplicate}
           className="rounded-md p-1.5 text-text-secondary hover:bg-bg-hover disabled:opacity-30"><Copy size={15} /></button>
-        <button type="button" title={t('movementSteps.remove')} aria-label={`${t('movementSteps.remove')} ${index + 1}`}
+        <button type="button" data-mp-tooltip={t('movementSteps.remove')} aria-label={`${t('movementSteps.remove')} ${index + 1}`}
           disabled={disabled} onClick={onRemove}
           className="rounded-md p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error disabled:opacity-30"><Trash2 size={15} /></button>
       </div>

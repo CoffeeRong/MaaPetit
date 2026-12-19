@@ -879,7 +879,6 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
           <TaskMedallion taskName={taskName} size="sm" dimmed={disabled} />
           <span
             className="text-[14px] font-medium text-text-primary min-w-0 truncate"
-            title={label}
           >
             {label}
           </span>
@@ -894,11 +893,11 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
             </span>
           )}
           {disabled && incompatibleReason ? (
-            <span className="text-[12px] text-warning flex-1 min-w-0 truncate" title={incompatibleReason}>
+            <span className="text-[12px] text-warning flex-1 min-w-0 truncate">
               {incompatibleReason}
             </span>
           ) : desc ? (
-            <span className="text-[12px] text-text-muted flex-1 min-w-0 truncate" title={desc}>
+            <span className="text-[12px] text-text-muted flex-1 min-w-0 truncate">
               {desc}
             </span>
           ) : null}
@@ -1108,7 +1107,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
           <button
             onClick={() => setShowAddTaskPanel(false)}
             className="shrink-0 p-2 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
-            title={t('addTaskPanel.collapse')}
+            data-mp-tooltip="" aria-label={t('addTaskPanel.collapse')}
           >
             <ChevronsDown className="w-4 h-4" />
           </button>
