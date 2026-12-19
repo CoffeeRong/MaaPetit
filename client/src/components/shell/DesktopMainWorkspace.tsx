@@ -43,7 +43,7 @@ import {
 } from '@/stores/helpers';
 import { TaskList, AddTaskPanel, LogsPanel } from '@/components';
 import { EmptyInstanceGuide } from '@/components/TaskList';
-import { TaskCheckboxMark } from '@/components/ui/TriStateCheckbox';
+import { CheckboxMark } from '@/components/ui/TriStateCheckbox';
 import { TaskDetailPanel } from '@/components/TaskItem';
 import { ContextMenu, useContextMenu, type MenuItem } from '@/components/ContextMenu';
 import {
@@ -1277,7 +1277,7 @@ export function DesktopMainWorkspace() {
                     className="mp-ghost-icon -ml-1 disabled:cursor-not-allowed"
                     data-mp-tooltip={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
                   >
-                    <TaskCheckboxMark state={allEnabled ? 'on' : someEnabled ? 'mixed' : 'off'} />
+                    <CheckboxMark state={allEnabled ? 'on' : someEnabled ? 'mixed' : 'off'} />
                   </button>
 
                   <Tooltip content={t('taskList.addTask')}>

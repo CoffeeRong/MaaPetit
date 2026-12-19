@@ -10,7 +10,7 @@ export function getTaskCheckboxState(enabled: boolean, runOnce: boolean): TaskCh
   return 'off';
 }
 
-export function TaskCheckboxMark({ state }: { state: TaskCheckboxState | 'mixed' }) {
+export function CheckboxMark({ state }: { state: TaskCheckboxState | 'mixed' }) {
   return (
     <span
       className={clsx(
@@ -56,7 +56,7 @@ export function TriStateCheckbox({
       onContextMenu={onContextMenu}
       className={clsx('shrink-0', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
     >
-      <TaskCheckboxMark state={state} />
+      <CheckboxMark state={state} />
     </button>
   );
 }

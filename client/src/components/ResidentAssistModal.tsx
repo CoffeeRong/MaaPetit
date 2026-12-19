@@ -38,6 +38,7 @@ import {
   type ExplorationCategory,
   type ExplorationFeature,
 } from '@/types/exploration';
+import { GroupSelection } from './ui/GroupSelection';
 import { SwitchTrack } from './ui/SwitchTrack';
 import { openDocsPage } from '@/utils/docsLinks';
 
@@ -355,7 +356,7 @@ export function ResidentAssistModal({
             const GroupIcon = category.icon;
             const items = ASSIST_ITEMS.filter((item) => item.category === category.id);
             const groupSelected = items.filter((item) => !!explorationSettings[item.key]).length;
-            const allOn = groupSelected === items.length;
+            const groupTitle = t(`residentAssist.groups.${category.id}.title`);
             return (
               <section
                 key={category.id}
@@ -369,7 +370,7 @@ export function ResidentAssistModal({
                   className={clsx(
                     isPage
                       ? 'mp-card-head !py-2.5'
-                      : 'flex flex-wrap items-center justify-between gap-2 px-0.5',
+                      : 'flex items-center justify-between gap-2 px-0.5',
                   )}
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -381,31 +382,20 @@ export function ResidentAssistModal({
                       </span>
                     )}
                     <h2 className="mp-card-title">
-                      {t(`residentAssist.groups.${category.id}.title`)}
+                      {groupTitle}
                     </h2>
                     <span className="hidden truncate text-xs text-text-muted sm:inline">
                       {t(`residentAssist.groups.${category.id}.desc`)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={clsx(
-                        'mp-pill',
-                        groupSelected > 0 ? 'mp-pill-accent' : 'mp-pill-neutral',
-                      )}
-                    >
-                      {groupSelected}/{items.length}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleCategory(category.id, !allOn)}
-                      className="mp-btn mp-btn-xs mp-btn-ghost"
-                    >
-                      {allOn
-                        ? t('residentAssist.disableGroup')
-                        : t('residentAssist.enableGroup')}
-                    </button>
-                  </div>
+                  <GroupSelection
+                    label={groupTitle}
+                    selected={groupSelected}
+                    total={items.length}
+                    selectLabel={t('residentAssist.enableGroup')}
+                    clearLabel={t('residentAssist.disableGroup')}
+                    onChange={(enabled) => handleToggleCategory(category.id, enabled)}
+                  />
                 </div>
 
                 <div
