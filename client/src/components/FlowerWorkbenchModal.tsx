@@ -576,7 +576,7 @@ function BreedingTreeView({
       {node.recipes.map(({ recipe, parentA, parentB }) => (
         <div
           key={recipe.id}
-          className="rounded-xl border border-border/80 bg-bg-secondary/75 p-3.5 space-y-3"
+          className="p-3.5 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1462,7 +1462,7 @@ export function FlowerWorkbenchModal({
                       {familyRecipes.map((recipe) => (
                         <div
                           key={recipe.id}
-                          className="flex items-center justify-between gap-2.5 rounded-xl border border-border/70 bg-bg-secondary/80 px-3.5 py-2.5"
+                          className="flex items-center justify-between gap-2.5 border-b border-border last:border-transparent px-3.5 py-2.5"
                         >
                           <FlowerFormula recipe={recipe} onFlower={(color) => { setSelectedTargetColor(color); setDetailColor(color); }} />
                           <button
@@ -1524,7 +1524,7 @@ export function FlowerWorkbenchModal({
                       </h3>
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="rounded-xl border border-border/70 bg-bg-secondary/75 p-3.5 space-y-2">
+                      <div className="p-3.5 space-y-2">
                         <p className="text-sm font-semibold text-text-primary">
                           {t('flowerWorkbench.friendWater')}
                         </p>
@@ -1532,7 +1532,7 @@ export function FlowerWorkbenchModal({
                           {WATER_BONUS_INFO.guest.map((g) => (
                             <div
                               key={g.count}
-                              className="rounded-lg bg-bg-primary px-2 py-1.5 text-center border border-border/60"
+                              className="px-2 py-1.5 text-center"
                             >
                               <div className="text-xs text-text-secondary">
                                 {t('flowerWorkbench.waterCount', { count: g.count })}
@@ -1544,7 +1544,7 @@ export function FlowerWorkbenchModal({
                           ))}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-border/70 bg-bg-secondary/75 p-3.5 space-y-2">
+                      <div className="p-3.5 space-y-2">
                         <p className="text-sm font-semibold text-text-primary">
                           {t('flowerWorkbench.npcWater')}
                         </p>
@@ -1552,7 +1552,7 @@ export function FlowerWorkbenchModal({
                           {WATER_BONUS_INFO.npc.map((n) => (
                             <div
                               key={n.count}
-                              className="rounded-lg bg-bg-primary px-2 py-1.5 text-center border border-border/60"
+                              className="px-2 py-1.5 text-center"
                             >
                               <div className="text-xs text-text-secondary">
                                 {t('flowerWorkbench.waterCount', { count: n.count })}
@@ -2201,7 +2201,7 @@ export function FlowerWorkbenchModal({
                   </div>
 
                   {/* 服务端未公开基础概率的透明说明 */}
-                  <div className="flex items-start gap-2 rounded-xl border border-border/80 bg-bg-secondary/75 px-3 py-2 text-xs text-text-secondary leading-relaxed">
+                  <div className="flex items-start gap-2 px-3 py-2 text-xs text-text-secondary leading-relaxed">
                     <Info className="h-4 w-4 mt-0.5 shrink-0 text-accent" />
                     <span>{t('flowerWorkbench.probDisclaimer')}</span>
                   </div>
@@ -2288,7 +2288,7 @@ export function FlowerWorkbenchModal({
 
                   {/* 期望 / 不空军率 / 撞格损耗 */}
                   <div className="grid grid-cols-3 gap-2.5">
-                    <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
+                    <div className="px-3 py-2.5">
                       <p className="text-caption font-medium text-text-secondary">
                         {t('flowerWorkbench.expectedDailyYield')}
                       </p>
@@ -2298,7 +2298,7 @@ export function FlowerWorkbenchModal({
                         })}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
+                    <div className="px-3 py-2.5">
                       <p className="text-caption font-medium text-text-secondary">
                         {t('flowerWorkbench.atLeastOneProb')}
                       </p>
@@ -2306,7 +2306,7 @@ export function FlowerWorkbenchModal({
                         {(yieldEstimate.atLeastOneProb * 100).toFixed(1)}%
                       </p>
                     </div>
-                    <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
+                    <div className="px-3 py-2.5">
                       <p className="text-caption font-medium text-text-secondary">
                         {t('flowerWorkbench.collisionLossLabel')}
                       </p>
@@ -2671,7 +2671,7 @@ export function FlowerWorkbenchModal({
                       </p>
                     )}
                     {effectiveQuantityMode === 'unlimited' ? (
-                      <p className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5 text-xs text-text-secondary">
+                      <p className="px-3 py-2.5 text-xs text-text-secondary">
                         {t('flowerWorkbench.unlimitedCustomHint')}
                       </p>
                     ) : effectiveQuantityMode === 'auto_split' && !isSelfCross ? (
@@ -2998,7 +2998,7 @@ export function FlowerWorkbenchModal({
                     {nextUnlockables.map((recipe) => (
                       <div
                         key={recipe.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg-primary px-4 py-3"
+                        className="flex items-center justify-between gap-3 border-b border-border px-4 py-3"
                       >
                         <div className="flex flex-wrap items-center gap-1.5 text-sm">
                           <span className="font-semibold text-text-primary mr-1">

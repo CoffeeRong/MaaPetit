@@ -171,7 +171,7 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
                   <div
                     key={family.id}
                     ref={family.id === focusFamily ? targetCard : null}
-                    className="rounded-xl border border-border bg-bg-secondary p-3"
+                    className="border-b border-border p-3"
                   >
                     <h4 className="mb-2 text-sm font-semibold text-text-primary">
                       {getFamilyName(family.id)}
@@ -236,7 +236,7 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
               {recommendations.map((item) => (
                 <li
                   key={item.id}
-                  className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-bg-secondary px-3 py-2 text-sm"
+                  className="flex flex-wrap items-center gap-1.5 border-b border-border last:border-transparent px-3 py-2 text-sm"
                 >
                   <ColorDot color={item.parentA} />
                   <span>{getColorName(item.family, item.parentA)}</span>

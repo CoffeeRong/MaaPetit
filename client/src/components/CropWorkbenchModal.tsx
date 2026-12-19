@@ -982,7 +982,7 @@ export function CropWorkbenchModal({
                     </div>
 
                     {/* 九宫格周围 1 格颜色植株手动模拟器 */}
-                    <div className="rounded-xl border border-border/75 bg-bg-secondary/65 p-3 space-y-2">
+                    <div className="p-3 space-y-2">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold text-text-primary">
                           {t('cropWorkbench.surroundingSimTitle')}
@@ -1072,7 +1072,7 @@ export function CropWorkbenchModal({
                         return (
                           <div
                             key={tag}
-                            className="rounded-xl border border-border/80 bg-bg-secondary/75 p-3 space-y-2.5"
+                            className="p-3 space-y-2.5"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span
@@ -1355,7 +1355,7 @@ export function CropWorkbenchModal({
                   {/* 仪表盘 */}
                   <div className="mp-surface p-4 space-y-4">
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
+                      <div className="px-3 py-2.5">
                         <p className="text-caption text-text-secondary">
                           {t('cropWorkbench.outputBagsLabel')}
                         </p>
@@ -1363,7 +1363,7 @@ export function CropWorkbenchModal({
                           {t('cropWorkbench.bagsCount', { count: blendEval.outputBags })}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
+                      <div className="px-3 py-2.5">
                         <p className="text-caption text-text-secondary">
                           {t('cropWorkbench.fermentTimeLabel')}
                         </p>
@@ -1371,7 +1371,7 @@ export function CropWorkbenchModal({
                           {formatDuration(blendEval.fermentMinutes, t)}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
+                      <div className="px-3 py-2.5">
                         <p className="text-caption text-text-secondary">
                           {t('cropWorkbench.totalScoreLabel')}
                         </p>
@@ -1379,7 +1379,7 @@ export function CropWorkbenchModal({
                           {blendEval.totalScore}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
+                      <div className="px-3 py-2.5">
                         <p className="text-caption text-text-secondary">
                           {t('cropWorkbench.overflowLabel')}
                         </p>
@@ -1642,7 +1642,7 @@ export function CropWorkbenchModal({
                       {recommendedCombos.map((combo) => (
                         <div
                           key={combo.id}
-                          className="rounded-xl border border-border bg-bg-secondary/75 p-3.5 space-y-2"
+                          className="p-3.5 space-y-2"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
@@ -1722,7 +1722,7 @@ export function CropWorkbenchModal({
                     {FERTILIZER_TYPES.map((ft) => (
                       <div
                         key={ft.id}
-                        className="rounded-xl border border-border/75 bg-bg-secondary/65 p-3 space-y-1 text-xs"
+                        className="p-3 space-y-1 text-xs"
                       >
                         <div className="font-bold text-text-primary">
                           {fertName(ft)}

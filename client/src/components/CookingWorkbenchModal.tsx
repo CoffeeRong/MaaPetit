@@ -1357,7 +1357,7 @@ export function CookingWorkbenchModal({
                   {applianceStats.map((stat) => (
                     <div
                       key={stat.id}
-                      className="rounded-xl border border-border/70 bg-bg-secondary/70 p-3 space-y-2"
+                      className="p-3 space-y-2"
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold text-text-primary">
