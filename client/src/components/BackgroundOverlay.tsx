@@ -21,7 +21,7 @@ export function BackgroundOverlay({ imageDataUrl, children }: { imageDataUrl?: s
   return (
     <WallpaperContext.Provider value={imageDataUrl ? { image: imageDataUrl, effects, preview } : null}>
       {imageDataUrl && (
-        <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div data-wallpaper-preview={draft ? true : undefined} aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
           <img
             src={imageDataUrl}
             alt=""

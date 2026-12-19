@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ArrowUp, Pipette } from 'lucide-react';
 import { WallpaperContext } from '@/components/BackgroundOverlay';
@@ -15,41 +16,57 @@ export function WallpaperPad({ accents }: { accents: AccentInfo[] }) {
   const [matchName, setMatchName] = useState<string>();
   const match = accents.find(accent => accent.name === matchName);
   const pointer = useRef<number | null>(null);
+  const [bounds, setBounds] = useState<DOMRect | null>(null);
   const preview = wallpaper?.preview;
-  useEffect(() => () => preview?.(null), [preview]);
+  useEffect(() => {
+    const cancel = () => {
+      if (pointer.current === null) return;
+      pointer.current = null;
+      setBounds(null);
+      preview?.(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && pointer.current !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
+      }
+    };
+    window.addEventListener('blur', cancel);
+    window.addEventListener('resize', cancel);
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      if (pointer.current !== null) preview?.(null);
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('resize', cancel);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [preview]);
   if (!wallpaper) return null;
 
   const { image, effects: { opacity, blur } } = wallpaper;
   const opacityLabel = t('settings.backgroundOpacity');
   const blurLabel = t('settings.backgroundBlur');
-  const position = (event: PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+  const position = (event: PointerEvent<HTMLDivElement>, rect: DOMRect) => {
     const fraction = (v: number) => Math.min(1, Math.max(0, v));
     return {
       opacity: Math.round(100 * fraction((event.clientX - rect.left) / rect.width)),
       blur: Math.round(MAX_BACKGROUND_BLUR * fraction((rect.bottom - event.clientY) / rect.height)),
     };
   };
-  const axes = [
-    { Icon: ArrowRight, label: opacityLabel, value: opacity, max: 100, unit: '%', change: (v: number) => save(v, blur) },
-    { Icon: ArrowUp, label: blurLabel, value: blur, max: MAX_BACKGROUND_BLUR, unit: 'px', change: (v: number) => save(opacity, v) },
-  ];
+  const thumb = (
+    <span className="mp-wallpaper-thumb" style={{ left: `${opacity}%`, bottom: `${blur / MAX_BACKGROUND_BLUR * 100}%` }} />
+  );
 
   return (
-    <div className="mp-wallpaper-controls">
-      <div className="flex flex-col gap-2">
-        {axes.map(({ Icon, label, value, max, unit, change }) => (
-          <label key={unit} className="flex items-center gap-2 text-xs font-medium">
-            <Icon className="size-4 text-text-muted" aria-hidden="true" />
-            <span className="flex-1">{label}</span>
-            <input type="number" min={0} max={max} value={value}
-              onChange={event => change(Number(event.target.value))}
-              className="w-16 rounded-md border border-border bg-bg-canvas px-1 py-1 text-right tabular-nums" />
-            <span className="w-4 text-text-muted">{unit}</span>
-          </label>
-        ))}
+    <>
+      <div className="mp-wallpaper-help">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+          <span className="inline-flex items-center gap-1"><ArrowRight size={15} />{opacityLabel}</span>
+          <span className="inline-flex items-center gap-1"><ArrowUp size={15} />{blurLabel}</span>
+        </div>
         {match && (
-          <button type="button" className="mp-btn mp-btn-sm mt-1 self-start"
+          <button type="button" className="mp-btn mp-btn-sm self-start"
             onClick={() => setAccent(match.name)}>
             <Pipette className="size-3.5" aria-hidden="true" />
             {t('settings.matchWallpaper')}
@@ -75,26 +92,36 @@ export function WallpaperPad({ accents }: { accents: AccentInfo[] }) {
           if (event.button !== 0 || pointer.current !== null) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           pointer.current = event.pointerId;
-          wallpaper.preview(position(event));
+          const rect = event.currentTarget.getBoundingClientRect();
+          setBounds(rect);
+          wallpaper.preview(position(event, rect));
         }}
         onPointerMove={event => {
-          if (pointer.current === event.pointerId) wallpaper.preview(position(event));
+          if (bounds && pointer.current === event.pointerId) wallpaper.preview(position(event, bounds));
         }}
         onPointerUp={event => {
-          if (pointer.current !== event.pointerId) return;
-          const end = position(event);
+          if (!bounds || pointer.current !== event.pointerId) return;
+          const end = position(event, bounds);
           save(end.opacity, end.blur);
         }}
         onLostPointerCapture={() => {
           pointer.current = null;
+          setBounds(null);
           wallpaper.preview(null);
         }}>
         <div className="mp-wallpaper-sample" aria-hidden="true">
           <img src={image} alt="" onLoad={event => setMatchName(closestWallpaperAccent(event.currentTarget, accents)?.name)} />
           <img src={image} alt="" />
         </div>
-        <span className="mp-wallpaper-thumb" style={{ left: `${opacity}%`, bottom: `${blur / MAX_BACKGROUND_BLUR * 100}%` }} />
+        {thumb}
       </div>
-    </div>
+      {bounds && createPortal(
+        <div className="mp-wallpaper-guide" aria-hidden="true"
+          style={{ left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height }}>
+          {thumb}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

@@ -225,8 +225,7 @@ export function AppearanceSection({
         </div>
       </div>
 
-      {/* 背景图片与不透明度 */}
-      <div className="mp-card">
+      <div className="mp-card mp-wallpaper-card">
         <div className="mp-set-row">
           <div className="mp-set-row-left">
             <div className="mp-set-row-label">{t('settings.backgroundImage')}</div>
