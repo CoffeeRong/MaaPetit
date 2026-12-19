@@ -373,6 +373,7 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 }
 
 .mp-page {
+  --mp-page-gutter: 24px;
   --mp-page-inset: var(--mp-header-height, 56px);
   display: flex;
   flex: 1 1 0%;
@@ -422,7 +423,7 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 }
 .mp-page-header {
   height: var(--mp-page-inset);
-  padding: 0 24px;
+  padding: 0 var(--mp-page-gutter);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -551,8 +552,10 @@ html.dark .mp-tab.active .mp-tab-count {
 }
 
 @media (max-width: 1179px) {
+  .mp-page {
+    --mp-page-gutter: 20px;
+  }
   .mp-page-header {
-    padding: 0 20px;
     gap: 12px;
   }
   .mp-page-header-left {
@@ -566,8 +569,10 @@ html.dark .mp-tab.active .mp-tab-count {
   }
 }
 @media (max-width: 959px) {
+  .mp-page {
+    --mp-page-gutter: 16px;
+  }
   .mp-page-header {
-    padding: 0 16px;
     gap: 10px;
   }
   .mp-page-header-left {
@@ -1814,9 +1819,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (max-width: 767px) {
   .mp-page {
     --mp-page-inset: 52px;
+    --mp-page-gutter: 12px;
   }
   .mp-page-header {
-    padding: 0 12px;
     gap: 8px;
   }
 

@@ -979,7 +979,7 @@ export function DesktopMainWorkspace() {
 
   return (
     <PageFrame key="main-view" split className="mp-motion-scope">
-      <PageHeader className={!isMobile ? "!pl-2.5 !pr-4" : undefined}>
+      <PageHeader className={!isMobile ? "!pr-4" : undefined}>
         <div
           id="tab-bar-area"
           className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
@@ -1245,6 +1245,8 @@ export function DesktopMainWorkspace() {
             style={isNarrowSplit ? undefined : { width: `${effectiveQueueWidth}px` }}
             className={clsx(
               'shrink-0 flex flex-col min-h-0 bg-bg-canvas overflow-hidden',
+              // TaskList already includes 0.625rem of padding around its rows.
+              !isMobile && 'pl-[calc(var(--mp-page-gutter)-0.625rem)]',
               isNarrowSplit && 'flex-1 w-full',
             )}
           >
