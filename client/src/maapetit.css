@@ -1961,13 +1961,14 @@ html.dark .mp-cook-tag.is-custom {
 .mp-cook-ing-chip {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 7.5px;
+  min-height: 24px;
+  max-width: 100%;
+  padding: 0 6px;
   border-radius: var(--radius-xs);
   font-size: var(--text-caption);
   line-height: 22px;
   font-weight: 500;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   border: 1px solid var(--color-border);
   background: var(--color-bg-elevated);
   color: var(--color-text-primary);
@@ -1996,7 +1997,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
 .mp-cook-l1-head,
 .mp-cook-list-row {
   display: grid;
-  grid-template-columns: 292px 84px minmax(0, 1fr) 114px 82px 128px 34px;
+  grid-template-columns: 292px 112px minmax(0, 1fr) 114px 96px 128px 34px;
   align-items: center;
   gap: 14px;
 }
@@ -2095,7 +2096,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
 @container cooklist (min-width: 1400px) {
   .mp-cook-l1-head,
   .mp-cook-list-row {
-    grid-template-columns: 332px 92px minmax(0, 1fr) 130px 96px 146px 40px;
+    grid-template-columns: 332px 112px minmax(0, 1fr) 130px 96px 146px 40px;
     gap: 20px;
     padding-left: 20px;
     padding-right: 20px;
@@ -2108,7 +2109,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
 @container cooklist (min-width: 940px) and (max-width: 1119px) {
   .mp-cook-l1-head,
   .mp-cook-list-row {
-    grid-template-columns: 262px 78px minmax(0, 1fr) 106px 78px 118px 30px;
+    grid-template-columns: 262px 112px minmax(0, 1fr) 106px 96px 118px 30px;
     gap: 12px;
     padding-left: 14px;
     padding-right: 14px;
@@ -2127,7 +2128,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     gap: 14px;
   }
   .mp-cook-list-row {
-    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
     grid-template-areas:
       'dish dish'
       'app ings'
@@ -2158,9 +2159,6 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     font-size: var(--text-heading);
     line-height: 22px;
   }
-  .mp-cook-row-app {
-    width: 72px;
-  }
   .mp-cook-row-bottom {
     grid-area: bottom;
     display: flex;
@@ -2177,7 +2175,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     gap: 16px;
   }
   .mp-cook-row-stamina {
-    width: 72px;
+    min-width: 72px;
     justify-content: flex-start;
     flex-shrink: 0;
   }
@@ -2207,7 +2205,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     gap: 14px;
   }
   .mp-cook-list-row {
-    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
     grid-template-areas:
       'dish dish'
       'app ings'
@@ -2238,9 +2236,6 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     font-size: var(--text-heading);
     line-height: 22px;
   }
-  .mp-cook-row-app {
-    width: 72px;
-  }
   .mp-cook-row-bottom {
     display: contents;
   }
@@ -2251,7 +2246,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     gap: 16px;
   }
   .mp-cook-row-stamina {
-    width: 72px;
+    min-width: 72px;
     justify-content: flex-start;
     flex-shrink: 0;
   }

@@ -170,11 +170,9 @@ export function buildRecipePriceTooltip(
 function CookingApplianceCell({
   appliance,
   size = 'card',
-  className,
 }: {
   appliance: CookingApplianceId;
   size?: 'card' | 'list';
-  className?: string;
 }) {
   const { t } = useTranslation();
   const iconSrc = APPLIANCE_ICON_MAP[appliance];
@@ -199,9 +197,8 @@ function CookingApplianceCell({
   return (
     <span
       className={clsx(
-        'inline-flex items-center justify-start gap-1 min-h-[24px] text-body leading-4 whitespace-nowrap shrink-0',
+        'inline-flex items-center justify-start gap-1 min-h-[24px] max-w-full text-body leading-4 [overflow-wrap:anywhere]',
         iconSrc ? 'font-semibold text-text-secondary' : 'font-medium text-text-muted',
-        className,
       )}
     >
       {iconSrc && (
@@ -267,7 +264,7 @@ function CatalogBuffBadge({ recipe }: { recipe: CuisineRecipe }) {
   const { t } = useTranslation();
   if (recipe.buffFamily === 'none') {
     return (
-      <span className="inline-flex items-center h-[24px] px-2 rounded-xs bg-bg-panel text-caption font-medium leading-none text-text-secondary whitespace-nowrap">
+      <span className="inline-flex items-center min-h-[24px] px-2 rounded-xs bg-bg-panel text-caption font-medium leading-tight text-text-secondary">
         {t('cookingWorkbench.pureStamina')}
       </span>
     );
@@ -420,18 +417,14 @@ export function CookingCatalogGridCard({
         </div>
       </div>
 
-      {/* Cook Row: 72px 厨具左轴 + 静态食材芯片（顶对齐） */}
-      <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
-        <CookingApplianceCell appliance={recipe.appliance} size="card" className="w-[72px] h-[24px]" />
-        <div className="flex-1 min-w-0 flex flex-wrap items-center gap-[5px]">
+      {/* Keep both rows aligned when a localized label exceeds the thumbnail width. */}
+      <div className="grid grid-cols-[minmax(80px,max-content)_minmax(0,1fr)] items-start gap-y-3 gap-x-2">
+        <CookingApplianceCell appliance={recipe.appliance} size="card" />
+        <div className="flex min-w-0 flex-wrap items-center gap-[5px]">
           <StaticIngredientChips recipe={recipe} onOpen={onOpen} />
         </div>
-      </div>
-
-      {/* Benefit Row: 72px 力气左轴 + Buff / 纯回体 */}
-      <div className="shrink-0 flex items-center gap-[clamp(16px,5.5cqi,20px)] min-w-0">
-        <StaminaReadout stamina={recipe.stamina} className="w-[72px] h-[24px] shrink-0" />
-        <div className="flex-1 min-w-0 flex items-center">
+        <StaminaReadout stamina={recipe.stamina} className="h-[24px]" />
+        <div className="flex min-w-0 items-center">
           <CatalogBuffBadge recipe={recipe} />
         </div>
       </div>
