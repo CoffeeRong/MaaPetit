@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useAppStore } from '@/stores/appStore';
 import { useModalFocusTrap } from './ui/Modal';
@@ -1836,14 +1837,15 @@ export function CropWorkbenchModal({
                           {ownPricePct}% ({marketPlan.ownUnitPrice} {t('cropWorkbench.coinUnit')})
                         </span>
                       </div>
-                      <input
-                        type="range"
+                      <Slider
+                        label={t('cropWorkbench.ownPriceLabel')}
                         min={100}
                         max={300}
                         step={5}
+                        percent
                         value={ownPricePct}
-                        onChange={(e) => setOwnPricePct(Number(e.target.value))}
-                        className="w-full accent-[var(--color-accent)] cursor-pointer"
+                        onChange={setOwnPricePct}
+                        className="w-full"
                       />
                     </div>
 
@@ -1857,14 +1859,15 @@ export function CropWorkbenchModal({
                           {t('cropWorkbench.coinUnit')})
                         </span>
                       </div>
-                      <input
-                        type="range"
+                      <Slider
+                        label={t('cropWorkbench.friendPriceLabel')}
                         min={100}
                         max={300}
                         step={5}
+                        percent
                         value={friendPricePct}
-                        onChange={(e) => setFriendPricePct(Number(e.target.value))}
-                        className="w-full accent-[var(--color-accent)] cursor-pointer"
+                        onChange={setFriendPricePct}
+                        className="w-full"
                       />
                     </div>
                   </div>

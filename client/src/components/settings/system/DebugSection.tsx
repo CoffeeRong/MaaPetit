@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
@@ -265,14 +266,15 @@ export function DebugSection() {
                   {t('debug.debugOverlayOpacity')}
                 </span>
                 <div className="flex items-center gap-2 w-44">
-                  <input
-                    type="range"
+                  <Slider
+                    label={t('debug.debugOverlayOpacity')}
                     min={35}
                     max={100}
                     step={1}
+                    percent
                     value={debugOverlay.opacity}
-                    onChange={(e) => setDebugOverlay({ opacity: Number(e.target.value) })}
-                    className="flex-1 accent-accent"
+                    onChange={next => setDebugOverlay({ opacity: next })}
+                    className="flex-1"
                   />
                   <span className="font-mono text-text-primary w-9 text-right">
                     {debugOverlay.opacity}%

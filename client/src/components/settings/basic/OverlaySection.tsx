@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff } from 'lucide-react';
@@ -584,15 +585,15 @@ export function OverlaySection() {
                       <HelpTip alwaysVisible content={t('settings.fishingOverlayOpacityHint')} />
                     </label>
                     <div className="flex items-center gap-2">
-                      <input
+                      <Slider
                         id="fishing-overlay-opacity-slider"
-                        type="range"
                         min={45}
                         max={95}
                         step={1}
+                        percent
                         value={fishingOverlay.opacity}
-                        onChange={(e) => setFishingOverlay({ opacity: Number(e.target.value) })}
-                        className="w-[150px] accent-accent cursor-pointer"
+                        onChange={next => setFishingOverlay({ opacity: next })}
+                        className="w-[150px]"
                       />
                       <span className="w-10 text-right text-xs font-mono font-semibold text-text-secondary tabular-nums">
                         {fishingOverlay.opacity}%

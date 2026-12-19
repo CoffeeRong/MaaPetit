@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -115,15 +116,16 @@ export function WindowPinControl({ collapsed }: { collapsed: boolean }) {
                   {opacity}%
                 </span>
               </div>
-              <input
-                type="range"
+              <Slider
+                label={t('windowPin.opacity')}
                 min={40}
                 max={100}
                 step={1}
+                percent
                 value={opacity}
                 disabled={!pinned}
-                onChange={(event) => setWindowPin({ opacity: Number(event.target.value) })}
-                className="w-full accent-[var(--color-accent)] cursor-pointer disabled:cursor-not-allowed"
+                onChange={next => setWindowPin({ opacity: next })}
+                className="w-full"
               />
             </div>
           )}

@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowDown, ArrowLeft, ArrowUp, Check, CirclePlay, Copy, FileInput, FileOutput, FolderOpen, Footprints, Gift, ListPlus, Loader2, Maximize, Minus, MousePointer2, Plus, Redo2, Route, Square, Trash2, Undo2, X } from 'lucide-react';
 import clsx from 'clsx';
@@ -526,7 +527,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               {finished.message && <p className="text-xs text-warning">{finished.message}</p>}
             </div>
             <label className="flex items-center gap-2 text-xs text-text-secondary">点位更密
-              <input type="range" min={0.2} max={4} step={0.1} value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))} className="w-28 accent-[var(--color-accent)]" aria-label="简化强度" />更简洁</label>
+              <Slider min={0.2} max={4} step={0.1} value={tolerance} onChange={setTolerance} className="w-28" label="简化强度" />更简洁</label>
             <button onClick={discardRecording} className={secondaryButton}><X className="h-3.5 w-3.5" />放弃</button>
             <button onClick={keepRecording} className={primaryButton}><Check className="h-3.5 w-3.5" />{route && !readOnly && route.map === finished.map && route.points.length ? '接到路线后面' : '保存为路线'}</button>
           </div> : <div className="flex items-center gap-2 rounded-2xl border border-border bg-bg-secondary/95 px-3 py-2 shadow-lg">

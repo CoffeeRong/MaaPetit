@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
@@ -92,16 +93,16 @@ export function GameEngineSection() {
                 </label>
               </div>
               <div className="mp-set-row-right">
-                <input
+                <Slider
                   id="hdr-brightness-slider"
-                  type="range"
                   min={50}
                   max={150}
                   step={5}
+                  percent
                   value={hdrBrightness}
                   disabled={hdrCaptureMode === 'off'}
-                  onChange={(e) => setHdrBrightness(Number(e.target.value))}
-                  className="w-[150px] accent-accent cursor-pointer disabled:cursor-not-allowed"
+                  onChange={setHdrBrightness}
+                  className="w-[150px]"
                 />
                 <span className="w-10 text-right text-xs font-mono font-semibold text-text-secondary tabular-nums">
                   {hdrBrightness}%

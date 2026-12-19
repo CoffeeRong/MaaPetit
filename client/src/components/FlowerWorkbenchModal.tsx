@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useModalFocusTrap } from './ui/Modal';
 import { DialogFrame } from './ui/DialogFrame';
@@ -2273,14 +2274,15 @@ export function FlowerWorkbenchModal({
                         {baseRatePct}%
                       </span>
                     </div>
-                    <input
-                      type="range"
+                    <Slider
+                      label={t('flowerWorkbench.baseRateLabel')}
                       min={2}
                       max={25}
                       step={1}
+                      percent
                       value={baseRatePct}
-                      onChange={(e) => updatePlan({ baseRatePct: Number(e.target.value) })}
-                      className="w-full accent-[var(--color-accent)] cursor-pointer"
+                      onChange={next => updatePlan({ baseRatePct: next })}
+                      className="w-full"
                     />
                   </div>
 
@@ -2694,14 +2696,14 @@ export function FlowerWorkbenchModal({
                               )}
                             </div>
                           </div>
-                          <input
-                            type="range"
+                          <Slider
+                            label={t('flowerWorkbench.totalCountLabel')}
                             min={minTotalForAutoSplit}
                             max={maxFlowerCount}
                             step={1}
                             value={effTotalCount}
-                            onChange={(e) => reSolve({ totalCount: Number(e.target.value) })}
-                            className="w-full accent-[var(--color-accent)] cursor-pointer"
+                            onChange={next => reSolve({ totalCount: next })}
+                            className="w-full"
                           />
                         </div>
                         {!computing && solvedLayout.bestSplitByColor && (
@@ -2766,15 +2768,14 @@ export function FlowerWorkbenchModal({
                                   )}
                                 </div>
                               </div>
-                              <input
-                                type="range"
+                              <Slider
                                 min={0}
                                 max={maxFlowerCount}
                                 step={1}
                                 value={curVal}
-                                aria-label={label}
-                                onChange={(e) => setParentColorCount(color, Number(e.target.value))}
-                                className="w-full accent-[var(--color-accent)] cursor-pointer"
+                                label={label}
+                                onChange={next => setParentColorCount(color, next)}
+                                className="w-full"
                               />
                             </div>
                           );
