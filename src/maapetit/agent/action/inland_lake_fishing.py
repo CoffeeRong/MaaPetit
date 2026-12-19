@@ -18,7 +18,7 @@ uses the same fish detector and follows the water mask around a central island.
 from __future__ import annotations
 
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 import json
 import math
@@ -443,6 +443,7 @@ class _SessionCounters:
     cancel_reasons: Counter[str] = field(default_factory=Counter)
     escaped: int = 0
     misses: int = 0
+    miss_causes: Counter[str] = field(default_factory=Counter)
     stop_reason: str = ""
     telemetry_stop_reason: str = ""
     eat_metrics: FishingEatMetrics = field(default_factory=FishingEatMetrics)
@@ -1081,11 +1082,12 @@ def _select_ready_inland_fishes(
     water_mask: Frame | None,
     approach_shore: bool,
     bank_aware: bool = False,
+    allow_corner_rescue: bool = True,
     plan_frame: Callable[[Frame, InlandSegResult | None], LineContour2DPlan],
 ) -> tuple[list[FishShadow], LineContour2DPlan | None]:
     """Select cast-ready fish, rescuing adjacent-pond fish before an outside corner turns away."""
     ready = [f for f in castable if is_ready_to_cast_inland(f, water_mask=water_mask, bank_aware=bank_aware)]
-    if ready or not approach_shore or water_mask is None:
+    if ready or not allow_corner_rescue or not approach_shore or water_mask is None:
         return (ready, None)
     plan = plan_frame(frame, seg_res)
     upcoming_turn_deg = _plan_upcoming_turn_deg(plan)
@@ -1110,12 +1112,14 @@ def _normalize_route_end_mode(raw: object) -> RouteEndMode:
     return "stop" if val == "stop" else "turnaround"
 
 
-PatrolStrategy = Literal["white_line", "water_edge", "inner_bank"]
+PatrolStrategy = Literal["white_line", "white_line_legacy", "water_edge", "inner_bank"]
 
 
 def _normalize_patrol_strategy(raw: object) -> PatrolStrategy:
     # Legacy configs/params may still carry "official"; it maps to the default white_line case.
     val = str(raw or "white_line").strip().lower().replace("-", "_")
+    if val == "white_line_legacy":
+        return "white_line_legacy"
     if val == "water_edge":
         return "water_edge"
     if val == "inner_bank":
@@ -1199,6 +1203,9 @@ class _ContinuousLinePatrol:
         # painted white line (and falls back to the white line when the bank cannot be locked).
         self.water_edge_mode: bool = False
         self.using_white_fallback: bool = False
+        # Classic pre-#896 white-line patrol: pure bearing pursuit without corridor heading/strafe
+        # or calibrated one-shot corner turns.
+        self.legacy_white_line: bool = False
 
     @property
     def grid_steps(self) -> int:
@@ -1863,9 +1870,10 @@ class _ContinuousLinePatrol:
                 return approach
 
         stair_heading = plan.line_heading_deg if plan.line_heading_deg is not None else plan.corridor_bearing_deg
-        on_staircase = bool(plan.staircase_like and stair_heading is not None)
+        on_staircase = (not self.legacy_white_line) and bool(plan.staircase_like and stair_heading is not None)
         on_heading = (
-            (not on_staircase)
+            (not self.legacy_white_line)
+            and (not on_staircase)
             and (plan.line_heading_deg is not None)
             and (not self.at_corner)
             and (white_line_corner_leg_slope(plan) is None)
@@ -1950,7 +1958,7 @@ class _ContinuousLinePatrol:
                 # Finish the turn standing still instead of walking off diagonally at up to 58 deg; at a corner walked on
                 # to, turn there even when it is not quite that sharp.
                 need_pivot, yaw_dx = True, self._finish_turn_dx(plan.bearing_deg)
-            if need_pivot and self.at_corner and self._corner_turn_deg is not None:
+            if not self.legacy_white_line and need_pivot and self.at_corner and self._corner_turn_deg is not None:
                 corner_deg = float(self._corner_turn_deg)
                 eff_ppd = self._direct_turn_px_per_deg
                 if (
@@ -2877,6 +2885,8 @@ def _fish_confirmed_target(
             bite_out_tag = "escaped"
         else:
             counters.misses += 1
+            if isinstance(loop_outcome, CastMiss) and loop_outcome.cause:
+                counters.miss_causes[loop_outcome.cause] += 1
             bite_out_tag = "miss"
         # 补抛可能紧接着开始，先保存本竿结果，避免等到下一次钓获才更新。
         stats_tracker.try_detect_account(runtime, frame=cur_frame)
@@ -3702,7 +3712,8 @@ def _run_confirmed_school_session(
     if approach_res is not None:
         with timed("approach"):
             if (
-                bank_side != 0
+                patrol.legacy_white_line
+                or bank_side != 0
                 or outcome.status == "network_recovered"
                 or stop_ctrl.check(counters.catches) is not None
                 or stop_ctrl.timed_stop() is not None
@@ -3778,10 +3789,17 @@ def _emit_inland_telemetry(
     budget: TimeBudget | None,
     target_quality: str,
     cast_strategy_key: str,
+    patrol_strategy: str = "white_line",
     route_end_mode: str,
     enable_sprint: bool,
     line_model: str,
     seg_backend: str,
+    motion_lead: bool = False,
+    cast_aim_adaptive_predict: bool = False,
+    cast_aim_status: Mapping[str, object] | None = None,
+    knock_sound_requested: bool = False,
+    knock_sound_active: bool = False,
+    water_plan_state: Mapping[str, object] | None = None,
 ) -> None:
     from maapetit.agent.telemetry import record_task_metrics
 
@@ -3796,6 +3814,7 @@ def _emit_inland_telemetry(
         approach_s = round(budget.get("approach"), 1)
         aim_s = round(budget.get("aim"), 1)
         bite_s = round(budget.get("bite_wait") + budget.get("settle"), 1)
+        reel_s = round(budget.get("reel"), 1)
         eat_s = round(budget.get("eat"), 1)
         if patrol_s > 0.0:
             extra["patrol_s"] = patrol_s
@@ -3805,10 +3824,35 @@ def _emit_inland_telemetry(
             extra["aim_s"] = aim_s
         if bite_s > 0.0:
             extra["bite_s"] = bite_s
+        if reel_s > 0.0:
+            extra["reel_s"] = reel_s
         if eat_s > 0.0:
             extra["eat_s"] = eat_s
     if counters.hud_recheck_false_stops > 0:
         extra["hud_recheck_false_stops"] = counters.hud_recheck_false_stops
+    if counters.miss_causes:
+        extra["miss_causes"] = dict(counters.miss_causes)
+    if knock_sound_requested:
+        extra["knock_sound_active"] = knock_sound_active
+    if cast_strategy_key == "adaptive_flick":
+        extra["motion_lead"] = motion_lead
+    elif cast_strategy_key == "independent_reticle":
+        extra["cast_aim_adaptive_predict"] = cast_aim_adaptive_predict
+        if cast_aim_status:
+            src = cast_aim_status.get("source")
+            if isinstance(src, str) and src:
+                extra["cast_aim_source"] = src
+            raw_cal_s = cast_aim_status.get("cal_s")
+            if isinstance(raw_cal_s, (int, float)) and float(raw_cal_s) > 0.0:
+                extra["cast_aim_cal_s"] = round(float(raw_cal_s), 1)
+    if patrol_strategy == "water_edge" and water_plan_state is not None:
+        raw_plan = water_plan_state.get("plan_ticks", 0)
+        raw_fb = water_plan_state.get("fallback_ticks", 0)
+        plan_ticks = int(raw_plan) if isinstance(raw_plan, (int, float)) else 0
+        fallback_ticks = int(raw_fb) if isinstance(raw_fb, (int, float)) else 0
+        if plan_ticks > 0:
+            extra["water_edge_fallback_ratio"] = round(fallback_ticks / plan_ticks, 3)
+            extra["water_edge_fallback_ticks"] = fallback_ticks
     record_task_metrics(
         mode="inland_lake",
         casts=counters.casts,
@@ -3822,7 +3866,9 @@ def _emit_inland_telemetry(
         misses=counters.misses,
         timeouts=counters.misses,
         target_quality=target_quality,
+        patrol_strategy=patrol_strategy,
         cast_strategy=cast_strategy_key,
+        knock_sound_gate=knock_sound_requested,
         route_end_mode=route_end_mode,
         enable_sprint=enable_sprint,
         line_model=line_model,
@@ -3975,6 +4021,8 @@ def run_inland_lake_fishing(
         "miss_streak": 0,
         "in_fallback": False,
         "fallback_logged_at": -999.0,
+        "plan_ticks": 0,
+        "fallback_ticks": 0,
     }
 
     def _segment_frame(img: Frame) -> InlandSegResult | None:
@@ -4059,6 +4107,7 @@ def run_inland_lake_fishing(
             return plan_line_fn(img)
         if not water_edge_patrol:
             return _plan_white_line(img, seg_res)
+        water_plan_state["plan_ticks"] = int(water_plan_state["plan_ticks"]) + 1
         wp = _plan_water_edge(img, seg_res)
         if wp is not None and wp.found:
             if water_plan_state["in_fallback"]:
@@ -4077,6 +4126,7 @@ def run_inland_lake_fishing(
             if patrol_ref:
                 patrol_ref[0].using_white_fallback = False
             return LineContour2DPlan(found=False, at_dead_end=False)
+        water_plan_state["fallback_ticks"] = int(water_plan_state["fallback_ticks"]) + 1
         plan = _plan_white_line(img, seg_res)
         if (not water_plan_state["in_fallback"]) or (
             now_mono - float(water_plan_state["fallback_logged_at"])
@@ -4160,6 +4210,7 @@ def run_inland_lake_fishing(
         dead_end_confirm_ticks=2 if active_line_model == "v4" else DEAD_END_CONFIRM_TICKS,
     )
     patrol.water_edge_mode = water_edge_patrol
+    patrol.legacy_white_line = (not water_edge_patrol) and bank is None and patrol_strategy == "white_line_legacy"
     patrol.inner_bank = bank
     if fish_detector_fn is None:
         saved_ppd = _load_saved_yaw_px_per_deg()
@@ -4176,7 +4227,8 @@ def run_inland_lake_fishing(
             seg_label=_format_inland_seg_label(active_line_model, inland_seg),
             segment_frame=_segment_frame, segment_water_only=_segment_water_only, plan_frame=_plan_frame,
             use_pond_aim_scan=fish_detector_fn is None and inland_seg is not None,
-            patrol_strategy=patrol_strategy, water_edge_patrol=water_edge_patrol, water_dir_state=water_dir_state,
+            patrol_strategy=patrol_strategy, water_edge_patrol=water_edge_patrol,
+            water_dir_state=water_dir_state, water_plan_state=water_plan_state,
             detect_fish=detect_fish, detect_patrol_fish=lambda img, wm: _detect_fish_with_water(img, wm),
             detect_escape_fish=lambda img, wm: _detect_fish_with_water(img, wm, for_escape=True),
             detect_weak_fish=detect_weak_fish,
@@ -4290,7 +4342,10 @@ def _format_inland_startup_log(
             f"2D 贴岸水岸线寻路（水域岸线向陆侧偏移 {WATER_EDGE_STANDOFF_PX:.0f}px、"
             f"带宽 ±{WATER_EDGE_BAND_HALF_PX:.0f}px、白线寻路回退保底）"
         )
-        strategy_zh = "水岸寻路（回退白线保底）"
+        strategy_zh = "水岸寻路（白线保底）"
+    elif patrol_strategy == "white_line_legacy":
+        route_zh = "2D 经典沿线追踪（旧版）"
+        strategy_zh = "白线寻路（旧版）"
     else:
         route_zh = "2D 连续沿线追踪"
         strategy_zh = "白线寻路"
@@ -4348,6 +4403,69 @@ def _ensure_inland_rod_ready(
     return InlandLakeFishingResult(False, 0, 0, 0, 0, "rod_equip_failed")
 
 
+def _build_inland_tracker_meta(
+    *,
+    target_quality: str,
+    cast_strategy_key: str,
+    route_end_mode: str,
+    patrol_strategy: str,
+    active_line_model: str,
+    patrol_profile: str,
+    maa_task_id: int | None,
+    knock_sound_gate: bool,
+    motion_lead: bool,
+    adaptive_predict: bool,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "target_quality": target_quality,
+        "cast_strategy": cast_strategy_key,
+        "route_end_mode": route_end_mode,
+        "patrol_strategy": patrol_strategy,
+        "knock_sound_gate": knock_sound_gate,
+        "line_model": active_line_model,
+        "patrol_profile": patrol_profile,
+        "maa_task_id": maa_task_id,
+    }
+    if cast_strategy_key == "adaptive_flick":
+        meta["motion_lead"] = motion_lead
+    elif cast_strategy_key == "independent_reticle":
+        meta["cast_aim_adaptive_predict"] = adaptive_predict
+    return meta
+
+
+def _init_water_edge_direction(
+    runtime: Runtime,
+    start_frame: Frame | None,
+    segment_frame: Callable[[Frame], InlandSegResult | None],
+    water_dir: dict[str, Any],
+) -> None:
+    water_dir["armed"] = True
+    start_seg = segment_frame(start_frame) if start_frame is not None else None
+    start_wm = (
+        start_seg.water_mask
+        if (start_seg is not None and start_seg.water_px >= WATER_EDGE_MIN_WATER_PX)
+        else None
+    )
+    start_side = (
+        detect_water_side(
+            start_wm,
+            (float(PLAYER_TILE_CENTER_XY[0]), float(PLAYER_TILE_CENTER_XY[1])),
+            (0.0, -1.0),
+            standoff_px=WATER_EDGE_STANDOFF_PX,
+        )
+        if start_wm is not None
+        else 0
+    )
+    water_dir["side"] = start_side
+    if start_side != 0:
+        runtime.log(
+            f"【水岸方向】启动时河岸在人物{'左侧 → 顺时针（CW）' if start_side < 0 else '右侧 → 逆时针（CCW）'}，"
+            "巡岸方向已锁定（不随意反向；仅在朝向相反时原地掉头）。"
+        )
+    else:
+        runtime.log("【水岸方向】启动时水域左右侧别暂不明确，将在首次稳定锁定岸线后确定巡岸方向。", detail=True)
+
+
 def _run_inland_session(
     runtime: Runtime,
     adapter: ForegroundInput,
@@ -4372,6 +4490,7 @@ def _run_inland_session(
     patrol_strategy: str = "white_line",
     water_edge_patrol: bool = False,
     water_dir_state: dict[str, Any] | None = None,
+    water_plan_state: Mapping[str, object] | None = None,
     detect_fish: FishDetectorFn,
     detect_patrol_fish: Callable[[Frame, Frame | None], list[FishShadow]],
     detect_escape_fish: Callable[[Frame, Frame | None], list[FishShadow]],
@@ -4402,6 +4521,15 @@ def _run_inland_session(
     align_camera = bool(params.get("align_camera", True))
     enable_sprint = bool(params.get("enable_sprint", True))
     bank = patrol.inner_bank
+    effective_patrol_strategy = (
+        "inner_bank"
+        if bank is not None
+        else (
+            "water_edge"
+            if water_edge_patrol
+            else ("white_line_legacy" if patrol.legacy_white_line else "white_line")
+        )
+    )
     route_label = "内岸" if bank is not None else "白线"
     approach_shore = bank is None and bool(params.get("approach_shore", True))
     target_quality = normalize_fish_target_quality(params.get("target_quality", "all"))
@@ -4411,6 +4539,8 @@ def _run_inland_session(
         CoastalAdaptiveTracker() if cast_strategy.aim_engine == "independent" else None
     )
     adaptive_predict = bool(params.get("cast_aim_adaptive_predict", False))
+    knock_sound_requested = bool(params.get("knock_sound_gate", False))
+    cast_aim_status: dict[str, object] = {}
     max_grid_steps = max(0, int(params.get("max_grid_steps", 0)))
     footprints_vision = CollectionAssistVision() if bool(params.get("auto_claim_footprints", False)) else None
     footprints_state = HudFootprintsClaimState.from_params(params)
@@ -4424,15 +4554,18 @@ def _run_inland_session(
         FishingSessionTracker(
             "inland_lake",
             record_harvest=record_harvest,
-            meta={
-                "target_quality": target_quality,
-                "cast_strategy": cast_strategy.key,
-                "route_end_mode": route_end_mode,
-                "patrol_strategy": "inner_bank" if bank is not None else ("water_edge" if water_edge_patrol else "white_line"),
-                "line_model": active_line_model,
-                "patrol_profile": "inner_bank" if bank is not None else "line_contour_2d",
-                "maa_task_id": maa_task_id,
-            },
+            meta=_build_inland_tracker_meta(
+                target_quality=target_quality,
+                cast_strategy_key=cast_strategy.key,
+                route_end_mode=route_end_mode,
+                patrol_strategy=effective_patrol_strategy,
+                active_line_model=active_line_model,
+                patrol_profile="inner_bank" if bank is not None else "line_contour_2d",
+                maa_task_id=maa_task_id,
+                knock_sound_gate=knock_sound_requested,
+                motion_lead=motion_lead,
+                adaptive_predict=adaptive_predict,
+            ),
             clock=active_clock(),
         )
         if stats_tracker is None
@@ -4469,7 +4602,7 @@ def _run_inland_session(
 
     try:
         budget = start_budget()
-        if bool(params.get("knock_sound_gate", False)):
+        if knock_sound_requested:
             knock_gate, knock_monitor = _setup_knock_gate(runtime, knock_silence_seconds)
         rod_err = _ensure_inland_rod_ready(runtime, adapter, f_vision, counters)
         if rod_err is not None:
@@ -4515,7 +4648,7 @@ def _run_inland_session(
                 "line_model": active_line_model,
                 "seg_backend": seg_backend,
                 "route_end_mode": route_end_mode,
-                "patrol_strategy": patrol_strategy,
+                "patrol_strategy": effective_patrol_strategy,
             },
         )
 
@@ -4530,34 +4663,11 @@ def _run_inland_session(
                 mode="pond",
                 tracker=independent_tracker,
                 auto_calibrate=bool(params.get("cast_aim_auto_calibrate", True)),
+                status_out=cast_aim_status,
             )
 
         if water_edge_patrol:
-            water_dir["armed"] = True
-            start_seg = segment_frame(start_frame) if start_frame is not None else None
-            start_wm = (
-                start_seg.water_mask
-                if (start_seg is not None and start_seg.water_px >= WATER_EDGE_MIN_WATER_PX)
-                else None
-            )
-            start_side = (
-                detect_water_side(
-                    start_wm,
-                    (float(PLAYER_TILE_CENTER_XY[0]), float(PLAYER_TILE_CENTER_XY[1])),
-                    (0.0, -1.0),
-                    standoff_px=WATER_EDGE_STANDOFF_PX,
-                )
-                if start_wm is not None
-                else 0
-            )
-            water_dir["side"] = start_side
-            if start_side != 0:
-                runtime.log(
-                    f"【水岸方向】启动时河岸在人物{'左侧 → 顺时针（CW）' if start_side < 0 else '右侧 → 逆时针（CCW）'}，"
-                    "巡岸方向已锁定（不随意反向；仅在朝向相反时原地掉头）。"
-                )
-            else:
-                runtime.log("【水岸方向】启动时水域左右侧别暂不明确，将在首次稳定锁定岸线后确定巡岸方向。", detail=True)
+            _init_water_edge_direction(runtime, start_frame, segment_frame, water_dir)
 
         stop_ctrl.start(maa_task_id)
         tracker.try_detect_account(runtime, frame=start_frame)
@@ -4704,6 +4814,7 @@ def _run_inland_session(
                     water_mask=water_mask,
                     approach_shore=approach_shore,
                     bank_aware=cast_strategy.key == "adaptive_flick",
+                    allow_corner_rescue=not patrol.legacy_white_line,
                     plan_frame=plan_frame,
                 )
                 if ready_fishes:
@@ -4922,10 +5033,17 @@ def _run_inland_session(
             budget=budget,
             target_quality=target_quality,
             cast_strategy_key=cast_strategy.key,
+            patrol_strategy=effective_patrol_strategy,
             route_end_mode=route_end_mode,
             enable_sprint=enable_sprint,
             line_model=active_line_model,
             seg_backend=seg_backend,
+            motion_lead=motion_lead,
+            cast_aim_adaptive_predict=adaptive_predict,
+            cast_aim_status=cast_aim_status,
+            knock_sound_requested=knock_sound_requested,
+            knock_sound_active=knock_gate is not None,
+            water_plan_state=water_plan_state,
         )
         if runtime.stopped or counters.bank_failed:
             runtime.log(_summary("已停止"), after_stop=True)
