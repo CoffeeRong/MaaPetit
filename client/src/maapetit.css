@@ -1247,9 +1247,10 @@ html[data-mp-motion='off']
 }
 
 /* Desktop navigation seam collapse handle (hover/focus reveal, no scrollbar overlap) */
+/* Keep the centered collapse control clear of the header's drag region. */
 .mp-sidebar-toggle-zone {
   position: absolute;
-  inset-block: 0;
+  inset-block: var(--mp-header-height, 56px);
   left: 100%;
   width: 12px;
   z-index: 30;
