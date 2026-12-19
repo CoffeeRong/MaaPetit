@@ -282,27 +282,6 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 [data-window-platform='windows'] .mp-shell-banners:not(:empty) ~ * .mp-page-header {
   padding-right: 16px !important;
 }
-/* Let dense toolbars wrap as a group before they reach the window buttons.
-   The workflow uses its own scrolling tab rail and stays on one line. */
-[data-window-platform='windows'] .mp-page-header:has(> .mp-page-header-left) {
-  height: auto;
-  min-height: var(--mp-header-height);
-  flex-wrap: wrap;
-  padding-block: 10px;
-  row-gap: 8px;
-}
-[data-window-platform='windows'] :is(.mp-page-header-left, .mp-page-header-right) {
-  max-width: 100%;
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-[data-window-platform='windows'] .mp-page-header-left {
-  flex-basis: max-content;
-}
-[data-window-platform='windows'] .mp-page-header-right {
-  margin-left: auto;
-}
-
 /* Leave room for all three native macOS controls, including on the icon rail. */
 [data-window-platform='macos'] {
   --mp-sidebar-collapsed-width: 80px;
@@ -1101,19 +1080,6 @@ html.dark .mp-conn-pill-connecting {
   z-index: 20;
   cursor: col-resize;
   flex-shrink: 0;
-}
-.mp-resize-v::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 4px;
-  height: 36px;
-  border-radius: 2px;
-  background: var(--color-border-strong);
-}
-.mp-resize-v:is(:hover, :active)::before {
-  background: var(--color-accent);
 }
 .mp-resize-v::after {
   content: '';
