@@ -47,6 +47,8 @@ export interface AccentTheme {
   };
   default: string;
   hover: string;
+  cta?: string;
+  ctaHover?: string;
   light: string; // 浅色模式下的背景色
   lightDark: string; // 深色模式下的背景色
   /** 深色模式的强调色前景；缺省时沿用 default / hover。 */

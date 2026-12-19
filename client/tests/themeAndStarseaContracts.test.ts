@@ -126,6 +126,10 @@ describe('Light 3-tier and Dark Preset D theme token contracts', () => {
         expect(isValidHexColor(cta.hover)).toBe(true);
         expect(cta.text).toBe(onAccentColor(cta.bg));
         expect(cta.hoverText).toBe(onAccentColor(cta.hover));
+        if (builtInNames.includes(accent.name)) {
+          expect(cta.text).toBe('#ffffff');
+          expect(cta.hoverText).toBe('#ffffff');
+        }
         expect(contrastRatio(cta.text, cta.bg), `${accent.name} dark=${isDark} bg`).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(cta.hoverText, cta.hover), `${accent.name} dark=${isDark} hover`).toBeGreaterThanOrEqual(4.5);
       }

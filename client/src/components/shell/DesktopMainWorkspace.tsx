@@ -1281,7 +1281,7 @@ export function DesktopMainWorkspace() {
                       className={clsx(
                         'w-4 h-4 rounded-xs inline-flex items-center justify-center border transition-colors shrink-0',
                         allEnabled || someEnabled
-                          ? 'bg-accent border-accent text-on-accent'
+                          ? 'bg-cta-bg border-cta-bg text-cta-text'
                           : 'bg-bg-elevated border-border-strong',
                       )}
                     >

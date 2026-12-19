@@ -144,15 +144,16 @@ const semanticColors = {
   },
 };
 
-/** 解析主按钮 CTA 颜色（深色 Option B 优先采用独立深色 CTA 底色 + 自动对比前景）。 */
+/** 主按钮优先使用独立的 CTA 色，未配置时沿用强调色。 */
 export function resolveCtaColors(accent: AccentTheme, isDark: boolean): {
   bg: string;
   hover: string;
   text: string;
   hoverText: string;
 } {
-  const bg = sanitizeHexColor(isDark ? accent.dark?.cta ?? accent.default : accent.default, queceAccent.default);
-  const hover = sanitizeHexColor(isDark ? accent.dark?.ctaHover ?? accent.hover : accent.hover, queceAccent.hover);
+  const dark = isDark ? accent.dark : undefined;
+  const bg = sanitizeHexColor(dark?.cta ?? accent.cta ?? accent.default, queceAccent.default);
+  const hover = sanitizeHexColor(dark?.ctaHover ?? accent.ctaHover ?? accent.hover, queceAccent.hover);
   return { bg, hover, text: onAccentColor(bg), hoverText: onAccentColor(hover) };
 }
 

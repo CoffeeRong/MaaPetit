@@ -31,7 +31,9 @@
 
 圆角从小到大依次为 `rounded-xs`、`rounded-sm`、`rounded-md`、`rounded-panel`、`rounded-lg` 和 `rounded-xl`。圆形图标与胶囊可用 `rounded-full`。
 
-`src/themes/index.ts` 根据明暗模式和强调色派生文字颜色。链接用 `text-accent`，强调色实底用 `bg-accent text-on-accent`，悬停时同时切换 `hover:bg-accent-hover hover:text-on-accent-hover`。状态实底也要配对，例如 `bg-warning text-on-warning`。自定义强调色可能很亮，固定白字可能看不清。
+`src/themes/index.ts` 根据明暗模式和强调色派生文字颜色。主按钮和任务勾选框使用 CTA 色对，内置主题通过预设的 `cta` 和 `ctaHover` 保证白色前景的对比度。自定义主题沿用自动对比前景。开关轨道开启时用 `bg-cta-bg`，关闭时用 `bg-switch-off`。
+
+链接用 `text-accent`，强调色实底用 `bg-accent text-on-accent`，悬停时同时切换 `hover:bg-accent-hover hover:text-on-accent-hover`。状态实底也要配对，例如 `bg-warning text-on-warning`。自定义强调色可能很亮，固定白字可能看不清。
 
 ## 检查
 
