@@ -1074,8 +1074,6 @@ export function DesktopMainWorkspace() {
               layoutKey={flowTabLayoutKey}
               revealToken={flowRevealToken}
               onOverflowChange={setRailOverflow}
-              className="min-w-0 mp-workflow-tabs"
-              scrollClassName="mp-flow-rail-scroll"
               showEdgeFades
               trailing={
                 railOverflow ? (

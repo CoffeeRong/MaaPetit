@@ -463,11 +463,8 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
         transition: opacity 150ms ease-out;
       }
     }
-    .mp-page-header :is(.mp-rail:not(.mp-workflow-tabs), .mp-segmented) {
+    .mp-page-header :is(.mp-rail, .mp-segmented) {
       background: color-mix(in srgb, var(--color-bg-panel) 42%, transparent);
-    }
-    .has-background-image .mp-page-header .mp-rail-tab:not(.active):not(.is-active):hover {
-      background: var(--color-bg-hover);
     }
     .mp-page-header .mp-dex-prog {
       background: color-mix(in srgb, var(--color-bg-elevated) 52%, transparent);
@@ -667,9 +664,6 @@ html.dark .mp-selection-indicator-segmented {
 .mp-rail-scroll > .mp-selection-indicator-segmented {
   border-radius: var(--radius-xs);
 }
-.mp-flow-rail-scroll > .mp-selection-indicator-segmented {
-  border-radius: 7px;
-}
 
 /* Artideck recessed medallion badges */
 .mp-medallion {
@@ -863,13 +857,6 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
   overflow: hidden;
   position: relative;
 }
-.mp-rail.mp-workflow-tabs {
-  height: 38px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  border-radius: 0;
-}
 .mp-ghost-icon {
   display: inline-flex;
   align-items: center;
@@ -897,9 +884,6 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
-.mp-rail-scroll.mp-flow-rail-scroll {
-  gap: 2px;
-}
 .mp-rail-scroll::-webkit-scrollbar {
   display: none;
 }
@@ -919,18 +903,8 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
   transition: background-color 120ms var(--mp-ease), color 120ms var(--mp-ease), box-shadow 120ms var(--mp-ease);
 }
 .mp-rail-tab:not(.active):not(.is-active):hover {
-  color: var(--color-text-primary);
-}
-.mp-flow-rail-scroll > .mp-rail-tab {
-  height: 34px;
-  border-radius: 7px;
-  line-height: 20px;
-}
-.mp-flow-rail-scroll > .mp-rail-tab > .truncate {
-  padding-bottom: 1px;
-}
-.mp-flow-rail-scroll > .mp-rail-tab:not(.active):not(.is-active):hover {
   background: var(--color-bg-hover);
+  color: var(--color-text-primary);
 }
 .mp-rail-tab-closable {
   position: relative;
@@ -974,7 +948,7 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--color-error) 10%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
-  .mp-flow-rail-scroll > .mp-rail-tab,
+  .mp-rail-tab,
   .mp-rail-tab-closable > .mp-rail-tab-label,
   .mp-rail-tab-closable > .mp-rail-tab-close {
     transition: none;

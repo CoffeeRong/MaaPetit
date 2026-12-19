@@ -27,17 +27,6 @@ describe('closable desktop flow tab layout and scoping contract', () => {
     expect(FLOW_TAB_HOVER_ARM_DELAY_MS).toBe(200);
   });
 
-  it('scopes tighter rail gap, optical label alignment, and theme-aware inactive hover background to the desktop flow rail', () => {
-    expect(css).toMatch(/\.mp-rail-scroll\.mp-flow-rail-scroll\s*\{[^}]*gap:\s*2px;/s);
-    expect(css).toMatch(/\.mp-flow-rail-scroll\s*>\s*\.mp-rail-tab\s*\{[^}]*line-height:\s*20px;/s);
-    expect(css).toMatch(
-      /\.mp-flow-rail-scroll\s*>\s*\.mp-rail-tab\s*>\s*\.truncate\s*\{[^}]*padding-bottom:\s*1px;/s,
-    );
-    expect(css).toMatch(
-      /\.mp-flow-rail-scroll\s*>\s*\.mp-rail-tab:not\(\.active\):not\(\.is-active\):hover\s*\{[^}]*background:\s*var\(--color-bg-hover\);/s,
-    );
-  });
-
   it('keeps closable tab width stable at 18px inline padding and shifts label -6px when close is visible', () => {
     expect(css).toMatch(/\.mp-rail-tab-closable\s*\{[^}]*position:\s*relative;[^}]*padding:\s*0 18px;/s);
     expect(css).toMatch(
@@ -64,12 +53,12 @@ describe('closable desktop flow tab layout and scoping contract', () => {
 
   it('wires the editable TabRail, canCloseFlowTab, closing-tab guards, mobile reset, and 14px close icon', () => {
     expect(workspace).toContain('mode="editable"');
-    expect(workspace).toContain('scrollClassName="mp-flow-rail-scroll"');
+    expect(workspace).not.toContain('mp-workflow-tabs');
     expect(workspace).toContain('if (isMobile) return new Set<string>();');
     expect(workspace).toContain('const isClosing = closingTabSet.has(inst.id);');
     expect(workspace).toContain('const canClose = canCloseFlowTab({');
     expect(workspace).not.toContain("addEventListener('wheel'");
-    expect(tabRail).toContain("'relative mp-rail-scroll mp-has-selection-indicator'");
+    expect(tabRail).toContain('className="relative mp-rail-scroll mp-has-selection-indicator"');
     expect(tabRail).toContain("'relative z-[1] group mp-rail-tab max-w-[168px]'");
     expect(tabRail).toContain("hasCloseLayout && 'mp-rail-tab-closable'");
     expect(tabRail).toContain("close?.isCloseVisible && 'is-close-visible'");

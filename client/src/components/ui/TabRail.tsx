@@ -69,7 +69,6 @@ export interface TabRailProps<T extends string> {
   onSelect: (id: T) => void;
   ariaLabel: string;
   className?: string;
-  scrollClassName?: string;
   showEdgeFades?: boolean;
   layoutKey?: string;
   /** Increment to reveal the current tab again even when the active id did not change. */
@@ -87,7 +86,7 @@ const isDisabledItem = <T extends string>(item: TabRailItem<T>) =>
  * Shared horizontal tab rail:
  * - The mouse wheel scrolls the rail itself and never changes the active tab.
  * - Selection is controlled and animated with SelectionIndicator.
- * - "readonly" is the page-navigation style; "editable" is the automatic-flow style.
+ * - Editable rails add renaming and close controls to the same tabs.
  * - Page-owned business actions stay in callbacks; the rail owns only display/interaction state.
  */
 export function TabRail<T extends string>({
@@ -97,7 +96,6 @@ export function TabRail<T extends string>({
   onSelect,
   ariaLabel,
   className,
-  scrollClassName,
   showEdgeFades = false,
   layoutKey,
   revealToken = 0,
@@ -377,10 +375,7 @@ export function TabRail<T extends string>({
           ref={scrollRef}
           role="tablist"
           aria-label={ariaLabel}
-          className={clsx(
-            'relative mp-rail-scroll mp-has-selection-indicator',
-            scrollClassName,
-          )}
+          className="relative mp-rail-scroll mp-has-selection-indicator"
           onScroll={updateOverflow}
         >
           <SelectionIndicator
