@@ -141,7 +141,7 @@ export function FishRarityBadge({
 
 export const MODE_META: Record<
   FishingMode,
-  { label: string; shortLabel: string; desc: string; tone: string }
+  { label: string; shortLabel: string; desc: string }
 > = {
   spot: {
     get label() {
@@ -153,7 +153,6 @@ export const MODE_META: Record<
     get desc() {
       return i18n.t('stats.fishing.modes.spot.desc');
     },
-    tone: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
   },
   coastal: {
     get label() {
@@ -165,7 +164,6 @@ export const MODE_META: Record<
     get desc() {
       return i18n.t('stats.fishing.modes.coastal.desc');
     },
-    tone: 'bg-accent/15 text-accent',
   },
   bazaar_bridge: {
     get label() {
@@ -177,7 +175,6 @@ export const MODE_META: Record<
     get desc() {
       return i18n.t('stats.fishing.modes.bazaar_bridge.desc');
     },
-    tone: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
   },
   inland_lake: {
     get label() {
@@ -189,7 +186,6 @@ export const MODE_META: Record<
     get desc() {
       return i18n.t('stats.fishing.modes.inland_lake.desc');
     },
-    tone: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
   },
   assist: {
     get label() {
@@ -201,7 +197,6 @@ export const MODE_META: Record<
     get desc() {
       return i18n.t('stats.fishing.modes.assist.desc');
     },
-    tone: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
   },
 };
 
@@ -839,7 +834,7 @@ export function FishingReportPanel({
         <FishingHeaderBackdrop />
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/14 text-sky-600 ring-1 ring-sky-400/25 dark:bg-sky-400/16 dark:text-sky-300 dark:ring-sky-300/25">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
               <Fish className="h-4 w-4" aria-hidden="true" />
             </span>
             <div
@@ -964,7 +959,7 @@ export function FishingReportPanel({
             {fishFilter !== 'all' && filteredSpeciesRarity ? (
               <FishAvatar name={fishFilter} rarity={filteredSpeciesRarity} size={28} rounded />
             ) : (
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300">
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
                 <Fish className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             )}
@@ -1019,7 +1014,7 @@ export function FishingReportPanel({
         <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-text-secondary truncate">{TDash('kpi.durationTitle')}</span>
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-teal-500/12 text-teal-600 dark:bg-teal-400/15 dark:text-teal-300">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
               <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
           </div>
@@ -1041,7 +1036,7 @@ export function FishingReportPanel({
         <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-text-secondary truncate">{TDash('kpi.cphTitle')}</span>
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-purple-500/12 text-purple-600 dark:bg-purple-400/15 dark:text-purple-300">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
               <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
           </div>
@@ -1060,7 +1055,7 @@ export function FishingReportPanel({
         <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-text-secondary truncate">{TDash('kpi.profitTitle')}</span>
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/14 text-amber-600 dark:bg-amber-400/16 dark:text-amber-300">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
               <Coins className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
           </div>
@@ -1582,7 +1577,6 @@ export function FishingReportPanel({
                         label: session.mode,
                         shortLabel: session.mode,
                         desc: '',
-                        tone: 'bg-bg-tertiary text-text-secondary',
                       };
                       const sessionRarityMap = session.fish_rarity
                         ? { ...selectedDayRarityMap, ...session.fish_rarity }

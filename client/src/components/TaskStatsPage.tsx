@@ -1125,7 +1125,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-text-secondary">{t('stats.page.kpi.catches.title')}</span>
-                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
                     <Fish className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                 </div>
@@ -1165,7 +1165,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-text-secondary">{t('stats.page.kpi.duration.title')}</span>
-                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-teal-500/12 text-teal-600 dark:bg-teal-400/15 dark:text-teal-300">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
                     <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                 </div>
@@ -1184,7 +1184,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-text-secondary">{t('stats.page.kpi.sessions.title')}</span>
-                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-purple-500/12 text-purple-600 dark:bg-purple-400/15 dark:text-purple-300">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
                     <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                 </div>
@@ -1202,7 +1202,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-text-secondary">{t('stats.page.kpi.species.title')}</span>
-                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/14 text-amber-600 dark:bg-amber-400/16 dark:text-amber-300">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl mp-accent-tint">
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                 </div>

@@ -266,7 +266,7 @@ export function WebPairingModal({
           {addressMode.kind === 'pollError' && (
             <div
               role="alert"
-              className="rounded-lg bg-error/10 p-3 text-xs leading-5 text-red-700 dark:text-error"
+              className="rounded-lg bg-error/10 p-3 text-xs leading-5 text-error"
             >
               {t('webserver.pairStatusError')}
             </div>
@@ -383,11 +383,11 @@ export function WebPairingModal({
                     className="h-full w-full object-contain"
                   />
                 ) : qrPanel.status === 'error' && qrPanel.url === pairingUrl ? (
-                  <span className="text-center text-xs text-red-700" role="alert">
+                  <span className="text-center text-xs text-error" role="alert">
                     {t('webserver.qrError')}
                   </span>
                 ) : (
-                  <LoaderCircle size={20} className="animate-spin text-slate-500" aria-hidden />
+                  <LoaderCircle size={20} className="animate-spin text-text-muted" aria-hidden />
                 )}
               </div>
               <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">

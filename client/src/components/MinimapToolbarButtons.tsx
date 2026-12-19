@@ -286,7 +286,7 @@ export function MinimapToolbarButtons({
           visible
             ? 'mp-btn-selected'
             : lastError
-              ? 'text-red-500 hover:bg-red-500/10'
+              ? 'text-error hover:bg-error/10'
               : !desktopHeaderMode && 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
         )}
         data-mp-tooltip={toggleTitle}
@@ -305,7 +305,7 @@ export function MinimapToolbarButtons({
           desktopHeaderMode ? 'mp-btn mp-btn-sm mp-header-icon-action' : 'p-1.5 rounded-lg text-sm transition-colors',
           !visible ? 'opacity-45 cursor-not-allowed' : busy ? 'opacity-60' : '',
           editing
-            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+            ? 'mp-accent-tint'
             : !desktopHeaderMode && 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
         )}
         data-mp-tooltip={visible ? editTitle : t('minimap.requiresVisible')}

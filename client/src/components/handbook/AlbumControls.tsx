@@ -308,7 +308,7 @@ export function AlbumControls() {
                 <button
                   type="button"
                   data-testid="album-overwrite-confirm-btn"
-                  className="mp-btn mp-btn-sm border-amber-600/40 bg-amber-600 text-white font-semibold hover:bg-amber-700 dark:border-amber-400/50 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300"
+                  className="mp-btn mp-btn-sm mp-btn-warn font-semibold"
                   onClick={confirmPendingAlbumOverwrite}
                 >
                   {t('album.confirmOverwrite')}

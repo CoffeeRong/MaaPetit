@@ -374,7 +374,7 @@ export function WebDevices(props: Mode) {
   const deviceListBody = (
     <>
       {(failed || actionError) && (
-        <p className="mb-2 text-sm text-red-700 dark:text-error" role="alert">
+        <p className="mb-2 text-sm text-error" role="alert">
           {t('webserver.deviceError')}
         </p>
       )}

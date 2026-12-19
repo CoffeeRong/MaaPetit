@@ -296,7 +296,7 @@ export function FishingProfitCard({
               <div className="rounded-xl border border-border bg-bg-canvas/85 p-3.5 flex flex-col gap-1.5 transition-[border-color] duration-150 hover:border-border-strong">
                 <div className="flex items-center justify-between gap-2 text-xs text-text-muted tabular-nums">
                   <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary shrink-0 whitespace-nowrap">
-                    <Coins className="h-3.5 w-3.5 text-amber-500 dark:text-amber-300 shrink-0" aria-hidden="true" />
+                    <Coins className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />
                     <span>{T('directTitle')}</span>
                   </span>
                   <span>{T('totalCount', { n: num(estimate.pricedCount) })}</span>
@@ -357,7 +357,7 @@ export function FishingProfitCard({
               <div className="rounded-xl border border-border bg-bg-canvas/85 p-3.5 flex flex-col gap-2 transition-[border-color] duration-150 hover:border-border-strong">
                 <div className="flex items-center justify-between text-xs text-text-muted tabular-nums">
                   <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
-                    <PieChart className="h-3.5 w-3.5 text-purple-500 dark:text-purple-300 shrink-0" aria-hidden="true" />
+                    <PieChart className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />
                     <span>{T('breakdownTitle')}</span>
                   </span>
                   <span>100%</span>

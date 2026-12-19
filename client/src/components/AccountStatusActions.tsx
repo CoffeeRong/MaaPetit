@@ -300,12 +300,12 @@ export function AccountStatusActions({ compact = false }: AccountStatusActionsPr
         >
           <span className="flex w-full items-center justify-between gap-1 min-w-0">
             <span className="inline-flex items-center gap-1 min-w-0 text-xs">
-              <Store className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-300" />
+              <Store className="h-3.5 w-3.5 shrink-0 text-accent" />
               <span className="truncate font-medium text-text-primary/90 group-hover:text-accent transition-colors">
                 {t('quickAssist.marketTitle')}
               </span>
             </span>
-            <span className="shrink-0 rounded bg-sky-500/18 px-1.5 py-0.5 text-caption font-semibold leading-none text-sky-700 dark:text-sky-300">
+            <span className="shrink-0 rounded mp-accent-tint px-1.5 py-0.5 text-caption font-semibold leading-none">
               {market.label}
             </span>
           </span>

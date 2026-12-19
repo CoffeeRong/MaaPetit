@@ -135,7 +135,7 @@ export function AggregatorItemSubscriptionsPanel({
 
       <section className="mp-card p-4 space-y-3" aria-labelledby="aggregator-subscription-favorites-heading">
         <div className="flex items-center justify-between gap-2">
-          <h3 id="aggregator-subscription-favorites-heading" className="text-sm font-semibold flex items-center gap-1.5"><Star className="w-3.5 h-3.5 text-amber-400" />{t('aggregator.subscriptions.fromFavorites')}</h3>
+          <h3 id="aggregator-subscription-favorites-heading" className="text-sm font-semibold flex items-center gap-1.5"><Star className="w-3.5 h-3.5 text-accent" />{t('aggregator.subscriptions.fromFavorites')}</h3>
           <button type="button" className={`${buttonClass} mp-btn-xs`} onClick={() => setFavorites(loadSavedAggregatorFavoriteNames())}>{t('aggregator.refresh')}</button>
         </div>
         {favorites.length ? (

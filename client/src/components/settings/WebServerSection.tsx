@@ -268,7 +268,7 @@ export function WebServerSection({ compact = false }: { compact?: boolean }) {
               <HelpTip alwaysVisible content={t('webserver.enabledHint')} />
             </div>
             {infoFailed ? (
-              <span className="mp-pill mp-pill-neutral text-red-700 dark:text-error">
+              <span className="mp-pill mp-pill-neutral text-error">
                 {t('webserver.unavailable')}
               </span>
             ) : info && (
@@ -337,7 +337,7 @@ export function WebServerSection({ compact = false }: { compact?: boolean }) {
         {infoFailed ? (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-error/10 px-4 py-3 text-xs text-red-700 dark:text-error"
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-error/10 px-4 py-3 text-xs text-error"
           >
             {t('webserver.statusUnavailable')}
           </div>
