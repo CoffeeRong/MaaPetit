@@ -313,7 +313,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
         </div>
         <div className={clsx(
           'relative z-[1] grid justify-items-center',
-          collapsed ? 'grid-cols-1 gap-1' : '-mx-2 grid-cols-5',
+          collapsed ? 'grid-cols-1 gap-1' : 'grid-cols-5',
         )}>
           <Tooltip
             content={connectionPill.label}
@@ -379,7 +379,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
       data-collapsed={collapsed ? 'true' : 'false'}
       aria-label={t('redesign.nav.sidebarLabel', 'Navigation')}
       className={clsx(
-        'mp-nav-rail group/sidebar relative shrink-0 bg-bg-chrome flex flex-col min-h-0 select-none',
+        'mp-nav-rail relative shrink-0 group/sidebar bg-bg-chrome flex flex-col min-h-0 select-none',
         sidebarCollapsed
           ? 'w-[var(--mp-sidebar-collapsed-width)]'
           : 'w-[var(--mp-sidebar-width)]',
