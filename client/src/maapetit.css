@@ -597,18 +597,6 @@ html.dark .mp-selection-indicator-segmented {
   background: var(--mp-medallion-bg-active);
   box-shadow: var(--mp-medallion-ring-active);
 }
-.mp-sys-badge {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  background: var(--mp-medallion-bg);
-  box-shadow: var(--mp-medallion-ring);
-  color: var(--color-text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
 
 /* Artideck flush hairline table */
 table.mp-table {

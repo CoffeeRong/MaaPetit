@@ -29,6 +29,7 @@ import {
   Sparkles,
   Power,
   Fish,
+  Flower2,
   ChefHat,
   Sprout,
   Wrench,
@@ -43,8 +44,6 @@ import {
   SlidersHorizontal,
   Pencil,
 } from 'lucide-react';
-import { ItemIcon } from './ui/ItemIcon';
-import { GAME_ICONS } from '@/assets/gameIcons';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { MobileSheet } from './shell/MobileSheet';
 import { useAppStore, type TaskRunStatus } from '@/stores/appStore';
@@ -83,7 +82,29 @@ import { loggers } from '@/utils/logger';
 import { isPasswordInput } from '@/utils/passwordOptionValues';
 import { isSealedSecretValue } from '@/utils/lockedSecrets';
 
-/** Artideck circular medallion / system icon badge for desktop queue rows, add-task catalog, and detail header */
+function taskIcon(taskName: string) {
+  const lower = taskName.toLowerCase();
+  if (lower.includes('close_game') || lower.includes('shutdown') || lower.includes('__mxu_power__')) return Power;
+  if (lower.includes('killproc')) return XCircle;
+  if (lower.includes('__mxu_sleep__')) return Timer;
+  if (lower.includes('__mxu_waituntil__')) return Clock;
+  if (lower.includes('__mxu_notify__')) return MessageSquare;
+  if (lower.includes('__mxu_webhook__')) return Bell;
+  if (lower.includes('__pre_action__') || lower.includes('launch') || lower.includes('__mxu_')) return Play;
+  if (lower.includes('inspect') || lower.includes('test') || lower.includes('dev')) return Wrench;
+  if (lower.includes('fish')) return Fish;
+  if (lower.includes('cook')) return ChefHat;
+  if (lower.includes('market') || lower.includes('crop') || lower.includes('plant')) return Sprout;
+  if (lower.includes('flower')) return Flower2;
+  if (lower.includes('mail')) return Gift;
+  if (lower.includes('event') || lower.includes('daily') || lower.includes('sign')) return CalendarCheck;
+  if (lower.includes('bazaar') || lower.includes('shop')) return Store;
+  if (lower.includes('encyclopedia') || lower.includes('footprint')) return BookOpen;
+  if (lower.includes('navigate')) return Compass;
+  if (lower.includes('redeem')) return Ticket;
+  return Sparkles;
+}
+
 export function TaskMedallion({
   taskName,
   size = 'sm',
@@ -93,152 +114,14 @@ export function TaskMedallion({
   size?: 'sm' | 'lg';
   dimmed?: boolean;
 }) {
-  const lower = taskName.toLowerCase();
-  const iconPx = size === 'lg' ? 24 : 18;
-  const lucideCls = size === 'lg' ? 'w-5 h-5' : 'w-4 h-4';
-  const isLg = size === 'lg';
-
-  if (lower.includes('close_game') || lower.includes('shutdown') || lower.includes('__mxu_power__')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <Power className={lucideCls} />
-      </span>
-    );
-  }
-
-  if (lower.includes('killproc')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <XCircle className={lucideCls} />
-      </span>
-    );
-  }
-
-  if (lower.includes('__mxu_sleep__')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <Timer className={lucideCls} />
-      </span>
-    );
-  }
-
-  if (lower.includes('__mxu_waituntil__')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <Clock className={lucideCls} />
-      </span>
-    );
-  }
-
-  if (lower.includes('__mxu_notify__')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <MessageSquare className={lucideCls} />
-      </span>
-    );
-  }
-
-  if (lower.includes('__mxu_webhook__')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <Bell className={lucideCls} />
-      </span>
-    );
-  }
-
-  if (lower.includes('__pre_action__') || lower.includes('launch') || lower.includes('__mxu_')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <Play className={lucideCls} />
-      </span>
-    );
-  }
-
-  if (lower.includes('inspect') || lower.includes('test') || lower.includes('dev')) {
-    return (
-      <span className={clsx('mp-sys-badge', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-        <Wrench className={lucideCls} />
-      </span>
-    );
-  }
-
-  let bundledIconSrc: string | null = null;
-  let itemIconName: string | null = null;
-  let fallback = <Sparkles className={clsx(lucideCls, 'text-accent')} />;
-
-  if (lower.includes('fish')) {
-    bundledIconSrc = GAME_ICONS.fish;
-    fallback = <Fish className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('cook')) {
-    bundledIconSrc = GAME_ICONS.dish;
-    fallback = <ChefHat className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('market')) {
-    itemIconName = '番茄';
-    bundledIconSrc = GAME_ICONS.wheat;
-    fallback = <Sprout className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('crop') || lower.includes('plant')) {
-    bundledIconSrc = GAME_ICONS.wheat;
-    fallback = <Sprout className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('flower')) {
-    bundledIconSrc = GAME_ICONS.flower;
-    fallback = <Sparkles className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('mail')) {
-    bundledIconSrc = GAME_ICONS.gift;
-    fallback = <Gift className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('event') || lower.includes('daily') || lower.includes('sign')) {
-    bundledIconSrc = GAME_ICONS.trophy;
-    fallback = <CalendarCheck className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('bazaar') || lower.includes('shop')) {
-    bundledIconSrc = GAME_ICONS.starsea;
-    fallback = <Store className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('encyclopedia')) {
-    bundledIconSrc = GAME_ICONS.cards;
-    fallback = <BookOpen className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('footprint')) {
-    bundledIconSrc = GAME_ICONS.ticket;
-    fallback = <BookOpen className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('navigate')) {
-    fallback = <Compass className={clsx(lucideCls, 'text-accent')} />;
-  } else if (lower.includes('redeem')) {
-    bundledIconSrc = GAME_ICONS.ticket;
-    fallback = <Ticket className={clsx(lucideCls, 'text-accent')} />;
-  }
-
+  const Icon = taskIcon(taskName);
   return (
-    <span className={clsx('mp-medallion', isLg && 'mp-medallion-lg', dimmed && 'opacity-55')}>
-      {itemIconName ? (
-        <ItemIcon
-          name={itemIconName}
-          size={iconPx}
-          fallback={
-            bundledIconSrc ? (
-              <img
-                src={bundledIconSrc}
-                alt=""
-                aria-hidden="true"
-                width={iconPx}
-                height={iconPx}
-                style={{ width: iconPx, height: iconPx }}
-                className="inline-block shrink-0 object-contain select-none mp-sprite-shadow"
-              />
-            ) : (
-              fallback
-            )
-          }
-        />
-      ) : bundledIconSrc ? (
-        <img
-          src={bundledIconSrc}
-          alt=""
-          aria-hidden="true"
-          width={iconPx}
-          height={iconPx}
-          style={{ width: iconPx, height: iconPx }}
-          className="inline-block shrink-0 object-contain select-none mp-sprite-shadow"
-        />
-      ) : (
-        fallback
-      )}
+    <span className={clsx(
+      'inline-flex shrink-0 items-center justify-center text-accent',
+      size === 'lg' ? 'size-[42px]' : 'size-[30px]',
+      dimmed && 'opacity-55',
+    )}>
+      <Icon aria-hidden="true" size={size === 'lg' ? 30 : 22} strokeWidth={1.8} />
     </span>
   );
 }
