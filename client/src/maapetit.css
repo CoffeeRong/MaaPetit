@@ -405,7 +405,7 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   flex-shrink: 0;
   height: var(--mp-pane-inset);
 }
-.mp-page-pane:not(:has(> .mp-pane-scroll)),
+.mp-page-pane:not(:has(> .mp-floating-scroll > .mp-pane-scroll)),
 .mp-page-panes > .mp-resize-v {
   margin-top: var(--mp-pane-inset);
 }
@@ -416,7 +416,7 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   height: 2.75rem;
   background: var(--color-bg-canvas);
 }
-.mp-queue-toolbar + .mp-pane-scroll {
+.mp-queue-toolbar + .mp-floating-scroll {
   --mp-pane-inset: calc(var(--mp-page-inset, 0px) + 2.75rem);
   margin-top: calc(-1 * var(--mp-pane-inset));
 }

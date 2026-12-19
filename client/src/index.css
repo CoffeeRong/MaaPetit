@@ -892,7 +892,7 @@ html.dark .has-background-image .mp-nav-shell {
 
 /* Split panes scroll below the controls so no toolbar needs its own fill. */
 .has-background-image .mp-page-panes,
-.has-background-image .mp-queue-toolbar + .mp-pane-scroll {
+.has-background-image .mp-queue-toolbar + .mp-floating-scroll {
   --mp-pane-inset: 0px;
 }
 /* A quiet tint separates navigation without interrupting the picture. */

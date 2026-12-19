@@ -1,3 +1,4 @@
+import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { migrateSharedTab } from '@/utils/spotFishingMigration';
 import { useCallback, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -439,9 +440,9 @@ export function EmptyInstanceGuide({
 
   if (variant === 'pane') {
     return (
-      <div className="mp-pane-scroll flex-1 min-h-0 overflow-y-auto px-6 py-6 flex flex-col">
+      <FloatingScroll className="mp-pane-scroll px-6 py-6 flex flex-col">
         {innerContent}
-      </div>
+      </FloatingScroll>
     );
   }
 
@@ -743,9 +744,9 @@ export function TaskList({
 
     return (
       <>
-        <div
+        <FloatingScroll
           className={clsx(
-            'mp-pane-scroll flex-1 flex flex-col overflow-y-auto',
+            'mp-pane-scroll flex flex-col',
             showPreActions && 'p-3 gap-2',
           )}
           onContextMenu={handleListContextMenu}
@@ -778,7 +779,7 @@ export function TaskList({
             </DndContext>
           )}
           {emptyBody}
-        </div>
+        </FloatingScroll>
         {menuState.isOpen && (
           <ContextMenu items={menuState.items} position={menuState.position} onClose={hideMenu} />
         )}
@@ -788,10 +789,10 @@ export function TaskList({
 
   return (
     <>
-      <div
+      <FloatingScroll
         ref={scrollContainerRef}
         className={clsx(
-          'mp-pane-scroll flex-1 overflow-y-auto overflow-x-hidden',
+          'mp-pane-scroll overflow-x-hidden',
           desktopMode ? 'p-2.5' : 'p-3',
         )}
         onClick={() => !desktopMode && showAddTaskPanel && setShowAddTaskPanel(false)}
@@ -879,7 +880,7 @@ export function TaskList({
             </SortableContext>
           </DndContext>
         </div>
-      </div>
+      </FloatingScroll>
       {menuState.isOpen && (
         <ContextMenu items={menuState.items} position={menuState.position} onClose={hideMenu} />
       )}

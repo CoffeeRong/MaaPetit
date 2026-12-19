@@ -1,3 +1,4 @@
+import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
@@ -981,7 +982,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3">
+        <FloatingScroll className="pr-1 space-y-3">
           {hasGroups ? (
             <>
               {sortedGroups.map((group) => {
@@ -1057,7 +1058,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
               {t('addTaskPanel.noResults')}
             </div>
           )}
-        </div>
+        </FloatingScroll>
       </div>
     );
   }
