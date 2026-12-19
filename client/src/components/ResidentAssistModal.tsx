@@ -451,7 +451,7 @@ export function ResidentAssistModal({
                                 checked
                                   ? isLive && assistStatus === 'error'
                                     ? 'bg-warning/10'
-                                    : 'bg-[var(--mp-selected-bg)]'
+                                    : 'bg-[var(--mp-selected-bg)]/60 hover:bg-[var(--mp-selected-bg)]'
                                   : 'hover:bg-bg-hover',
                               )
                             : clsx(
@@ -507,7 +507,9 @@ export function ResidentAssistModal({
                             </p>
                             {item.key === 'AssistPickup' && (
                               <div
-                                className="mp-segmented mt-2 max-w-full flex-wrap"
+                                role="group"
+                                aria-label={itemLabel}
+                                className="mp-segmented mt-2 max-w-full !items-stretch"
                                 onClick={(event) => event.stopPropagation()}
                               >
                                 {PICKUP_MODES.map((mode) => {
@@ -519,7 +521,7 @@ export function ResidentAssistModal({
                                         event.stopPropagation();
                                         handleSelectPickupMode(mode);
                                       }}
-                                      className="!px-2 !text-xs"
+                                      className="min-w-0 !h-auto min-h-6 !whitespace-normal !px-1.5 py-1 !text-xs leading-tight [overflow-wrap:anywhere]"
                                       active={active}
                                     >
                                       {t(`residentAssist.features.AssistPickupModes.${mode}`)}
