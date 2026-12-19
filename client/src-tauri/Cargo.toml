@@ -105,7 +105,8 @@ base64.workspace = true
 qrcode.workspace = true
 maapetit-aggregator.workspace = true
 maapetit-core.workspace = true
-tauri = { version = "2", features = ["image-png", "image-ico", "tray-icon"] }
+# 2.11.4+ requires tauri-runtime-wry with the undecorated resize GDI leak fixed.
+tauri = { version = "2.11.4", features = ["image-png", "image-ico", "tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
