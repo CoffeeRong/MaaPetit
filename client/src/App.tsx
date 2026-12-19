@@ -93,6 +93,7 @@ import {
 import { resolveRestoredWindowBounds } from '@/utils/windowBounds';
 import { loadLastPage } from '@/utils/pageMemory';
 import { LoadingScreen } from './components/app';
+import { useStarOrderReminder } from '@/utils/useStarOrderReminder';
 import { useAggregatorItemSubscriptionNotifier } from '@/components/app/subscriptionNotifications/useAggregatorItemSubscriptionNotifier';
 import { useAggregatorVegetablePriceSubscriptionNotifier } from '@/components/app/subscriptionNotifications/useAggregatorVegetablePriceSubscriptionNotifier';
 import { DebugOverlaySyncBridge } from '@/components/DebugOverlaySyncBridge';
@@ -235,6 +236,7 @@ function App() {
   useMaaCallbackLogger();
   useAggregatorItemSubscriptionNotifier();
   useAggregatorVegetablePriceSubscriptionNotifier();
+  useStarOrderReminder();
   useMaaAgentLogger();
 
   useEffect(() => {
@@ -743,6 +745,10 @@ function App() {
         config.instances.length > 0 ||
         (config.recentlyClosed?.length ?? 0) > 0 ||
         loaded.lockedSecrets.length > 0 ||
+        // 微信独立绑定。只开整点提醒时，可能既没有自动流也没有 QQ 或 Webhook 配置。
+        config.settings.externalNotification?.delivery?.enable === true ||
+        config.settings.exploration?.AssistStarOrder === true ||
+        config.settings.exploration?.starOrderMuted === true ||
         (config.settings.externalNotification?.configs?.length ?? 0) > 0 ||
         Object.keys(config.globalOptionValues ?? {}).length > 0;
       const migratedFlows = shouldImport ? importConfig(config) : [];

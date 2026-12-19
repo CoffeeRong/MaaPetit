@@ -2483,6 +2483,15 @@ export default {
         shortLabel: '足跡',
         hint: '手動開啟足跡手冊時自動領取常駐卡片與每日繞圈獎勵，領完不強制關閉頁面',
       },
+      AssistStarOrder: {
+        label: '星訂單整點提醒',
+        shortLabel: '星訂單',
+        hint: '整點顯示小鈴鐺，沿用已啟用的外部通知。靜音僅關閉本機鈴聲。',
+        mute: '靜音',
+        unmute: '恢復鈴聲',
+        title: '星訂單已更新',
+        message: '開啟遊戲查看本輪星訂單。',
+      },
       AssistEncyclopedia: {
         label: '萬象收藏自動領取',
         shortLabel: '圖鑑',
@@ -2506,6 +2515,10 @@ export default {
       activity: {
         title: '採集與小遊戲',
         desc: '釣魚、趕海、捕蟲、烹飪與節奏舞台',
+      },
+      claimAndRemind: {
+        title: '領獎與提醒',
+        desc: '開啟手冊自動領獎，星訂單於整點提醒',
       },
       claim: {
         title: '介面自動領獎',

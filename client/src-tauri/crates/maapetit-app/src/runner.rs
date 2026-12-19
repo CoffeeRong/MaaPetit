@@ -484,7 +484,9 @@ pub async fn begin_manual_until<F: std::future::Future<Output = ()> + Send + 'st
                 Err(start_error(&id, &stop, "Preparation interrupted".into()))
             }
         };
-        runner.report(&id, run, result, fishing).await;
+        runner
+            .report(&id, run, result, fishing)
+            .await;
     });
     started.await.map_err(|_| "启动准备中断".to_string())?
 }
@@ -607,6 +609,54 @@ mod tests {
             assert_eq!(records[0].outcome, expected);
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn switching_to_reminder_during_preparation_stays_silent() {
+        use maa::StopReason::{ExplorationRestart, User};
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let config = Arc::new(AppConfigState::open(&dir, &dir));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = axum::Router::new().route("/", axum::routing::post(|| async { "ok" }));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        config
+            .commit(
+                0,
+                json!({
+                    "version":"1.0", "instances":[],
+                    "settings":{"externalNotification":{
+                        "delivery":{"enable":true, "sendWhenStopped":true},
+                        "configs":[{"id":"local","type":"customWebhook","url":url,"body":"{}"}],
+                    }}
+                }),
+            )
+            .unwrap();
+        let state = Arc::new(MaaState::default());
+        let id = "maapetit-exploration";
+        for reason in [ExplorationRestart, User] {
+            let events = Arc::new(EventBus::new(8));
+            let run = begin_manual(&config, events, &state, id.into())
+                .await
+                .unwrap();
+            assert_eq!(
+                maa::request_stop(&state, id, &run, reason).unwrap(),
+                maa::StopOutcome::Requested
+            );
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !state.runs.is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            let history =
+                serde_json::to_value(crate::notification_delivery_history(&config)).unwrap();
+            assert_eq!(history["automatic"].as_array().unwrap().len(), 0);
+        }
+        server.abort();
+        drop(config);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

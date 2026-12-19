@@ -10,10 +10,12 @@
 
 pub(super) mod debug;
 pub(super) mod fishing;
+pub(super) mod star_order;
 #[cfg(windows)]
 pub(in crate::commands) mod z_order;
 
 pub(crate) fn close(app: &AppHandle) {
+    star_order::close(app);
     destroy_fishing_overlay(app);
     destroy_debug_overlay(app);
 }
@@ -806,6 +808,12 @@ mod win32_overlay {
             );
         }
         found
+    }
+
+    pub(super) fn foreground_game_rect() -> Option<ScreenRect> {
+        probe_game_window()
+            .filter(|game| !game.minimized && game.is_foreground)
+            .and_then(|game| game.client_rect)
     }
 
     fn primary_work_area() -> ScreenRect {

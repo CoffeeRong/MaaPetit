@@ -527,7 +527,7 @@ export interface AppState {
   explorationEnabled: boolean;
   setExplorationEnabledPreference: (enabled: boolean) => void;
   explorationSettings: import('@/types/exploration').ExplorationSettings;
-  setExplorationFeature: (key: import('@/types/exploration').ExplorationFeature, enabled: boolean) => void;
+  setExplorationFeature: (key: keyof import('@/types/exploration').ExplorationSettings, enabled: boolean) => void;
   setTcpCompatMode: (enabled: boolean) => void;
 
   /** Web 服务器是否启用（默认 true，重启生效） */

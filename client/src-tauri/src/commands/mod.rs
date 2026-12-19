@@ -43,6 +43,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         overlay::fishing::window::fishing_overlay_begin_drag,
         overlay::fishing::window::fishing_overlay_finish_drag,
         overlay::fishing::window::fishing_overlay_focus_game,
+        overlay::star_order::sync_star_order_reminder,
         overlay::debug::sync_debug_overlay,
         overlay::debug::set_debug_overlay_size,
         overlay::debug::debug_overlay_drag_start,

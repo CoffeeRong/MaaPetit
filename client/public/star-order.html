@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>星订单</title>
+<style>
+  html,body { margin:0; overflow:hidden; background:transparent; user-select:none }
+  svg { display:block; width:100vw; height:100vh }
+  #bell { transform-origin:32px 17px }
+  @media (prefers-reduced-motion:no-preference) {
+    .ringing #bell { animation:ring 1s ease-in-out 2 }
+  }
+  @keyframes ring {
+    0%,70%,100% { transform:rotate(0) }
+    14% { transform:rotate(-16deg) }
+    36% { transform:rotate(13deg) }
+    55% { transform:rotate(-5deg) }
+  }
+</style>
+<svg viewBox="0 0 64 64" role="img" aria-label="星订单已刷新" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="32" cy="33" r="29" fill="#30271d" fill-opacity=".42"/>
+  <circle cx="32" cy="31" r="28" fill="#fff8dc" stroke="#56412e" stroke-width="2.4"/>
+  <g id="bell" stroke="#604124" stroke-width="2.6" stroke-linejoin="round">
+    <circle cx="32" cy="43" r="5.6" fill="#f3a340"/>
+    <circle cx="32" cy="17" r="3.7" fill="#ffd675"/>
+    <path d="M17 41Q22 37 22 29A10 10 0 0 1 42 29Q42 37 47 41L47 43H17Z" fill="#ffc34e"/>
+    <path d="M26 29Q26 25 30 24" fill="none" stroke="#fff8da" stroke-linecap="round"/>
+  </g>
+</svg>
+</html>

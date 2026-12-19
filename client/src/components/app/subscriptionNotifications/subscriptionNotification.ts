@@ -10,7 +10,7 @@ interface SubscriptionNotification {
   recipients: { id: string; type: string }[];
 }
 
-export async function beginSubscriptionNotification(kind: 'shopping' | 'vegetablePrice') {
+export async function beginSubscriptionNotification(kind: 'shopping' | 'vegetablePrice' | 'starOrder') {
   const plan = await invoke<SubscriptionNotification | null>('begin_subscription_notification', { kind });
   if (!plan) return null;
   const { token, recipients } = plan;

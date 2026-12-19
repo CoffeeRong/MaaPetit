@@ -16,6 +16,11 @@ vi.mock('@/utils/paths', async (importOriginal) => ({
   isTauri: () => true,
 }));
 
+vi.mock('@/types/exploration', async (original) => ({
+  ...await original<typeof import('@/types/exploration')>(),
+  canRemindStarOrder: true,
+}));
+
 vi.mock('@/stores/appStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/appStore')>();
   const useStore = (selector?: (state: ReturnType<typeof actual.useAppStore.getState>) => unknown) =>
@@ -41,6 +46,7 @@ vi.mock('@/services/explorationService', async () => {
   };
 });
 
+import i18n from '@/i18n';
 import * as ResidentAssistModule from '@/components/ResidentAssistModal';
 import { useAppStore } from '@/stores/appStore';
 import { useExplorationStore } from '@/services/explorationService';
@@ -59,6 +65,21 @@ afterEach(() => {
 });
 
 describe('resident assist master switch layout', () => {
+  it.each([true, false])('names the Star Orders sound action consistently (muted=%s)', (muted) => {
+    useAppStore.setState({
+      explorationSettings: { ...initialAppState.explorationSettings, AssistStarOrder: true, starOrderMuted: muted },
+    });
+    const html = renderToStaticMarkup(createElement(ResidentAssistModule.ResidentAssistModal, {
+      open: true, onClose: vi.fn(), hotkeyLabel: 'F9', variant: 'page',
+    }));
+    const action = muted ? 'unmute' : 'mute';
+    const label = i18n.t(`residentAssist.features.AssistStarOrder.${action}`);
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const button = html.match(new RegExp(`<button[^>]+aria-label="${escaped}"[^>]*>`))?.[0];
+    expect(button).toContain(`aria-label="${label}"`);
+    expect(button).toContain(`title="${label}"`);
+  });
+
   it('keeps the master switch in the page header without an off-state overlay', () => {
     const renderPage = () => renderToStaticMarkup(
       createElement(ResidentAssistModule.ResidentAssistModal, {

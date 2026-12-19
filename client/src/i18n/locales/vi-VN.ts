@@ -2502,6 +2502,15 @@ export default {
         shortLabel: 'Dấu chân',
         hint: 'Tự nhận mốc vĩnh viễn và phần thưởng vòng hằng ngày khi bạn mở Dấu chân Loomi',
       },
+      AssistStarOrder: {
+        label: 'Nhắc đơn hàng sao mỗi giờ',
+        shortLabel: 'Đơn hàng sao',
+        hint: 'Hiện chuông mỗi giờ và gửi qua các kênh đã bật. Tắt tiếng chỉ tắt chuông trên máy.',
+        mute: 'Tắt tiếng',
+        unmute: 'Bật tiếng',
+        title: 'Đơn hàng sao đã làm mới',
+        message: 'Mở trò chơi để xem đơn hàng mới.',
+      },
       AssistEncyclopedia: {
         label: 'Tự nhận Bách khoa',
         shortLabel: 'Bách khoa',
@@ -2525,6 +2534,10 @@ export default {
       activity: {
         title: 'Thu thập & Hoạt động',
         desc: 'Câu cá, bắt sinh vật bờ biển, bắt côn trùng, nấu ăn & sân khấu nhịp điệu',
+      },
+      claimAndRemind: {
+        title: 'Nhận thưởng và nhắc giờ',
+        desc: 'Tự nhận thưởng khi mở sổ và nhắc đơn hàng mỗi giờ',
       },
       claim: {
         title: 'Tự nhận trên giao diện',

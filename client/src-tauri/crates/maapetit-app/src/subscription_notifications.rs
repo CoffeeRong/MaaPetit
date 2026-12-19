@@ -15,6 +15,7 @@ use std::{
 pub enum SubscriptionKind {
     Shopping,
     VegetablePrice,
+    StarOrder,
 }
 
 struct Pending {
@@ -86,6 +87,7 @@ impl Plans {
         let source = match kind {
             SubscriptionKind::Shopping => Source::Shopping,
             SubscriptionKind::VegetablePrice => Source::VegetablePrice,
+            SubscriptionKind::StarOrder => Source::StarOrder,
         };
         Some((plan, pending.request_id, source))
     }
@@ -189,6 +191,26 @@ mod tests {
         assert!(!public_json.contains(&url));
         assert!(!public_json.contains(text));
         assert!(!public_json.contains(&plan.token));
+
+        // A separate slot allows the hourly reminder while a shopping lookup is pending.
+        let shopping = begin_subscription_notification(&config, shopping).unwrap();
+        let kind = serde_json::from_str::<SubscriptionKind>(r#""starOrder""#).unwrap();
+        let star = begin_subscription_notification(&config, kind).unwrap();
+        let title = "星订单已刷新";
+        let body = "打开游戏查看本轮星订单。";
+        let send = || submit_subscription_notification(&config, &star.token, title.into(), body.into());
+        assert!(send().await[0].accepted());
+        assert!(send().await.is_empty());
+        assert_eq!(rx.try_recv().unwrap(), json!({"title":title,"text":body}));
+        assert!(rx.try_recv().is_err());
+        let history = serde_json::to_value(crate::notification_delivery_history(&config)).unwrap();
+        let receipt = history["automatic"].as_array().unwrap().iter()
+            .find(|entry| entry["requestId"] == star.request_id).unwrap();
+        assert_eq!(receipt["source"], "starOrder");
+        assert_eq!(receipt["channels"][0]["status"], "accepted");
+        assert!(!history.to_string().contains(body));
+        cancel_subscription_notification(&star.token);
+        cancel_subscription_notification(&shopping.token);
 
         server.abort();
         drop(config);

@@ -2529,6 +2529,15 @@ export default {
         shortLabel: 'Footprints',
         hint: 'Auto-claims permanent milestones and daily lap rewards when you open Loomi Footprints',
       },
+      AssistStarOrder: {
+        label: 'Hourly Star Orders reminder',
+        shortLabel: 'Star Orders',
+        hint: 'Shows a bell every hour and uses enabled notification channels. Mute silences only the local chime.',
+        mute: 'Mute',
+        unmute: 'Unmute',
+        title: 'Star Orders refreshed',
+        message: 'Open the game to check this hour’s orders.',
+      },
       AssistEncyclopedia: {
         label: 'Encyclopedia Auto-Claim',
         shortLabel: 'Encyclopedia',
@@ -2552,6 +2561,10 @@ export default {
       activity: {
         title: 'Gathering & Activities',
         desc: 'Fishing, clamming, bug catching, cooking & rhythm stage',
+      },
+      claimAndRemind: {
+        title: 'Rewards and reminders',
+        desc: 'Collect handbook rewards on open and get hourly Star Orders reminders',
       },
       claim: {
         title: 'UI Auto-Claim',

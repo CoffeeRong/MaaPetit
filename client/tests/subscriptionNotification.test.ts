@@ -26,6 +26,7 @@ afterEach(() => {
 it.each([
   ['weixin_revoked', 'shopping'],
   ['weixin_changed', 'vegetablePrice'],
+  ['weixin_revoked', 'starOrder'],
 ] as const)('clears the matching WeChat session on %s', async (safeErrorCode, kind) => {
   vi.stubEnv('VITE_CLAWBOT_LAB', '0');
   setWeixinSession('bound', true);

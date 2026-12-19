@@ -2525,6 +2525,15 @@ export default {
         shortLabel: '足跡',
         hint: '足跡手帳を開いた時に常駐カードとデイリー周回報酬を自動受取（画面は閉じません）',
       },
+      AssistStarOrder: {
+        label: '星注文の毎時通知',
+        shortLabel: '星注文',
+        hint: '毎正時にベルを表示し、有効な通知先にも送信。ミュートは端末の音のみ停止します。',
+        mute: 'ミュート',
+        unmute: 'ミュート解除',
+        title: '星注文が更新されました',
+        message: 'ゲームを開いて今回の星注文を確認しましょう。',
+      },
       AssistEncyclopedia: {
         label: '万象図鑑 自動受取',
         shortLabel: '図鑑',
@@ -2548,6 +2557,10 @@ export default {
       activity: {
         title: '採集・ミニゲーム',
         desc: '釣り、潮干狩り、虫取り、料理、リズム挑戦',
+      },
+      claimAndRemind: {
+        title: '報酬と通知',
+        desc: '手帳を開いたら報酬を受け取り、毎正時に星注文をお知らせ',
       },
       claim: {
         title: '画面自動受取',

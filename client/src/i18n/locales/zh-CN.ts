@@ -2484,6 +2484,15 @@ export default {
         shortLabel: '足迹',
         hint: '手动打开足迹手册时自动领取常驻卡片与每日绕圈奖励，领完不强制关闭页面',
       },
+      AssistStarOrder: {
+        label: '星订单整点提醒',
+        shortLabel: '星订单',
+        hint: '整点响铃，游戏前台显示铃铛。静音不影响已启用的外部通知。',
+        mute: '静音',
+        unmute: '恢复铃声',
+        title: '星订单已刷新',
+        message: '打开游戏查看本轮星订单。',
+      },
       AssistEncyclopedia: {
         label: '万象收藏自动领取',
         shortLabel: '图鉴',
@@ -2507,6 +2516,10 @@ export default {
       activity: {
         title: '采集与小游戏',
         desc: '钓鱼、赶海、捕虫、烹饪与节奏舞台',
+      },
+      claimAndRemind: {
+        title: '领奖与提醒',
+        desc: '打开手册自动领奖，星订单按整点提醒',
       },
       claim: {
         title: '界面自动领奖',

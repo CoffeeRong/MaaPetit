@@ -233,6 +233,32 @@ describe('multi-client config sync stability (WebUI + Desktop)', () => {
     }
   });
 
+  it.each([true, false])('preserves a desktop-only Star Orders setup on Web saves (muted=%s)', async (muted) => {
+    setTauriEnv(false);
+    const config = makeConfig();
+    const exploration = {
+      ...initialState.explorationSettings,
+      AssistDialogue: false,
+      AssistHarvestStats: false,
+      AssistStarOrder: true,
+      starOrderMuted: muted,
+    };
+    config.settings.exploration = exploration;
+    config.settings.explorationEnabled = true;
+    useAppStore.getState().importConfig(config);
+    useAppStore.getState().setConfigPersistenceReady(true);
+
+    // The Web UI edits an unrelated setting, then the desktop receives the saved config.
+    useAppStore.getState().setMultiAccountStats(false);
+    await flushSaveConfigAsync();
+    const saved = h.saved.at(-1)!.config as unknown as MxuConfig;
+    expect(saved.settings.exploration).toEqual(exploration);
+    setTauriEnv(true);
+    useAppStore.getState().importConfig(saved, { preserveLocalState: true });
+    expect(useAppStore.getState().explorationEnabled).toBe(true);
+    expect(useAppStore.getState().explorationSettings).toEqual(exploration);
+  });
+
   it('persists interface motion preference and keeps legacy defaults enabled', async () => {
     setTauriEnv(true);
     useAppStore.getState().importConfig(makeConfig());

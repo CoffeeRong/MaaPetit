@@ -31,6 +31,7 @@ pub(super) enum Source {
     FishingNoCatch,
     Shopping,
     VegetablePrice,
+    StarOrder,
     Test,
 }
 

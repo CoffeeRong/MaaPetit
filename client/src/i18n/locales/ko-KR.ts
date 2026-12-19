@@ -2513,6 +2513,15 @@ export default {
         shortLabel: '발자취',
         hint: '발자취 수첩을 열면 상시 보상과 일일 궤도 보상을 자동 수령합니다 (화면 유지)',
       },
+      AssistStarOrder: {
+        label: '별 주문 정각 알림',
+        shortLabel: '별 주문',
+        hint: '정각에 종 아이콘을 표시하고 설정된 채널로 알립니다. 음소거는 기기 소리에만 적용됩니다.',
+        mute: '음소거',
+        unmute: '음소거 해제',
+        title: '별 주문이 갱신되었습니다',
+        message: '게임에서 이번 주문을 확인해 보세요.',
+      },
       AssistEncyclopedia: {
         label: '만상 도감 자동 수령',
         shortLabel: '도감',
@@ -2536,6 +2545,10 @@ export default {
       activity: {
         title: '채집 및 미니게임',
         desc: '낚시, 갯벌 채집, 곤충 채집, 요리 및 리듬 챌린지',
+      },
+      claimAndRemind: {
+        title: '보상 및 알림',
+        desc: '수첩을 열면 보상을 받고 매 정각에 별 주문 알림을 받습니다',
       },
       claim: {
         title: 'UI 자동 보상 수령',
