@@ -847,6 +847,16 @@ body {
   background-color: var(--mxu-bg-primary) !important;
 }
 
+/* The main canvas already tints the wallpaper. Keep nested page layers clear. */
+.has-background-image .mp-page,
+.has-background-image .mp-page-panes > .bg-bg-canvas {
+  background-color: transparent !important;
+}
+
+.has-background-image .mp-card {
+  background-color: var(--mxu-bg-elevated);
+}
+
 .has-background-image .bg-bg-panel {
   background-color: var(--mxu-bg-panel) !important;
 }
