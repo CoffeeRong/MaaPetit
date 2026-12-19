@@ -179,6 +179,7 @@ function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean
   root.style.setProperty('--color-bg-tertiary', mode.bg.tertiary);
   root.style.setProperty('--color-bg-hover', mode.bg.hover);
   root.style.setProperty('--color-bg-active', mode.bg.active);
+  root.style.setProperty('--color-switch-off', mode.bg.switchOff);
   root.style.setProperty('--color-bg-canvas', bgCanvas);
   root.style.setProperty('--color-bg-panel', bgPanel);
   root.style.setProperty('--color-bg-chrome', bgChrome);

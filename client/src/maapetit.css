@@ -889,12 +889,8 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
 .mp-rail-tab:not(.active):not(.is-active):hover {
   color: var(--color-text-primary);
 }
-.mp-flow-rail-scroll {
-  --mp-flow-tab-hover: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-bg-panel, #eef2f7));
-}
 html.dark .mp-flow-rail-scroll {
   --mp-thumb-bg: #383f50;
-  --mp-flow-tab-hover: color-mix(in srgb, var(--color-bg-hover, #2f3440) 60%, var(--color-bg-panel, #262a33));
 }
 .mp-flow-rail-scroll > .mp-rail-tab {
   height: 34px;
@@ -905,7 +901,7 @@ html.dark .mp-flow-rail-scroll {
   padding-bottom: 1px;
 }
 .mp-flow-rail-scroll > .mp-rail-tab:not(.active):not(.is-active):hover {
-  background: var(--mp-flow-tab-hover);
+  background: var(--color-bg-hover);
 }
 .mp-rail-tab-closable {
   position: relative;

@@ -12,6 +12,7 @@ export interface ModeTheme {
     tertiary: string;
     hover: string;
     active: string;
+    switchOff: string;
     chrome?: string;
     elevated?: string;
     log?: string;

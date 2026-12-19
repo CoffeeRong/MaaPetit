@@ -29,14 +29,12 @@ describe('closable desktop flow tab layout and scoping contract', () => {
 
   it('scopes tighter rail gap, optical label alignment, and theme-aware inactive hover background to the desktop flow rail', () => {
     expect(css).toMatch(/\.mp-rail-scroll\.mp-flow-rail-scroll\s*\{[^}]*gap:\s*2px;/s);
-    expect(css).toMatch(/\.mp-flow-rail-scroll\s*\{[^}]*--mp-flow-tab-hover:\s*color-mix\(/s);
-    expect(css).toMatch(/html\.dark\s+\.mp-flow-rail-scroll\s*\{[^}]*--mp-flow-tab-hover:\s*color-mix\(/s);
     expect(css).toMatch(/\.mp-flow-rail-scroll\s*>\s*\.mp-rail-tab\s*\{[^}]*line-height:\s*20px;/s);
     expect(css).toMatch(
       /\.mp-flow-rail-scroll\s*>\s*\.mp-rail-tab\s*>\s*\.truncate\s*\{[^}]*padding-bottom:\s*1px;/s,
     );
     expect(css).toMatch(
-      /\.mp-flow-rail-scroll\s*>\s*\.mp-rail-tab:not\(\.active\):not\(\.is-active\):hover\s*\{[^}]*background:\s*var\(--mp-flow-tab-hover\);/s,
+      /\.mp-flow-rail-scroll\s*>\s*\.mp-rail-tab:not\(\.active\):not\(\.is-active\):hover\s*\{[^}]*background:\s*var\(--color-bg-hover\);/s,
     );
   });
 
