@@ -37,8 +37,15 @@ export function installTextTooltip(): () => void {
 
   function show(target: HTMLElement) {
     if (!target.isConnected) return hide();
-    const text = tooltipText(target);
-    if (!text) return hide();
+    // A rich label can be fully visible while its surrounding action has a hint.
+    let text = tooltipText(target);
+    while (!text) {
+      const parent = target.parentElement?.closest<HTMLElement>('[data-mp-tooltip]');
+      if (!parent) return hide();
+      target = parent;
+      text = tooltipText(target);
+    }
+    anchor = target;
     const tip = document.createElement('div');
     tip.id = 'mp-text-tooltip';
     tip.setAttribute('role', 'tooltip');

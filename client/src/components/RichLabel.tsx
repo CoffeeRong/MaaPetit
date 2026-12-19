@@ -29,7 +29,7 @@ export function RichLabel({ text, className, title }: RichLabelProps) {
 
   if (pending || !html) {
     return (
-      <span className={className} title={title ?? plainText}>
+      <span className={className} data-mp-tooltip={title ?? plainText}>
         {plainText}
       </span>
     );
@@ -38,7 +38,7 @@ export function RichLabel({ text, className, title }: RichLabelProps) {
   return (
     <span
       className={className}
-      title={title ?? plainText}
+      data-mp-tooltip={title ?? plainText}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
