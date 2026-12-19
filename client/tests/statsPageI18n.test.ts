@@ -105,7 +105,7 @@ async function renderPage(language: string): Promise<Dom> {
   const dom = makeWorkbenchDom();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', dom.document);
-  vi.stubGlobal('window', dom.document.defaultView);
+  vi.stubGlobal('window', Object.assign(dom.document.defaultView, { setTimeout, clearTimeout }));
   const { createRoot } = await import('react-dom/client');
   const container = dom.document.body.appendChild(dom.document.createElement('div'));
   root = createRoot(container as unknown as HTMLElement);
@@ -113,8 +113,8 @@ async function renderPage(language: string): Promise<Dom> {
   return dom;
 }
 
-function buttonByText(dom: Dom, text: string) {
-  return dom.document.body.elements('button').find((b) => b.textContent.trim() === text);
+function buttonByName(dom: Dom, text: string) {
+  return dom.document.body.elements('button').find((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) === text);
 }
 
 /** Visible text plus the user-facing attributes of every element. */
@@ -214,7 +214,7 @@ describe('TaskStatsPage localization', () => {
     expect(daily).toContain(defaultAccount);
     expect(daily).not.toMatch(CJK);
 
-    await React.act(async () => buttonByText(dom, overview)!.click());
+    await React.act(async () => buttonByName(dom, overview)!.click());
     const copy = allCopy(dom);
     expect(copy).toContain(ranking);
     expect(copy).toContain((1234).toLocaleString(language));
@@ -227,13 +227,13 @@ describe('TaskStatsPage localization', () => {
     expect(copy.split(UNKNOWN_FISH).join('')).not.toMatch(CJK);
 
     // Clear confirmation dialog.
-    await React.act(async () => buttonByText(dom, language === 'vi-VN' ? 'Xóa thống kê' : 'Clear stats')!.click());
+    await React.act(async () => buttonByName(dom, language === 'vi-VN' ? 'Xóa thống kê' : 'Clear stats')!.click());
     const dialog = dom.document.body.elements('div').find((el) => el.getAttribute('role') === 'dialog');
     expect(dialog?.textContent).toContain('UID 100000001');
     expect(dialog?.textContent ?? '').not.toMatch(CJK);
     // Cancel clear dialog, then verify Remove UID dialog is localized without CJK and invokes backend command.
-    await React.act(async () => buttonByText(dom, language === 'vi-VN' ? 'Hủy' : 'Cancel')!.click());
-    const removeBtn = buttonByText(dom, language === 'vi-VN' ? 'Xóa UID' : 'Remove UID');
+    await React.act(async () => buttonByName(dom, language === 'vi-VN' ? 'Hủy' : 'Cancel')!.click());
+    const removeBtn = buttonByName(dom, language === 'vi-VN' ? 'Xóa UID' : 'Remove UID');
     expect(removeBtn).toBeDefined();
     await React.act(async () => removeBtn!.click());
     const removeDialog = dom.document.body.elements('div').find((el) => el.getAttribute('role') === 'dialog');
@@ -249,7 +249,7 @@ describe('TaskStatsPage localization', () => {
 
   it('matches the species search box against localized names in Vietnamese', async () => {
     const dom = await renderPage('vi-VN');
-    await React.act(async () => buttonByText(dom, 'Tổng quan')!.click());
+    await React.act(async () => buttonByName(dom, 'Tổng quan')!.click());
     const knownLocalized = localizedCreatureName(KNOWN_FISH, 'vi-VN');
     const query = knownLocalized.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').split(' ')[0];
     const input = dom.document.body.elements('input')[0];
@@ -267,7 +267,7 @@ describe('TaskStatsPage localization', () => {
     }
     expect(daily).toContain('导出本地钓鱼统计 JSON');
 
-    await React.act(async () => buttonByText(dom, '总览')!.click());
+    await React.act(async () => buttonByName(dom, '总览')!.click());
     const copy = allCopy(dom);
     for (const text of [
       '累计渔获', '金色 0', '紫色 20', '焕彩 3', '金边 12（1%）', '新图鉴 2', '平均 617 条/时 · 单轮最佳 80 条/时',
