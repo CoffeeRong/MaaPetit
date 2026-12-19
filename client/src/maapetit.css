@@ -992,18 +992,16 @@ html.dark .mp-rail-tab:is(.active, .is-active) {
 }
 
 /* Chapter 8 (.p-card) Tier-3 elevated card + hairline settings rows */
-.mp-card {
-  background: var(--color-bg-elevated, #ffffff);
+/* Page surfaces share a fill. Only cards clip their contents. */
+.mp-card, .mp-surface {
+  background: var(--mxu-bg-elevated, var(--color-bg-elevated));
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: var(--mp-card-shadow);
-  overflow: hidden;
 }
-.mp-card-panel {
+.mp-card { overflow: hidden; }
+.mp-card-panel, .mp-surface {
   border-radius: var(--radius-panel);
-}
-html.dark .mp-card {
-  box-shadow: none;
 }
 .mp-choice {
   position: relative;

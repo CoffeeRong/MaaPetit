@@ -58,7 +58,7 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
             <article
               key={item.id}
               data-neighbor-list-row={item.id}
-              className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+              className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
             >
               <CollectionCheck
                 checked={isMet}
@@ -155,7 +155,7 @@ function NeighborGridView({ items, owned, language, onSelect, onToggle }: Neighb
           <article
             key={item.id}
             data-neighbor-card={item.id}
-            className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+            className="relative @container min-w-0 mp-surface py-3.5 px-[clamp(14px,5cqi,18px)] hover:border-border-strong transition-colors flex flex-col gap-3"
           >
             <CollectionCheck
               checked={isMet}
@@ -482,7 +482,7 @@ export function NeighborWorkbenchModal({
         detailContent
       ) : (
         <div className="space-y-3">
-          <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2">
+          <div className="mp-surface px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
               <HandbookSearch
                 value={query}

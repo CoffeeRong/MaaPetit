@@ -471,7 +471,7 @@ function IsletDetails({
 
   return (
     <div className="space-y-4">
-      <section className="space-y-3 rounded-md border border-border bg-bg-elevated p-4">
+      <section className="space-y-3 mp-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-accent">
@@ -871,7 +871,7 @@ export function StarseaWorkbenchModal({
         <div className="grow shrink-0 flex">
           {/* Left Stage: Search + Region visited count + Option B Map (or Grid/List for encounters) */}
           <div className="flex-1 min-w-0 flex flex-col px-3 py-3 md:px-6 md:py-4 gap-3.5">
-            <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-2.5 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="mp-surface px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-[360px]">
                 <HandbookSearch
                   value={query}
@@ -1082,7 +1082,7 @@ export function StarseaWorkbenchModal({
                           key={item.id}
                           data-starsea-list-row={item.id}
                           className={clsx(
-                            'relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_110px_92px_38px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_124px_104px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_140px_116px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5',
+                            'relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_110px_92px_38px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_124px_104px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_140px_116px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5',
                             isHl && '!border-accent ring-1 ring-accent/35',
                           )}
                         >

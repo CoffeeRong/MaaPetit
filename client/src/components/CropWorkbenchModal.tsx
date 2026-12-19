@@ -522,7 +522,7 @@ export function CropWorkbenchModal({
         </div> : <>
           {tab === 'handbook' && (
             <div className="space-y-3">
-              <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2">
+              <div className="mp-surface px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
                   <HandbookSearch
                     value={query}
@@ -582,7 +582,7 @@ export function CropWorkbenchModal({
                           <article
                             key={crop.seedId}
                             data-crop-list-row={crop.seedId}
-                            className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_120px_110px_40px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_136px_124px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_150px_140px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+                            className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_120px_110px_40px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_136px_124px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_150px_140px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
                           >
                             {fruitId !== undefined && (
                               <CollectionCheck
@@ -681,7 +681,7 @@ export function CropWorkbenchModal({
                         <article
                           key={crop.seedId}
                           data-crop-card={crop.seedId}
-                          className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+                          className="relative @container min-w-0 mp-surface py-3.5 px-[clamp(14px,5cqi,18px)] hover:border-border-strong transition-colors flex flex-col gap-3"
                         >
                           {fruitId !== undefined && (
                             <CollectionCheck
@@ -752,7 +752,7 @@ export function CropWorkbenchModal({
           {tab === 'radiant' && (
             <div className="space-y-5">
               {/* 17 种作物选择器 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+              <div className="mp-surface p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-text-primary">
                     {t('cropWorkbench.selectCropTitle')}
@@ -820,7 +820,7 @@ export function CropWorkbenchModal({
                 {/* 左侧：4 种焕彩果王诱变计算 + 保底计数 + 经典阵型图解 */}
                 <div className="lg:col-span-7 space-y-4">
                   {/* 保底计数器 */}
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                  <div className="mp-surface p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-semibold text-text-primary">
@@ -866,7 +866,7 @@ export function CropWorkbenchModal({
                   </div>
 
                   {/* 4 种焕彩果王诱变卡片 */}
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3.5">
+                  <div className="mp-surface p-4 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-text-primary">
                         {t('cropWorkbench.radiantVariantsTitle', { name: cropName(selectedCrop) })}
@@ -1059,7 +1059,7 @@ export function CropWorkbenchModal({
                 <div className="lg:col-span-5 space-y-4">
                   {/* 目标焕彩所需颜色标签的真实植株列表 + 一键跳转花朵杂交工作台 */}
                   {selectedMutant && (
-                    <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3.5">
+                    <div className="mp-surface p-4 space-y-3.5">
                       <div className="flex items-center gap-2">
                         <Flower2 className="h-4.5 w-4.5 text-accent" />
                         <h3 className="text-sm font-semibold text-text-primary">
@@ -1139,7 +1139,7 @@ export function CropWorkbenchModal({
                   )}
 
                   {/* 4 种农作物标准摆法示意图 */}
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                  <div className="mp-surface p-4 space-y-3">
                     <div className="flex items-center gap-2">
                       <Grid3X3 className="h-4 w-4 text-accent" />
                       <h3 className="text-sm font-semibold text-text-primary">
@@ -1278,7 +1278,7 @@ export function CropWorkbenchModal({
           {tab === 'fertilizer' && (
             <div className="space-y-5">
               {/* 顶部控制条：种植等级 + 目标肥料 + 目标档位 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="mp-surface p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-text-primary">
@@ -1353,7 +1353,7 @@ export function CropWorkbenchModal({
                 {/* 左侧：N-P-K 实时仪表盘 + 自选背包原料 */}
                 <div className="lg:col-span-7 space-y-4">
                   {/* 仪表盘 */}
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-4">
+                  <div className="mp-surface p-4 space-y-4">
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       <div className="rounded-xl border border-border/70 bg-bg-secondary/75 px-3 py-2.5">
                         <p className="text-caption text-text-secondary">
@@ -1513,7 +1513,7 @@ export function CropWorkbenchModal({
                   </div>
 
                   {/* 自选投料列表 */}
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                  <div className="mp-surface p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-text-primary">
                         {t('cropWorkbench.customInputTitle')}
@@ -1627,7 +1627,7 @@ export function CropWorkbenchModal({
 
                 {/* 右侧：一键低成本凑档推荐 + 肥料避坑速查 */}
                 <div className="lg:col-span-5 space-y-4">
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                  <div className="mp-surface p-4 space-y-3">
                     <div className="flex items-center gap-2">
                       <Wand2 className="h-4 w-4 text-accent" />
                       <h3 className="text-sm font-semibold text-text-primary">
@@ -1715,7 +1715,7 @@ export function CropWorkbenchModal({
                   </div>
 
                   {/* 3 种肥料规则与避坑 */}
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-2.5">
+                  <div className="mp-surface p-4 space-y-2.5">
                     <h3 className="text-sm font-semibold text-text-primary">
                       {t('cropWorkbench.fertPitfallsTitle')}
                     </h3>
@@ -1747,7 +1747,7 @@ export function CropWorkbenchModal({
           {tab === 'market' && (
             <div className="space-y-5">
               {/* 顶部实时窗口倒计时与官方限额说明 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="mp-surface p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <Clock className="h-5 w-5 text-accent" />
                   <span className="text-sm font-bold text-text-primary">
@@ -1771,7 +1771,7 @@ export function CropWorkbenchModal({
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 {/* 左侧：输入报价与库存 */}
-                <div className="lg:col-span-6 rounded-2xl border border-border bg-bg-primary p-5 space-y-4">
+                <div className="lg:col-span-6 mp-surface p-5 space-y-4">
                   <div className="space-y-2">
                     <span className="text-xs font-semibold text-text-secondary">
                       {t('cropWorkbench.marketSelectCrop')}
@@ -1914,7 +1914,7 @@ export function CropWorkbenchModal({
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-2xl border border-border bg-bg-primary p-4">
+                    <div className="mp-surface p-4">
                       <p className="text-xs text-text-secondary">
                         {t('cropWorkbench.totalRevenueLabel')}
                       </p>
@@ -1925,7 +1925,7 @@ export function CropWorkbenchModal({
                         </span>
                       </p>
                     </div>
-                    <div className="rounded-2xl border border-border bg-bg-primary p-4">
+                    <div className="mp-surface p-4">
                       <p className="text-xs text-text-secondary">
                         {t('cropWorkbench.friendGainLabel')}
                       </p>
@@ -1933,7 +1933,7 @@ export function CropWorkbenchModal({
                         +{marketPlan.friendExtraGain.toLocaleString()}
                       </p>
                     </div>
-                    <div className="rounded-2xl border border-border bg-bg-primary p-4">
+                    <div className="mp-surface p-4">
                       <p className="text-xs text-text-secondary">
                         {t('cropWorkbench.dispatchSplitLabel')}
                       </p>
@@ -1944,7 +1944,7 @@ export function CropWorkbenchModal({
                         })}
                       </p>
                     </div>
-                    <div className="rounded-2xl border border-border bg-bg-primary p-4">
+                    <div className="mp-surface p-4">
                       <p className="text-xs text-text-secondary">
                         {t('cropWorkbench.remainingStockLabel')}
                       </p>
@@ -1973,7 +1973,7 @@ export function CropWorkbenchModal({
           {tab === 'progress' && (
             <div className="space-y-5">
               {/* 总图鉴横幅 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-5 space-y-3">
+              <div className="mp-surface p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-text-primary">
@@ -2008,7 +2008,7 @@ export function CropWorkbenchModal({
               </div>
 
               {/* 种植 1~12 级路线 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+              <div className="mp-surface p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-text-primary">
                     {t('cropWorkbench.levelRoadmapTitle')}
@@ -2064,7 +2064,7 @@ export function CropWorkbenchModal({
                   return (
                     <div
                       key={crop.seedId}
-                      className="rounded-panel border border-border bg-bg-elevated py-3.5 px-4 shadow-[var(--mp-card-shadow)] space-y-2.5"
+                      className="mp-surface py-3.5 px-4 space-y-2.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">

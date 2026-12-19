@@ -836,7 +836,7 @@ html:not(.dark) .has-background-image:has([data-lift-selection]) {
 
 /* Surfaces with their own fill should not inherit the wallpaper's brightness. */
 .has-background-image :is(
-  .mp-card, .mp-card-panel, .mp-starsea-aurora, .mp-dialog-panel, .mxu-overlay-surface,
+  .mp-card, .mp-surface, .mp-card-panel, .mp-starsea-aurora, .mp-dialog-panel, .mxu-overlay-surface,
   .mp-segmented:not(.mp-page-header *), .mp-rail:not(.mp-workflow-tabs, .mp-page-header *),
   .bg-bg-elevated, .bg-bg-panel, .bg-bg-primary, .bg-bg-secondary, .bg-bg-tertiary,
   [role="menu"], [role="listbox"], [role="dialog"]
@@ -905,10 +905,6 @@ html.dark .has-background-image .mp-nav-shell {
 }
 .has-background-image .mp-page:not([data-scrolled]) > .mp-page-header::before {
   opacity: 0;
-}
-
-.has-background-image .mp-card {
-  background-color: var(--mxu-bg-elevated);
 }
 
 html.minimap-transparent,

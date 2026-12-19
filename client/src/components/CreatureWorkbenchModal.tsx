@@ -593,7 +593,7 @@ export function CreatureWorkbenchModal({
             />
           ) : (
             <>
-              <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] space-y-2.5">
+              <div className="mp-surface px-3.5 py-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {!isPage ? (
                     <HandbookChoice
@@ -886,7 +886,7 @@ export function CreatureWorkbenchModal({
                           <article
                             key={item.id}
                             data-creature-list-row={item.id}
-                            className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_150px_minmax(0,1fr)_96px_38px] @[1120px]:grid-cols-[292px_172px_minmax(0,1fr)_110px_40px] @[1400px]:grid-cols-[332px_196px_minmax(0,1fr)_124px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+                            className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_150px_minmax(0,1fr)_96px_38px] @[1120px]:grid-cols-[292px_172px_minmax(0,1fr)_110px_40px] @[1400px]:grid-cols-[332px_196px_minmax(0,1fr)_124px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
                           >
                             <CollectionCheck
                               checked={isOwned}
@@ -1022,7 +1022,7 @@ export function CreatureWorkbenchModal({
                         <article
                           key={item.id}
                           data-creature-card={item.id}
-                          className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+                          className="relative @container min-w-0 mp-surface py-3.5 px-[clamp(14px,5cqi,18px)] hover:border-border-strong transition-colors flex flex-col gap-3"
                         >
                           <CollectionCheck
                             checked={isOwned}

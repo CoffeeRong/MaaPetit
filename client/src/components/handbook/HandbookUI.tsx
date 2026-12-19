@@ -323,7 +323,7 @@ export function HandbookCard({
   mark?: { checked: boolean; label: string; onToggle: () => void };
 }) {
   return (
-    <article className="relative min-w-0 rounded-md border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors">
+    <article className="relative min-w-0 mp-surface hover:border-border-strong transition-colors">
       <button
         type="button"
         onClick={onOpen}
@@ -377,7 +377,7 @@ export function HandbookSection({
   return (
     <section
       id={id}
-      className="min-w-0 space-y-3 rounded-md border border-border bg-bg-elevated p-4"
+      className="min-w-0 space-y-3 mp-surface p-4"
     >
       <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
       {children}
@@ -401,7 +401,7 @@ export function HandbookHero({
   return (
     <section
       className={clsx(
-        'flex flex-wrap items-center gap-4 rounded-md border border-border bg-bg-elevated p-4',
+        'flex flex-wrap items-center gap-4 mp-surface p-4',
         {
           accent: 'border-border',
           success: 'border-success/35',

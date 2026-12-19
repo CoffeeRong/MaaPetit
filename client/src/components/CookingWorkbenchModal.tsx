@@ -195,7 +195,7 @@ function RecipeCard({
   );
 
   return (
-    <div className="relative flex flex-col justify-between gap-3 rounded-md border border-border bg-bg-elevated p-4 shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong">
+    <div className="relative flex flex-col justify-between gap-3 border-b border-border p-4 last:border-transparent transition-colors hover:bg-bg-hover">
       <div className="space-y-2.5">
         {/* 顶行：菜名、品质、厨具、回复力气 */}
         <div className="flex items-start justify-between gap-2.5">
@@ -1029,7 +1029,7 @@ export function CookingWorkbenchModal({
           {tab === 'pantry' && (
             <div className="space-y-4">
               {/* 顶部控制条：标题 + 快捷预设 + 品质/厨具/排序 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+              <div className="mp-surface p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-text-primary">
@@ -1158,7 +1158,7 @@ export function CookingWorkbenchModal({
               {/* 左右双栏：左侧选食材（宽屏吸附），右侧实时呈现匹配料理 */}
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
                 {/* 左侧：食材分组勾选 */}
-                <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3 lg:col-span-5 lg:sticky lg:top-[var(--mp-page-inset,0px)] lg:max-h-[calc(90vh-220px)] lg:overflow-y-auto">
+                <div className="mp-surface p-4 space-y-3 lg:col-span-5 lg:sticky lg:top-[var(--mp-page-inset,0px)] lg:max-h-[calc(90vh-220px)] lg:overflow-y-auto">
                   {PANTRY_GROUPS.map((group) => {
                     const opts = PANTRY_OPTIONS.filter((o) => o.group === group.id);
                     return (
@@ -1197,7 +1197,7 @@ export function CookingWorkbenchModal({
                 {/* 右侧：实时结果区 */}
                 <div className="space-y-4 lg:col-span-7">
                   {/* 立即可做结果 */}
-                  <div className="rounded-2xl border border-accent/35 bg-accent/8 p-4 space-y-3.5">
+                  <div className="mp-surface p-4 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <UtensilsCrossed className="h-4.5 w-4.5 text-accent" />
@@ -1256,7 +1256,7 @@ export function CookingWorkbenchModal({
 
                   {/* 只差 1 种食材即可制作 */}
                   {selectedPantry.size > 0 && pantryResult.almostReady.length > 0 && (
-                    <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3.5">
+                    <div className="mp-surface p-4 space-y-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h3 className="text-base font-bold text-text-primary">
@@ -1310,7 +1310,7 @@ export function CookingWorkbenchModal({
           {tab === 'collection' && (
             <div className="space-y-5">
               {/* 总进度横幅 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-5 space-y-4">
+              <div className="mp-surface p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-text-primary">
@@ -1441,7 +1441,7 @@ export function CookingWorkbenchModal({
                   return (
                     <div
                       key={cat.id}
-                      className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3"
+                      className="mp-surface p-4 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">

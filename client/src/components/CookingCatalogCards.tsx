@@ -362,7 +362,7 @@ export function CookingCatalogGridCard({
   return (
     <article
       data-cooking-card={recipe.id}
-      className="relative [container-type:inline-size] w-full min-w-0 rounded-panel border border-border bg-bg-elevated py-[14px] px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] flex flex-col gap-3 transition-colors hover:border-border-strong text-text-primary"
+      className="relative [container-type:inline-size] w-full min-w-0 mp-surface py-[14px] px-[clamp(14px,5cqi,18px)] flex flex-col gap-3 transition-colors hover:border-border-strong text-text-primary"
     >
       <OwnedCheckButton
         isOwned={isOwned}
@@ -494,7 +494,7 @@ function CookingCatalogListRow({
   return (
     <article
       data-cooking-list-row={recipe.id}
-      className="mp-cook-list-row relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong text-text-primary"
+      className="mp-cook-list-row relative min-w-0 mp-surface transition-colors hover:border-border-strong text-text-primary"
     >
       {/* 1. 菜品图框 + 标题与标签 */}
       <div className="mp-cook-row-dish">

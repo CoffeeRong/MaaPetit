@@ -140,7 +140,7 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)] lg:items-start">
         {/* 库存区：DOM 顺序第一位，宽屏落在左侧宽栏，Tab 顺序也先走库存输入 */}
-        <section className="space-y-3 rounded-2xl border border-border bg-bg-primary p-4 sm:p-5">
+        <section className="space-y-3 mp-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-base font-bold text-text-primary">
               <Sprout className="h-4 w-4 text-accent" />
@@ -220,7 +220,7 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
         </section>
 
         {/* 推荐区：窄屏用 order-first 提到最前，宽屏 lg:order-none 回到右栏并吸顶，滚动库存时始终可见 */}
-        <section className="order-first space-y-3 rounded-2xl border border-border bg-bg-primary p-4 sm:p-5 lg:order-none lg:sticky lg:top-[calc(var(--mp-page-inset,0px)+1rem)] lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto">
+        <section className="order-first space-y-3 mp-surface p-4 sm:p-5 lg:order-none lg:sticky lg:top-[calc(var(--mp-page-inset,0px)+1rem)] lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto">
           <h3 className="flex items-center gap-2 text-base font-bold text-text-primary">
             {t('flowerWorkbench.boardRecommend')}
             <span className="text-xs font-normal text-text-secondary">

@@ -293,7 +293,7 @@ function FlowerRecipeCard({
   return (
     <article
       data-flower-card={color}
-      className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+      className="relative @container min-w-0 mp-surface py-3.5 px-[clamp(14px,5cqi,18px)] hover:border-border-strong transition-colors flex flex-col gap-3"
     >
       <CollectionCheck
         checked={isOwned}
@@ -403,7 +403,7 @@ function FlowerRecipeListRow({
   return (
     <article
       data-flower-list-row={color}
-      className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+      className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
     >
       <CollectionCheck
         checked={isOwned}
@@ -1209,7 +1209,7 @@ export function FlowerWorkbenchModal({
           {tab === 'recipes' && (
             <div className="space-y-3">
               {/* 统一筛选浮层卡片：工具行 + 花系芯片行 */}
-              <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-col gap-2.5">
+              <div className="mp-surface px-3.5 py-3 flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
                     <HandbookSearch
@@ -1405,7 +1405,7 @@ export function FlowerWorkbenchModal({
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 {/* 左侧：目标花色与该花系全部配方 */}
                 <div className="lg:col-span-5 space-y-5">
-                  <div className="rounded-2xl border border-border bg-bg-primary p-5 space-y-4">
+                  <div className="mp-surface p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-base font-semibold text-text-primary">
                         {t('flowerWorkbench.selectTargetTitle', {
@@ -1448,7 +1448,7 @@ export function FlowerWorkbenchModal({
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-border bg-bg-primary p-5 space-y-3.5">
+                  <div className="mp-surface p-5 space-y-3.5">
                     <div className="flex items-center justify-between">
                       <h3 className="text-base font-semibold text-text-primary">
                         {t('flowerWorkbench.allFamilyRecipes')}
@@ -1480,7 +1480,7 @@ export function FlowerWorkbenchModal({
 
                 {/* 右侧：递归多代反查路线树 + 浇水速查 */}
                 <div className="lg:col-span-7 space-y-5">
-                  <div className="rounded-2xl border border-border bg-bg-primary p-5 space-y-4">
+                  <div className="mp-surface p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
                       <div className="flex items-center gap-2.5">
                         <h3 className="text-base font-bold text-text-primary">
@@ -1516,7 +1516,7 @@ export function FlowerWorkbenchModal({
                   </div>
 
                   {/* 官方浇水杂交加成速查 */}
-                  <div className="rounded-2xl border border-border bg-bg-primary p-5 space-y-3.5">
+                  <div className="mp-surface p-5 space-y-3.5">
                     <div className="flex items-center gap-2">
                       <Droplets className="h-4.5 w-4.5 text-accent" />
                       <h3 className="text-base font-semibold text-text-primary">
@@ -1577,7 +1577,7 @@ export function FlowerWorkbenchModal({
               {/* 左侧：空间模式 + 交互网格 + 统计与概率分布 */}
               <div className="lg:col-span-7 space-y-4">
                 {/* 空间模式切换栏 */}
-                <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                <div className="mp-surface p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-text-primary">
@@ -1815,7 +1815,7 @@ export function FlowerWorkbenchModal({
                   const speciesList = Array.from(speciesCounts.values()).sort((a, b) => b.count - a.count);
 
                   return (
-                    <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-2.5">
+                    <div className="mp-surface p-4 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-text-primary inline-flex items-center gap-1.5">
                           <Flower2 className="h-3.5 w-3.5 text-accent" />
@@ -1878,7 +1878,7 @@ export function FlowerWorkbenchModal({
                 })()}
 
                 {/* 交互式花田网格 */}
-                <div className="rounded-2xl border border-border bg-bg-primary p-5 select-none space-y-3">
+                <div className="mp-surface p-5 select-none space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
                     <span>
                       {displayBoundary === 'open_grass'
@@ -2138,7 +2138,7 @@ export function FlowerWorkbenchModal({
 
                 {/* 4 联核心统计 */}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-2xl border border-border bg-bg-primary px-3.5 py-3">
+                  <div className="mp-surface px-3.5 py-3">
                     <p className="text-xs font-medium text-text-secondary">
                       {t('flowerWorkbench.targetJudgments')}
                     </p>
@@ -2146,7 +2146,7 @@ export function FlowerWorkbenchModal({
                       {evaluation.targetJudgments}
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-border bg-bg-primary px-3.5 py-3">
+                  <div className="mp-surface px-3.5 py-3">
                     <p className="text-xs font-medium text-text-secondary">
                       {t('flowerWorkbench.byproductJudgments')}
                     </p>
@@ -2159,7 +2159,7 @@ export function FlowerWorkbenchModal({
                       {evaluation.byproductJudgments}
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-border bg-bg-primary px-3.5 py-3">
+                  <div className="mp-surface px-3.5 py-3">
                     <p className="text-xs font-medium text-text-secondary">
                       {t('flowerWorkbench.plantedAndSlots')}
                     </p>
@@ -2170,7 +2170,7 @@ export function FlowerWorkbenchModal({
                       </span>
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-border bg-bg-primary px-3.5 py-3">
+                  <div className="mp-surface px-3.5 py-3">
                     <p className="text-xs font-medium text-text-secondary">
                       {t('flowerWorkbench.blockedCount')}
                     </p>
@@ -2186,7 +2186,7 @@ export function FlowerWorkbenchModal({
                 </div>
 
                 {/* 次日产出期望与概率分布估算卡片 */}
-                <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3.5">
+                <div className="mp-surface p-4 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <BarChart3 className="h-4.5 w-4.5 text-accent" />
@@ -2384,7 +2384,7 @@ export function FlowerWorkbenchModal({
 
                 {/* 可触发杂交产出明细 */}
                 {evaluation.outcomeCounts.length > 0 && (
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                  <div className="mp-surface p-4 space-y-3">
                     <h3 className="text-sm font-semibold text-text-primary">
                       {t('flowerWorkbench.outcomesTitle')}
                     </h3>
@@ -2425,7 +2425,7 @@ export function FlowerWorkbenchModal({
               {/* 右侧：配方选择 + 数量滑块与求解约束 + 手动画笔 */}
               <div className="lg:col-span-5 space-y-4">
                 {/* 1. 目标配方选择 */}
-                <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                <div className="mp-surface p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Wand2 className="h-4 w-4 text-accent" />
@@ -2554,7 +2554,7 @@ export function FlowerWorkbenchModal({
 
                 {/* 2. 数量与求解约束（滑块实时求解） */}
                 {activeRecipe && (
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-4">
+                  <div className="mp-surface p-4 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <SlidersHorizontal className="h-4 w-4 text-accent" />
@@ -2881,7 +2881,7 @@ export function FlowerWorkbenchModal({
 
                 {/* 3. 手动微调画笔（自由圈定地形模式下展示） */}
                 {spaceMode === 'custom' && (
-                  <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3">
+                  <div className="mp-surface p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-text-primary">
                         {t('flowerWorkbench.brushSectionTitle')}
@@ -2950,7 +2950,7 @@ export function FlowerWorkbenchModal({
           {tab === 'collection' && (
             <div className="space-y-5">
               {/* 总进度横幅 */}
-              <div className="rounded-2xl border border-border bg-bg-primary p-5 space-y-4">
+              <div className="mp-surface p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-text-primary">
@@ -2986,7 +2986,7 @@ export function FlowerWorkbenchModal({
               </div>
 
               {/* 下一步可直接杂交出的新花 */}
-              <div className="rounded-2xl border border-accent/35 bg-accent/8 p-5 space-y-3.5">
+              <div className="mp-surface p-5 space-y-3.5">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4.5 w-4.5 text-accent" />
                   <h3 className="text-base font-semibold text-text-primary">
@@ -3057,7 +3057,7 @@ export function FlowerWorkbenchModal({
                     return (
                       <div
                         key={fam.id}
-                        className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3"
+                        className="mp-surface p-4 space-y-3"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5">
