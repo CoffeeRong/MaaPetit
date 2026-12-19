@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useAppStore } from '@/stores/appStore';
 import { isWindowsOS } from '@/utils/paths';
 import { getInterfaceLangKey } from '@/i18n';
@@ -57,10 +58,10 @@ export function TaskSettingsSection({ sectionNames, only, embedded }: TaskSettin
         const description = resolveSettingsText(section.description, undefined, translations);
         return (
           <details key={section.name} open={section.default_expand ?? true} className="mp-card">
-            <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-text-primary">
+            <DisclosureSummary className="px-4 py-3 text-sm font-semibold text-text-primary">
               {resolveSettingsText(section.label, section.name, translations)}{' '}
               {description && <HelpTip alwaysVisible content={description} />}
-            </summary>
+            </DisclosureSummary>
             <div className="border-t border-border">{rows}</div>
           </details>
         );

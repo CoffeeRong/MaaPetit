@@ -1,4 +1,5 @@
-import { ChevronDown, Loader2, SlidersHorizontal, X } from 'lucide-react';
+import { DisclosureChevron } from '@/components/ui/Disclosure';
+import { Loader2, SlidersHorizontal, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { catalogAttributeLabel } from './aggregatorLocale';
 import {
@@ -150,7 +151,7 @@ export function AggregatorShopFilterBar({
               {attributeCount}
             </span>
           )}
-          <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} />
+          <DisclosureChevron expanded={expanded} />
         </button>
       </div>
 

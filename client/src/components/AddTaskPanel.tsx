@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,8 +9,6 @@ import {
   Loader2,
   AlertCircle,
   ChevronsDown,
-  ChevronDown,
-  ChevronRight,
   GripHorizontal,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -706,11 +705,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
         aria-controls={contentId}
         className="flex items-center gap-1.5 w-full py-1 text-left group"
       >
-        {expanded ? (
-          <ChevronDown className="w-3.5 h-3.5 text-text-muted group-hover:text-text-secondary transition-colors" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5 text-text-muted group-hover:text-text-secondary transition-colors" />
-        )}
+        <DisclosureChevron expanded={expanded} />
         <span className="text-xs font-medium text-text-secondary group-hover:text-text-primary transition-colors">
           {label}
         </span>

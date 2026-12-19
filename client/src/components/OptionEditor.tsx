@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import {
   useState,
   useMemo,
@@ -35,7 +36,6 @@ import {
   Link,
   ChevronDown,
   Check,
-  ChevronRight,
 } from 'lucide-react';
 import i18n, { getInterfaceLangKey } from '@/i18n';
 import { findSwitchCase } from '@/utils/optionHelpers';
@@ -69,7 +69,7 @@ export function switchHasNestedOptions(optionDef: OptionDefinition): boolean {
   return optionDef.cases.some((c: CaseItem) => c.option && c.option.length > 0);
 }
 
-/** 子选项折叠箭头：复用任务标题的 ChevronRight 样式，位于开关/下拉框左侧 */
+/** 子选项展开按钮 */
 function OptionCollapseArrow({
   collapsed,
   onToggle,
@@ -96,12 +96,7 @@ function OptionCollapseArrow({
       // 让箭头紧贴开关/下拉框，空隙只留在箭头左侧
       className="p-1 rounded-lg hover:bg-bg-hover flex-shrink-0 ml-auto disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <ChevronRight
-        className={clsx(
-          'w-4 h-4 text-text-secondary transition-transform duration-150 ease-out',
-          !collapsed && 'rotate-90',
-        )}
-      />
+      <DisclosureChevron expanded={!collapsed} />
     </button>
   );
 }

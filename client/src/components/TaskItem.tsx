@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useAccountStateStore, periodCompleted, periodTaskLabel, crownTargetStars, crownProgress } from '@/stores/accountStateStore';
 import { useRedeemCodesStore } from '@/stores/redeemCodesStore';
 import { FailureFeedbackButton } from './FailureFeedbackButton';
@@ -8,8 +9,6 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
   GripVertical,
-  ChevronRight,
-  ChevronDown,
   X,
   Loader2,
   FileText,
@@ -460,11 +459,7 @@ function OptionListRenderer({
                 </span>
               )}
             </span>
-            {advancedExpanded ? (
-              <ChevronDown className="w-4 h-4 text-text-muted shrink-0" />
-            ) : (
-              <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-            )}
+            <DisclosureChevron expanded={advancedExpanded} />
           </button>
           {advancedExpanded && (
             <div className="mt-3 max-md:divide-y max-md:divide-border [&>*]:py-3 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
@@ -1823,12 +1818,7 @@ export function TaskItem({
                   {/* 展开/折叠箭头 */}
                   {!desktopMode && (
                     <div className="flex shrink-0 items-center justify-end pl-2 ml-auto">
-                      <ChevronRight
-                        className={clsx(
-                          'w-4 h-4 text-text-secondary transition-transform duration-150 ease-out',
-                          task.expanded && 'rotate-90',
-                        )}
-                      />
+                      <DisclosureChevron expanded={!!task.expanded} />
                     </div>
                   )}
                 </div>
@@ -2207,12 +2197,7 @@ export function TaskDetailPanel({
                 data-mp-tooltip={t('taskItem.usageGuide')}
                 className="mp-ghost-icon"
               >
-                <ChevronDown
-                  className={clsx(
-                    'w-3.5 h-3.5 transition-transform duration-150',
-                    descOpen && 'rotate-180',
-                  )}
-                />
+                <DisclosureChevron expanded={descOpen} />
               </button>
             )}
           </div>

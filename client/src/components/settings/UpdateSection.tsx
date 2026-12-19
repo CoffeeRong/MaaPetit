@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { replaceHostProxy } from '@/services/configService';
 import { flushSaveConfigAsync } from '@/stores/appStore';
 import { apiGet, apiPost } from '@/utils/backendApi';
@@ -1102,7 +1103,7 @@ export function UpdateSection() {
             {/* 自定义 GitHub 镜像加速 */}
             {isDesktop && !isProxyDisabled && (
               <details open={(mirrorChyanSettings.customMirrors?.length ?? 0) > 0}>
-                <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+                <DisclosureSummary className="px-4 py-3 text-sm font-medium">
                   {t('extraSettings.customMirrorsTitle')}{' '}
                   <HelpTip alwaysVisible content={t('extraSettings.customMirrorsHint')} />
                   {(mirrorChyanSettings.customMirrors?.length ?? 0) > 0 && (
@@ -1112,7 +1113,7 @@ export function UpdateSection() {
                       })}
                     </span>
                   )}
-                </summary>
+                </DisclosureSummary>
                 <div className="px-4 py-3 border-t border-border space-y-2">
                   <textarea
                     rows={2}

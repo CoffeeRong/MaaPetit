@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ShieldCheck, X } from 'lucide-react';
@@ -118,7 +119,7 @@ export function ClawbotLab({ preview, onClose }: {
         </>}
         {stage === 'ready' && <>
           <details className="text-xs text-text-secondary">
-            <summary className="cursor-pointer">查看示例通知</summary>
+            <DisclosureSummary>查看示例通知</DisclosureSummary>
             <div className="mt-2 whitespace-pre-wrap break-words">{preview.title}{'\n'}{preview.content}</div>
           </details>
           <div className="flex flex-wrap items-center gap-2">

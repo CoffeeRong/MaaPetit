@@ -1,11 +1,10 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useState, useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Clock,
   Plus,
   X,
-  ChevronDown,
-  ChevronRight,
   Trash2,
   ToggleLeft,
   ToggleRight,
@@ -565,12 +564,8 @@ function PolicyCard({
             <ToggleLeft className="w-5 h-5 text-text-muted" />
           )}
         </button>
-        <button onClick={onToggleExpand} className="p-1 rounded-lg hover:bg-bg-hover">
-          {isExpanded ? (
-            <ChevronDown className="w-4 h-4 text-text-secondary" />
-          ) : (
-            <ChevronRight className="w-4 h-4 text-text-secondary" />
-          )}
+        <button aria-expanded={isExpanded} aria-label={policy.name} onClick={onToggleExpand} className="p-1 rounded-lg hover:bg-bg-hover">
+          <DisclosureChevron expanded={isExpanded} />
         </button>
         <button
           onClick={() => {

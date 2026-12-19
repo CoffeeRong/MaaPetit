@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useTranslation } from 'react-i18next';
 import { SwitchButton } from '@/components/FormControls';
 import { useOptionalShell } from '@/components/shell/ShellContext';
@@ -68,7 +69,7 @@ export function FishingNotifications({ children, language, enabled, onChange, au
         <div className="px-4 pb-3 space-y-2 text-xs text-text-secondary">
           {(!enabled || !automatic || targets) && <p>{t('notification.receivers', { names: enabled && automatic ? targets?.join(' · ') || t('notification.none') : t('notification.off') })}</p>}
           <details>
-            <summary className="cursor-pointer text-accent">{t('notificationReport.previewTitle')}</summary>
+            <DisclosureSummary className="text-accent">{t('notificationReport.previewTitle')}</DisclosureSummary>
             <div className="font-medium text-text-primary">{t('radiantCatch.notificationTitle', sample)}</div>
             {t('radiantCatch.notificationFallback', sample)}
           </details>

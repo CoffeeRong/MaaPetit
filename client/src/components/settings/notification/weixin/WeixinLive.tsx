@@ -1,6 +1,7 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { DeliveryReceipt } from '../DeliveryReceipt';
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, ChevronDown, ChevronUp, LoaderCircle, QrCode, Send } from 'lucide-react';
+import { Check, Copy, LoaderCircle, QrCode, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ChannelAutomatic } from '../ChannelAutomatic';
 import { invoke } from '@tauri-apps/api/core';
@@ -66,7 +67,6 @@ export function WeixinLive({ onClose }: { onClose: () => void }) {
     : result?.error ?? (result?.status === 'unknown' ? t('notification.binding.unknown') : '');
   const disabled = testing || busy || rebinding;
   const expanded = !id || editing;
-  const Chevron = expanded ? ChevronUp : ChevronDown;
   return (
     <article className="mp-card">
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3">
@@ -110,10 +110,10 @@ export function WeixinLive({ onClose }: { onClose: () => void }) {
           {id ? (
             <button type="button" className={button + ' mp-btn-ghost'} disabled={busy} aria-expanded={expanded}
               onClick={() => { setEditing(!editing); setAction('view'); }}>
-              <span>{expanded ? t('notification.collapse') : t('notification.edit')}</span><Chevron className="h-3.5 w-3.5" />
+              <span>{expanded ? t('notification.collapse') : t('notification.edit')}</span><DisclosureChevron expanded={expanded} />
             </button>
           ) : !error && (
-            <button type="button" className={button + ' mp-btn-ghost'} disabled={busy} onClick={onClose}>{t('notification.collapse')}<ChevronUp size={14} /></button>
+            <button type="button" className={button + ' mp-btn-ghost'} disabled={busy} onClick={onClose}>{t('notification.collapse')}<DisclosureChevron expanded /></button>
           )}
         </div>
       </div>

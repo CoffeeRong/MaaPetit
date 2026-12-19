@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgress';
@@ -242,7 +243,7 @@ export function CropHandbookDetail({ crop, owned, onToggle, onRadiant, onRecipe 
           </li>
         </ol>
         <details>
-          <summary className="cursor-pointer text-sm font-medium">{t('handbook.guideSources')}</summary>
+          <DisclosureSummary className="text-sm font-medium">{t('handbook.guideSources')}</DisclosureSummary>
           {dreamcrownNotes.filter((entry) => guideIds.includes(entry.id)).map((entry) => {
             const locNote = noteLocale ? DREAMCROWN_NOTES_LOCALES[noteLocale][entry.id] : undefined;
             return (

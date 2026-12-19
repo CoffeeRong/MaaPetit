@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Archive, BookOpen, ExternalLink, RefreshCw } from 'lucide-react';
@@ -135,9 +136,9 @@ export function FeedbackSection({ failure }: { failure?: FailureFeedback }) {
           })}
           {includeLogs && snapshot && snapshot.archiveLogs.length > snapshot.logs.length && (
             <details className="text-xs text-text-secondary">
-              <summary className="cursor-pointer leading-5">
+              <DisclosureSummary className="leading-5">
                 {t('feedback.moreLogs', { report: snapshot.logs.length, total: snapshot.archiveLogs.length })}
-              </summary>
+              </DisclosureSummary>
               <pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-bg-canvas p-2 leading-5">
                 {snapshot.archiveLogs.join('\n')}
               </pre>

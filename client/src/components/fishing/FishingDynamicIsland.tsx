@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import {
   useCallback,
   useEffect,
@@ -13,8 +14,6 @@ import { listen } from '@tauri-apps/api/event';
 import {
   ArrowDownRight,
   ArrowUpRight,
-  ChevronDown,
-  ChevronUp,
   CircleDot,
   Fish,
   GitCompareArrows,
@@ -822,11 +821,7 @@ export function FishingDynamicIsland({
                       : 'text-slate-300 hover:bg-white/10 hover:text-white',
                   )}
                 >
-                  {isExpanded ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
+                  <DisclosureChevron expanded={isExpanded} />
                 </button>
               </div>
             </div>

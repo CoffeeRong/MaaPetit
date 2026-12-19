@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -1824,12 +1825,7 @@ export function ConnectionPanel({
           </div>
           <div className="flex items-center gap-2">
             <StatusIndicator />
-            <ChevronDown
-              className={clsx(
-                'w-4 h-4 text-text-muted transition-transform duration-150 ease-out',
-                isExpanded && 'rotate-180',
-              )}
-            />
+            <DisclosureChevron expanded={isExpanded} />
           </div>
         </button>
       )}

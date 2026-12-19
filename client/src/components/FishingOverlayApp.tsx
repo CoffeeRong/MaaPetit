@@ -1,9 +1,10 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { ChevronDown, ChevronUp, Fish, GripHorizontal, Lock, Sparkles, Unlock } from 'lucide-react';
+import { Fish, GripHorizontal, Lock, Sparkles, Unlock } from 'lucide-react';
 
 import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 import {
@@ -499,14 +500,11 @@ export function FishingOverlayApp() {
             type="button"
             data-no-drag="true"
             onClick={toggleCollapsed}
+            aria-expanded={!config.collapsed}
             data-mp-tooltip={config.collapsed ? t('fishingOverlay.expandTooltip') : t('fishingOverlay.collapseTooltip')}
             className="flex h-5 w-5 items-center justify-center rounded text-slate-300/80 hover:bg-white/10 hover:text-white transition-colors"
           >
-            {config.collapsed ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronUp className="h-3.5 w-3.5" />
-            )}
+            <DisclosureChevron expanded={!config.collapsed} />
           </button>
 
           <GripHorizontal className="h-3.5 w-3.5 text-slate-400/70" />

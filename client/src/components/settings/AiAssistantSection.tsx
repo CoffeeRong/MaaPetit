@@ -1,6 +1,7 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, ChevronRight, Check, Copy, ExternalLink } from 'lucide-react';
+import { BookOpen, Check, Copy, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
 import { SwitchButton } from '@/components/FormControls';
@@ -91,9 +92,8 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
 
   const Heading = embedded ? 'h3' : 'h2';
   const header = (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
       <div className="inline-flex items-center gap-1">
-        {embedded && <ChevronRight className="size-4 group-open:rotate-90" aria-hidden="true" />}
         <Heading className="text-base font-bold text-text-primary">
           {t('aiAssistantSection.title')}
         </Heading>
@@ -143,8 +143,8 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
   );
   if (embedded)
     return (
-      <details id="card-ai-assistant" className="mp-card group">
-        <summary className="list-none cursor-pointer px-4 py-3">{header}</summary>
+      <details id="card-ai-assistant" className="mp-card">
+        <DisclosureSummary className="px-4 py-3">{header}</DisclosureSummary>
         {content}
       </details>
     );

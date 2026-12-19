@@ -2538,3 +2538,7 @@ html[data-mp-motion='off'] *:not(.animate-spin):not([class*='spin-'])::after {
     transition-duration: 0.01ms !important;
   }
 }
+
+details[open] > summary > .mp-details-chevron {
+  transform: rotate(90deg);
+}

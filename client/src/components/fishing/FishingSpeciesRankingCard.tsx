@@ -1,6 +1,7 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useState, type MouseEvent as ReactMouseEvent } from 'react';
 import clsx from 'clsx';
-import { ChevronDown, ChevronUp, Crown, Filter } from 'lucide-react';
+import { Crown, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FishAvatar } from '@/components/fishing/FishAvatar';
 import { RarityStarPill } from '@/components/fishing/FishingCuteDecor';
@@ -191,20 +192,12 @@ export function FishingSpeciesRankingCard({
             {hasMore && (
               <button
                 type="button"
+                aria-expanded={expanded}
                 onClick={() => setExpanded((prev) => !prev)}
                 className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-bg-canvas/70 py-1.5 text-xs font-medium text-text-secondary transition-[border-color,color,background-color] duration-150 hover:border-border-strong hover:bg-bg-hover hover:text-text-primary"
               >
-                {expanded ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{T('collapse')}</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{T('expandMore', { n: items.length - DEFAULT_VISIBLE_ROWS })}</span>
-                  </>
-                )}
+                <DisclosureChevron expanded={expanded} />
+                <span>{expanded ? T('collapse') : T('expandMore', { n: items.length - DEFAULT_VISIBLE_ROWS })}</span>
               </button>
             )}
           </>

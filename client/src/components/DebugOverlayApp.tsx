@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -5,8 +6,6 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Bug,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Eraser,
   FileText,
@@ -482,14 +481,11 @@ export function DebugOverlayApp() {
               e.stopPropagation();
               toggleCollapsed();
             }}
+            aria-expanded={!options.collapsed}
             data-mp-tooltip={options.collapsed ? t('debugOverlay.expand') : t('debugOverlay.collapse')}
             className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
           >
-            {options.collapsed ? (
-              <ChevronDown className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronUp className="w-3.5 h-3.5" />
-            )}
+            <DisclosureChevron expanded={!options.collapsed} />
           </button>
         </div>
       </div>

@@ -1,9 +1,10 @@
+import { DisclosureChevron, DisclosureSummary } from '@/components/ui/Disclosure';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { isTauri } from '@/utils/paths';
 import { hasLockedSecrets, isChannelLocked } from '@/utils/lockedSecrets';
-import { ChevronDown, ChevronUp, Plus, QrCode, Send } from 'lucide-react';
+import { Plus, QrCode, Send } from 'lucide-react';
 import { command } from '@/services/hostClient';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import clsx from 'clsx';
@@ -429,11 +430,10 @@ export function NotificationSection() {
             </div>
           </div>
         </div>
-        <details id="notification-report-preview" className="group px-4 pb-3">
-          <summary className="flex cursor-pointer list-none items-center gap-2 py-2 text-sm text-accent">
-            <ChevronDown className="size-4 -rotate-90 group-open:rotate-0" />
+        <details id="notification-report-preview" className="px-4 pb-3">
+          <DisclosureSummary className="py-2 text-sm text-accent">
             {t('notificationReport.previewTitle')}
-          </summary>
+          </DisclosureSummary>
           <div className="flex flex-col gap-3 pt-2">
             <p className="text-xs text-text-muted">{t('notificationReport.previewHint')}</p>
             <div className="flex flex-wrap gap-2" role="group" aria-label={t('notification.qqFormat')}>
@@ -628,11 +628,7 @@ export function NotificationSection() {
                   className="mp-btn mp-btn-sm mp-btn-ghost"
                 >
                   <span>{expanded ? t('notification.collapse') : t('notification.edit')}</span>
-                  {expanded ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
+                  <DisclosureChevron expanded={expanded} />
                 </button>
               </div>
             </div>

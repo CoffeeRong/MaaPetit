@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import type { ChannelDeliveryResult, DeliveryHistory, DeliveryStatus } from '@/stores/types';
@@ -128,13 +129,13 @@ export function NotificationHistory({ snapshot }: { snapshot: NotificationHistor
       )}
       {snapshot.automatic.length > 0 && (
         <details open>
-          <summary className="cursor-pointer text-xs">{t('notification.historyAutomatic')}</summary>
+          <DisclosureSummary className="text-xs">{t('notification.historyAutomatic')}</DisclosureSummary>
           <RequestList requests={snapshot.automatic} />
         </details>
       )}
       {snapshot.tests.length > 0 && (
         <details open>
-          <summary className="cursor-pointer text-xs">{t('notification.lastSendTest')}</summary>
+          <DisclosureSummary className="text-xs">{t('notification.lastSendTest')}</DisclosureSummary>
           <RequestList requests={snapshot.tests} />
         </details>
       )}

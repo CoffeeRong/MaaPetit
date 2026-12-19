@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RotateCcw } from 'lucide-react';
@@ -216,6 +217,7 @@ export function CookingHandbookDetail({
                     )
                   }
                 >
+                  <DisclosureChevron expanded={open} />
                   {t(open ? 'handbook.collapse' : 'handbook.expand', { count: ids.length })}
                 </button>
               )}
