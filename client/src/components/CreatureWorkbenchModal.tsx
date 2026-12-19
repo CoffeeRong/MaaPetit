@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
-import { TabRail } from './ui/TabRail';
 import { BookOpen, Check, Pin, RotateCcw, Target } from 'lucide-react';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { CreatureAlbum } from './handbook/CreatureAlbum';
@@ -545,27 +544,7 @@ export function CreatureWorkbenchModal({
       onBack={!isPage && creature ? () => setId(null) : undefined}
       title={t('handbook.creatures')}
       saveFailed={saveFailed}
-      headerLeft={
-        isPage ? (
-          <TabRail
-            ariaLabel={label('area')}
-            activeId={mode === 'browse' ? filters.area : plannerArea}
-            items={counts.map(({ area, count }) => ({
-              id: area,
-              content: (
-                <span>
-                  {mode === 'browse' ? `${areaLabel(area)} (${count})` : areaLabel(area)}
-                </span>
-              ),
-            }))}
-            layoutKey={`${mode}|${counts.map(({ area, count }) => `${area}:${count}`).join('|')}|${language}`}
-            onSelect={(area) => {
-              if (mode === 'browse') change('area', area);
-              else setPlannerArea(area);
-            }}
-          />
-        ) : undefined
-      }
+      headerLeft={modeInHeader ? modeChoice : undefined}
       headerExtra={
         isPage ? (
           <>
@@ -575,7 +554,6 @@ export function CreatureWorkbenchModal({
               total={creatures.length}
             />
             <AlbumControls />
-            {modeInHeader && modeChoice}
           </>
         ) : undefined
       }
@@ -589,7 +567,6 @@ export function CreatureWorkbenchModal({
           {mode === 'planner' ? (
             <CreaturePlannerPanel
               language={language}
-              isPage={isPage}
               area={plannerArea}
               onAreaChange={setPlannerArea}
               owned={owned}
@@ -707,6 +684,20 @@ export function CreatureWorkbenchModal({
                     />
                   )}
 
+                  {isPage && (
+                    <SelectDropdown
+                      ariaLabel={label('area')}
+                      value={filters.area}
+                      onChange={(value) => change('area', value as CreatureAreaFilter)}
+                      align="start"
+                      minMenuWidth={150}
+                      triggerClassName={SELECT_CLASS}
+                      options={counts.map(({ area, count }) => ({
+                        value: area,
+                        label: `${areaLabel(area)} (${count})`,
+                      }))}
+                    />
+                  )}
                   <SelectDropdown
                     ariaLabel={label('habitat')}
                     value={filters.habitat ?? 'any'}

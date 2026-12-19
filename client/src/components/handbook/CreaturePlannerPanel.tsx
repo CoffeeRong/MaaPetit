@@ -25,7 +25,6 @@ import { HandbookChoice, HandbookLink, HandbookSearch, HandbookSection } from '.
 
 interface Props {
   language: string;
-  isPage?: boolean;
   area: CreatureAreaFilter;
   onAreaChange: (area: CreatureAreaFilter) => void;
   owned: ReadonlySet<string>;
@@ -94,7 +93,6 @@ export function formatPlanConditionSummary(
 
 export function CreaturePlannerPanel({
   language,
-  isPage = false,
   area,
   onAreaChange,
   owned,
@@ -240,17 +238,15 @@ export function CreaturePlannerPanel({
       </HandbookSection>
 
       <HandbookSection title={t('handbook.plannerOptionsTitle')}>
-        {!isPage && (
-          <HandbookChoice
-            value={area}
-            onChange={onAreaChange}
-            label={label('area')}
-            options={creatureAreaFilters.map((value) => ({
-              id: value,
-              label: value === 'all' ? label('allAreas') : label(value),
-            }))}
-          />
-        )}
+        <HandbookChoice
+          value={area}
+          onChange={onAreaChange}
+          label={label('area')}
+          options={creatureAreaFilters.map((value) => ({
+            id: value,
+            label: value === 'all' ? label('allAreas') : label(value),
+          }))}
+        />
         <div className="flex flex-wrap items-center gap-2">
           <SelectDropdown
             ariaLabel={label('season')}
