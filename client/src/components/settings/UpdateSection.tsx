@@ -574,7 +574,7 @@ export function UpdateSection() {
 
       {/* macOS 需用户主动安装完整应用包 */}
       {isDesktop && !platformCanInstall && (
-        <div className="flex flex-wrap items-start gap-2 rounded-[8px] border border-border bg-bg-secondary px-3 py-2 text-xs leading-5 text-text-secondary">
+        <div className="flex flex-wrap items-start gap-2 rounded-md border border-border bg-bg-secondary px-3 py-2 text-xs leading-5 text-text-secondary">
           <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-text-muted" aria-hidden="true" />
           <span className="flex-1 min-w-40">
             {currentPlatform === 'macos'
@@ -757,7 +757,7 @@ export function UpdateSection() {
             )}
 
             {checkFailed && !updateCheckLoading && (
-              <div className="flex items-start gap-2 p-3 rounded-[8px] text-xs bg-error/10 text-error border border-error/25">
+              <div className="flex items-start gap-2 p-3 rounded-md text-xs bg-error/10 text-error border border-error/25">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                 <div className="space-y-0.5">
                   <p className="font-medium">{t('mirrorChyan.checkFailed')}</p>
@@ -767,7 +767,7 @@ export function UpdateSection() {
             )}
 
             {updateInfo?.hasUpdate && (
-              <div className="space-y-3 p-3.5 bg-bg-elevated rounded-[8px] border border-border">
+              <div className="space-y-3 p-3.5 bg-bg-elevated rounded-md border border-border">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-text-primary">
                     {t('mirrorChyan.newVersion')}
@@ -793,7 +793,7 @@ export function UpdateSection() {
                 {updateInfo.errorCode && errorText && (
                   <div
                     className={clsx(
-                      'flex items-start gap-2 p-2.5 rounded-[8px] text-xs',
+                      'flex items-start gap-2 p-2.5 rounded-md text-xs',
                       isCdkError ? 'bg-warning/10 text-warning' : 'bg-error/10 text-error',
                     )}
                   >
@@ -853,7 +853,7 @@ export function UpdateSection() {
             {updateInfo && !updateInfo.hasUpdate && updateInfo.errorCode && errorText && (
               <div
                 className={clsx(
-                  'flex items-start gap-2 p-3 rounded-[8px] text-xs',
+                  'flex items-start gap-2 p-3 rounded-md text-xs',
                   isCdkError
                     ? 'bg-warning/10 text-warning border border-warning/25'
                     : 'bg-error/10 text-error border border-error/25',
@@ -868,7 +868,7 @@ export function UpdateSection() {
             )}
 
             {updateInfo && !updateInfo.hasUpdate && githubErrorText && (
-              <div className="flex items-start gap-2 p-3 rounded-[8px] text-xs bg-warning/10 text-warning border border-warning/25">
+              <div className="flex items-start gap-2 p-3 rounded-md text-xs bg-warning/10 text-warning border border-warning/25">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                 <div className="space-y-0.5">
                   <p>{githubErrorText}</p>
@@ -915,7 +915,7 @@ export function UpdateSection() {
                     onBlur={isDesktop ? handleProxyBlur : undefined}
                     placeholder={t('proxy.urlPlaceholder')}
                     className={clsx(
-                      'mp-input !h-8 w-[280px] font-mono text-xs',
+                      'mp-input mp-control-sm w-[280px] font-mono',
                       proxyError && '!border-error',
                     )}
                   />
@@ -981,7 +981,7 @@ export function UpdateSection() {
                         }
                         autoComplete="off"
                         spellCheck={false}
-                        className="mp-input !h-8 w-full pr-8 font-mono text-xs"
+                        className="mp-input mp-control-sm mp-input-with-action w-full font-mono"
                       />
                       <button
                         type="button"
@@ -1062,7 +1062,7 @@ export function UpdateSection() {
                       }
                       autoComplete="off"
                       spellCheck={false}
-                      className="mp-input !h-8 w-full pr-8 font-mono text-xs"
+                      className="mp-input mp-control-sm mp-input-with-action w-full font-mono"
                     />
                     <button
                       type="button"
@@ -1125,7 +1125,7 @@ export function UpdateSection() {
                     onBlur={handleMirrorsBlur}
                     placeholder={t('extraSettings.customMirrorsPlaceholder')}
                     className={clsx(
-                      'w-full px-3 py-2 rounded-[8px] bg-bg-elevated border text-xs font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent resize-y',
+                      'w-full px-3 py-2 rounded-md bg-bg-elevated border text-xs font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent resize-y',
                       mirrorsError ? 'border-error' : 'border-border-strong',
                     )}
                   />

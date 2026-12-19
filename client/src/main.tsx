@@ -242,7 +242,7 @@ function BrowserSession() {
           <p role="alert" className="rounded-lg bg-error/10 p-3 text-xs leading-5 text-red-700 dark:text-error">
             {t(status === 'forbidden' ? 'webserver.originForbidden' : 'webserver.unavailable')}
           </p>
-          <button type="button" className="mp-btn mp-btn-primary !h-10 w-full" onClick={() => { setStatus('checking'); setRetry(n => n + 1); }}>
+          <button type="button" className="mp-btn mp-btn-primary mp-control-lg w-full" onClick={() => { setStatus('checking'); setRetry(n => n + 1); }}>
             {t('webserver.retry')}
           </button>
         </> : invite.code ? (
@@ -253,7 +253,7 @@ function BrowserSession() {
                 {t('webserver.inviteDetected')}
               </p>
               <p className="text-xs leading-5 text-text-secondary">{t('webserver.inviteHint')}</p>
-              <code className="block break-all font-mono text-[13px] font-semibold tabular-nums text-text-primary">
+              <code className="block break-all font-mono text-reading font-semibold tabular-nums text-text-primary">
                 {window.location.host}
               </code>
             </div>
@@ -267,7 +267,7 @@ function BrowserSession() {
               <button
                 type="button"
                 disabled={connecting}
-                className="mp-btn mp-btn-primary !h-10 w-full"
+                className="mp-btn mp-btn-primary mp-control-lg w-full"
                 onClick={() => void submitPairing(invite.code!, true)}
               >
                 {t(connecting ? 'common.loading' : 'webserver.connect')}
@@ -294,11 +294,11 @@ function BrowserSession() {
               </p>
             )}
             <div className="space-y-2">
-              <label className="block text-[13px] font-medium text-text-primary" htmlFor="code">
+              <label className="block text-reading font-medium text-text-primary" htmlFor="code">
                 {t('webserver.pairPrompt')}
               </label>
               <input
-                className="mp-input !h-10 w-full"
+                className="mp-input mp-control-lg w-full"
                 id="code"
                 name="code"
                 required
@@ -307,7 +307,7 @@ function BrowserSession() {
               />
             </div>
             <p className="text-xs leading-5 text-text-secondary">{t('webserver.trustHint')}</p>
-            <button disabled={connecting} className="mp-btn mp-btn-primary !h-10 w-full">
+            <button disabled={connecting} className="mp-btn mp-btn-primary mp-control-lg w-full">
               {t(connecting ? 'common.loading' : 'webserver.connect')}
             </button>
           </form>

@@ -334,7 +334,7 @@ export function FishingTrendChart({
                   x={PAD_L - 6}
                   y={y + 3.5}
                   textAnchor="end"
-                  className="fill-text-muted text-[10px] tabular-nums"
+                  className="fill-text-muted text-micro tabular-nums"
                 >
                   {tickLabel}
                 </text>
@@ -449,7 +449,7 @@ export function FishingTrendChart({
                 y={CHART_H - 6}
                 textAnchor="middle"
                 className={clsx(
-                  'text-[10px] tabular-nums',
+                  'text-micro tabular-nums',
                   mode === 'trend' && pt.key === selectedDay
                     ? 'fill-accent font-semibold'
                     : 'fill-text-muted',

@@ -490,7 +490,7 @@ export function SelectDropdown({
           maxHeight: position.maxHeight,
         }}
         className={clsx(
-          'mxu-overlay-surface fixed overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)] outline-none animate-in fade-in zoom-in-95 duration-100 motion-reduce:animate-none',
+          'mxu-overlay-surface fixed overflow-y-auto rounded-panel border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)] outline-none animate-in fade-in zoom-in-95 duration-100 motion-reduce:animate-none',
           portalZClass,
         )}
       >
@@ -519,7 +519,7 @@ export function SelectDropdown({
               }}
               onClick={() => commitOption(opt)}
               className={clsx(
-                'w-full rounded-[6px] px-2.5 py-2 text-left text-[13px] flex items-center justify-between gap-2 transition-colors',
+                'w-full rounded-sm px-2.5 py-2 text-left text-reading flex items-center justify-between gap-2 transition-colors',
                 opt.disabled
                   ? 'opacity-45 cursor-not-allowed text-text-muted'
                   : isSelected
@@ -536,7 +536,7 @@ export function SelectDropdown({
                     {opt.renderLabel ?? opt.label}
                   </span>
                   {(opt.disabled && opt.disabledReason) || opt.description ? (
-                    <span className="block text-[11.5px] font-normal text-text-muted leading-4 mt-0.5 whitespace-normal break-words">
+                    <span className="block text-caption font-normal text-text-muted leading-4 mt-0.5 whitespace-normal break-words">
                       {opt.disabled && opt.disabledReason ? opt.disabledReason : opt.description}
                     </span>
                   ) : null}

@@ -499,7 +499,7 @@ export default function AggregatorPage() {
     event.preventDefault(); applySearchImmediate(search);
   };
   const published = (matches: AggregatorItem[]) => { setOverlay(matches.length ? { type: 'matches', items: matches } : null); void feed.load(true); };
-  const compactBtn = `${buttonClass} !px-2 sm:!px-2.5 !py-1 !min-h-8 text-xs whitespace-nowrap`;
+  const compactBtn = `${buttonClass} mp-btn-sm`;
   const itemActions = (item: AggregatorItem, showCompletedInline = true) => {
     const id = String(item.id), ownerToken = owners[id], isBusy = busyKeys.some(key => key.endsWith(`:${id}`));
     const closeAction = channel === 'shop' ? 'close_shop_item' : channel === 'vegetable_price' ? 'delete_vegetable_price' : channel === 'consignment' ? 'delete_consignment_item' : 'close_wanted_item';
@@ -518,12 +518,12 @@ export default function AggregatorPage() {
       const name = String(item.item_name ?? '').trim(), isFavorite = isAggregatorFavorite(favorites, name);
       if (isExternalSource && Boolean(item.gameta_catalog_item) && name) {
         actions.push(
-          <button key="view-sellers" type="button" className={`${compactBtn} border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent font-semibold`} onClick={() => applySearchImmediate(name)}><Search className="w-3.5 h-3.5" /><span>{t('aggregator.viewSellers')}</span></button>,
+          <button key="view-sellers" type="button" className={`${compactBtn} mp-btn-selected`} onClick={() => applySearchImmediate(name)}><Search className="w-3.5 h-3.5" /><span>{t('aggregator.viewSellers')}</span></button>,
         );
       }
       if (name) {
         actions.push(
-          <button key="favorite" type="button" className={`${compactBtn} font-semibold ${isFavorite ? 'border-amber-400/50 bg-amber-400/10 text-amber-500' : ''}`} aria-label={t(isFavorite ? 'aggregator.removeFavorite' : 'aggregator.addFavorite')} aria-pressed={isFavorite} onClick={() => toggleFavorite(item)}><Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`} /><span>{t(isFavorite ? 'aggregator.favorited' : 'aggregator.addFavorite')}</span></button>,
+          <button key="favorite" type="button" className={`${compactBtn} font-semibold ${isFavorite ? 'mp-chip-gold' : ''}`} aria-label={t(isFavorite ? 'aggregator.removeFavorite' : 'aggregator.addFavorite')} aria-pressed={isFavorite} onClick={() => toggleFavorite(item)}><Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`} /><span>{t(isFavorite ? 'aggregator.favorited' : 'aggregator.addFavorite')}</span></button>,
         );
       }
       if (isDesktopRuntime && name) {
@@ -555,17 +555,17 @@ export default function AggregatorPage() {
     if (!isExternalSource && channel === 'wanted') {
       if (ownerToken) {
         actions.push(
-          <button key="offers" type="button" className={`${compactBtn} border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent`} onClick={() => setOverlay({ type: 'offers', item })}>{t('aggregator.viewHelpers')} ({getItemOfferCount(item)})</button>,
+          <button key="offers" type="button" className={`${compactBtn} mp-btn-selected`} onClick={() => setOverlay({ type: 'offers', item })}>{t('aggregator.viewHelpers')} ({getItemOfferCount(item)})</button>,
         );
       } else if (activeStatus(item)) {
         if (offerIds.includes(id)) {
           actions.push(
-            <span key="offered" className="inline-flex items-center gap-1 min-h-8 px-2 sm:px-2.5 rounded-[8px] border border-success/35 bg-success/12 text-xs font-medium text-success whitespace-nowrap"><Check className="w-3.5 h-3.5" />{t('aggregator.offered')}</span>,
+            <span key="offered" className="inline-flex items-center gap-1 min-h-8 px-2 sm:px-2.5 rounded-md border border-success/35 bg-success/12 text-xs font-medium text-success whitespace-nowrap"><Check className="w-3.5 h-3.5" />{t('aggregator.offered')}</span>,
             <button key="withdraw" type="button" disabled={isBusy} className={compactBtn} onClick={async () => { if (await run(`withdraw:${id}`, { action: 'withdraw_wanted_offer', id, data: { clientToken: getAggregatorClientToken() } })) setOfferIds(setMyWantedOfferId(id, false)); }}>{t('aggregator.withdraw')}</button>,
           );
         } else {
           actions.push(
-            <button key="help" type="button" className={`${compactBtn} border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent`} onClick={() => setOverlay({ type: 'help', item })}><HandHeart className="w-3.5 h-3.5" />{t('aggregator.offerHelp')}</button>,
+            <button key="help" type="button" className={`${compactBtn} mp-btn-selected`} onClick={() => setOverlay({ type: 'help', item })}><HandHeart className="w-3.5 h-3.5" />{t('aggregator.offerHelp')}</button>,
           );
         }
       }
@@ -607,13 +607,15 @@ export default function AggregatorPage() {
     return <>
       {crops && <div className="flex flex-wrap items-center gap-[5px] min-w-0">{crops.map(price => {
         const singleCard = mode === 'card' && crops.length === 1;
-        return <span key={price.crop} className={`inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border tabular-nums ${singleCard ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)]' : 'border-border bg-bg-canvas text-[11.5px] text-text-primary'}`}>{(mode === 'list' || crops.length > 1) && <span className="text-text-secondary">{localName(price.crop)}</span>}<strong className={singleCard ? 'text-[13.5px] font-bold text-accent leading-none' : 'text-[12.5px] font-semibold text-accent leading-none'}>{price.price}</strong><span className="text-[11px] text-text-muted">{t('aggregator.currency')}</span></span>;
+        return <span key={price.crop} className={`inline-flex items-center gap-1 h-6 px-2 rounded-xs border tabular-nums ${singleCard ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)]' : 'border-border bg-bg-canvas text-caption text-text-primary'}`}>{(mode === 'list' || crops.length > 1) && <span className="text-text-secondary">{localName(price.crop)}</span>}<strong className={singleCard ? 'text-reading font-bold text-accent leading-none' : 'text-body font-semibold text-accent leading-none'}>{price.price}</strong><span className="text-caption text-text-muted">{t('aggregator.currency')}</span></span>;
       })}</div>}
-      {channel !== 'vegetable_price' && <div className="flex flex-wrap items-center gap-[5px] min-w-0">
-        {displayPrice !== null && <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-[11.5px] tabular-nums"><span className="text-text-secondary">{t('aggregator.price')}</span><strong className="text-[13px] font-bold text-accent">{displayPrice}</strong><span className="text-[11px] text-text-muted">{t('aggregator.currency')}</span></span>}
-        <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] text-text-secondary tabular-nums">{isExternalSource && Boolean(item.gameta_catalog_item) ? t('aggregator.catalogPlanets') : t('aggregator.quantity')}: <strong className="font-semibold text-text-primary">{String(item.item_count ?? 1)}</strong></span>
-        {shopTags.map((tag, index) => <span key={index} className="inline-flex items-center h-6 rounded-[4px] border border-border bg-bg-canvas px-2 text-[11.5px] text-text-secondary">{catalogTagLabel(String(tag), t)}</span>)}
-        {classificationText && <span className="inline-flex items-center h-6 rounded-[4px] border border-border bg-bg-canvas px-2 text-[11.5px] text-text-secondary">{classificationText}</span>}
+      {channel !== 'vegetable_price' && <div className="flex flex-wrap items-baseline gap-[5px] min-w-0">
+        {displayPrice !== null && <span className="inline-flex items-baseline gap-1 mr-2 text-body tabular-nums"><span className="text-text-secondary">{t('aggregator.price')}</span><strong className={mode === 'card' ? 'text-title font-bold text-accent' : 'text-reading font-bold text-accent'}>{displayPrice}</strong><span className="text-caption text-text-muted">{t('aggregator.currency')}</span></span>}
+        <span className="inline-flex items-baseline gap-1 text-body text-text-secondary tabular-nums">{isExternalSource && Boolean(item.gameta_catalog_item) ? t('aggregator.catalogPlanets') : t('aggregator.quantity')}: <strong className="font-semibold text-text-primary">{String(item.item_count ?? 1)}</strong></span>
+        {(shopTags.length > 0 || classificationText) && <div className="flex flex-wrap gap-1 basis-full">
+          {shopTags.map((tag, index) => <span key={index} className="mp-badge mp-badge-neutral">{catalogTagLabel(String(tag), t)}</span>)}
+          {classificationText && <span className="mp-badge mp-badge-neutral">{classificationText}</span>}
+        </div>}
       </div>}
       {hasShopAttrs && shopMeta && (
         <div data-shop-item-attrs="true" className="flex flex-wrap items-center gap-1 min-w-0">
@@ -626,7 +628,7 @@ export default function AggregatorPage() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleShopFilter('colors', color)}
-                className={`inline-flex items-center gap-1 h-5 px-1.5 rounded-[4px] border text-[11px] transition-colors cursor-pointer ${active ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-medium' : 'border-border/80 bg-bg-canvas text-text-muted hover:text-text-primary hover:border-border-strong'}`}
+                className={`inline-flex items-center gap-1 h-5 px-1.5 rounded-xs border text-caption transition-colors cursor-pointer ${active ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-medium' : 'border-border/80 bg-bg-canvas text-text-muted hover:text-text-primary hover:border-border-strong'}`}
               >
                 {swatch && <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${color === '白色' || color === '银色' ? 'ring-1 ring-border-strong' : 'ring-1 ring-black/15 dark:ring-white/20'}`} style={{ background: swatch }} />}
                 <span>{catalogAttributeLabel('colors', color, t)}</span>
@@ -641,7 +643,7 @@ export default function AggregatorPage() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleShopFilter('materials', material)}
-                className={`inline-flex items-center h-5 px-1.5 rounded-[4px] border text-[11px] transition-colors cursor-pointer ${active ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-medium' : 'border-border/80 bg-bg-canvas text-text-muted hover:text-text-primary hover:border-border-strong'}`}
+                className={`inline-flex items-center h-5 px-1.5 rounded-xs border text-caption transition-colors cursor-pointer ${active ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-medium' : 'border-border/80 bg-bg-canvas text-text-muted hover:text-text-primary hover:border-border-strong'}`}
               >
                 {catalogAttributeLabel('materials', material, t)}
               </button>
@@ -655,7 +657,7 @@ export default function AggregatorPage() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => toggleShopFilter('styles', style)}
-                className={`inline-flex items-center h-5 px-1.5 rounded-[4px] border text-[11px] transition-colors cursor-pointer ${active ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-medium' : 'border-border/80 bg-bg-canvas text-text-muted hover:text-text-primary hover:border-border-strong'}`}
+                className={`inline-flex items-center h-5 px-1.5 rounded-xs border text-caption transition-colors cursor-pointer ${active ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-medium' : 'border-border/80 bg-bg-canvas text-text-muted hover:text-text-primary hover:border-border-strong'}`}
               >
                 {catalogAttributeLabel('styles', style, t)}
               </button>
@@ -678,12 +680,12 @@ export default function AggregatorPage() {
   const identity = (item: AggregatorItem, timestamp?: string, canVisit = activeStatus(item)) => {
     const code = getItemStarCode(item), uid = getItemAuthorUid(item);
     const targetLabel = getItemAuthorName(item) || itemName(item);
-    return <div className={`space-y-1.5 min-w-0 ${timestamp !== undefined ? 'pt-2 border-t border-dashed border-border' : ''}`}>
+    return <div className={`space-y-1.5 min-w-0 ${timestamp !== undefined ? 'pt-2' : ''}`}>
       <div className="flex items-center justify-between gap-2 min-w-0">
-        <span className="text-xs font-medium text-text-secondary truncate min-w-0">{getItemAuthorName(item) || t('aggregator.anonymous')}</span>
+        <span className="text-body font-medium text-text-secondary truncate min-w-0">{getItemAuthorName(item) || t('aggregator.anonymous')}</span>
         {timestamp !== undefined && <time className="text-xs text-text-muted tabular-nums whitespace-nowrap shrink-0">{timestamp}</time>}
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 min-w-0">{code || uid ? <button type="button" className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] bg-[var(--mp-accent-soft)] text-accent font-mono text-xs font-semibold hover:brightness-95 transition-all max-w-full" onClick={() => void copy(code || uid)} data-mp-tooltip={t('aggregator.copyIdentity')}><Copy className="w-3 h-3 shrink-0" /><span className="truncate">{code || uid}</span></button> : <span className="text-xs text-text-muted">{isExternalSource && Boolean(item.gameta_catalog_item) ? t('aggregator.catalogSelectHint') : t('aggregator.noCode')}</span>}{renderVisitButton(code, targetLabel, canVisit)}{code && uid && <button type="button" className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[5px] font-mono text-xs text-text-muted hover:text-accent hover:bg-bg-hover transition-colors max-w-full" onClick={() => void copy(uid)}><span className="truncate">UID {uid}</span></button>}</div>
+      <div className="flex flex-wrap items-center gap-1.5 min-w-0">{code || uid ? <button type="button" className="inline-flex items-center gap-1 h-6 px-2 rounded-sm bg-[var(--mp-accent-soft)] text-accent font-mono text-xs font-semibold hover:brightness-95 transition-all max-w-full" onClick={() => void copy(code || uid)} data-mp-tooltip={t('aggregator.copyIdentity')}><Copy className="w-3 h-3 shrink-0" /><span className="truncate">{code || uid}</span></button> : <span className="text-xs text-text-muted">{isExternalSource && Boolean(item.gameta_catalog_item) ? t('aggregator.catalogSelectHint') : t('aggregator.noCode')}</span>}{renderVisitButton(code, targetLabel, canVisit)}{code && uid && <button type="button" className="inline-flex items-center gap-1 h-6 px-1.5 rounded-sm font-mono text-xs text-text-muted hover:text-accent hover:bg-bg-hover transition-colors max-w-full" onClick={() => void copy(uid)}><span className="truncate">UID {uid}</span></button>}</div>
     </div>;
   };
   const listingActions = (records: AggregatorItem[], showCompletedInline = true) => channel === 'vegetable_price'
@@ -695,7 +697,7 @@ export default function AggregatorPage() {
   const visitStatus = (starVisit.phase !== 'idle' || starVisit.lastError) && (
     <div className="shrink-0 px-3 pt-2.5 md:px-5 lg:px-6 flex flex-col gap-2">
       {starVisit.phase !== 'idle' && (
-        <div role="status" data-testid="star-visit-status" className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-xs text-text-primary">
+        <div role="status" data-testid="star-visit-status" className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-xs text-text-primary">
           <div className="flex items-center gap-2 min-w-0">
             <Loader2 className="w-3.5 h-3.5 shrink-0 text-accent animate-spin" />
             <span className="font-semibold text-accent shrink-0">
@@ -712,9 +714,9 @@ export default function AggregatorPage() {
         </div>
       )}
       {starVisit.phase === 'idle' && starVisit.lastError && (
-        <div role="alert" data-testid="star-visit-error" className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-error/40 bg-error/10 text-xs text-error">
+        <div role="alert" data-testid="star-visit-error" className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-error/40 bg-error/10 text-xs text-error">
           <span className="min-w-0 break-words">{starVisit.lastError}</span>
-          <button type="button" className="mp-icon-btn !w-6 !h-6 shrink-0" aria-label={t('common.close')} onClick={clearStarVisitError}>
+          <button type="button" className="mp-icon-btn mp-icon-btn-xs shrink-0" aria-label={t('common.close')} onClick={clearStarVisitError}>
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -722,7 +724,7 @@ export default function AggregatorPage() {
     </div>
   );
 
-  return <PageFrame as="section" className="aggregator-surface w-full" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
+  return <PageFrame as="section" className="w-full" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
     <PageHeader>
       <div className="mp-page-header-left">
         {isMobile ? (
@@ -733,7 +735,7 @@ export default function AggregatorPage() {
             onChange={handlePanelChange}
             options={panelOptions}
             className="w-[190px] sm:w-[240px] max-w-full"
-            triggerClassName="!h-8 font-semibold text-xs sm:text-[13px]"
+            triggerClassName="mp-control-sm"
             minMenuWidth={250}
             maxMenuHeight={380}
           />
@@ -750,10 +752,10 @@ export default function AggregatorPage() {
       <div className="mp-page-header-right">
         {isMobile ? (
           <>
-            <button type="button" className="mp-btn mp-btn-sm !px-2" onClick={openSourceSettings} data-mp-tooltip={t('settings.aggregatorSource.switchTooltip')} aria-label={t('settings.aggregatorSource.switchTooltip')}><Globe className="w-3.5 h-3.5 text-accent" /><span className="text-xs font-medium">{t(`settings.aggregatorSource.short.${aggregatorSource}`)}</span></button>
+            <button type="button" className="mp-btn mp-btn-sm mp-btn-compact-icon" onClick={openSourceSettings} data-mp-tooltip={t('settings.aggregatorSource.switchTooltip')} aria-label={t('settings.aggregatorSource.switchTooltip')}><Globe className="w-3.5 h-3.5 text-accent" /><span className="max-sm:sr-only text-xs font-medium">{t(`settings.aggregatorSource.short.${aggregatorSource}`)}</span></button>
             <button className="mp-icon-btn" disabled={activePanel !== 'channel' || feed.loading || cooldown > 0 || feed.resetPending} onClick={() => void feed.load(true)} data-mp-tooltip={cooldown ? `${cooldown}s` : t('aggregator.refresh')} aria-label={t('aggregator.refresh')}><RefreshCw className={`w-3.5 h-3.5 ${feed.loading ? 'animate-spin' : ''}`} /></button>
             <button className="mp-icon-btn" onClick={() => setMobileMoreOpen(true)} data-mp-tooltip={t('common.more', '更多')} aria-label={t('common.more', '更多')}><MoreHorizontal className="w-4 h-4" /></button>
-            <button className="mp-btn mp-btn-sm mp-btn-primary aggregator-primary !px-2.5" onClick={handlePublishClick} data-mp-tooltip={isExternalSource ? t('aggregator.publishExternalHint') : t('aggregator.publish')}>{isExternalSource ? <ExternalLink className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}<span>{t('aggregator.publish')}</span></button>
+            <button className="mp-btn mp-btn-sm mp-btn-primary mp-btn-compact-icon" onClick={handlePublishClick} data-mp-tooltip={isExternalSource ? t('aggregator.publishExternalHint') : t('aggregator.publish')}>{isExternalSource ? <ExternalLink className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}<span className="max-sm:sr-only">{t('aggregator.publish')}</span></button>
           </>
         ) : (
           <>
@@ -772,7 +774,7 @@ export default function AggregatorPage() {
             {!isExternalSource && <button type="button" className="mp-btn mp-btn-sm mp-header-action" onClick={() => setOverlay({ type: 'identity' })} data-mp-tooltip={t('aggregator.identityTitle')} aria-label={t('aggregator.identityTitle')}><UserRound className="w-3.5 h-3.5" /><span className="mp-header-action-label">{t('aggregator.identityTitle')}</span></button>}
             {!isExternalSource && <button type="button" className="mp-btn mp-btn-sm mp-header-action" onClick={() => setOverlay({ type: 'my_posts' })} data-mp-tooltip={t('aggregator.myPosts.title')} aria-label={t('aggregator.myPosts.title')}><ClipboardList className="w-3.5 h-3.5" /><span className="mp-header-action-label">{t('aggregator.myPosts.title')}</span></button>}
             {!isExternalSource && <button type="button" className="mp-icon-btn" data-mp-tooltip={t('aggregator.openSite')} aria-label={t('aggregator.openSite')} onClick={() => void openExternalUrl(currentSiteUrl).catch(() => toast.error(t('aggregator.operationFailed')))}><ExternalLink className="w-3.5 h-3.5" /></button>}
-            <button type="button" className="mp-btn mp-btn-sm mp-btn-primary aggregator-primary mp-header-action" onClick={handlePublishClick} data-mp-tooltip={isExternalSource ? t('aggregator.publishExternalHint') : t('aggregator.publish')}>{isExternalSource ? <ExternalLink className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}<span className="mp-header-action-label">{t('aggregator.publish')}</span></button>
+            <button type="button" className="mp-btn mp-btn-sm mp-btn-primary mp-header-action" onClick={handlePublishClick} data-mp-tooltip={isExternalSource ? t('aggregator.publishExternalHint') : t('aggregator.publish')}>{isExternalSource ? <ExternalLink className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}<span className="mp-header-action-label">{t('aggregator.publish')}</span></button>
           </>
         )}
       </div>
@@ -788,12 +790,12 @@ export default function AggregatorPage() {
           {favorites.length ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4 content-start items-stretch">
               {favorites.map(favorite => (
-                <article key={favorite.itemName} data-aggregator-favorite-card="true" className="mp-card @container !rounded-[10px] flex flex-col min-w-0 hover:border-border-strong transition-colors">
+                <article key={favorite.itemName} data-aggregator-favorite-card="true" className="mp-card @container mp-card-panel flex flex-col min-w-0 hover:border-border-strong transition-colors">
                   <div className="flex-1 min-w-0 py-3.5 px-[clamp(14px,5cqi,18px)] flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-[clamp(14px,5cqi,18px)] min-w-0">
                       <div className="flex-1 min-w-0 space-y-1.5">
-                        <h3 className="font-bold text-[16px] leading-[22px] break-words line-clamp-2 lg:line-clamp-3">{favorite.itemName}</h3>
-                        {(favorite.catalogCategory || favorite.catalogQuality) && <div className="flex flex-wrap gap-[5px]">{[favorite.catalogCategory, favorite.catalogQuality].filter(Boolean).map((tag, index) => <span key={index} className="inline-flex items-center h-6 rounded-[4px] border border-border bg-bg-canvas px-2 text-[11.5px] text-text-secondary">{tag}</span>)}</div>}
+                        <h3 className="font-bold text-heading break-words line-clamp-2 lg:line-clamp-3">{favorite.itemName}</h3>
+                        {(favorite.catalogCategory || favorite.catalogQuality) && <div className="flex flex-wrap gap-[5px]">{[favorite.catalogCategory, favorite.catalogQuality].filter(Boolean).map((tag, index) => <span key={index} className="mp-badge mp-badge-neutral">{tag}</span>)}</div>}
                       </div>
                       <AggregatorItemVisual icons={resolveAggregatorItemIcons('shop', { item_name: favorite.itemName })} />
                     </div>
@@ -806,7 +808,7 @@ export default function AggregatorPage() {
               ))}
             </div>
           ) : (
-            <div className="flex-1 min-h-56 rounded-[8px] border border-dashed border-border-strong bg-bg-elevated flex items-center justify-center text-center p-8 text-sm text-text-muted">{t('aggregator.favoriteEmpty')}</div>
+            <div className="flex-1 min-h-56 rounded-md border border-dashed border-border-strong bg-bg-elevated flex items-center justify-center text-center p-8 text-sm text-text-muted">{t('aggregator.favoriteEmpty')}</div>
           )}
         </section>
       ) : (
@@ -814,14 +816,14 @@ export default function AggregatorPage() {
       {isMobile ? (
         <div className="shrink-0 flex flex-col gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-0"><Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-text-muted pointer-events-none" /><input type="search" aria-label={t('aggregator.search')} placeholder={t('aggregator.searchHint')} value={search} onChange={e => updateSearch(e.target.value)} className={`${inputClass} !h-8 !py-0 !pl-8 !pr-7 text-xs`} />{search && <button type="button" className="absolute right-1.5 top-1.5 w-5 h-5 rounded-[4px] bg-bg-panel text-text-secondary hover:text-text-primary inline-flex items-center justify-center" aria-label={t('aggregator.clearFilters')} onClick={() => applySearchImmediate('')}><X className="w-3 h-3" /></button>}</form>
+            <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-0"><Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-text-muted pointer-events-none" /><input type="search" aria-label={t('aggregator.search')} placeholder={t('aggregator.searchHint')} value={search} onChange={e => updateSearch(e.target.value)} className={`${inputClass} mp-control-sm mp-input-search`} />{search && <button type="button" className="absolute right-1.5 top-1.5 w-5 h-5 rounded-xs bg-bg-panel text-text-secondary hover:text-text-primary inline-flex items-center justify-center" aria-label={t('aggregator.clearFilters')} onClick={() => applySearchImmediate('')}><X className="w-3 h-3" /></button>}</form>
             <div className="mp-segmented shrink-0">{(['card', 'list'] as const).map(mode => <button key={mode} type="button" data-mp-tooltip={t(`aggregator.${mode}View`)} aria-label={t(`aggregator.${mode}View`)} aria-pressed={view === mode} className={`mp-segmented-item !px-2 ${view === mode ? 'is-active' : ''}`} onClick={() => { setView(mode); saveViewMode(mode); }}>{mode === 'card' ? <LayoutGrid className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}</button>)}</div>
           </div>
           <div className="flex items-center gap-1.5 min-w-0">
             {channel === 'vegetable_price' ? (
-              <SelectDropdown align="start" ariaLabel={t('aggregator.sort')} value={order} onChange={val => { setOrder(val as 'asc' | 'desc'); setPage(1); }} className="w-[116px] shrink-0" triggerClassName="!h-7 !px-2 text-xs" minMenuWidth={132} options={[{ value: 'desc', label: t('aggregator.priceDesc') }, { value: 'asc', label: t('aggregator.priceAsc') }]} />
+              <SelectDropdown align="start" ariaLabel={t('aggregator.sort')} value={order} onChange={val => { setOrder(val as 'asc' | 'desc'); setPage(1); }} className="w-[116px] shrink-0" triggerClassName="mp-control-xs" minMenuWidth={132} options={[{ value: 'desc', label: t('aggregator.priceDesc') }, { value: 'asc', label: t('aggregator.priceAsc') }]} />
             ) : (
-              <SelectDropdown align="start" ariaLabel={t('aggregator.pageSort')} value={localOrder} onChange={val => setLocalOrder(val as LocalItemOrder)} className="w-[140px] shrink-0" triggerClassName="!h-7 !px-2 text-xs" minMenuWidth={152} options={localSortOptions.map(option => ({ value: option, label: t(`aggregator.localSort.${option}`) }))} />
+              <SelectDropdown align="start" ariaLabel={t('aggregator.pageSort')} value={localOrder} onChange={val => setLocalOrder(val as LocalItemOrder)} className="w-[140px] shrink-0" triggerClassName="mp-control-xs" minMenuWidth={152} options={localSortOptions.map(option => ({ value: option, label: t(`aggregator.localSort.${option}`) }))} />
             )}
             <div data-tab-wheel-scroll="true" className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {!isExternalSource && channel === 'shop' && <label className="inline-flex h-7 px-2.5 rounded-full border border-border-strong bg-bg-elevated items-center gap-1.5 text-xs font-medium text-text-secondary cursor-pointer select-none whitespace-nowrap shrink-0"><input type="checkbox" checked={habitat} onChange={e => { setHabitat(e.target.checked); setPage(1); }} className="accent-accent" />{t('aggregator.habitatOnly')}</label>}
@@ -833,14 +835,14 @@ export default function AggregatorPage() {
           </div>
         </div>
       ) : (
-      <div className="shrink-0 rounded-[10px] border border-border bg-bg-elevated px-3.5 py-2.5 shadow-[var(--mp-card-shadow)] flex flex-wrap lg:flex-nowrap items-start lg:items-center justify-between gap-2 min-w-0">
+      <div className="shrink-0 rounded-panel border border-border bg-bg-elevated px-3.5 py-2.5 shadow-[var(--mp-card-shadow)] flex flex-wrap lg:flex-nowrap items-start lg:items-center justify-between gap-2 min-w-0">
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0 flex-1">
-          <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-[160px] max-w-[268px] lg:flex-none lg:w-[210px] xl:w-[248px] shrink-0"><Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-text-muted pointer-events-none" /><input type="search" aria-label={t('aggregator.search')} placeholder={t('aggregator.searchHint')} value={search} onChange={e => updateSearch(e.target.value)} className={`${inputClass} !h-8 !py-0 !pl-8 !pr-7 text-xs`} />{search && <button type="button" className="absolute right-1.5 top-1.5 w-5 h-5 rounded-[4px] bg-bg-panel text-text-secondary hover:text-text-primary inline-flex items-center justify-center" aria-label={t('aggregator.clearFilters')} onClick={() => applySearchImmediate('')}><X className="w-3 h-3" /></button>}</form>
-          {!isExternalSource && channel === 'shop' && <label className="inline-flex h-8 px-3 rounded-[8px] border border-border-strong bg-bg-elevated items-center gap-2 text-xs font-medium text-text-secondary cursor-pointer select-none whitespace-nowrap shrink-0"><input type="checkbox" checked={habitat} onChange={e => { setHabitat(e.target.checked); setPage(1); }} className="accent-accent" />{t('aggregator.habitatOnly')}</label>}
+          <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-[160px] max-w-[268px] lg:flex-none lg:w-[210px] xl:w-[248px] shrink-0"><Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-text-muted pointer-events-none" /><input type="search" aria-label={t('aggregator.search')} placeholder={t('aggregator.searchHint')} value={search} onChange={e => updateSearch(e.target.value)} className={`${inputClass} mp-control-sm mp-input-search`} />{search && <button type="button" className="absolute right-1.5 top-1.5 w-5 h-5 rounded-xs bg-bg-panel text-text-secondary hover:text-text-primary inline-flex items-center justify-center" aria-label={t('aggregator.clearFilters')} onClick={() => applySearchImmediate('')}><X className="w-3 h-3" /></button>}</form>
+          {!isExternalSource && channel === 'shop' && <label className="inline-flex h-8 px-3 rounded-md border border-border-strong bg-bg-elevated items-center gap-2 text-xs font-medium text-text-secondary cursor-pointer select-none whitespace-nowrap shrink-0"><input type="checkbox" checked={habitat} onChange={e => { setHabitat(e.target.checked); setPage(1); }} className="accent-accent" />{t('aggregator.habitatOnly')}</label>}
           {channel === 'vegetable_price' && <div data-tab-wheel-scroll="true" className="flex items-center gap-1.5 min-w-0 overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><button type="button" className={`h-7 px-3 rounded-full border text-xs transition-colors whitespace-nowrap shrink-0 ${!crop ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-elevated text-text-secondary hover:text-text-primary'}`} onClick={() => { setCrop(''); setPage(1); }}>{t('aggregator.all')}</button>{feed.crops.map(c => <button key={c} type="button" className={`h-7 px-3 rounded-full border text-xs transition-colors whitespace-nowrap shrink-0 ${crop === c ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-elevated text-text-secondary hover:text-text-primary'}`} onClick={() => { setCrop(c); setPage(1); }}>{localName(c)}</button>)}</div>}
-          {channel === 'vegetable_price' && <><SelectDropdown align="start" ariaLabel={t('aggregator.sort')} value={order} onChange={val => { setOrder(val as 'asc' | 'desc'); setPage(1); }} className="min-w-[116px] shrink-0" triggerClassName="!h-8 text-xs" minMenuWidth={132} options={[{ value: 'desc', label: t('aggregator.priceDesc') }, { value: 'asc', label: t('aggregator.priceAsc') }]} /><button type="button" className="mp-btn mp-btn-sm shrink-0" disabled={busyKeys.includes('export') || feed.resetPending} onClick={() => void exportPrices()}><Download className="w-3.5 h-3.5" />{t('aggregator.export')}</button></>}
+          {channel === 'vegetable_price' && <><SelectDropdown align="start" ariaLabel={t('aggregator.sort')} value={order} onChange={val => { setOrder(val as 'asc' | 'desc'); setPage(1); }} className="min-w-[116px] shrink-0" triggerClassName="mp-control-sm" minMenuWidth={132} options={[{ value: 'desc', label: t('aggregator.priceDesc') }, { value: 'asc', label: t('aggregator.priceAsc') }]} /><button type="button" className="mp-btn mp-btn-sm shrink-0" disabled={busyKeys.includes('export') || feed.resetPending} onClick={() => void exportPrices()}><Download className="w-3.5 h-3.5" />{t('aggregator.export')}</button></>}
           {channel === 'featured_flower' && <div data-tab-wheel-scroll="true" className="flex items-center gap-1.5 min-w-0 overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><button type="button" className={`h-7 px-3 rounded-full border text-xs transition-colors whitespace-nowrap shrink-0 ${!flower ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-elevated text-text-secondary hover:text-text-primary'}`} onClick={() => { setFlower(''); setPage(1); }}>{t('aggregator.all')}</button>{FEATURED_FLOWER_TYPES.map(f => <button key={f} type="button" className={`h-7 px-3 rounded-full border text-xs transition-colors whitespace-nowrap shrink-0 ${flower === f ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-elevated text-text-secondary hover:text-text-primary'}`} onClick={() => { setFlower(f); setPage(1); }}>{localName(f)}</button>)}</div>}
-          {channel !== 'vegetable_price' && <SelectDropdown ariaLabel={t('aggregator.pageSort')} value={localOrder} onChange={val => setLocalOrder(val as LocalItemOrder)} className="min-w-[126px] shrink-0" triggerClassName="!h-8 text-xs" minMenuWidth={152} options={localSortOptions.map(option => ({ value: option, label: t(`aggregator.localSort.${option}`) }))} />}
+          {channel !== 'vegetable_price' && <SelectDropdown ariaLabel={t('aggregator.pageSort')} value={localOrder} onChange={val => setLocalOrder(val as LocalItemOrder)} className="min-w-[126px] shrink-0" triggerClassName="mp-control-sm" minMenuWidth={152} options={localSortOptions.map(option => ({ value: option, label: t(`aggregator.localSort.${option}`) }))} />}
           {channel === 'consignment' && hiddenIds.length > 0 && <button type="button" className="mp-btn mp-btn-sm mp-btn-ghost text-accent shrink-0" onClick={() => { hiddenIds.forEach(id => setConsignmentHidden(id, false)); setHiddenIds([]); }}>{t('aggregator.restoreHidden', { count: hiddenIds.length })}</button>}
           <button type="button" className="mp-btn mp-btn-sm mp-btn-ghost shrink-0" onClick={clearAllFilters}>{t('aggregator.clearFilters')}</button>
         </div>
@@ -870,13 +872,13 @@ export default function AggregatorPage() {
         />
       )}
 
-      {localPinyinSearch && !localSearchActive && <div role="note" className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-border bg-bg-elevated text-xs text-text-secondary">
+      {localPinyinSearch && !localSearchActive && <div role="note" className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-border bg-bg-elevated text-xs text-text-secondary">
         <span>{habitatLocalPinyin ? t('aggregator.pinyinSearchHabitatHint') : t('aggregator.pinyinSearchPageHint')}</span>
         {hasServerSearch && !habitatLocalPinyin && <button type="button" className="mp-btn mp-btn-sm mp-btn-ghost shrink-0" onClick={() => { setPage(1); setServerSearchFallback(true); }}>{t('aggregator.searchTextFallback')}</button>}
       </div>}
 
       {!isExternalSource && channel === 'vegetable_price' && (
-        <div role="note" className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-[10px] border border-warning/40 bg-warning/10 text-xs text-text-primary">
+        <div role="note" className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-panel border border-warning/40 bg-warning/10 text-xs text-text-primary">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert className="w-4 h-4 shrink-0 text-warning" />
             <span className="leading-relaxed">
@@ -888,7 +890,7 @@ export default function AggregatorPage() {
       )}
 
       {((feed.reset && items.length > 0) || feed.error || response?.stale) && (
-        <div role={feed.error ? 'alert' : 'status'} className="shrink-0 flex items-center justify-between gap-3 px-3 py-2 rounded-[8px] border border-[#fcd34d] bg-[#fffbeb] text-[#92400e] dark:border-warning/35 dark:bg-warning/12 dark:text-warning text-xs font-medium">
+        <div role={feed.error ? 'alert' : 'status'} className="shrink-0 flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-warning/35 bg-warning/10 text-warning text-xs font-medium">
           <span className="min-w-0">
             {feed.reset ? t('aggregator.resetNotice') : ''}
             {feed.error ? ` ${t('aggregator.loadFailed')} ${t(getAggregatorErrorKey(feed.error))}` : ''}
@@ -902,12 +904,12 @@ export default function AggregatorPage() {
         </div>
       )}
 
-      {(feed.loading || (aggregateAllPages && !feed.aggregated && !feed.error && !feed.reset)) && !displayResponse ? <div className="grid grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4 content-start items-stretch" aria-label={t('common.loading')}>{Array.from({ length: 9 }, (_, i) => <div key={i} className="mp-card !rounded-[10px] py-3.5 px-4 h-44 animate-pulse space-y-3"><div className="h-4 w-2/3 rounded bg-bg-panel" /><div className="h-7 rounded bg-bg-panel" /><div className="h-3 w-1/2 rounded bg-bg-panel" /><div className="h-6 w-1/3 rounded bg-bg-panel" /></div>)}</div>
+      {(feed.loading || (aggregateAllPages && !feed.aggregated && !feed.error && !feed.reset)) && !displayResponse ? <div className="grid grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4 content-start items-stretch" aria-label={t('common.loading')}>{Array.from({ length: 9 }, (_, i) => <div key={i} className="mp-card mp-card-panel py-3.5 px-4 h-44 animate-pulse space-y-3"><div className="h-4 w-2/3 rounded bg-bg-panel" /><div className="h-7 rounded bg-bg-panel" /><div className="h-3 w-1/2 rounded bg-bg-panel" /><div className="h-6 w-1/3 rounded bg-bg-panel" /></div>)}</div>
         : !items.length ? (
           feed.error && !response ? (
-            <section className="flex-1 min-h-56 rounded-[8px] border border-dashed border-error/40 bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
+            <section className="flex-1 min-h-56 rounded-md border border-dashed border-error/40 bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
               <h2 className="text-base font-bold text-text-primary">{t('aggregator.loadFailed')}</h2>
-              <p role="alert" className="text-[13px] text-text-muted max-w-md">{t(getAggregatorErrorKey(feed.error))}</p>
+              <p role="alert" className="text-reading text-text-muted max-w-md">{t(getAggregatorErrorKey(feed.error))}</p>
               <div className="flex items-center gap-2 pt-1">
                 <button type="button" className="mp-btn mp-btn-sm mp-btn-primary" disabled={feed.loading || cooldown > 0} onClick={() => void feed.load(true)}>
                   {t('aggregator.retrySync')}
@@ -915,17 +917,17 @@ export default function AggregatorPage() {
               </div>
             </section>
           ) : hasActiveFilters ? (
-            <section className="flex-1 min-h-56 rounded-[8px] border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
+            <section className="flex-1 min-h-56 rounded-md border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
               <h2 className="text-base font-bold text-text-primary">{t('aggregator.emptyTitle')}</h2>
-              <p className="text-[13px] text-text-muted max-w-md">{t('aggregator.emptyHint')}</p>
+              <p className="text-reading text-text-muted max-w-md">{t('aggregator.emptyHint')}</p>
               <div className="flex items-center gap-2 pt-1">
                 <button type="button" className="mp-btn mp-btn-sm" onClick={clearAllFilters}>{t('aggregator.clearFilters')}</button>
               </div>
             </section>
           ) : (
-            <section className="flex-1 min-h-56 rounded-[8px] border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
+            <section className="flex-1 min-h-56 rounded-md border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
               <h2 className="text-base font-bold text-text-primary">{t('aggregator.emptyTitle')}</h2>
-              <p role={feed.reset ? 'status' : undefined} className="text-[13px] text-text-muted max-w-md">{feed.reset && !feed.error && !response?.stale ? t('aggregator.resetNotice') : t('aggregator.emptyHint')}</p>
+              <p role={feed.reset ? 'status' : undefined} className="text-reading text-text-muted max-w-md">{feed.reset && !feed.error && !response?.stale ? t('aggregator.resetNotice') : t('aggregator.emptyHint')}</p>
               <div className="flex items-center gap-2 pt-1">
                 <button type="button" className="mp-btn mp-btn-sm mp-btn-primary" onClick={handlePublishClick}>{isExternalSource ? <ExternalLink className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}{t('aggregator.publishFirst')}</button>
               </div>
@@ -937,12 +939,12 @@ export default function AggregatorPage() {
             const isSingleClosed = channel !== 'vegetable_price' && !activeStatus(item);
             const timestamp = formatItemTimestamp(item.published_at ?? item.created_at, feed.now);
             const actionsNode = listingActions(records, false);
-            return <article key={key} data-aggregator-card={channel} className="mp-card @container !rounded-[10px] flex flex-col min-w-0 hover:border-border-strong transition-colors">
+            return <article key={key} data-aggregator-card={channel} className="mp-card @container mp-card-panel flex flex-col min-w-0 hover:border-border-strong transition-colors">
               <div className="flex-1 min-w-0 py-3.5 px-[clamp(14px,5cqi,18px)] flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-[clamp(14px,5cqi,18px)] min-w-0">
                   <div className="flex-1 min-w-0 space-y-1.5 sm:space-y-2">
                     <div className="flex items-start justify-between gap-1.5 min-w-0">
-                      <h3 className="font-bold text-[16px] leading-[22px] break-words line-clamp-2 lg:line-clamp-3 min-w-0 flex-1">{crops ? (crops.map(price => localName(price.crop)).join(' / ') || itemName(item)) : itemName(item)}</h3>
+                      <h3 className="font-bold text-heading break-words line-clamp-2 lg:line-clamp-3 min-w-0 flex-1">{crops ? (crops.map(price => localName(price.crop)).join(' / ') || itemName(item)) : itemName(item)}</h3>
                       {(isMine || isSingleClosed) && <div className="flex items-center gap-1 shrink-0">{isMine && <span className="mp-pill mp-pill-accent">{t('aggregator.mine')}</span>}{isSingleClosed && <span className="mp-pill mp-pill-neutral">{t('aggregator.completed')}</span>}</div>}
                     </div>
                     {details(item, crops, 'card')}
@@ -954,7 +956,7 @@ export default function AggregatorPage() {
               </div>
             </article>;
           })}</div>
-            : isCompactList ? <div data-aggregator-mobile-list="true" data-aggregator-compact-list="true" className="mp-card !rounded-[10px] w-full min-w-0 shrink-0 divide-y divide-border overflow-hidden">{listings.map(({ key, item, records, crops }) => {
+            : isCompactList ? <div data-aggregator-mobile-list="true" data-aggregator-compact-list="true" className="mp-card mp-card-panel w-full min-w-0 shrink-0 divide-y divide-border overflow-hidden">{listings.map(({ key, item, records, crops }) => {
               const isMine = records.some(record => owners[String(record.id)]);
               const isSingleClosed = channel !== 'vegetable_price' && !activeStatus(item);
               const timestamp = formatItemTimestamp(item.published_at ?? item.created_at, feed.now);
@@ -964,7 +966,7 @@ export default function AggregatorPage() {
                   <AggregatorItemVisual variant="list" icons={resolveAggregatorItemIcons(channel, crops ? { crops } : item)} />
                   <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                     <div className="flex items-start justify-between gap-1.5 min-w-0">
-                      <h3 className="font-bold text-[15px] leading-5 text-text-primary break-words line-clamp-2 min-w-0 flex-1">{crops ? (crops.map(price => localName(price.crop)).join(' / ') || itemName(item)) : itemName(item)}</h3>
+                      <h3 className="font-bold text-heading leading-5 text-text-primary break-words line-clamp-2 min-w-0 flex-1">{crops ? (crops.map(price => localName(price.crop)).join(' / ') || itemName(item)) : itemName(item)}</h3>
                       {(isMine || isSingleClosed) && <div className="flex items-center gap-1 shrink-0">{isMine && <span className="mp-pill mp-pill-accent">{t('aggregator.mine')}</span>}{isSingleClosed && <span className="mp-pill mp-pill-neutral">{t('aggregator.completed')}</span>}</div>}
                     </div>
                     {details(item, crops, 'list')}
@@ -974,7 +976,7 @@ export default function AggregatorPage() {
                 {actionsNode && <div className="pt-[9px] border-t border-border/60 min-w-0">{actionsNode}</div>}
               </div>;
             })}</div>
-              : <div className="mp-card !rounded-[10px] w-full min-w-0 shrink-0 overflow-x-auto"><table className="mp-table table-fixed w-full min-w-[720px]"><colgroup><col className="w-[26%]" /><col className="w-[22%]" /><col className="w-[30%]" /><col className="w-[22%]" /></colgroup><thead><tr><th className="!pl-4">{t('aggregator.itemName')}</th><th>{t('aggregator.publisher')}</th><th>{t('aggregator.details')}</th><th className="r !pr-4">{t('aggregator.actions')}</th></tr></thead><tbody>{listings.map(({ key, item, records, crops }) => <tr key={key} className="transition-colors"><td className="font-medium !pl-4 !py-2.5"><div className="flex items-start gap-3 min-w-0"><AggregatorItemVisual variant="list" icons={resolveAggregatorItemIcons(channel, crops ? { crops } : item)} /><div className="min-w-0 break-words pt-0.5"><div className="text-[15px] font-bold leading-5 text-text-primary">{crops ? crops.map(price => localName(price.crop)).join(' / ') : itemName(item)}</div><time className="block text-xs font-normal text-text-muted mt-1 tabular-nums">{formatItemTimestamp(item.published_at ?? item.created_at, feed.now)}</time></div></div></td><td className="!py-2.5">{identity(item, undefined, records.some(activeStatus))}</td><td className="space-y-1 !py-2.5">{details(item, crops, 'list')}</td><td className="!pr-4 !py-2.5"><div className="flex justify-end">{listingActions(records)}</div></td></tr>)}</tbody></table></div>}
+              : <div className="mp-card mp-card-panel w-full min-w-0 shrink-0 overflow-x-auto"><table className="mp-table table-fixed w-full min-w-[720px]"><colgroup><col className="w-[26%]" /><col className="w-[22%]" /><col className="w-[30%]" /><col className="w-[22%]" /></colgroup><thead><tr><th className="!pl-4">{t('aggregator.itemName')}</th><th>{t('aggregator.publisher')}</th><th>{t('aggregator.details')}</th><th className="r !pr-4">{t('aggregator.actions')}</th></tr></thead><tbody>{listings.map(({ key, item, records, crops }) => <tr key={key} className="transition-colors"><td className="font-medium !pl-4 !py-2.5"><div className="flex items-start gap-3 min-w-0"><AggregatorItemVisual variant="list" icons={resolveAggregatorItemIcons(channel, crops ? { crops } : item)} /><div className="min-w-0 break-words pt-0.5"><div className="text-heading font-bold leading-5 text-text-primary">{crops ? crops.map(price => localName(price.crop)).join(' / ') : itemName(item)}</div><time className="block text-xs font-normal text-text-muted mt-1 tabular-nums">{formatItemTimestamp(item.published_at ?? item.created_at, feed.now)}</time></div></div></td><td className="!py-2.5">{identity(item, undefined, records.some(activeStatus))}</td><td className="space-y-1 !py-2.5">{details(item, crops, 'list')}</td><td className="!pr-4 !py-2.5"><div className="flex justify-end">{listingActions(records)}</div></td></tr>)}</tbody></table></div>}
       </>
       )}
     </div>
@@ -988,29 +990,29 @@ export default function AggregatorPage() {
         {feed.status && <><span aria-hidden="true" className="hidden lg:inline">·</span><span className="hidden lg:inline tabular-nums">{t('aggregator.cacheStats', { hits: feed.status.totalCacheHits, requests: feed.status.totalUpstreamRequests })}</span></>}
         </>}
       </div>
-      {activePanel === 'channel' && <div className="flex items-center gap-1.5 md:gap-2 shrink-0"><SelectDropdown ariaLabel={t('aggregator.pageSize')} value={String(limit)} onChange={val => { setLimit(Number(val)); setPage(1); }} className="hidden sm:block w-[96px]" triggerClassName="!h-7 text-xs" minMenuWidth={108} options={PAGE_SIZE_OPTIONS.map(n => ({ value: String(n), label: t('aggregator.perPage', { count: n }) }))} /><button className="mp-icon-btn !w-7 !h-7" aria-label={t('aggregator.previousPage')} disabled={effectivePage <= 1 || feed.loading} onClick={() => setPage(Math.max(1, effectivePage - 1))}><ChevronLeft className="w-3.5 h-3.5" /></button><span className="tabular-nums text-text-primary font-medium">{effectivePage} / {totalPages}</span><button className="mp-icon-btn !w-7 !h-7" aria-label={t('aggregator.nextPage')} disabled={effectivePage >= totalPages || feed.loading} onClick={() => setPage(Math.min(totalPages, effectivePage + 1))}><ChevronRight className="w-3.5 h-3.5" /></button></div>}
+      {activePanel === 'channel' && <div className="flex items-center gap-1.5 md:gap-2 shrink-0"><SelectDropdown ariaLabel={t('aggregator.pageSize')} value={String(limit)} onChange={val => { setLimit(Number(val)); setPage(1); }} className="hidden sm:block w-[96px]" triggerClassName="mp-control-xs" minMenuWidth={108} options={PAGE_SIZE_OPTIONS.map(n => ({ value: String(n), label: t('aggregator.perPage', { count: n }) }))} /><button className="mp-icon-btn mp-icon-btn-xs" aria-label={t('aggregator.previousPage')} disabled={effectivePage <= 1 || feed.loading} onClick={() => setPage(Math.max(1, effectivePage - 1))}><ChevronLeft className="w-3.5 h-3.5" /></button><span className="tabular-nums text-text-primary font-medium">{effectivePage} / {totalPages}</span><button className="mp-icon-btn mp-icon-btn-xs" aria-label={t('aggregator.nextPage')} disabled={effectivePage >= totalPages || feed.loading} onClick={() => setPage(Math.min(totalPages, effectivePage + 1))}><ChevronRight className="w-3.5 h-3.5" /></button></div>}
     </footer>
     {isMobile && mobileMoreOpen && (
       <MobileSheet open onClose={() => setMobileMoreOpen(false)} title={t('aggregator.tabTitle', '聚合站')}>
         <div className="divide-y divide-border py-1">
-          <button type="button" onClick={() => { setMobileMoreOpen(false); openSourceSettings(); }} className="w-full h-11 px-4 flex items-center gap-3 text-[13px] font-medium text-text-primary hover:bg-bg-hover text-left">
+          <button type="button" onClick={() => { setMobileMoreOpen(false); openSourceSettings(); }} className="w-full h-11 px-4 flex items-center gap-3 text-reading font-medium text-text-primary hover:bg-bg-hover text-left">
             <Globe className="w-4 h-4 text-accent shrink-0" />
             <span>{t('settings.aggregatorSource.title')} · {t(`settings.aggregatorSource.short.${aggregatorSource}`)}</span>
           </button>
           {!isExternalSource && (
-            <button type="button" onClick={() => { setMobileMoreOpen(false); setOverlay({ type: 'identity' }); }} className="w-full h-11 px-4 flex items-center gap-3 text-[13px] font-medium text-text-primary hover:bg-bg-hover text-left">
+            <button type="button" onClick={() => { setMobileMoreOpen(false); setOverlay({ type: 'identity' }); }} className="w-full h-11 px-4 flex items-center gap-3 text-reading font-medium text-text-primary hover:bg-bg-hover text-left">
               <UserRound className="w-4 h-4 text-text-secondary shrink-0" />
               <span>{t('aggregator.identityTitle')}</span>
             </button>
           )}
           {!isExternalSource && (
-            <button type="button" onClick={() => { setMobileMoreOpen(false); setOverlay({ type: 'my_posts' }); }} className="w-full h-11 px-4 flex items-center gap-3 text-[13px] font-medium text-text-primary hover:bg-bg-hover text-left">
+            <button type="button" onClick={() => { setMobileMoreOpen(false); setOverlay({ type: 'my_posts' }); }} className="w-full h-11 px-4 flex items-center gap-3 text-reading font-medium text-text-primary hover:bg-bg-hover text-left">
               <ClipboardList className="w-4 h-4 text-text-secondary shrink-0" />
               <span>{t('aggregator.myPosts.title')}</span>
             </button>
           )}
           {!isExternalSource && (
-            <button type="button" onClick={() => { setMobileMoreOpen(false); void openExternalUrl(currentSiteUrl).catch(() => toast.error(t('aggregator.operationFailed'))); }} className="w-full h-11 px-4 flex items-center gap-3 text-[13px] font-medium text-text-primary hover:bg-bg-hover text-left">
+            <button type="button" onClick={() => { setMobileMoreOpen(false); void openExternalUrl(currentSiteUrl).catch(() => toast.error(t('aggregator.operationFailed'))); }} className="w-full h-11 px-4 flex items-center gap-3 text-reading font-medium text-text-primary hover:bg-bg-hover text-left">
               <ExternalLink className="w-4 h-4 text-text-secondary shrink-0" />
               <span>{t('aggregator.openSite')}</span>
             </button>
@@ -1125,7 +1127,7 @@ export function StarVisitButton({
       }}
       data-mp-tooltip={title}
       aria-label={`${label} ${visitCode}`}
-      className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent text-xs font-semibold hover:brightness-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+      className="inline-flex items-center gap-1 h-6 px-2 rounded-sm border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent text-xs font-semibold hover:brightness-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
     >
       {isVisitingThis ? <Loader2 className="w-3 h-3 shrink-0 animate-spin" /> : <Navigation className="w-3 h-3 shrink-0" />}
       <span>{label}</span>

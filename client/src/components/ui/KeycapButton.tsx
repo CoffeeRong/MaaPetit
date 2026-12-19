@@ -56,7 +56,7 @@ export function KeycapButton({
         aria-label={ariaLabel}
         aria-pressed={recording}
         className={clsx(
-          'inline-flex h-8 min-w-[96px] items-center justify-center rounded-[8px] px-3 font-mono text-xs font-medium tabular-nums transition-all',
+          'inline-flex h-8 min-w-[96px] items-center justify-center rounded-md px-3 font-mono text-xs font-medium tabular-nums transition-all',
           recording
             ? 'border border-accent bg-[var(--mp-accent-soft)] text-accent ring-2 ring-accent/25'
             : 'border border-border-strong bg-[var(--color-kbd-bg,var(--color-bg-elevated))] text-[var(--color-kbd-text,var(--color-text-primary))] hover:border-accent/60',

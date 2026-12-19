@@ -254,7 +254,7 @@ describe('desktop navigation collapse', () => {
   });
 
   it('uses a nav-shaped rounded rectangle and brighter connected state for the connection row', () => {
-    expect(sidebar).toContain('rounded-[8px] flex items-center text-[13px]');
+    expect(sidebar).toContain('rounded-md flex items-center text-reading');
     expect(sidebar).toContain('mp-nav-row');
     expect(css).toMatch(/\.mp-conn-pill-ok\s*\{[^}]*--mp-conn-surface:\s*color-mix\(in srgb, #34d399 18%/s);
     expect(css).toMatch(/\.mp-conn-pill-ok\s*\{[^}]*--mp-conn-ink:\s*#059669;/s);

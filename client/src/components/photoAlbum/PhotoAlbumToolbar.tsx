@@ -81,7 +81,7 @@ export function PhotoAlbumToolbar({
           <div className="inline-flex items-center gap-1">
             <button
               type="button"
-              className="mp-btn mp-btn-sm mp-btn-ghost !px-2 !text-[12px]"
+              className="mp-btn mp-btn-sm mp-btn-ghost"
               onClick={onSelectAll}
               disabled={visibleCount === 0}
             >
@@ -89,7 +89,7 @@ export function PhotoAlbumToolbar({
             </button>
             <button
               type="button"
-              className="mp-btn mp-btn-sm mp-btn-ghost !px-2 !text-[12px]"
+              className="mp-btn mp-btn-sm mp-btn-ghost"
               onClick={onInvertSelection}
               disabled={visibleCount === 0}
             >
@@ -98,7 +98,7 @@ export function PhotoAlbumToolbar({
             {selectedCount > 0 && (
               <button
                 type="button"
-                className="mp-btn mp-btn-sm mp-btn-ghost !px-2 !text-[12px]"
+                className="mp-btn mp-btn-sm mp-btn-ghost"
                 onClick={onClearSelection}
               >
                 {t('photoAlbum.clearSelection')}
@@ -107,7 +107,7 @@ export function PhotoAlbumToolbar({
           </div>
 
           {selectedCount > 0 && (
-            <span className="inline-flex items-center rounded-full bg-[var(--mp-accent-soft)] border border-[var(--mp-selected-border)] px-2 h-6 text-[12px] font-semibold text-accent tabular-nums">
+            <span className="inline-flex items-center rounded-full bg-[var(--mp-accent-soft)] border border-[var(--mp-selected-border)] px-2 h-6 text-body font-semibold text-accent tabular-nums">
               {t('photoAlbum.selectedCount', { count: selectedCount })}
             </span>
           )}
@@ -119,7 +119,7 @@ export function PhotoAlbumToolbar({
               onChange={onDateFilterChange}
               ariaLabel={t('photoAlbum.dateFilterLabel')}
               triggerLeading={<Calendar className="h-3.5 w-3.5 text-text-muted shrink-0" />}
-              triggerClassName="!h-8 !text-[12px] !px-2.5"
+              triggerClassName="!h-8 !text-body !px-2.5"
               minMenuWidth={170}
               align="start"
             />
@@ -164,7 +164,7 @@ export function PhotoAlbumToolbar({
             onClick={onToggleIncremental}
             data-mp-tooltip={t('photoAlbum.incrementalHint')}
             className={clsx(
-              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] border text-[12px] font-medium transition-colors',
+              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border text-body font-medium transition-colors',
               incremental
                 ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent'
                 : 'border-border bg-bg-elevated text-text-secondary hover:border-border-strong',
@@ -172,7 +172,7 @@ export function PhotoAlbumToolbar({
           >
             <span
               className={clsx(
-                'flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border',
+                'flex h-3.5 w-3.5 items-center justify-center rounded-xs border',
                 incremental
                   ? 'border-accent bg-accent text-on-accent'
                   : 'border-border-strong bg-bg-canvas',
@@ -189,7 +189,7 @@ export function PhotoAlbumToolbar({
             aria-checked={createUidSubfolder}
             onClick={onToggleUidSubfolder}
             className={clsx(
-              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] border text-[12px] font-medium transition-colors',
+              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border text-body font-medium transition-colors',
               createUidSubfolder
                 ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent'
                 : 'border-border bg-bg-elevated text-text-secondary hover:border-border-strong',
@@ -197,7 +197,7 @@ export function PhotoAlbumToolbar({
           >
             <span
               className={clsx(
-                'flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border',
+                'flex h-3.5 w-3.5 items-center justify-center rounded-xs border',
                 createUidSubfolder
                   ? 'border-accent bg-accent text-on-accent'
                   : 'border-border-strong bg-bg-canvas',
@@ -216,7 +216,7 @@ export function PhotoAlbumToolbar({
               data-mp-tooltip={exportDir || t('photoAlbum.chooseExportDir')}
             >
               <FolderOpen className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-              <span className="truncate text-[12px]">
+              <span className="truncate text-body">
                 {exportDir
                   ? exportDir.split(/[\\/]/).filter(Boolean).slice(-1)[0] || exportDir
                   : t('photoAlbum.chooseExportDir')}
@@ -241,7 +241,7 @@ export function PhotoAlbumToolbar({
         <div className="shrink-0 max-md:border-b max-md:border-border bg-bg-elevated px-4 md:px-6 py-2.5 flex items-center gap-3">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
           <div className="flex-1 min-w-0 space-y-1">
-            <div className="flex items-center justify-between gap-2 text-[12px]">
+            <div className="flex items-center justify-between gap-2 text-body">
               <span className="font-medium text-text-primary truncate">
                 {t('photoAlbum.exportingProgress', {
                   done: exportProgress.done,
@@ -271,7 +271,7 @@ export function PhotoAlbumToolbar({
       {!exporting && lastExportResult && (
         <div
           className={clsx(
-            'shrink-0 border-b px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px]',
+            'shrink-0 border-b px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-body',
             lastExportResult.failed > 0
               ? 'border-warning/35 bg-warning/10 text-text-primary'
               : 'border-success/30 bg-success/10 text-text-primary',
@@ -295,7 +295,7 @@ export function PhotoAlbumToolbar({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              className="mp-btn mp-btn-sm !h-7 !text-[12px]"
+              className="mp-btn mp-btn-xs"
               onClick={() => void openExportDirectory(lastExportResult.targetDir, false)}
             >
               <FolderOpen className="h-3.5 w-3.5" />
@@ -303,7 +303,7 @@ export function PhotoAlbumToolbar({
             </button>
             <button
               type="button"
-              className="mp-icon-btn !h-7 !w-7"
+              className="mp-icon-btn mp-icon-btn-xs"
               onClick={onDismissExportResult}
               aria-label={t('common.close')}
             >

@@ -68,14 +68,14 @@ export function PhotoAlbumHeader({
       <div className="mp-page-header-left overflow-hidden">
         <h1 className="mp-page-title truncate">{t('photoAlbum.title')}</h1>
         <span
-          className="hidden xl:inline-flex items-center gap-1 rounded-full border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-2 h-5 text-[11px] font-medium text-accent shrink-0"
+          className="hidden xl:inline-flex items-center gap-1 rounded-full border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-2 h-5 text-caption font-medium text-accent shrink-0"
           data-mp-tooltip={t('photoAlbum.readOnlyTooltip')}
         >
           <ShieldCheck className="h-3 w-3 shrink-0" />
           <span>{t('photoAlbum.readOnlyBadge')}</span>
         </span>
         {activeAccount && (
-          <span className="hidden lg:inline-flex items-center rounded-full border border-border bg-bg-panel px-2 h-5 text-[11px] font-medium tabular-nums text-text-secondary shrink-0">
+          <span className="hidden lg:inline-flex items-center rounded-full border border-border bg-bg-panel px-2 h-5 text-caption font-medium tabular-nums text-text-secondary shrink-0">
             {t('photoAlbum.photoCountPill', { count: activeAccount.photoCount })}
           </span>
         )}
@@ -91,11 +91,11 @@ export function PhotoAlbumHeader({
                 onChange={onSelectAccount}
                 ariaLabel={t('photoAlbum.accountSelectLabel')}
                 triggerLeading={<UserRound className="h-3.5 w-3.5 text-text-muted shrink-0" />}
-                triggerClassName="!h-8 !text-[12px] !px-2.5"
+                triggerClassName="!h-8 !text-body !px-2.5"
                 minMenuWidth={180}
               />
             ) : (
-              <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] border border-border bg-bg-elevated text-[12px] font-mono text-text-secondary tabular-nums">
+              <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-border bg-bg-elevated text-body font-mono text-text-secondary tabular-nums">
                 <UserRound className="h-3.5 w-3.5 text-text-muted shrink-0" />
                 <span>{revealUid ? activeAccount?.uid : maskUid(activeAccount?.uid ?? '')}</span>
               </span>

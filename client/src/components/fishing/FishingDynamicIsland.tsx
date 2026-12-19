@@ -651,7 +651,7 @@ export function FishingDynamicIsland({
             <div className="grid grid-cols-[auto_repeat(4,minmax(0,1fr))_auto] items-center gap-2">
               <div
                 className={clsx(
-                  'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[11px] border',
+                  'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
                   isLight
                     ? 'border-sky-400/40 bg-sky-500/12 text-sky-600'
                     : 'border-sky-300/30 bg-sky-400/15 text-sky-300',
@@ -839,7 +839,7 @@ export function FishingDynamicIsland({
               {/* 抽屉视图切换：实时趋势 | 场次对比 | 版本对比 */}
               <div
                 className={clsx(
-                  'grid grid-cols-3 gap-1 rounded-[12px] border p-0.5',
+                  'grid grid-cols-3 gap-1 rounded-lg border p-0.5',
                   isLight
                     ? 'border-slate-300/75 bg-slate-900/[0.04]'
                     : 'border-white/12 bg-white/[0.04]',
@@ -867,7 +867,7 @@ export function FishingDynamicIsland({
                         onFocusGame();
                       }}
                       className={clsx(
-                        'inline-flex items-center justify-center gap-1 rounded-[9px] py-1 text-[10px] font-bold transition-colors',
+                        'inline-flex items-center justify-center gap-1 rounded-md py-1 text-[10px] font-bold transition-colors',
                         active
                           ? isLight
                             ? 'bg-white text-sky-700 shadow-xs'

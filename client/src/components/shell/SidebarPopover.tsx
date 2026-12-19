@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { ModalPortal } from '../ui/Modal';
 import { computeAnchoredPopoverStyle } from './popoverPosition';
 
-export const sidebarSurface = 'mxu-overlay-surface fixed rounded-xl border border-border bg-bg-elevated shadow-[var(--mp-shadow-popover)]';
+export const sidebarSurface = 'mxu-overlay-surface fixed rounded-lg border border-border bg-bg-elevated shadow-[var(--mp-shadow-popover)]';
 
 export function positionSidebarPopover(anchor: HTMLElement, panel: HTMLElement, collapsed: boolean) {
   const sidebar = anchor.closest('#desktop-sidebar');

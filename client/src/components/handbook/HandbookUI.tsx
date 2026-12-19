@@ -10,7 +10,7 @@ export type HandbookLayout = 'grid' | 'list';
 export type ProgressFilter = 'all' | 'missing' | 'owned';
 
 export const handbookControl =
-  'rounded-[8px] border border-border bg-bg-elevated px-3 py-1.5 text-[13px] text-text-primary hover:border-border-strong transition-colors';
+  'rounded-md border border-border bg-bg-elevated px-3 py-1.5 text-reading text-text-primary hover:border-border-strong transition-colors';
 export const handbookSelected =
   'border-accent! bg-accent/15! text-text-primary font-semibold ring-1 ring-accent/35';
 export const handbookGrid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
@@ -235,7 +235,7 @@ export function HandbookSearch({
   return (
     <div
       className={clsx(
-        'relative flex items-center h-8 min-w-[180px] flex-1 max-w-[280px] rounded-[8px] border border-border bg-bg-elevated px-2.5 gap-2 focus-within:border-accent transition-colors',
+        'relative flex items-center h-8 min-w-[180px] flex-1 max-w-[280px] rounded-md border border-border bg-bg-elevated px-2.5 gap-2 focus-within:border-accent transition-colors',
         className,
       )}
     >
@@ -244,7 +244,7 @@ export function HandbookSearch({
         type="search"
         aria-label={label}
         placeholder={label}
-        className="w-full min-w-0 bg-transparent text-[13px] text-text-primary placeholder:text-text-secondary placeholder:opacity-100 focus:outline-none"
+        className="w-full min-w-0 bg-transparent text-reading text-text-primary placeholder:text-text-secondary placeholder:opacity-100 focus:outline-none"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -357,18 +357,18 @@ export function HandbookCard({
   mark?: { checked: boolean; label: string; onToggle: () => void };
 }) {
   return (
-    <article className="relative min-w-0 rounded-[8px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors">
+    <article className="relative min-w-0 rounded-md border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors">
       <button
         type="button"
         onClick={onOpen}
         className={clsx(
-          'flex w-full min-w-0 items-center gap-3 rounded-[8px] text-left',
+          'flex w-full min-w-0 items-center gap-3 rounded-md text-left',
           layout === 'grid' ? 'p-3.5 pr-11' : 'px-3.5 py-2.5 pr-12',
         )}
       >
         <span
           className={clsx(
-            'shrink-0 grid place-items-center rounded-[8px] bg-bg-panel border border-border/60 overflow-hidden',
+            'shrink-0 grid place-items-center rounded-md bg-bg-panel border border-border/60 overflow-hidden',
             layout === 'grid' ? 'w-12 h-12' : 'w-10 h-10',
           )}
         >
@@ -411,7 +411,7 @@ export function HandbookSection({
   return (
     <section
       id={id}
-      className="min-w-0 space-y-3 rounded-[8px] border border-border bg-bg-elevated p-4"
+      className="min-w-0 space-y-3 rounded-md border border-border bg-bg-elevated p-4"
     >
       <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
       {children}
@@ -435,7 +435,7 @@ export function HandbookHero({
   return (
     <section
       className={clsx(
-        'flex flex-wrap items-center gap-4 rounded-[8px] border border-border bg-bg-elevated p-4',
+        'flex flex-wrap items-center gap-4 rounded-md border border-border bg-bg-elevated p-4',
         {
           accent: 'border-border',
           success: 'border-success/35',

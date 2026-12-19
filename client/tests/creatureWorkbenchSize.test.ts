@@ -42,10 +42,10 @@ describe('CreatureWorkbenchModal Artideck UI sizing', () => {
 
     expect(html).toContain('data-creature-grid="true"');
     expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2');
-    expect(html).toContain('w-[72px] h-[72px] rounded-[10px] p-1 border');
+    expect(html).toContain('w-[72px] h-[72px] rounded-panel p-1 border');
     expect(html).toContain('data-size="64"');
     expect(html).toContain('-top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full');
-    expect(html).toContain('text-[16px] font-bold leading-[22px]');
+    expect(html).toContain('text-heading font-bold');
     expect(html).toContain('px-[clamp(14px,5cqi,18px)]');
   });
 
@@ -66,10 +66,10 @@ describe('CreatureWorkbenchModal Artideck UI sizing', () => {
     expect(html).toContain('data-creature-l2-loc=');
 
     // 41080 (樱鳟): single-season (winter) + all-day -> highlight season chip, keep time chip neutral
-    expect(html).toMatch(/data-creature-l1-season="41080" class="[^"]*bg-\[#fef3c7\]/);
+    expect(html).toMatch(/data-creature-l1-season="41080" class="[^"]*mp-chip-gold/);
     expect(html).toMatch(/data-creature-l1-time="41080" class="[^"]*bg-bg-panel/);
     // 41009 (红纹刺鳅): multi-season + night -> keep season chip neutral, highlight time chip
     expect(html).toMatch(/data-creature-l1-season="41009" class="[^"]*bg-bg-canvas/);
-    expect(html).toMatch(/data-creature-l1-time="41009" class="[^"]*bg-\[#fef3c7\]/);
+    expect(html).toMatch(/data-creature-l1-time="41009" class="[^"]*mp-chip-gold/);
   });
 });

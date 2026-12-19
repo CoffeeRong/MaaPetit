@@ -676,7 +676,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
         <div
           role="tablist"
           aria-label={t('stats.page.reportKinds.label')}
-          className="inline-flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-[9px] border border-border bg-bg-canvas p-0.5 shadow-[var(--mp-shadow-ctrl)]"
+          className="inline-flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-md border border-border bg-bg-canvas p-0.5 shadow-[var(--mp-shadow-ctrl)]"
         >
           {(
             [
@@ -694,7 +694,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 aria-selected={active}
                 onClick={() => setReportKind(id)}
                 className={clsx(
-                  'inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition-colors whitespace-nowrap',
+                  'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap',
                   active
                     ? 'bg-bg-elevated text-text-primary font-semibold shadow-sm border border-border'
                     : 'text-text-secondary hover:text-text-primary border border-transparent',
@@ -705,7 +705,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 {count > 0 && (
                   <span
                     className={clsx(
-                      'rounded-full px-1.5 py-0.2 text-[10px] tabular-nums',
+                      'rounded-full px-1.5 py-0.2 text-micro tabular-nums',
                       active
                         ? 'bg-[var(--mp-accent-soft)] text-accent font-semibold'
                         : 'bg-bg-hover text-text-muted',
@@ -723,16 +723,16 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
         )}
         {!isMobile && activeTab === 'daily' && (
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <div className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
+            <div className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
               <button
                 type="button"
                 onClick={() => setMonthKey((prev) => shiftMonth(prev, -1))}
                 aria-label={t('stats.page.header.prevMonth')}
-                className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
+                className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="inline-flex items-center gap-1.5 px-1.5 text-[13px] font-semibold tabular-nums text-text-primary whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 px-1.5 text-reading font-semibold tabular-nums text-text-primary whitespace-nowrap">
                 <Calendar className="h-3.5 w-3.5 text-text-muted" />
                 <span>{formatMonth(monthKey)}</span>
               </span>
@@ -740,7 +740,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 type="button"
                 onClick={() => setMonthKey((prev) => shiftMonth(prev, 1))}
                 aria-label={t('stats.page.header.nextMonth')}
-                className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
+                className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -796,7 +796,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   align="start"
                   minMenuWidth={180}
                   className="max-w-[180px] min-w-[128px]"
-                  triggerClassName="!h-8 !rounded-[8px] !border-border-strong !bg-bg-elevated !px-2 !text-xs !font-semibold !text-text-primary"
+                  triggerClassName="!h-8 !rounded-md !border-border-strong !bg-bg-elevated !px-2 !text-xs !font-semibold !text-text-primary"
                   triggerLeading={<User className="h-3.5 w-3.5 shrink-0 text-accent" />}
                   options={sortedAccounts.map((acc) => ({
                     value: acc.key,
@@ -805,7 +805,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 />
               ) : (
                 activeAccount?.uid && (
-                  <span className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-border bg-bg-elevated px-2 text-xs font-medium text-text-secondary tabular-nums truncate max-w-[150px]">
+                  <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-bg-elevated px-2 text-xs font-medium text-text-secondary tabular-nums truncate max-w-[150px]">
                     <User className="h-3.5 w-3.5 text-accent shrink-0" />
                     <span className="truncate">{localizeFishingAccountLabel(activeAccount.key, activeAccount.label)}</span>
                   </span>
@@ -832,12 +832,12 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 !hasMobileSubbarLeading && 'w-full justify-between',
               )}
             >
-              <div className="inline-flex h-8 items-center gap-0.5 rounded-[8px] border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
+              <div className="inline-flex h-8 items-center gap-0.5 rounded-md border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
                 <button
                   type="button"
                   onClick={() => setMonthKey((prev) => shiftMonth(prev, -1))}
                   aria-label={t('stats.page.header.prevMonth')}
-                  className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
+                  className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
@@ -848,7 +848,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={() => setMonthKey((prev) => shiftMonth(prev, 1))}
                   aria-label={t('stats.page.header.nextMonth')}
-                  className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
+                  className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
@@ -859,7 +859,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   setMonthKey(todayKey.slice(0, 7));
                   setSelectedDay(todayKey);
                 }}
-                className="mp-btn mp-btn-sm !px-2"
+                className="mp-btn mp-btn-sm"
               >
                 {t('stats.page.header.today')}
               </button>
@@ -870,7 +870,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                     setMonthKey(latestRecordedDay.slice(0, 7));
                     setSelectedDay(latestRecordedDay);
                   }}
-                  className="mp-btn mp-btn-sm !px-2"
+                  className="mp-btn mp-btn-sm"
                 >
                   {t('stats.page.header.latestRecord')}
                 </button>
@@ -916,7 +916,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               align="start"
               minMenuWidth={200}
               className="@container min-w-14 basis-[260px]"
-              triggerClassName="@max-[110px]:[&_.truncate]:hidden !h-8 !rounded-[8px] !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !font-semibold !text-text-primary"
+              triggerClassName="@max-[110px]:[&_.truncate]:hidden !h-8 !rounded-md !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !font-semibold !text-text-primary"
               triggerLeading={<User className="h-3.5 w-3.5 shrink-0 text-accent" />}
               options={sortedAccounts.map((acc) => ({
                 value: acc.key,
@@ -925,7 +925,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
             />
           ) : (
             activeAccount?.uid && (
-              <span className="inline-flex min-w-0 h-8 items-center gap-1.5 rounded-[8px] border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums">
+              <span className="inline-flex min-w-0 h-8 items-center gap-1.5 rounded-md border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums">
                 <User className="h-3.5 w-3.5 text-accent" />
                 <span className="truncate">{localizeFishingAccountLabel(activeAccount.key, activeAccount.label)}</span>
               </span>
@@ -1029,7 +1029,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   setMobileMoreOpen(false);
                   handleExportJson();
                 }}
-                className="w-full h-11 px-4 flex items-center gap-3 text-[13px] font-medium text-text-primary hover:bg-bg-hover disabled:opacity-45 text-left"
+                className="w-full h-11 px-4 flex items-center gap-3 text-reading font-medium text-text-primary hover:bg-bg-hover disabled:opacity-45 text-left"
               >
                 <Download className="w-4 h-4 text-text-secondary shrink-0" />
                 <span>{t(`stats.page.export.${reportKind}`)}</span>
@@ -1043,7 +1043,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   setMobileMoreOpen(false);
                   setPendingRemoveUidTarget(removeUidTarget);
                 }}
-                className="w-full h-11 px-4 flex items-center gap-3 text-[13px] font-medium text-error hover:bg-error/10 disabled:opacity-45 text-left"
+                className="w-full h-11 px-4 flex items-center gap-3 text-reading font-medium text-error hover:bg-error/10 disabled:opacity-45 text-left"
               >
                 <UserX className="w-4 h-4 shrink-0" />
                 <span>{t('stats.page.header.removeUid')}</span>
@@ -1056,7 +1056,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 setMobileMoreOpen(false);
                 openClearDialog();
               }}
-              className="w-full h-11 px-4 flex items-center gap-3 text-[13px] font-medium text-error hover:bg-error/10 disabled:opacity-45 text-left"
+              className="w-full h-11 px-4 flex items-center gap-3 text-reading font-medium text-error hover:bg-error/10 disabled:opacity-45 text-left"
             >
               <Trash2 className="w-4 h-4 shrink-0" />
               <span>{t('stats.page.header.clearStats')}</span>
@@ -1136,7 +1136,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
                   <span>{totalCatches.toLocaleString(lang)}</span>
-                  <span className="text-[13px] font-medium text-text-secondary">{t('stats.page.kpi.catches.unit')}</span>
+                  <span className="text-reading font-medium text-text-secondary">{t('stats.page.kpi.catches.unit')}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
                   <span className="font-semibold text-[#b45309] dark:text-amber-300">
@@ -1195,7 +1195,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
                   <span>{totalSessions.toLocaleString(lang)}</span>
-                  <span className="text-[13px] font-medium text-text-secondary">{t('stats.page.kpi.sessions.unit')}</span>
+                  <span className="text-reading font-medium text-text-secondary">{t('stats.page.kpi.sessions.unit')}</span>
                 </div>
                 <div className="text-xs text-text-muted tabular-nums">
                   {activeDays > 0
@@ -1213,7 +1213,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
                   <span>{Object.keys(totals?.fish ?? {}).length}</span>
-                  <span className="text-[13px] font-medium text-text-secondary">{t('stats.page.kpi.species.unit')}</span>
+                  <span className="text-reading font-medium text-text-secondary">{t('stats.page.kpi.species.unit')}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
                   <span className="font-semibold text-[#b45309] dark:text-amber-300">
@@ -1235,7 +1235,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 <div className="space-y-1.5 max-w-[460px]">
                   <h2 className="text-base font-bold text-text-primary text-balance">{t('stats.page.empty.title')}</h2>
                   <p className="text-xs font-medium text-accent">{t('stats.fishing.dashboard.empty.cuteSubtitle')}</p>
-                  <p className="text-[13px] leading-5 text-text-muted text-pretty">
+                  <p className="text-reading leading-5 text-text-muted text-pretty">
                     {t('stats.page.empty.desc')}
                   </p>
                 </div>

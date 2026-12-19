@@ -1,7 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import AggregatorPage from '../src/components/AggregatorPage';
 import { aggregatorWindowKey } from '../src/services/aggregatorService';
 import { getItemDisplayPrice } from '../src/components/aggregator/aggregatorUtils';
@@ -129,21 +128,10 @@ describe('F-03 player grouping retains all original interactions', () => {
     expect(html).toContain('开岛到晚市前');
   });
 });
-describe('F-05 scoped theme contrast', () => {
-  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
-  const read = (file: string) => JSON.parse(readFileSync(new URL(`../src/themes/presets/${file}.json`, import.meta.url), 'utf8'));
-  const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const luminance = (color: number[]) => color.reduce((sum, c, i) => sum + [.2126, .7152, .0722][i] * (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4), 0);
-  const contrast = (a: number[], b: number[]) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
-  it('limits overrides to the page and portal surface and binds unified CTA tokens to CSS', () => {
-    expect(css).toContain(":is([data-testid='aggregator-page'], .aggregator-surface)");
-    expect(css).toContain('--aggregator-accent-text: color-mix(in srgb, var(--color-accent-hover) 88%, var(--color-text-primary))');
-    expect(css).toContain('--aggregator-on-accent: var(--color-cta-text, var(--color-on-accent))');
-    expect(css).toContain('--aggregator-accent-fill: var(--color-cta-bg, var(--color-accent))');
-    expect(css).toContain('.aggregator-primary {');
-    expect(css).toContain('background: var(--aggregator-accent-fill) !important;');
+describe('Market theme integration', () => {
+  it('uses the shared primary button and preserves channel actions', () => {
     const html = renderToStaticMarkup(createElement(AggregatorPage));
-    expect(html).toContain('aggregator-primary');
+    expect(html).toContain('mp-btn mp-btn-sm mp-btn-primary');
     expect(html).not.toContain('!bg-accent !text-on-accent');
     expect(html).toContain('role="tablist"');
     expect(html).toContain('data-testid="aggregator-tab-rail"');
@@ -176,14 +164,6 @@ describe('F-05 scoped theme contrast', () => {
       fixture.channel = 'shop';
       fixture.source = 'cn';
       fixture.response = null;
-    }
-  });
-  it.each(['quece', 'petit', 'starlight', 'sakura', 'terracotta', 'violet', 'twilight', 'crimson'])('meets 4.5 for light %s fill/hover and accent text on all light surfaces', name => {
-    const mode = read('light'), accent = read(`accents/${name}`), primary = rgb(mode.text.primary), hover = rgb(accent.hover);
-    for (const mix of [.88, .78]) {
-      const color = hover.map((c, i) => c * mix + primary[i] * (1 - mix));
-      expect(contrast(color, rgb(mode.bg.secondary))).toBeGreaterThanOrEqual(4.5);
-      for (const bg of [mode.bg.primary, mode.bg.secondary, mode.bg.tertiary]) expect(contrast(color, rgb(bg))).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

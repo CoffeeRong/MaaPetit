@@ -92,13 +92,13 @@ export function BadPathModal({ show, type }: BadPathModalProps) {
         <p className="text-sm leading-[22px] text-text-secondary">{mainDescription}</p>
 
         {basePath && (
-          <div className="rounded-[8px] border border-border bg-bg-panel px-3 py-2.5 font-mono text-[13px] text-text-primary break-all">
+          <div className="rounded-md border border-border bg-bg-panel px-3 py-2.5 font-mono text-reading text-text-primary break-all">
             {basePath}
           </div>
         )}
 
         {showWindowsPackageGuide ? (
-          <div className="rounded-[8px] border border-border bg-bg-panel px-3.5 py-3 space-y-1.5 text-xs">
+          <div className="rounded-md border border-border bg-bg-panel px-3.5 py-3 space-y-1.5 text-xs">
             <p className="font-medium text-text-primary">
               {t('badPath.packageGuideTitle', '请认准正确的文件名：')}
             </p>

@@ -41,7 +41,7 @@ const bindingLabels = {
 };
 
 const inputClassName =
-  'w-full rounded-[8px] border border-border-strong bg-bg-elevated px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted outline-none focus:border-accent';
+  'w-full rounded-md border border-border-strong bg-bg-elevated px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted outline-none focus:border-accent';
 const labelClassName = 'inline-flex items-center gap-1 text-xs font-semibold text-text-secondary mb-1';
 
 export function NotificationSection() {
@@ -767,7 +767,7 @@ export function NotificationSection() {
                         <div className="flex flex-wrap items-start gap-5">
                           {(bindState.phase === 'waiting' || bindState.phase === 'scanned') &&
                             bindState.qrImage && (
-                              <div className="w-[144px] h-[144px] p-2 rounded-[8px] border border-border-strong bg-white shrink-0 flex items-center justify-center">
+                              <div className="w-[144px] h-[144px] p-2 rounded-md border border-border-strong bg-white shrink-0 flex items-center justify-center">
                                 <img
                                   src={bindState.qrImage}
                                   alt={t('notification.qqScanTip')}

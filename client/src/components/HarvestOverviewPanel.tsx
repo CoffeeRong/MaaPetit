@@ -203,7 +203,7 @@ export function HarvestOverviewPanel({
           <span className="text-xs font-medium text-text-muted">{kt('totalHarvest')}</span>
           <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
             <span>{fmt(overview.catches)}</span>
-            <span className="text-[13px] font-medium text-text-secondary">{meta.unit}</span>
+            <span className="text-reading font-medium text-text-secondary">{meta.unit}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
             <span className="font-semibold text-[#b45309] dark:text-amber-300">
@@ -253,7 +253,7 @@ export function HarvestOverviewPanel({
           <span className="text-xs font-medium text-text-muted">{t('stats.harvest.overview.sessionsTitle')}</span>
           <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
             <span>{fmt(overview.sessions)}</span>
-            <span className="text-[13px] font-medium text-text-secondary">{t('stats.harvest.overview.sessionsUnit')}</span>
+            <span className="text-reading font-medium text-text-secondary">{t('stats.harvest.overview.sessionsUnit')}</span>
           </div>
           <div className="text-xs text-text-muted tabular-nums">
             {overview.activeDays > 0
@@ -266,7 +266,7 @@ export function HarvestOverviewPanel({
           <span className="text-xs font-medium text-text-muted">{kt('speciesCollection')}</span>
           <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
             <span>{overview.totalSpecies}</span>
-            <span className="text-[13px] font-medium text-text-secondary">{t('stats.harvest.common.speciesUnit')}</span>
+            <span className="text-reading font-medium text-text-secondary">{t('stats.harvest.common.speciesUnit')}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
             <span className="font-semibold text-[#b45309] dark:text-amber-300">
@@ -285,9 +285,9 @@ export function HarvestOverviewPanel({
       </div>
 
       {!loading && !overview.hasAny ? (
-        <section className="flex-1 min-h-56 rounded-[8px] border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
+        <section className="flex-1 min-h-56 rounded-md border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
           <h2 className="text-base font-bold text-text-primary">{meta.emptyTitle}</h2>
-          <p className="text-[13px] leading-5 text-text-muted max-w-[440px]">{meta.emptyHint}</p>
+          <p className="text-reading leading-5 text-text-muted max-w-[440px]">{meta.emptyHint}</p>
           {canOpenAssist && onNavigateAssist && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button type="button" onClick={onNavigateAssist} className="mp-btn mp-btn-sm mp-btn-primary">
@@ -317,7 +317,7 @@ export function HarvestOverviewPanel({
                     value={speciesQuery}
                     onChange={(e) => onSpeciesQueryChange(e.target.value)}
                     placeholder={kt('searchPlaceholder')}
-                    className="w-full h-8 rounded-[8px] border border-border-strong bg-bg-elevated pl-8 pr-2.5 text-xs text-text-primary outline-none focus:border-accent"
+                    className="w-full h-8 rounded-md border border-border-strong bg-bg-elevated pl-8 pr-2.5 text-xs text-text-primary outline-none focus:border-accent"
                   />
                 </div>
                 <Segmented

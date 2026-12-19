@@ -75,39 +75,31 @@ function contrastRatio(a: string, b: string): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-function apcaLuminance(hex: string): number {
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0.5;
-  const r = parseInt(hex.slice(1, 3), 16) / 255;
-  const g = parseInt(hex.slice(3, 5), 16) / 255;
-  const b = parseInt(hex.slice(5, 7), 16) / 255;
-  const y = 0.2126729 * r ** 2.4 + 0.7151522 * g ** 2.4 + 0.072175 * b ** 2.4;
-  return y < 0.022 ? y + (0.022 - y) ** 1.414 : y;
-}
-
-function apcaAbsContrast(textHex: string, bgHex: string): number {
-  const yt = apcaLuminance(textHex);
-  const yb = apcaLuminance(bgHex);
-  if (yb > yt) {
-    const sapc = (yb ** 0.56 - yt ** 0.57) * 1.14;
-    return sapc >= 0.1 ? (sapc - 0.027) * 100 : 0;
-  }
-  const sapc = (yb ** 0.65 - yt ** 0.62) * 1.14;
-  return sapc <= -0.1 ? Math.abs((sapc + 0.027) * 100) : 0;
-}
-
-/** 按 APCA 感知对比度为强调色底面挑选更清晰的白字或深色字（含自定义强调色）。 */
+/** Prefer white when legible. Black covers the remaining luminance range. */
 export function onAccentColor(hex: string): string {
-  return apcaAbsContrast('#ffffff', hex) >= apcaAbsContrast('#16181d', hex)
-    ? '#ffffff'
-    : '#16181d';
+  if (contrastRatio('#ffffff', hex) >= 4.5) return '#ffffff';
+  return contrastRatio('#16181d', hex) >= 4.5 ? '#16181d' : '#000000';
 }
 
-/** 日志信息色跟随当前主题强调色，若自定义强调色在当前背景下对比度不足则回退为可读天蓝色。 */
-function logInfoColor(accentHex: string, bgHex: string, isDark: boolean): string {
-  if (contrastRatio(accentHex, bgHex) >= 3.2) {
-    return accentHex;
+/** Keep the original hue when legible, otherwise blend toward the mode's primary text. */
+export function readableText(color: string, mode: ModeTheme): string {
+  const surfaces = [
+    mode.bg.primary, mode.bg.secondary, mode.bg.tertiary,
+    mode.bg.chrome ?? mode.bg.primary,
+    mode.bg.elevated ?? mode.bg.secondary,
+    mode.bg.log ?? mode.bg.primary,
+  ];
+  const primary = mode.text.primary;
+  const source = sanitizeHexColor(color, primary);
+  for (let step = 0; step < 20; step++) {
+    const candidate = '#' + [1, 3, 5].map(offset => {
+      const from = parseInt(source.slice(offset, offset + 2), 16);
+      const to = parseInt(primary.slice(offset, offset + 2), 16);
+      return Math.round(from + (to - from) * step / 20).toString(16).padStart(2, '0');
+    }).join('');
+    if (surfaces.every(bg => contrastRatio(candidate, bg) >= 4.5)) return candidate;
   }
-  return isDark ? '#6ec0ff' : '#2b83cf';
+  return primary;
 }
 
 /** 运行时注册的自定义强调色主题
@@ -132,18 +124,6 @@ const semanticColors = {
     gold: '#eab308',
     purple: '#7c3aed',
     radiant: '#db2777',
-    chipGoldBg: '#fef9c3',
-    chipGoldBorder: '#eab308',
-    chipGoldText: '#854d0e',
-    chipGoldQty: '#a16207',
-    chipGoldRadBg: '#fde047',
-    chipGoldRadText: '#713f12',
-    chipPurpleBg: '#f3e8ff',
-    chipPurpleBorder: '#a855f7',
-    chipPurpleText: '#6b21a8',
-    chipPurpleQty: '#7e22ce',
-    chipPurpleRadBg: '#e9d5ff',
-    chipPurpleRadText: '#581c87',
     kbdBg: '#ffffff',
     kbdBorder: '#cbd5e1',
     kbdText: '#334155',
@@ -157,18 +137,6 @@ const semanticColors = {
     gold: '#f0c45c',
     purple: '#b197fc',
     radiant: '#f58eb2',
-    chipGoldBg: 'rgba(240, 196, 92, 0.14)',
-    chipGoldBorder: 'rgba(240, 196, 92, 0.48)',
-    chipGoldText: '#f7dc8d',
-    chipGoldQty: '#f0c45c',
-    chipGoldRadBg: 'rgba(240, 196, 92, 0.24)',
-    chipGoldRadText: '#fef08a',
-    chipPurpleBg: 'rgba(177, 151, 252, 0.15)',
-    chipPurpleBorder: 'rgba(177, 151, 252, 0.48)',
-    chipPurpleText: '#dfd2ff',
-    chipPurpleQty: '#c4b5fd',
-    chipPurpleRadBg: 'rgba(177, 151, 252, 0.25)',
-    chipPurpleRadText: '#ede9fe',
     kbdBg: '#262a33',
     kbdBorder: '#434a5a',
     kbdText: '#c5cbd6',
@@ -197,7 +165,6 @@ let currentAccent: AccentColor = 'quece';
  */
 function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean): void {
   const root = document.documentElement;
-  root.dataset.maapetitAccent = accent.name;
 
   // 背景色（保留旧 --color-bg-* 契约，并补充设计体系语义表面令牌）
   const bgCanvas = mode.bg.primary;
@@ -238,10 +205,14 @@ function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean
   const accentHover = isDark ? accent.dark?.hover ?? accent.hover : accent.hover;
   const cta = resolveCtaColors(accent, isDark);
 
+  const accentText = readableText(accentColor, mode);
+  root.style.setProperty('--color-accent-text', accentText);
+  root.style.setProperty('--color-accent-hover-text', readableText(accentHover, mode));
   root.style.setProperty('--color-accent', accentColor);
   root.style.setProperty('--color-accent-hover', accentHover);
   root.style.setProperty('--color-accent-light', isDark ? accent.lightDark : accent.light);
   root.style.setProperty('--color-on-accent', onAccentColor(accentColor));
+  root.style.setProperty('--color-on-accent-hover', onAccentColor(accentHover));
   root.style.setProperty(
     '--color-accent-secondary',
     (isDark ? accent.dark?.secondary : accent.secondary) ?? accentColor,
@@ -254,33 +225,27 @@ function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean
   // 语义色与稀有度徽章令牌
   const semantic = semanticColors[isDark ? 'dark' : 'light'];
   root.style.setProperty('--color-success', semantic.success);
+  root.style.setProperty('--color-on-success', onAccentColor(semantic.success));
+  root.style.setProperty('--color-success-text', readableText(semantic.success, mode));
   root.style.setProperty('--color-info', accentColor);
   root.style.setProperty('--color-warning', semantic.warning);
+  root.style.setProperty('--color-on-warning', onAccentColor(semantic.warning));
+  root.style.setProperty('--color-warning-text', readableText(semantic.warning, mode));
   root.style.setProperty('--color-error', semantic.error);
+  root.style.setProperty('--color-on-error', onAccentColor(semantic.error));
+  root.style.setProperty('--color-error-text', readableText(semantic.error, mode));
   root.style.setProperty('--color-danger-cta', semantic.dangerCta);
   root.style.setProperty('--color-danger-cta-text', '#ffffff');
   root.style.setProperty('--color-gold', semantic.gold);
   root.style.setProperty('--color-purple', semantic.purple);
   root.style.setProperty('--color-radiant', semantic.radiant);
-  root.style.setProperty('--color-chip-gold-bg', semantic.chipGoldBg);
-  root.style.setProperty('--color-chip-gold-border', semantic.chipGoldBorder);
-  root.style.setProperty('--color-chip-gold-text', semantic.chipGoldText);
-  root.style.setProperty('--color-chip-gold-qty', semantic.chipGoldQty);
-  root.style.setProperty('--color-chip-gold-rad-bg', semantic.chipGoldRadBg);
-  root.style.setProperty('--color-chip-gold-rad-text', semantic.chipGoldRadText);
-  root.style.setProperty('--color-chip-purple-bg', semantic.chipPurpleBg);
-  root.style.setProperty('--color-chip-purple-border', semantic.chipPurpleBorder);
-  root.style.setProperty('--color-chip-purple-text', semantic.chipPurpleText);
-  root.style.setProperty('--color-chip-purple-qty', semantic.chipPurpleQty);
-  root.style.setProperty('--color-chip-purple-rad-bg', semantic.chipPurpleRadBg);
-  root.style.setProperty('--color-chip-purple-rad-text', semantic.chipPurpleRadText);
   root.style.setProperty('--color-kbd-bg', semantic.kbdBg);
   root.style.setProperty('--color-kbd-border', semantic.kbdBorder);
   root.style.setProperty('--color-kbd-text', semantic.kbdText);
   root.style.setProperty('--color-backdrop', semantic.backdrop);
 
-  // Logs follow the active accent when contrast is readable, avoiding a fixed green tint.
-  root.style.setProperty('--color-log-info', logInfoColor(accentColor, mode.bg.secondary, isDark));
+  // Use the same contrast target for logs and inline accents.
+  root.style.setProperty('--color-log-info', accentText);
 }
 
 /**

@@ -42,10 +42,10 @@ describe('StarseaWorkbenchModal Artideck UI sizing', () => {
 
     expect(html).toContain('data-starsea-grid="true"');
     expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2');
-    expect(html).toContain('w-[72px] h-[72px] rounded-[10px] p-1 border');
+    expect(html).toContain('w-[72px] h-[72px] rounded-panel p-1 border');
     expect(html).toContain('data-size="64"');
     expect(html).toContain('-top-[7px] -right-[7px] z-20 w-[26px] h-[26px] rounded-full');
-    expect(html).toContain('text-[16px] font-bold leading-[22px]');
+    expect(html).toContain('text-heading font-bold');
     expect(html).toContain('px-[clamp(14px,5cqi,18px)]');
   });
 

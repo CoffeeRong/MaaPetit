@@ -69,7 +69,7 @@ export function AggregatorVegetablePriceSubscriptionsPanel({
       </div>
 
       {!notificationConfigured && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-text-primary">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-text-primary">
           <span>{t('aggregator.priceSubscriptions.notificationSetupHint')}</span>
           <button type="button" className={buttonClass} onClick={onOpenNotificationSettings}><Bell className="w-3.5 h-3.5" />{t('aggregator.priceSubscriptions.openNotificationSettings')}</button>
         </div>
@@ -116,7 +116,7 @@ export function AggregatorVegetablePriceSubscriptionsPanel({
           ))}
         </ul>
       ) : (
-        <div className="flex-1 min-h-40 rounded-[8px] border border-dashed border-border-strong bg-bg-elevated flex items-center justify-center text-center p-8 text-sm text-text-muted">
+        <div className="flex-1 min-h-40 rounded-md border border-dashed border-border-strong bg-bg-elevated flex items-center justify-center text-center p-8 text-sm text-text-muted">
           {t('aggregator.priceSubscriptions.empty')}
         </div>
       )}

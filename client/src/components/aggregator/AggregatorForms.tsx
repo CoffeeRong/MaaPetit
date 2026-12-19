@@ -73,7 +73,7 @@ export function IdentitySwitcher({
         if (picked) onSelect({ starCode: picked.starCode, authorName: picked.authorName, authorUid: picked.authorUid });
       }}
       className={compact ? 'w-[184px] max-w-full shrink-0' : 'w-full sm:w-[240px] max-w-full'}
-      triggerClassName="!h-8 text-xs"
+      triggerClassName="mp-control-sm"
       minMenuWidth={200}
       options={profiles.map((profile, index) => ({
         value: profile.id,
@@ -93,7 +93,7 @@ export function IdentitySwitcher({
         type="button"
         disabled={disabled}
         aria-pressed={active}
-        className={`${buttonClass} !px-2.5 !py-1 !min-h-8 text-xs ${active ? 'aggregator-primary' : ''}`}
+        className={`${buttonClass} mp-btn-sm ${active ? 'mp-btn-primary' : ''}`}
         onClick={() => onSelect({ starCode: profile.starCode, authorName: profile.authorName, authorUid: profile.authorUid })}
       >
         {isDefault && <Star className="w-3 h-3 shrink-0 fill-current" />}
@@ -184,19 +184,19 @@ export function IdentityDialog({ onClose }: { onClose: () => void }) {
   >
     <p className="text-sm text-text-secondary">{t('aggregator.identityHint')}</p>
     {profiles.length === 0 ? (
-      <p className="rounded-[8px] border border-dashed border-border-strong bg-bg-elevated px-4 py-6 text-center text-sm text-text-muted">{t('aggregator.identityEmpty')}</p>
+      <p className="rounded-md border border-dashed border-border-strong bg-bg-elevated px-4 py-6 text-center text-sm text-text-muted">{t('aggregator.identityEmpty')}</p>
     ) : (
       <div className="space-y-3">
         {profiles.map((profile, index) => {
           const isDefault = profile.id === effectiveDefaultId;
-          return <section key={profile.id} className={`rounded-[10px] border p-3.5 space-y-3 transition-colors ${isDefault ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)]' : 'border-border bg-bg-canvas'}`}>
+          return <section key={profile.id} className={`rounded-panel border p-3.5 space-y-3 transition-colors ${isDefault ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)]' : 'border-border bg-bg-canvas'}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span className="text-xs font-semibold text-text-secondary shrink-0">
                   {t('aggregator.identityItemTitle', { count: index + 1 })}
                 </span>
                 <input
-                  className={`${inputClass} !h-8 !py-0 text-xs max-w-48`}
+                  className={`${inputClass} mp-control-sm max-w-48`}
                   aria-label={t('aggregator.identityLabel')}
                   placeholder={t('aggregator.identityLabelPlaceholder')}
                   value={profile.label}
@@ -208,7 +208,7 @@ export function IdentityDialog({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   aria-pressed={isDefault}
-                  className={`${buttonClass} !px-2.5 !py-1 !min-h-8 text-xs ${isDefault ? 'border-[var(--mp-selected-border)] bg-bg-elevated text-accent font-semibold' : ''}`}
+                  className={`${buttonClass} mp-btn-sm ${isDefault ? 'mp-btn-selected' : ''}`}
                   onClick={() => setDefaultId(profile.id)}
                 >
                   <Star className={`w-3.5 h-3.5 ${isDefault ? 'fill-current' : ''}`} />
@@ -216,7 +216,7 @@ export function IdentityDialog({ onClose }: { onClose: () => void }) {
                 </button>
                 <button
                   type="button"
-                  className={`${buttonClass} !px-2 !py-1 !min-h-8 text-xs hover:text-error hover:border-error/40`}
+                  className={`${buttonClass} mp-btn-sm hover:text-error hover:border-error/40`}
                   aria-label={t('aggregator.removeIdentity')}
                   data-mp-tooltip={t('aggregator.removeIdentity')}
                   onClick={() => removeProfile(profile.id)}
@@ -508,12 +508,12 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
         </>}
         {channel === 'shop' && <>
           {isTauri() && (
-            <div className="rounded-[10px] border border-border bg-bg-canvas px-3 py-2.5 space-y-1.5">
+            <div className="rounded-panel border border-border bg-bg-canvas px-3 py-2.5 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busy || ocrBusy}
-                  className={`${buttonClass} !min-h-8 !px-2.5 !py-1 text-xs`}
+                  className={`${buttonClass} mp-btn-sm`}
                   onClick={() => { void triggerShopOcrCapture(); }}
                 >
                   <Camera className="w-3.5 h-3.5 shrink-0" />
@@ -522,7 +522,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
                 <button
                   type="button"
                   disabled={busy}
-                  className={`${buttonClass} !min-h-8 !px-2.5 !py-1 text-xs ${recordingHotkey ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent font-medium' : ''}`}
+                  className={`${buttonClass} mp-btn-sm ${recordingHotkey ? 'mp-btn-selected' : ''}`}
                   onClick={() => setRecordingHotkey(prev => !prev)}
                 >
                   <Keyboard className="w-3.5 h-3.5 shrink-0" />
@@ -532,14 +532,14 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
                   type="button"
                   disabled={busy}
                   aria-pressed={ocrHotkeyEnabled}
-                  className={`${buttonClass} !min-h-8 !px-2.5 !py-1 text-xs ml-auto ${ocrHotkeyEnabled ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent font-medium' : ''}`}
+                  className={`${buttonClass} mp-btn-sm ml-auto ${ocrHotkeyEnabled ? 'mp-btn-selected' : ''}`}
                   onClick={() => setOcrHotkeyEnabled(prev => !prev)}
                 >
                   {ocrHotkeyEnabled ? t('aggregator.ocr.hotkeyOn') : t('aggregator.ocr.hotkeyOff')}
                 </button>
               </div>
-              <p className="text-[11px] text-text-muted">{t('aggregator.ocr.hint', { hotkey: ocrHotkey })}</p>
-              {ocrHotkeyError && <p className="text-[11px] text-error">{ocrHotkeyError}</p>}
+              <p className="text-caption text-text-muted">{t('aggregator.ocr.hint', { hotkey: ocrHotkey })}</p>
+              {ocrHotkeyError && <p className="text-caption text-error">{ocrHotkeyError}</p>}
             </div>
           )}
           <Field label={t('aggregator.batchNames')}><textarea className={`${inputClass} min-h-36`} value={names} onChange={e => { setError(''); setNames(e.target.value); }} placeholder={t('aggregator.batchHint')} /></Field>
@@ -547,7 +547,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
             <p role="status" className="text-xs text-text-muted">{t('aggregator.catalog.checking')}</p>
           )}
           {!catalogChecking && invalidCatalogItems.length > 0 && (
-            <div role="region" aria-label={t('aggregator.catalog.mismatchTitle')} className="rounded-[10px] border border-error/35 bg-error/5 p-3 space-y-2.5 text-xs">
+            <div role="region" aria-label={t('aggregator.catalog.mismatchTitle')} className="rounded-panel border border-error/35 bg-error/5 p-3 space-y-2.5 text-xs">
               <div className="flex items-start gap-2 text-error font-medium">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{t('aggregator.catalog.mismatchTitle')}</span>
@@ -570,7 +570,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
                             key={suggestion}
                             type="button"
                             disabled={busy}
-                            className={`${buttonClass} !min-h-7 !px-2.5 !py-1 text-xs`}
+                            className={`${buttonClass} mp-btn-xs`}
                             onClick={() => applyCatalogCorrection(item.input, suggestion)}
                           >
                             {suggestion}
@@ -590,20 +590,20 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
             return <section key={i} className="space-y-3 py-3 border-b border-border last:border-b-0">
               <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-medium text-sm">{t('aggregator.friendRow', { count: i + 1 })}</h3><div className="flex items-center gap-2"><IdentitySwitcher compact disabled={busy} profiles={savedProfiles} defaultId={defaultProfileId} value={{ starCode: row.starCode, authorName: row.authorName, authorUid: row.gameUid }} onSelect={picked => changeVegetable(i, { starCode: picked.starCode, authorName: picked.authorName, gameUid: picked.authorUid })} /><button type="button" disabled={vegetables.length === 1} className={buttonClass} aria-label={t('aggregator.removeRow')} onClick={() => setVegetables(rows => rows.filter((_, index) => index !== i))}><Trash2 className="w-4 h-4" /></button></div></div>
               <IdentityFields value={{ starCode: row.starCode, authorName: row.authorName, authorUid: row.gameUid }} onChange={v => changeVegetable(i, { starCode: v.starCode, authorName: v.authorName, gameUid: v.authorUid })} />
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><Field label={t('aggregator.crop')}><SelectDropdown align="start" ariaLabel={t('aggregator.crop')} disabled={busy} value={row.cropName} onChange={val => changeVegetable(i, { cropName: val })} triggerClassName="!h-[38px] text-sm" minMenuWidth={150} options={DEFAULT_VEGETABLE_CROPS.map(crop => ({ value: crop, label: marketItemName(crop, i18n.language) }))} /></Field><Field label={`${t('aggregator.price')} (${range[0]}–${range[1]})`}><input className={inputClass} type="number" min={range[0]} max={range[1]} step="any" value={row.price} onChange={e => changeVegetable(i, { price: e.target.value })} /></Field><Field label={t('aggregator.note')}><input className={inputClass} value={row.note} maxLength={500} onChange={e => changeVegetable(i, { note: e.target.value })} /></Field></div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><Field label={t('aggregator.crop')}><SelectDropdown align="start" ariaLabel={t('aggregator.crop')} disabled={busy} value={row.cropName} onChange={val => changeVegetable(i, { cropName: val })} minMenuWidth={150} options={DEFAULT_VEGETABLE_CROPS.map(crop => ({ value: crop, label: marketItemName(crop, i18n.language) }))} /></Field><Field label={`${t('aggregator.price')} (${range[0]}–${range[1]})`}><input className={inputClass} type="number" min={range[0]} max={range[1]} step="any" value={row.price} onChange={e => changeVegetable(i, { price: e.target.value })} /></Field><Field label={t('aggregator.note')}><input className={inputClass} value={row.note} maxLength={500} onChange={e => changeVegetable(i, { note: e.target.value })} /></Field></div>
             </section>;
           })}
           <button type="button" disabled={vegetables.length >= 50} className={buttonClass} onClick={() => setVegetables(rows => [...rows, { ...rows[rows.length - 1], price: '', cropName: '小麦' }])}><Plus className="w-4 h-4" />{t('aggregator.addFriend')}</button>
         </>}
         {channel === 'featured_flower' && <>
-          {flowers.map((row, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3"><Field label={t('aggregator.flower')}><SelectDropdown align="start" ariaLabel={t('aggregator.flower')} disabled={busy} value={row.flower} onChange={val => setFlowers(rows => rows.map((r, n) => n === i ? { ...r, flower: val } : r))} triggerClassName="!h-[38px] text-sm" minMenuWidth={150} options={FEATURED_FLOWER_TYPES.map(f => ({ value: f, label: marketItemName(f, i18n.language) }))} /></Field><Field label={t('aggregator.starCode')}><div className="flex gap-2 min-w-0"><input className={`${inputClass} flex-1`} value={row.starCode} onChange={e => setFlowers(rows => rows.map((r, n) => n === i ? { ...r, starCode: normalizeStarCode(e.target.value) } : r))} />{flowerProfiles.length > 1 && <SelectDropdown align="end" ariaLabel={t('aggregator.switchIdentity')} placeholder={t('aggregator.switchIdentity')} disabled={busy} value={flowerProfiles.find(p => p.starCode === normalizeStarCode(row.starCode))?.id ?? ''} onChange={val => { const picked = flowerProfiles.find(p => p.id === val); if (picked) setFlowers(rows => rows.map((r, n) => n === i ? { ...r, starCode: picked.starCode } : r)); }} className="w-[128px] shrink-0" triggerClassName="!h-[38px] text-xs" minMenuWidth={180} options={flowerProfiles.map((p, idx) => ({ value: p.id, label: formatAggregatorIdentityLabel(p, t('aggregator.identityItemTitle', { count: idx + 1 })), leading: p.id === defaultProfileId ? <Star className="w-3 h-3 text-accent fill-current shrink-0" /> : undefined }))} />}</div></Field></div><button type="button" className={buttonClass} disabled={flowers.length === 1} aria-label={t('aggregator.removeRow')} onClick={() => setFlowers(rows => rows.filter((_, n) => n !== i))}><Trash2 className="w-4 h-4" /></button></div>)}
+          {flowers.map((row, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3"><Field label={t('aggregator.flower')}><SelectDropdown align="start" ariaLabel={t('aggregator.flower')} disabled={busy} value={row.flower} onChange={val => setFlowers(rows => rows.map((r, n) => n === i ? { ...r, flower: val } : r))} minMenuWidth={150} options={FEATURED_FLOWER_TYPES.map(f => ({ value: f, label: marketItemName(f, i18n.language) }))} /></Field><Field label={t('aggregator.starCode')}><div className="flex gap-2 min-w-0"><input className={`${inputClass} flex-1`} value={row.starCode} onChange={e => setFlowers(rows => rows.map((r, n) => n === i ? { ...r, starCode: normalizeStarCode(e.target.value) } : r))} />{flowerProfiles.length > 1 && <SelectDropdown align="end" ariaLabel={t('aggregator.switchIdentity')} placeholder={t('aggregator.switchIdentity')} disabled={busy} value={flowerProfiles.find(p => p.starCode === normalizeStarCode(row.starCode))?.id ?? ''} onChange={val => { const picked = flowerProfiles.find(p => p.id === val); if (picked) setFlowers(rows => rows.map((r, n) => n === i ? { ...r, starCode: picked.starCode } : r)); }} className="w-[128px] shrink-0" minMenuWidth={180} options={flowerProfiles.map((p, idx) => ({ value: p.id, label: formatAggregatorIdentityLabel(p, t('aggregator.identityItemTitle', { count: idx + 1 })), leading: p.id === defaultProfileId ? <Star className="w-3 h-3 text-accent fill-current shrink-0" /> : undefined }))} />}</div></Field></div><button type="button" className={buttonClass} disabled={flowers.length === 1} aria-label={t('aggregator.removeRow')} onClick={() => setFlowers(rows => rows.filter((_, n) => n !== i))}><Trash2 className="w-4 h-4" /></button></div>)}
           <button type="button" className={buttonClass} disabled={flowers.length >= 50} onClick={() => setFlowers(rows => [...rows, { flower: FEATURED_FLOWER_TYPES[0], starCode: identity.starCode }])}><Plus className="w-4 h-4" />{t('aggregator.addRow')}</button>
         </>}
         {channel === 'consignment' && <>
           {consignments.map((row, i) => <div key={i} className="flex items-end gap-2"><div className="flex-1 grid grid-cols-[minmax(0,1fr)_100px] gap-3"><Field label={t('aggregator.itemName')}><CatalogItemNameInput value={row.itemName} disabled={busy} onChange={val => setConsignments(rows => rows.map((r, n) => n === i ? { ...r, itemName: val } : r))} /></Field><Field label={t('aggregator.quantity')}><input className={inputClass} type="number" min="1" step="1" value={row.itemCount} onChange={e => setConsignments(rows => rows.map((r, n) => n === i ? { ...r, itemCount: e.target.value } : r))} /></Field></div><button type="button" className={buttonClass} disabled={consignments.length === 1} aria-label={t('aggregator.removeRow')} onClick={() => setConsignments(rows => rows.filter((_, n) => n !== i))}><Trash2 className="w-4 h-4" /></button></div>)}
           <button type="button" className={buttonClass} disabled={consignments.length >= 50} onClick={() => setConsignments(rows => [...rows, { itemName: '', itemCount: '1' }])}><Plus className="w-4 h-4" />{t('aggregator.addRow')}</button>
         </>}
-        {channel === 'wanted' && <><div className="grid grid-cols-[minmax(0,1fr)_100px] gap-3"><Field label={t('aggregator.itemName')}><CatalogItemNameInput value={itemName} disabled={busy} onChange={setItemName} /></Field><Field label={t('aggregator.quantity')}><input className={inputClass} type="number" min="1" value={itemCount} onChange={e => setItemCount(e.target.value)} /></Field></div><Field label={t('aggregator.communityPost')}><input className={inputClass} value={post} maxLength={2048} onChange={e => setPost(e.target.value)} /></Field><div className="rounded-[8px] border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-3 py-2.5 text-xs text-text-primary flex items-center gap-2"><Info className="w-4 h-4 text-accent shrink-0" /><span>{t('aggregator.matchHint')}</span></div></>}
+        {channel === 'wanted' && <><div className="grid grid-cols-[minmax(0,1fr)_100px] gap-3"><Field label={t('aggregator.itemName')}><CatalogItemNameInput value={itemName} disabled={busy} onChange={setItemName} /></Field><Field label={t('aggregator.quantity')}><input className={inputClass} type="number" min="1" value={itemCount} onChange={e => setItemCount(e.target.value)} /></Field></div><Field label={t('aggregator.communityPost')}><input className={inputClass} value={post} maxLength={2048} onChange={e => setPost(e.target.value)} /></Field><div className="rounded-md border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-3 py-2.5 text-xs text-text-primary flex items-center gap-2"><Info className="w-4 h-4 text-accent shrink-0" /><span>{t('aggregator.matchHint')}</span></div></>}
         {error && <p role="alert" className="text-error text-sm whitespace-pre-wrap">{error}</p>}
       </fieldset>
     </form>

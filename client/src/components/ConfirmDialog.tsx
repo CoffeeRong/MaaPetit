@@ -103,7 +103,7 @@ export function ConfirmDialog({
           onMouseDown={(event) => event.stopPropagation()}
         >
           <div className="px-5 pt-4 pb-3 border-b border-border flex-shrink-0">
-            <h3 className="text-[15px] font-semibold text-text-primary">{title}</h3>
+            <h3 className="text-heading font-semibold text-text-primary">{title}</h3>
             {message && <p className="mt-1.5 text-sm text-text-secondary leading-5">{message}</p>}
           </div>
 

@@ -60,7 +60,7 @@ export function WindowPinControl({ collapsed }: { collapsed: boolean }) {
           onClick={() => setOpen((prev) => !prev)}
           aria-label={pinned ? t('windowPin.pinned') : t('windowPin.title')}
           className={clsx(
-            'col-end-[-1] size-8 max-w-full rounded-[8px] inline-flex items-center justify-center transition-colors',
+            'col-end-[-1] size-8 max-w-full rounded-md inline-flex items-center justify-center transition-colors',
             pinned
               ? 'text-accent bg-[var(--mp-accent-soft)]'
               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',

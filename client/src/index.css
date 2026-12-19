@@ -13,47 +13,6 @@ body.maapetit-overlay-window #root {
   overflow: hidden;
 }
 
-/* Market-only AA text colors. Never override the app's global theme variables:
-   portal dialogs opt into the same scope as the page. Native dark colors remain. */
-:is([data-testid='aggregator-page'], .aggregator-surface) {
-  --aggregator-accent-text: color-mix(in srgb, var(--color-accent-hover) 88%, var(--color-text-primary));
-  --aggregator-accent-fill: var(--color-cta-bg, var(--color-accent));
-  --aggregator-accent-hover: var(--color-cta-hover, var(--color-accent-hover));
-  --aggregator-on-accent: var(--color-cta-text, var(--color-on-accent));
-}
-/* Quece Sky (#2563eb) already exceeds 4.5:1 AA on all light surfaces; keep exact Artideck blue. */
-html[data-maapetit-accent='quece']:not(.dark) :is([data-testid='aggregator-page'], .aggregator-surface) {
-  --aggregator-accent-text: var(--color-accent);
-}
-.dark :is([data-testid='aggregator-page'], .aggregator-surface) {
-  --aggregator-accent-text: var(--color-accent);
-  --aggregator-accent-fill: var(--color-cta-bg, var(--color-accent));
-  --aggregator-accent-hover: var(--color-cta-hover, var(--color-accent-hover));
-  --aggregator-on-accent: var(--color-cta-text, var(--color-on-accent));
-}
-:is([data-testid='aggregator-page'], .aggregator-surface) .text-accent,
-:is([data-testid='aggregator-page'], .aggregator-surface) .hover\:text-accent:hover {
-  color: var(--aggregator-accent-text) !important;
-}
-:is([data-testid='aggregator-page'], .aggregator-surface) :is(.bg-accent, .\!bg-accent) {
-  background-color: var(--aggregator-accent-fill) !important;
-}
-:is([data-testid='aggregator-page'], .aggregator-surface) :is(.hover\:bg-accent-hover, .hover\:\!bg-accent-hover):hover {
-  background-color: var(--aggregator-accent-hover) !important;
-}
-:is([data-testid='aggregator-page'], .aggregator-surface) :is(.text-on-accent, .\!text-on-accent) {
-  color: var(--aggregator-on-accent) !important;
-}
-:is([data-testid='aggregator-page'], .aggregator-surface) .aggregator-primary {
-  border: none !important;
-  background: var(--aggregator-accent-fill) !important;
-  color: var(--aggregator-on-accent) !important;
-  box-shadow: none;
-}
-:is([data-testid='aggregator-page'], .aggregator-surface) .aggregator-primary:hover:not(:disabled) {
-  background: var(--aggregator-accent-hover) !important;
-}
-
 /* A rare home discovery always uses gold, whichever theme is active. */
 .meteor-status--found,
 .meteor-dialog--found,
@@ -234,17 +193,31 @@ html[data-maapetit-accent='quece']:not(.dark) :is([data-testid='aggregator-page'
   100% { opacity: 0; }
 }
 
-/*
- * 主题 CSS 变量
- * 颜色值由 src/themes/index.ts 动态注入
- * 这里只定义变量占位符和固定值（如圆角）
- */
-:root {
-  /* 圆角（固定值，不随主题变化） */
+/* Shared typography and shape scales for utilities and component CSS. */
+@theme static {
+  --text-micro: 0.625rem;
+  --text-micro--line-height: 0.875rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.125rem;
+  --text-reading: 0.875rem;
+  --text-reading--line-height: 1.25rem;
+  --text-heading: 1rem;
+  --text-heading--line-height: 1.375rem;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.5rem;
+  --text-display: 1.5rem;
+  --text-display--line-height: 1.875rem;
+  --text-clock: 2rem;
+  --text-clock--line-height: 2.5rem;
+
+  --radius-xs: 0.25rem;
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
-  --radius-lg: 0.625rem;
-  --radius-xl: 0.875rem;
+  --radius-panel: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
 }
 
 /* Base styles */
@@ -295,6 +268,19 @@ body {
 }
 
 /* Custom theme utilities */
+/* Tailwind resolves text-* here before the shared fill/border palette. */
+@theme inline {
+  --text-color-accent: var(--color-accent-text);
+  --text-color-accent-hover: var(--color-accent-hover-text);
+  --text-color-success: var(--color-success-text);
+  --text-color-warning: var(--color-warning-text);
+  --text-color-error: var(--color-error-text);
+  --text-color-on-accent-hover: var(--color-on-accent-hover);
+  --text-color-on-success: var(--color-on-success);
+  --text-color-on-warning: var(--color-on-warning);
+  --text-color-on-error: var(--color-on-error);
+}
+
 @theme {
   --color-bg-primary: var(--color-bg-primary);
   --color-bg-secondary: var(--color-bg-secondary);
@@ -689,7 +675,7 @@ body {
 .mxu-onboarding-popover .driver-popover-title {
   color: var(--color-text-primary);
   font-family: inherit;
-  font-size: 15px;
+  font-size: var(--text-heading);
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.01em;
@@ -698,14 +684,14 @@ body {
 .mxu-onboarding-popover .driver-popover-description {
   color: var(--color-text-secondary);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--text-reading);
   line-height: 1.6;
   margin-top: 6px;
 }
 
 .mxu-onboarding-popover .driver-popover-close-btn {
   color: var(--color-text-muted);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   transition: color 120ms ease, background-color 120ms ease;
 }
 
@@ -727,7 +713,7 @@ body {
 .mxu-onboarding-popover .driver-popover-progress-text {
   color: var(--color-text-muted);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-body);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -742,8 +728,8 @@ body {
   font-family: inherit;
   height: 30px;
   padding: 0 11px;
-  border-radius: 8px;
-  font-size: 12.5px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-body);
   font-weight: 500;
   line-height: 1;
   text-shadow: none;

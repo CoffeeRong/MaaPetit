@@ -82,7 +82,7 @@ const RAIL_LABEL = 'mp-nav-fade flex-1 min-w-0 truncate';
 function NavGroupHeading({ label }: { label: string }) {
   return (
     <div className="relative h-5">
-      <div className="mp-nav-fade absolute inset-y-0 left-2 right-0 flex items-center text-[12px] font-semibold text-text-muted tracking-[0.01em]">
+      <div className="mp-nav-fade absolute inset-y-0 left-2 right-0 flex items-center text-body font-semibold text-text-muted tracking-[0.01em]">
         {label}
       </div>
       <div
@@ -197,7 +197,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           data-selection-key={item.page}
           aria-label={assist ? description : undefined}
           className={clsx(
-            'w-full rounded-[8px] flex items-center text-[13px] select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
+            'w-full rounded-md flex items-center text-reading select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
             RAIL_ROW,
             assist && 'relative',
             active
@@ -247,7 +247,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
             data-selection-key="main"
             data-mp-tooltip={collapsed ? t('redesign.nav.instances', '自动流') : undefined}
             className={clsx(
-              'mp-nav-row mp-nav-row-primary relative w-full rounded-[8px] flex items-center text-[14px] text-left focus-visible:outline-2 focus-visible:outline-accent',
+              'mp-nav-row mp-nav-row-primary relative w-full rounded-md flex items-center text-reading text-left focus-visible:outline-2 focus-visible:outline-accent',
               currentPage === 'main'
                 ? 'text-accent font-semibold'
                 : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium',
@@ -272,7 +272,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
                   data-mp-tooltip={t('redesign.nav.running')}
                   aria-hidden="true"
                 >
-                  <span className="inline-flex items-center gap-1 px-1.5 h-5 rounded-full bg-[var(--mp-accent-soft)] border border-[var(--mp-selected-border)] text-accent text-[12px] font-semibold tabular-nums">
+                  <span className="inline-flex items-center gap-1 px-1.5 h-5 rounded-full bg-[var(--mp-accent-soft)] border border-[var(--mp-selected-border)] text-accent text-body font-semibold tabular-nums">
                     <span className="w-1.5 h-1.5 rounded-full bg-accent task-running-indicator shrink-0" />
                     <span className="truncate">
                       {runningCount > 1 ? runningCount : t('redesign.nav.running', '运行中')}
@@ -332,7 +332,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
               aria-expanded={connectPopoverOpen}
               aria-label={connectionPill.label}
               className={clsx(
-                'relative size-8 max-w-full rounded-[8px] inline-flex items-center justify-center',
+                'relative size-8 max-w-full rounded-md inline-flex items-center justify-center',
                 'mp-nav-conn',
                 connectionPill.className,
               )}
@@ -358,7 +358,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           data-selection-key="settings"
           data-mp-tooltip={collapsed ? t('settings.title', '设置') : undefined}
           className={clsx(
-            'w-full rounded-[8px] flex items-center text-[13px] select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
+            'w-full rounded-md flex items-center text-reading select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
             RAIL_ROW,
             'relative z-[1]',
             currentPage === 'settings'

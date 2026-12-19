@@ -23,7 +23,7 @@ export function CreatureAlbum({ visible, owned, onOpen, onToggle }: Props) {
         <details
           key={`${kind}:${id}`}
           open
-          className="rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)]"
+          className="rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)]"
         >
           <DisclosureSummary className="px-3 py-3 text-sm">
             <span className="shrink-0 rounded bg-[var(--mp-accent-soft)] px-1.5 py-0.5 text-xs font-semibold text-accent">

@@ -277,12 +277,12 @@ export function CookingSlotPicker({
                   <>
                     {displayMaterialName(entry.name)}
                     {entry.quality === 2 && (
-                      <span className="ml-1 rounded bg-purple-500/20 px-1 py-0.5 text-[10px] font-bold leading-none text-purple-700 dark:text-purple-300">
+                      <span className="ml-1 rounded bg-purple-500/20 px-1 py-0.5 text-micro font-bold leading-none text-purple-700 dark:text-purple-300">
                         {t('cookingWorkbench.purpleShort')}
                       </span>
                     )}
                     {entry.quality === 3 && (
-                      <span className="ml-1 rounded bg-amber-500/25 px-1 py-0.5 text-[10px] font-bold leading-none text-amber-700 dark:text-amber-300">
+                      <span className="ml-1 rounded bg-amber-500/25 px-1 py-0.5 text-micro font-bold leading-none text-amber-700 dark:text-amber-300">
                         {t('cookingWorkbench.goldShort')}
                       </span>
                     )}
@@ -335,17 +335,17 @@ export function CookingSlotPicker({
       >
         <span className={clsx(selected && 'font-semibold')}>{selected ? displayMaterialName(selected.name) : slotName}</span>
         {slot.quality === 'purple' && (
-          <span className="rounded bg-purple-500/20 px-1 py-0.5 text-[10px] font-bold leading-none text-purple-700 dark:text-purple-300">
+          <span className="rounded bg-purple-500/20 px-1 py-0.5 text-micro font-bold leading-none text-purple-700 dark:text-purple-300">
             {t('cookingWorkbench.purpleShort')}
           </span>
         )}
         {slot.quality === 'gold' && (
-          <span className="rounded bg-amber-500/25 px-1 py-0.5 text-[10px] font-bold leading-none text-amber-700 dark:text-amber-300">
+          <span className="rounded bg-amber-500/25 px-1 py-0.5 text-micro font-bold leading-none text-amber-700 dark:text-amber-300">
             {t('cookingWorkbench.goldShort')}
           </span>
         )}
         {selected && (
-          <span className="rounded bg-accent/18 px-1 py-0.5 text-[10px] font-bold leading-none text-accent">
+          <span className="rounded bg-accent/18 px-1 py-0.5 text-micro font-bold leading-none text-accent">
             {t('cookingWorkbench.slotPickerCustomized')}
           </span>
         )}

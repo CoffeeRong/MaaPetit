@@ -265,7 +265,7 @@ export function RarityStarPill({
     <span
       className={clsx(
         'inline-flex items-center gap-1 rounded-full font-semibold leading-none whitespace-nowrap shrink-0',
-        compact ? 'h-5 px-1.5 text-[11px]' : 'h-[22px] px-2 text-xs',
+        compact ? 'h-5 px-1.5 text-caption' : 'h-[22px] px-2 text-xs',
         rarity === 'gold'
           ? 'bg-amber-500/16 text-[#9a5508] ring-1 ring-amber-400/35 dark:bg-amber-400/18 dark:text-amber-200 dark:ring-amber-300/30'
           : rarity === 'purple'

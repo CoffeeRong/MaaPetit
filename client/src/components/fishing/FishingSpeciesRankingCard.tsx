@@ -114,7 +114,7 @@ export function FishingSpeciesRankingCard({
                     {/* Rank Badge */}
                     <span
                       className={clsx(
-                        'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums',
+                        'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-caption font-bold tabular-nums',
                         idx < 3
                           ? RANK_BADGE_STYLE[idx]
                           : 'bg-bg-panel text-text-muted',
@@ -144,7 +144,7 @@ export function FishingSpeciesRankingCard({
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="text-[13px] font-semibold text-text-primary whitespace-nowrap">
+                            <span className="text-reading font-semibold text-text-primary whitespace-nowrap">
                               {displayName}
                             </span>
                             <RarityStarPill rarity={item.rarity} compact />
@@ -154,7 +154,7 @@ export function FishingSpeciesRankingCard({
                             <strong className="font-bold text-text-primary">
                               ×{num(item.count)}
                             </strong>
-                            <span className="w-10 text-right text-[11px] text-text-muted">
+                            <span className="w-10 text-right text-caption text-text-muted">
                               {item.sharePct}%
                             </span>
                           </div>

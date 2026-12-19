@@ -26,7 +26,7 @@ export function PermissionModal({
       closeLabel={t('common.close')}
       title={
         <span className="inline-flex items-center gap-2.5">
-          <span className="w-7 h-7 rounded-[8px] border border-warning/35 bg-warning/10 text-warning inline-flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 rounded-md border border-warning/35 bg-warning/10 text-warning inline-flex items-center justify-center shrink-0">
             <ShieldAlert className="w-4 h-4" />
           </span>
           <span>{t('permission.title')}</span>
@@ -63,7 +63,7 @@ export function PermissionModal({
     >
       <div className="space-y-3.5">
         <p className="text-text-primary text-sm leading-relaxed">{t('permission.message')}</p>
-        <div className="flex items-start gap-2 rounded-[8px] border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-3 py-2.5 text-xs leading-5 text-text-primary">
+        <div className="flex items-start gap-2 rounded-md border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-3 py-2.5 text-xs leading-5 text-text-primary">
           <Info className="w-4 h-4 text-accent shrink-0 mt-0.5" />
           <span>{t('permission.hint')}</span>
         </div>

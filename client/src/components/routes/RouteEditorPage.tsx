@@ -451,7 +451,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
           {routes.user.map((item) => <div key={item.id} className={clsx('group mb-1 flex items-center rounded-lg', route?.id === item.id ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}>
             <button onClick={() => void open(item)} className="min-w-0 flex-1 px-2.5 py-2 text-left">
               <span className="block truncate text-xs font-medium">{item.title || item.id}</span>
-              <span className="block text-[11px] text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {item.points} 点</span>
+              <span className="block text-caption text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {item.points} 点</span>
             </button>
             <button onClick={() => void revealItemInDir(item.path)} data-mp-tooltip="" aria-label="打开所在文件夹" className="hidden p-1.5 text-text-muted hover:text-text-primary group-hover:block [@media(any-hover:none)]:block"><FolderOpen className="h-3.5 w-3.5" /></button>
             <button onClick={() => setPendingDelete(item)} data-mp-tooltip="" aria-label="删除" className="hidden p-1.5 pr-2 text-text-muted hover:text-error group-hover:block [@media(any-hover:none)]:block"><Trash2 className="h-3.5 w-3.5" /></button>
@@ -514,7 +514,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
             </div>
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2 text-xs text-text-secondary">
               <span className="text-text-muted">跳跃、交互、攻击、摇铃和能力键自动记录</span>
-              {HOTKEY_LEGEND.map(([key, label]) => <span key={key}><kbd className="rounded border border-border bg-bg-primary px-1 text-[11px]">{key}</kbd> {label}</span>)}
+              {HOTKEY_LEGEND.map(([key, label]) => <span key={key}><kbd className="rounded border border-border bg-bg-primary px-1 text-caption">{key}</kbd> {label}</span>)}
             </p>
           </div> : status === 'running' || status === 'starting' || status === 'stopping' ? <div className="flex items-center gap-3 rounded-2xl border border-border bg-bg-secondary/95 px-4 py-2.5 shadow-lg">
             <Loader2 className="h-4 w-4 animate-spin text-accent" />
@@ -544,7 +544,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               minMenuWidth={160}
               options={maps.map((item) => ({ value: item.id, label: item.title }))}
             />
-            <button onClick={() => void startRecording(route?.map ?? recordMap)} className="inline-flex items-center gap-2 rounded-lg bg-error px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90">
+            <button onClick={() => void startRecording(route?.map ?? recordMap)} className="inline-flex items-center gap-2 rounded-lg bg-error px-3.5 py-1.5 text-xs font-medium text-on-error hover:opacity-90">
               <span className="h-2 w-2 rounded-full bg-current" />开始录制
             </button>
           </div>}

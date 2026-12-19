@@ -1,4 +1,5 @@
 import { WallpaperPad } from './WallpaperPad';
+import { Check } from 'lucide-react';
 import { InteractionCard } from './InteractionCard';
 import { useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -126,14 +127,14 @@ export function AppearanceSection({
 
   return (
     <section id="section-appearance" className="space-y-4">
-      <h2 className="text-base font-bold text-text-primary">{t('settings.nav.appearance')}</h2>
+      <h2 className="text-title font-bold text-text-primary">{t('settings.nav.appearance')}</h2>
 
       {/* 语言（3 列网格） */}
       <div className="mp-card">
-        <div className="mp-card-head">
+        <div className="px-4 pt-4">
           <h3 className="mp-card-title">{t('settings.language')}</h3>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,122px),1fr))] sm:grid-cols-3 gap-2 p-4">
           {(
             [
               { value: 'system', label: t('settings.languageSystem') },
@@ -152,13 +153,9 @@ export function AppearanceSection({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleLanguageChange(opt.value)}
-                className={clsx(
-                  'h-9 px-3 rounded-[8px] border text-[13px] transition-colors flex items-center justify-center',
-                  active
-                    ? 'border-accent bg-[var(--mp-selected-bg)] text-accent font-semibold'
-                    : 'border-border bg-bg-canvas text-text-secondary hover:border-border-strong hover:text-text-primary font-medium',
-                )}
+                className="mp-choice justify-center"
               >
+                {active && <Check size={16} aria-hidden className="text-accent shrink-0" />}
                 {opt.label}
               </button>
             );
@@ -195,7 +192,7 @@ export function AppearanceSection({
 
       {/* 强调色（3 列命名双色圆点网格 + 虚线添加位） */}
       <div className="mp-card">
-        <div className="mp-card-head">
+        <div className="px-4 pt-4">
           <h3 className="mp-card-title">{t('settings.accentColor')}</h3>
         </div>
         <div className="p-4">
@@ -205,7 +202,7 @@ export function AppearanceSection({
             onDragEnd={handleAccentDragEnd}
           >
             <SortableContext items={customAccentIds} strategy={rectSortingStrategy}>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,122px),1fr))] sm:grid-cols-3 gap-2">
                 {accentColors.map((accent) => {
                   const isSelected = accentColor === accent.name;
                   if (accent.isCustom) {
@@ -229,21 +226,17 @@ export function AppearanceSection({
                       key={accent.name}
                       type="button"
                       onClick={() => setAccentColor(accent.name as AccentColor)}
-                      className={clsx(
-                        'h-10 relative flex items-center gap-2 px-3 rounded-[8px] text-[13px] transition-colors border',
-                        isSelected
-                          ? 'border-accent bg-[var(--mp-selected-bg)] text-accent font-semibold'
-                          : 'border-border bg-bg-elevated text-text-secondary hover:border-border-strong hover:text-text-primary font-medium',
-                      )}
+                      className="mp-choice"
                       aria-pressed={isSelected}
                     >
                       <span
-                        className="w-5 h-5 rounded-full flex-shrink-0 border border-border"
+                        className="w-6 h-6 rounded-full flex-shrink-0 border border-border"
                         style={{
                           background: `linear-gradient(135deg, ${accent.color} 50%, ${accent.secondary ?? accent.color} 50%)`,
                         }}
                       />
                       <span className="truncate">{accent.label}</span>
+                      {isSelected && <Check size={16} aria-hidden className="ml-auto text-accent shrink-0" />}
                     </button>
                   );
                 })}
@@ -252,7 +245,7 @@ export function AppearanceSection({
                 <button
                   type="button"
                   onClick={onOpenCreateAccentModal}
-                  className="h-10 flex items-center justify-center px-3 rounded-[8px] text-[13px] font-medium bg-bg-canvas border border-dashed border-border-strong hover:border-accent hover:text-accent text-text-muted transition-colors"
+                  className="min-h-10 flex items-center justify-center px-3 rounded-md text-reading font-medium bg-bg-canvas border border-dashed border-border-strong hover:border-accent hover:text-accent text-text-muted transition-colors"
                   data-mp-tooltip={t('settings.addCustomAccent')}
                 >
                   <span>+ {t('common.add', '添加')}</span>

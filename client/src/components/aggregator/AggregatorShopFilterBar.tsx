@@ -94,7 +94,7 @@ export function AggregatorShopFilterBar({
     <section
       data-testid="aggregator-shop-filter-bar"
       aria-label={t('aggregator.itemFilter.title')}
-      className="shrink-0 rounded-[10px] border border-border bg-bg-elevated px-3 py-2 md:px-3.5 md:py-2.5 shadow-[var(--mp-card-shadow)] flex flex-col gap-2 min-w-0"
+      className="shrink-0 rounded-panel border border-border bg-bg-elevated px-3 py-2 md:px-3.5 md:py-2.5 shadow-[var(--mp-card-shadow)] flex flex-col gap-2 min-w-0"
     >
       {/* Row 1: Primary category tabs + attribute drawer toggle */}
       <div className="flex items-center justify-between gap-2 min-w-0">
@@ -103,7 +103,7 @@ export function AggregatorShopFilterBar({
           aria-label={t('aggregator.itemFilter.groups.categories')}
           className={`flex items-center gap-1.5 min-w-0 flex-1 ${isMobile ? 'overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap'}`}
         >
-          <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-text-muted whitespace-nowrap shrink-0 mr-0.5">
+          <span className="inline-flex items-center gap-1 text-caption font-semibold text-text-muted whitespace-nowrap shrink-0 mr-0.5">
             <SlidersHorizontal className="w-3.5 h-3.5 text-text-muted shrink-0" />
             <span>{t('aggregator.itemFilter.groups.categories')}</span>
           </span>
@@ -138,16 +138,16 @@ export function AggregatorShopFilterBar({
           type="button"
           data-testid="shop-filter-expand-btn"
           aria-expanded={expanded}
-          className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[7px] border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             expanded || attributeCount > 0
-              ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent'
+              ? 'mp-btn-selected'
               : 'border-border bg-bg-canvas text-text-secondary hover:text-text-primary hover:border-border-strong'
           }`}
           onClick={onToggleExpanded}
         >
           <span>{expanded ? t('aggregator.itemFilter.collapse') : t('aggregator.itemFilter.expand')}</span>
           {attributeCount > 0 && (
-            <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold tabular-nums leading-none">
+            <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-accent text-on-accent text-micro font-bold tabular-nums leading-none">
               {attributeCount}
             </span>
           )}
@@ -177,7 +177,7 @@ export function AggregatorShopFilterBar({
                 aria-label={groupLabel}
                 className="flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-2 min-w-0"
               >
-                <span className="text-[11.5px] font-medium text-text-muted sm:w-[60px] sm:pt-0.5 shrink-0 whitespace-nowrap">
+                <span className="text-caption font-medium text-text-muted sm:w-[60px] sm:pt-0.5 shrink-0 whitespace-nowrap">
                   {groupLabel}
                 </span>
                 <div
@@ -222,12 +222,12 @@ export function AggregatorShopFilterBar({
       {(activeChips.length > 0 || (expanded && (loading || isTruncatedScope))) && (
         <div
           data-testid="shop-filter-active-bar"
-          className="pt-2 border-t border-dashed border-border/70 flex flex-wrap items-center justify-between gap-2 min-w-0"
+          className="pt-2 flex flex-wrap items-center justify-between gap-2 min-w-0"
         >
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {activeChips.length > 0 && (
               <>
-                <span className="text-[11.5px] font-medium text-text-muted shrink-0">
+                <span className="text-caption font-medium text-text-muted shrink-0">
                   {t('aggregator.itemFilter.activeSummary')}
                 </span>
                 {activeChips.map(({ group, value }) => {
@@ -240,7 +240,7 @@ export function AggregatorShopFilterBar({
                       type="button"
                       data-shop-active-chip={`${group}:${value}`}
                       aria-label={t('aggregator.itemFilter.removeFilter', { label: chipLabel })}
-                      className="inline-flex items-center gap-1 h-6 pl-2 pr-1.5 rounded-full border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent text-[11.5px] font-medium hover:brightness-95 transition-all cursor-pointer"
+                      className="inline-flex items-center gap-1 h-6 pl-2 pr-1.5 rounded-full border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent text-caption font-medium hover:brightness-95 transition-all cursor-pointer"
                       onClick={() => onRemoveChip(group, value)}
                     >
                       {group === 'colors' && <ColorDot color={value} />}
@@ -253,7 +253,7 @@ export function AggregatorShopFilterBar({
                 <button
                   type="button"
                   data-testid="shop-filter-clear-all"
-                  className="inline-flex items-center gap-1 h-6 px-2 rounded-full border border-border bg-bg-canvas text-[11.5px] text-text-secondary hover:text-text-primary hover:border-border-strong transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 h-6 px-2 rounded-full border border-border bg-bg-canvas text-caption text-text-secondary hover:text-text-primary hover:border-border-strong transition-colors cursor-pointer"
                   onClick={onClearAll}
                 >
                   <X className="w-3 h-3 shrink-0" />
@@ -262,7 +262,7 @@ export function AggregatorShopFilterBar({
               </>
             )}
           </div>
-          <div className="flex items-center gap-1.5 text-[11.5px] text-text-muted tabular-nums ml-auto">
+          <div className="flex items-center gap-1.5 text-caption text-text-muted tabular-nums ml-auto">
             {loading ? (
               <span className="inline-flex items-center gap-1">
                 <Loader2 className="w-3 h-3 animate-spin text-accent shrink-0" />

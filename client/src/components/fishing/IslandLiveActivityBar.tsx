@@ -143,7 +143,7 @@ export function IslandRareCatchToast({
     <div
       ref={headerRef}
       onPointerDown={onPointerDown}
-      className="flex h-full w-full cursor-pointer items-center justify-between gap-2 text-[12px] font-bold"
+      className="flex h-full w-full cursor-pointer items-center justify-between gap-2 text-body font-bold"
     >
       <div className="flex items-center gap-1.5 min-w-0">
         <Sparkles
@@ -159,7 +159,7 @@ export function IslandRareCatchToast({
         <span className="truncate">
           钓获{' '}
           {toastInfo.radiant && (
-            <span className="mr-1 rounded bg-fuchsia-500/25 px-1 py-0.5 text-[9.5px] text-fuchsia-200">
+            <span className="mr-1 rounded bg-fuchsia-500/25 px-1 py-0.5 text-micro text-fuchsia-200">
               焕彩
             </span>
           )}
@@ -185,7 +185,7 @@ export function IslandRareCatchToast({
       {toastInfo.rev !== null && (
         <span
           className={clsx(
-            'shrink-0 text-[11px] tabular-nums',
+            'shrink-0 text-caption tabular-nums',
             isLight ? 'text-amber-700' : 'text-amber-300',
           )}
         >
@@ -206,7 +206,7 @@ export function IslandLiveActivityBar({
   return (
     <div
       className={clsx(
-        'relative flex items-center justify-between gap-2 overflow-hidden rounded-[13px] border px-2.5 py-1.5 transition-colors',
+        'relative flex items-center justify-between gap-2 overflow-hidden rounded-lg border px-2.5 py-1.5 transition-colors',
         live.danger
           ? 'border-rose-400/60 bg-rose-500/18'
           : isLight
@@ -216,7 +216,7 @@ export function IslandLiveActivityBar({
     >
       <div className="flex items-center gap-2 min-w-0 flex-1">
         <span
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-[1px] text-[10px] font-bold"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-[1px] text-micro font-bold"
           style={{
             backgroundColor: `${live.accentHex}24`,
             borderColor: `${live.accentHex}55`,
@@ -231,7 +231,7 @@ export function IslandLiveActivityBar({
         </span>
         <span
           className={clsx(
-            'truncate text-[10.5px] font-medium tabular-nums',
+            'truncate text-caption font-medium tabular-nums',
             isLight ? 'text-slate-700' : 'text-slate-200/90',
           )}
         >
@@ -241,7 +241,7 @@ export function IslandLiveActivityBar({
 
       <span
         className={clsx(
-          'shrink-0 text-[10px] font-semibold tabular-nums',
+          'shrink-0 text-micro font-semibold tabular-nums',
           isLight ? 'text-slate-500' : 'text-slate-400',
         )}
       >

@@ -209,7 +209,7 @@ function OptionLabelWithIncompatible({
       </OptionDescription>
       {inactiveHint && (
         <Tooltip content={inactiveHint.description}>
-          <span tabIndex={0} className="cursor-help rounded-lg bg-bg-primary px-1.5 py-0.5 text-[11px] text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
+          <span tabIndex={0} className="cursor-help rounded-lg bg-bg-primary px-1.5 py-0.5 text-caption text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
             {inactiveHint.label}
           </span>
         </Tooltip>
@@ -307,7 +307,7 @@ function OptionDescription({
       </div>}
       {/* 来源提示 */}
       {resolved.loaded && resolved.type !== 'text' && (
-        <div className="flex items-center gap-1 text-[10px] text-text-muted">
+        <div className="flex items-center gap-1 text-micro text-text-muted">
           {resolved.type === 'file' ? (
             <FileText className="w-3 h-3" />
           ) : (
@@ -324,7 +324,7 @@ function OptionDescription({
       )}
       {/* 加载错误提示 */}
       {resolved.error && resolved.type !== 'text' && (
-        <div className="flex items-center gap-1 text-[10px] text-warning">
+        <div className="flex items-center gap-1 text-micro text-warning">
           <AlertCircle className="w-3 h-3" />
           <span>
             {t('optionEditor.loadDescriptionFailed')}: {resolved.error}
@@ -1329,7 +1329,7 @@ function OptionSelectComboBox({
       <div
         ref={menuRef}
         className={clsx(
-          'mxu-overlay-surface fixed overflow-hidden rounded-[10px] border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)] flex flex-col animate-in fade-in zoom-in-95 duration-100',
+          'mxu-overlay-surface fixed overflow-hidden rounded-panel border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)] flex flex-col animate-in fade-in zoom-in-95 duration-100',
           portalZClass,
         )}
         style={{
@@ -1352,7 +1352,7 @@ function OptionSelectComboBox({
             aria-label={ariaLabel ? `${ariaLabel} - ${t('optionEditor.searchPlaceholder')}` : t('optionEditor.searchPlaceholder')}
             aria-controls={listboxId}
             aria-activedescendant={activeOptionId}
-            className="mp-input w-full !h-8 text-[13px]"
+            className="mp-input mp-control-sm w-full"
           />
         </div>
 
@@ -1366,7 +1366,7 @@ function OptionSelectComboBox({
           aria-labelledby={ariaLabel ? undefined : triggerId}
         >
           {filteredOptions.length === 0 ? (
-            <div className="px-3 py-2 text-[13px] text-text-muted text-center">
+            <div className="px-3 py-2 text-reading text-text-muted text-center">
               {t('optionEditor.noMatchingOptions')}
             </div>
           ) : (
@@ -1387,7 +1387,7 @@ function OptionSelectComboBox({
                   }}
                   onMouseEnter={() => setActiveIndex(index)}
                   className={clsx(
-                    'w-full px-2.5 py-1.5 rounded-[7px] text-left text-[13px] flex items-center justify-between gap-2 transition-colors',
+                    'w-full px-2.5 py-1.5 rounded-md text-left text-reading flex items-center justify-between gap-2 transition-colors',
                     isSelected
                       ? 'bg-[var(--mp-selected-bg)] text-accent-hover dark:text-text-primary font-semibold'
                       : isActive

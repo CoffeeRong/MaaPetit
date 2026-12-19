@@ -68,7 +68,7 @@ export function AggregatorSection({ embedded = false }: { embedded?: boolean } =
                 aria-checked={selected}
                 onClick={() => handleSelect(source)}
                 className={clsx(
-                  'flex items-start justify-between gap-3 rounded-[10px] border p-3 text-left transition-all',
+                  'flex items-start justify-between gap-3 rounded-panel border p-3 text-left transition-all',
                   selected
                     ? 'border-accent bg-[var(--mp-selected-bg)] ring-1 ring-accent/30'
                     : 'border-border bg-bg-canvas hover:border-border-strong hover:bg-bg-hover/60',
@@ -81,7 +81,7 @@ export function AggregatorSection({ embedded = false }: { embedded?: boolean } =
                     </span>
                     <span
                       className={clsx(
-                        'inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide',
+                        'inline-flex items-center rounded px-1.5 py-0.5 text-micro font-bold tracking-wide',
                         selected
                           ? 'bg-accent text-on-accent'
                           : 'bg-bg-tertiary text-text-secondary',
@@ -93,7 +93,7 @@ export function AggregatorSection({ embedded = false }: { embedded?: boolean } =
                   <p className="text-xs text-text-secondary leading-relaxed">
                     {t(`settings.aggregatorSource.options.${source}.desc`)}
                   </p>
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-text-muted">
+                  <div className="flex items-center gap-1.5 text-caption font-mono text-text-muted">
                     <span>{meta.host}</span>
                     {meta.externalPublish && (
                       <span className="inline-flex items-center gap-0.5 text-accent">

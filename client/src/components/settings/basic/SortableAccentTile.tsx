@@ -46,20 +46,18 @@ export function SortableAccentTile({
         }
       }}
       className={clsx(
-        'relative group flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors bg-bg-tertiary border',
-        isSelected
-          ? 'ring-2 ring-offset-2 ring-offset-bg-secondary border-transparent'
-          : 'border-border hover:bg-bg-hover',
+        'mp-choice group',
+        isSelected && 'is-selected',
         isDragging && 'cursor-grabbing',
       )}
       {...attributes}
       {...(listeners ?? {})}
     >
       <span
-        className="w-4 h-4 rounded-full flex-shrink-0 border border-border-strong"
+        className="w-6 h-6 rounded-full flex-shrink-0 border border-border-strong"
         style={{ backgroundColor: accent.color }}
       />
-      <span className="truncate text-text-secondary pr-8">{accent.label}</span>
+      <span className="truncate pr-10">{accent.label}</span>
 
       <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(any-hover:none)]:opacity-100 transition-opacity">
         <button

@@ -51,7 +51,7 @@ export function InstallConfirmModal() {
             aria-modal="true"
             aria-labelledby="update-installing-title"
             data-testid="update-installing"
-            className="mxu-overlay-surface w-full max-w-md rounded-[8px] border border-border bg-bg-elevated text-text-primary shadow-2xl p-6 flex flex-col items-center gap-4 text-center outline-none focus:outline-none"
+            className="mxu-overlay-surface w-full max-w-md rounded-md border border-border bg-bg-elevated text-text-primary shadow-2xl p-6 flex flex-col items-center gap-4 text-center outline-none focus:outline-none"
           >
             <Loader2 className="w-10 h-10 text-accent animate-spin" aria-hidden="true" />
             <div className="space-y-1.5">

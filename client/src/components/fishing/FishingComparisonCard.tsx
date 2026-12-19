@@ -46,7 +46,7 @@ function DeltaBadge({
 }) {
   if (value === null || !Number.isFinite(value)) {
     return (
-      <span className="inline-flex items-center rounded-full bg-bg-tertiary px-2 py-0.5 text-[11px] font-medium text-text-muted tabular-nums">
+      <span className="inline-flex items-center rounded-full bg-bg-tertiary px-2 py-0.5 text-caption font-medium text-text-muted tabular-nums">
         —
       </span>
     );
@@ -58,7 +58,7 @@ function DeltaBadge({
   return (
     <span
       className={clsx(
-        'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
+        'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-caption font-bold tabular-nums',
         nearZero
           ? 'bg-bg-tertiary text-text-secondary'
           : good
@@ -208,7 +208,7 @@ export function FishingComparisonCard({
           )}
           <div className="min-w-0">
             <h2 className="mp-card-title">{TC('title')}</h2>
-            <p className="text-[11px] text-text-muted">{TC('subtitle')}</p>
+            <p className="text-caption text-text-muted">{TC('subtitle')}</p>
           </div>
         </div>
 
@@ -283,7 +283,7 @@ export function FishingComparisonCard({
                         >
                           <span
                             className={clsx(
-                              'inline-flex items-center gap-1 text-[10px] font-bold leading-none tabular-nums',
+                              'inline-flex items-center gap-1 text-micro font-bold leading-none tabular-nums',
                               isA
                                 ? 'text-sky-600 dark:text-sky-300'
                                 : isB
@@ -320,7 +320,7 @@ export function FishingComparisonCard({
                           <div className="flex h-[26px] shrink-0 flex-col items-center leading-tight max-w-full">
                             <span
                               className={clsx(
-                                'truncate max-w-full text-[10px] font-semibold tabular-nums',
+                                'truncate max-w-full text-micro font-semibold tabular-nums',
                                 isA
                                   ? 'text-sky-600 dark:text-sky-300 font-bold'
                                   : isB
@@ -331,7 +331,7 @@ export function FishingComparisonCard({
                               {isA ? 'A' : isB ? 'B' : s.dateShort}
                             </span>
                             {s.appVersion && (
-                              <span className="truncate max-w-full text-[9px] text-text-muted tabular-nums">
+                              <span className="truncate max-w-full text-micro text-text-muted tabular-nums">
                                 {formatAppVersionTag(s.appVersion)}
                               </span>
                             )}
@@ -584,13 +584,13 @@ export function FishingComparisonCard({
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                       <div className="rounded-lg bg-bg-elevated/80 px-2.5 py-1.5">
-                        <div className="text-[11px] text-text-muted">{TC('bestSessionRate')}</div>
+                        <div className="text-caption text-text-muted">{TC('bestSessionRate')}</div>
                         <div className="mt-0.5 font-bold text-text-primary">
                           {row.bestCph > 0 ? TC('rateShort', { n: formatOne(row.bestCph) }) : '—'}
                         </div>
                       </div>
                       <div className="rounded-lg bg-bg-elevated/80 px-2.5 py-1.5">
-                        <div className="text-[11px] text-text-muted">{TC('metrics.catchRatePct')}</div>
+                        <div className="text-caption text-text-muted">{TC('metrics.catchRatePct')}</div>
                         <div className="mt-0.5 flex items-center gap-1.5 font-bold text-text-primary">
                           <span>{formatOne(row.catchRatePct)}%</span>
                           {row.deltaCatchRatePtsVsPrev !== null && (
@@ -599,7 +599,7 @@ export function FishingComparisonCard({
                         </div>
                       </div>
                       <div className="rounded-lg bg-bg-elevated/80 px-2.5 py-1.5">
-                        <div className="text-[11px] text-text-muted">{TC('metrics.failRatePct')}</div>
+                        <div className="text-caption text-text-muted">{TC('metrics.failRatePct')}</div>
                         <div className="mt-0.5 flex items-center gap-1.5 font-bold text-text-primary">
                           <span>{formatOne(row.failRatePct)}%</span>
                           {row.deltaFailRatePtsVsPrev !== null && (
@@ -608,7 +608,7 @@ export function FishingComparisonCard({
                         </div>
                       </div>
                       <div className="rounded-lg bg-bg-elevated/80 px-2.5 py-1.5">
-                        <div className="text-[11px] text-text-muted">{TC('metrics.revenuePerHour')}</div>
+                        <div className="text-caption text-text-muted">{TC('metrics.revenuePerHour')}</div>
                         <div className="mt-0.5 flex items-center gap-1.5 font-bold text-text-primary">
                           <span>
                             {row.avgRevenuePerHour > 0 ? `≈${num(row.avgRevenuePerHour)}` : '—'}

@@ -135,7 +135,7 @@ export function FishingProfitCard({
           <div className="rounded-xl border border-border bg-bg-canvas p-3.5 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
               <span className="font-semibold text-text-primary">{T('settingsTitle')}</span>
-              <button type="button" onClick={handleReset} className="mp-btn mp-btn-sm mp-btn-ghost !h-7 !px-2 !text-xs">
+              <button type="button" onClick={handleReset} className="mp-btn mp-btn-xs mp-btn-ghost">
                 <RotateCcw className="h-3 w-3" />
                 <span>{T('reset')}</span>
               </button>
@@ -169,7 +169,7 @@ export function FishingProfitCard({
                           })
                         }
                         className={clsx(
-                          'h-6 rounded-[4px] border px-2 text-xs tabular-nums transition-colors',
+                          'h-6 rounded-xs border px-2 text-xs tabular-nums transition-colors',
                           active
                             ? 'border-accent bg-[var(--mp-accent-soft)] font-semibold text-accent'
                             : 'border-border bg-bg-elevated text-text-secondary hover:border-border-strong hover:text-text-primary',
@@ -191,7 +191,7 @@ export function FishingProfitCard({
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex items-center justify-between gap-2 rounded-[6px] border border-border bg-bg-elevated px-2.5 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded-sm border border-border bg-bg-elevated px-2.5 py-1.5"
                   >
                     <span className="text-text-secondary">{label}</span>
                     <input
@@ -202,7 +202,7 @@ export function FishingProfitCard({
                       aria-label={label}
                       value={settings.starWeights[key]}
                       onChange={(e) => updateWeights(key, e.target.value)}
-                      className="w-14 h-6 rounded-[4px] border border-border-strong bg-bg-canvas px-1.5 text-right text-xs tabular-nums text-text-primary outline-none focus:border-accent"
+                      className="w-14 h-6 rounded-xs border border-border-strong bg-bg-canvas px-1.5 text-right text-xs tabular-nums text-text-primary outline-none focus:border-accent"
                     />
                   </label>
                 ))}
@@ -228,7 +228,7 @@ export function FishingProfitCard({
                 </div>
                 <label
                   className={clsx(
-                    'inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-xs tabular-nums',
+                    'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs tabular-nums',
                     settings.soupTier === 'custom'
                       ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold'
                       : 'border-border-strong bg-bg-elevated text-text-secondary',
@@ -243,7 +243,7 @@ export function FishingProfitCard({
                     aria-label={T('customMultiplierAria')}
                     value={settings.customSoupMultiplier}
                     onChange={(e) => handleCustomMultChange(e.target.value)}
-                    className="w-14 h-6 rounded-[4px] border border-border-strong bg-bg-canvas px-1.5 text-right text-xs font-normal tabular-nums text-text-primary outline-none focus:border-accent"
+                    className="w-14 h-6 rounded-xs border border-border-strong bg-bg-canvas px-1.5 text-right text-xs font-normal tabular-nums text-text-primary outline-none focus:border-accent"
                   />
                 </label>
               </div>
@@ -303,7 +303,7 @@ export function FishingProfitCard({
                 </div>
                 <div className="text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
                   <span>{formatDough(estimate.directWeighted)}</span>
-                  <span className="text-[13px] font-medium text-text-secondary">{T('coins')}</span>
+                  <span className="text-reading font-medium text-text-secondary">{T('coins')}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-text-muted">
                   <span>
@@ -331,7 +331,7 @@ export function FishingProfitCard({
                 <div className="flex flex-wrap items-baseline gap-2">
                   <div className="text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
                     <span>{formatDough(estimate.soupStrategyWeighted)}</span>
-                    <span className="text-[13px] font-medium text-text-secondary">{T('coins')}</span>
+                    <span className="text-reading font-medium text-text-secondary">{T('coins')}</span>
                   </div>
                   {estimate.soupNetGainWeighted > 0 && (
                     <span className="mp-pill mp-pill-ok">+{formatDough(estimate.soupNetGainWeighted)}</span>

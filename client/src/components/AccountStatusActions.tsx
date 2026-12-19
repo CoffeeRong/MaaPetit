@@ -266,10 +266,10 @@ export function AccountStatusActions({ compact = false }: AccountStatusActionsPr
     <div className="rounded-xl border border-border bg-bg-secondary p-3.5 space-y-2.5">
       {/* 标题行 */}
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[13px] font-semibold tracking-tight text-text-primary">
+        <span className="truncate text-reading font-semibold tracking-tight text-text-primary">
           {t('quickAssist.title')}
         </span>
-        <span className="shrink-0 rounded-md bg-accent/12 px-2 py-0.5 text-[11px] font-medium text-accent tabular-nums">
+        <span className="shrink-0 rounded-md bg-accent/12 px-2 py-0.5 text-caption font-medium text-accent tabular-nums">
           {dayKey}
         </span>
       </div>
@@ -284,7 +284,7 @@ export function AccountStatusActions({ compact = false }: AccountStatusActionsPr
             <Clock className="h-3.5 w-3.5 shrink-0 text-accent" />
             <span className="truncate">{t('quickAssist.resetTileLabel')}</span>
           </span>
-          <span className="truncate text-[13px] font-semibold text-text-primary tabular-nums leading-tight">
+          <span className="truncate text-reading font-semibold text-text-primary tabular-nums leading-tight">
             {resetCountdown}
           </span>
         </div>
@@ -305,15 +305,15 @@ export function AccountStatusActions({ compact = false }: AccountStatusActionsPr
                 {t('quickAssist.marketTitle')}
               </span>
             </span>
-            <span className="shrink-0 rounded bg-sky-500/18 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-sky-700 dark:text-sky-300">
+            <span className="shrink-0 rounded bg-sky-500/18 px-1.5 py-0.5 text-caption font-semibold leading-none text-sky-700 dark:text-sky-300">
               {market.label}
             </span>
           </span>
           <span className="flex w-full items-center justify-between gap-1 min-w-0 leading-tight">
-            <span className="truncate text-[13px] font-semibold text-text-primary tabular-nums">
+            <span className="truncate text-reading font-semibold text-text-primary tabular-nums">
               {market.countdown}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-medium text-text-secondary tabular-nums group-hover:text-accent transition-colors">
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-caption font-medium text-text-secondary tabular-nums group-hover:text-accent transition-colors">
               <span>{marketNextClock}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </span>
@@ -327,7 +327,7 @@ export function AccountStatusActions({ compact = false }: AccountStatusActionsPr
           <button key={type} type="button" onClick={() => openTile(type)} data-mp-tooltip={t(title)} aria-haspopup="dialog"
             className="group flex min-w-0 flex-col items-center gap-1.5 rounded-xl border border-border/70 bg-bg-primary px-1 py-2.5 text-center hover:border-accent/50 hover:bg-accent/10">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent/10 text-accent"><Icon size={16} /></span>
-            <span className="max-w-full text-[12px] font-semibold leading-tight text-text-primary [overflow-wrap:anywhere]">{t(title)}</span>
+            <span className="max-w-full text-body font-semibold leading-tight text-text-primary [overflow-wrap:anywhere]">{t(title)}</span>
           </button>
         ))}
       </div>
@@ -364,16 +364,16 @@ export function AccountStatusActions({ compact = false }: AccountStatusActionsPr
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[13px] font-semibold text-text-primary">
+                  <span className="text-reading font-semibold text-text-primary">
                     {t('residentAssist.title')}
                   </span>
-                  <span className="rounded border border-border/70 bg-bg-tertiary px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none text-text-primary/90">
+                  <span className="rounded border border-border/70 bg-bg-tertiary px-1.5 py-0.5 font-mono text-caption font-medium leading-none text-text-primary/90">
                     {dialogueHotkey}
                   </span>
                   {assistEnabled && (
                     <span
                       className={clsx(
-                        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-none',
+                        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-semibold leading-none',
                         assistStatus === 'running'
                           ? 'bg-accent/18 text-accent'
                           : assistStatus === 'error'

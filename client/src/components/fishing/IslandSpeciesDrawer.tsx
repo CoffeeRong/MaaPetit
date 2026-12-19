@@ -47,7 +47,7 @@ function IslandSpeciesRow({
   return (
     <div
       className={clsx(
-        'flex items-center justify-between gap-1.5 rounded-[9px] px-1.5 py-[3px] transition-colors',
+        'flex items-center justify-between gap-1.5 rounded-md px-1.5 py-[3px] transition-colors',
         item.isRadiant
           ? isLight
             ? 'bg-fuchsia-500/10 ring-1 ring-fuchsia-400/35 hover:bg-fuchsia-500/15'
@@ -61,7 +61,7 @@ function IslandSpeciesRow({
         <HandbookItemIcon
           name={item.name}
           size={20}
-          className={clsx('shrink-0 ring-1 p-0.5 !rounded-[6px]', ringClass)}
+          className={clsx('shrink-0 ring-1 p-0.5 !rounded-sm', ringClass)}
           fallbackIcon={<Fish className="h-3 w-3" />}
         />
         {item.isRadiant && (
@@ -171,7 +171,7 @@ export const IslandSpeciesDrawer = memo(function IslandSpeciesDrawer({
     <>
       <div
         className={clsx(
-          'rounded-[15px] border px-2.5 py-2 space-y-1.5',
+          'rounded-xl border px-2.5 py-2 space-y-1.5',
           isLight
             ? 'border-slate-400/25 bg-white/55'
             : 'border-white/12 bg-white/[0.055]',

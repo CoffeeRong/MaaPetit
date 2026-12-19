@@ -181,7 +181,7 @@ export function MobileSheet({
         }}
         className={clsx(
           'mxu-overlay-surface relative w-full max-w-[100vw] flex flex-col overflow-hidden',
-          'rounded-t-[16px] border-t border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-dialog)]',
+          'rounded-t-xl border-t border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-dialog)]',
           'pb-[env(safe-area-inset-bottom)]',
           !isDragging && 'transition-[height,transform] duration-200 ease-out',
           panelClassName,
@@ -205,7 +205,7 @@ export function MobileSheet({
                 {title && (
                   <div
                     id={titleId}
-                    className="text-[14px] font-semibold text-text-primary truncate flex items-center gap-2"
+                    className="text-reading font-semibold text-text-primary truncate flex items-center gap-2"
                   >
                     {title}
                   </div>
@@ -231,7 +231,7 @@ export function MobileSheet({
                         : t('redesign.mobile.expandSheet', '展开全屏')
                     }
                     className={clsx(
-                      'h-7 px-2 rounded-[6px] inline-flex items-center gap-1 text-xs font-medium transition-colors',
+                      'h-7 px-2 rounded-sm inline-flex items-center gap-1 text-xs font-medium transition-colors',
                       expanded
                         ? 'border border-[var(--mp-selected-border)] bg-[var(--mp-selected-bg)] text-accent'
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -252,7 +252,7 @@ export function MobileSheet({
                   onClick={onClose}
                   aria-label={t('common.close')}
                   data-mp-tooltip={t('common.close')}
-                  className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors"
+                  className="w-8 h-8 rounded-md inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>

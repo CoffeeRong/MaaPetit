@@ -268,7 +268,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
         allSessions.length === 0 ? (
           <div
             className={clsx(
-              'rounded-[15px] border px-3 py-8 text-center text-[11px]',
+              'rounded-xl border px-3 py-8 text-center text-[11px]',
               cardBg,
               isLight ? 'text-slate-500' : 'text-slate-400',
             )}
@@ -278,7 +278,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
         ) : (
           <>
             {/* 上半区：近期最多 8 场效率柱状对比图（含均效虚线 + 点击切换对比对象 B） */}
-            <div className={clsx('rounded-[15px] border px-2.5 py-2 space-y-1.5', cardBg)}>
+            <div className={clsx('rounded-xl border px-2.5 py-2 space-y-1.5', cardBg)}>
               <div className="flex items-center justify-between gap-2 text-[9.5px]">
                 <span className={isLight ? 'text-slate-600' : 'text-slate-300'}>
                   近期场次效率 (条/时) · 点击柱子设为对比项 B
@@ -340,7 +340,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
                           <div
                             style={{ height: `${pct}%` }}
                             className={clsx(
-                              'w-full max-w-[30px] rounded-t-[6px] transition-all duration-200',
+                              'w-full max-w-[30px] rounded-t-sm transition-all duration-200',
                               isA
                                 ? 'bg-gradient-to-t from-sky-500 to-cyan-300 ring-1 ring-sky-300'
                                 : isB
@@ -387,7 +387,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
 
             {/* 下半区：A vs B 强对比双条面板 */}
             {pair ? (
-              <div className={clsx('rounded-[15px] border px-2.5 py-2 space-y-2', cardBg)}>
+              <div className={clsx('rounded-xl border px-2.5 py-2 space-y-2', cardBg)}>
                 <div className="flex items-center justify-between gap-1.5 text-[9.5px]">
                   <div className="flex items-center gap-1 min-w-0">
                     <span className="rounded bg-sky-500/20 px-1 py-[0.5px] font-bold text-sky-400 shrink-0">
@@ -523,7 +523,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
             ) : (
               <div
                 className={clsx(
-                  'rounded-[15px] border px-3 py-3 text-center text-[10.5px]',
+                  'rounded-xl border px-3 py-3 text-center text-[10.5px]',
                   cardBg,
                   isLight ? 'text-slate-500' : 'text-slate-400',
                 )}
@@ -536,7 +536,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
       ) : versionRows.length === 0 ? (
         <div
           className={clsx(
-            'rounded-[15px] border px-3 py-8 text-center text-[11px]',
+            'rounded-xl border px-3 py-8 text-center text-[11px]',
             cardBg,
             isLight ? 'text-slate-500' : 'text-slate-400',
           )}
@@ -545,11 +545,11 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
         </div>
       ) : (
         /* 版本对比视图：严格限高滚动，清晰展示各版本平均效率 + 环比增幅 + 失败率变化 */
-        <div className={clsx('rounded-[15px] border p-2 space-y-2', cardBg)}>
+        <div className={clsx('rounded-xl border p-2 space-y-2', cardBg)}>
           {versionRows.length >= 2 && (
             <div
               className={clsx(
-                'flex items-center justify-between gap-2 rounded-[10px] border px-2 py-1 text-[9.5px]',
+                'flex items-center justify-between gap-2 rounded-panel border px-2 py-1 text-[9.5px]',
                 isLight
                   ? 'border-sky-400/30 bg-sky-500/10 text-slate-700'
                   : 'border-sky-400/25 bg-sky-400/12 text-slate-200',
@@ -590,7 +590,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
                 <div
                   key={row.versionKey}
                   className={clsx(
-                    'rounded-[11px] border px-2.5 py-1.5 space-y-1',
+                    'rounded-lg border px-2.5 py-1.5 space-y-1',
                     idx === 0
                       ? isLight
                         ? 'border-sky-400/45 bg-sky-500/8'

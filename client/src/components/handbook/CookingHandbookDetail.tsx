@@ -110,10 +110,10 @@ export function CookingHandbookDetail({
           {buff}
         </div>
         <div className="flex flex-wrap gap-2 text-sm">
-          <span className="rounded-[8px] bg-bg-panel border border-border px-2.5 py-1 text-xs">
+          <span className="rounded-md bg-bg-panel border border-border px-2.5 py-1 text-xs">
             {getApplianceLabel(recipe.appliance)}
           </span>
-          <span className="rounded-[8px] bg-bg-panel border border-border px-2.5 py-1 text-xs">
+          <span className="rounded-md bg-bg-panel border border-border px-2.5 py-1 text-xs">
             {level || unlock}
           </span>
           <button
@@ -136,7 +136,7 @@ export function CookingHandbookDetail({
 
         {/* Unified #113 custom slot picker embedded directly inside detail view */}
         {onSelectSlot && recipe.ingredients.length > 0 && (
-          <div className="rounded-[8px] border border-border bg-bg-canvas p-3 space-y-2">
+          <div className="rounded-md border border-border bg-bg-canvas p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-text-secondary">
                 {t('cookingWorkbench.customSlotTitle', '槽位选材（实时计算成本与性价比）')}
@@ -178,7 +178,7 @@ export function CookingHandbookDetail({
           if (!ids.length) return null;
           const open = expanded.includes(index);
           return (
-            <div key={index} className="space-y-2 rounded-[8px] border border-border p-3">
+            <div key={index} className="space-y-2 rounded-md border border-border p-3">
               <h4 className="text-xs font-semibold text-text-secondary">
                 {t('handbook.ingredientSlot', { index: index + 1, count: ids.length })}
               </h4>

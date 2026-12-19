@@ -152,9 +152,9 @@ function starseaThumbClass(plus: boolean | undefined, highlighted: boolean) {
     return 'bg-[var(--mp-accent-soft)] border-[var(--mp-selected-border)]';
   }
   if (plus) {
-    return 'bg-[#fff8e6] border-[#f3d796] dark:bg-[rgba(245,177,74,0.14)] dark:border-[rgba(245,177,74,0.38)]';
+    return 'mp-chip-gold';
   }
-  return 'bg-[#edf5ff] border-[#c5ddfc] dark:bg-[rgba(96,165,250,0.16)] dark:border-[rgba(96,165,250,0.36)]';
+  return 'mp-chip-blue';
 }
 
 interface Props {
@@ -264,7 +264,7 @@ function IsletDetails({
                   type="button"
                   onClick={onCloseDrawer}
                   aria-label={t('common.close')}
-                  className="mp-icon-btn !w-8 !h-8"
+                  className="mp-icon-btn"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -331,7 +331,7 @@ function IsletDetails({
                                   data-mp-tooltip={`${t('handbook.highlightMap')} · ${t('handbook.otherIslets', {
                                     count: Math.max(0, isletsForCreature(id).length - 1),
                                   })}`}
-                                  className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-xs text-text-secondary hover:bg-bg-panel hover:text-accent transition-colors"
+                                  className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs text-text-secondary hover:bg-bg-panel hover:text-accent transition-colors"
                                 >
                                   <MapPin className="w-3 h-3 shrink-0" />
                                   <span>{t('handbook.locateOnIslet')}</span>
@@ -469,7 +469,7 @@ function IsletDetails({
 
   return (
     <div className="space-y-4">
-      <section className="space-y-3 rounded-[8px] border border-border bg-bg-elevated p-4">
+      <section className="space-y-3 rounded-md border border-border bg-bg-elevated p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-accent">
@@ -497,7 +497,7 @@ function IsletDetails({
                 type="button"
                 onClick={onCloseDrawer}
                 aria-label={t('common.close')}
-                className="mp-icon-btn !w-8 !h-8"
+                className="mp-icon-btn"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -536,7 +536,7 @@ function IsletDetails({
                     <article
                       key={`${id}-${index}`}
                       data-creature-id={id}
-                      className="min-w-0 space-y-1.5 rounded-[8px] border border-border bg-bg-canvas p-2.5"
+                      className="min-w-0 space-y-1.5 rounded-md border border-border bg-bg-canvas p-2.5"
                     >
                       {creature ? (
                         <>
@@ -871,7 +871,7 @@ export function StarseaWorkbenchModal({
         <div className="grow shrink-0 flex">
           {/* Left Stage: Search + Region visited count + Option B Map (or Grid/List for encounters) */}
           <div className="flex-1 min-w-0 flex flex-col px-3 py-3 md:px-6 md:py-4 gap-3.5">
-            <div className="rounded-[10px] border border-border bg-bg-elevated px-3.5 py-2.5 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="rounded-panel border border-border bg-bg-elevated px-3.5 py-2.5 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-[360px]">
                 <HandbookSearch
                   value={query}
@@ -890,7 +890,7 @@ export function StarseaWorkbenchModal({
             </div>
 
             {highlightCreature && (
-              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-accent/35 bg-[var(--mp-accent-soft)] px-3 py-2 text-xs">
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent/35 bg-[var(--mp-accent-soft)] px-3 py-2 text-xs">
                 <span>
                   {t('handbook.highlighting', {
                     name: handbookName(highlightCreature.names, locale),
@@ -963,7 +963,7 @@ export function StarseaWorkbenchModal({
                         <article
                           data-starsea-card={item.id}
                           className={clsx(
-                            'mp-starsea-aurora flex-1 min-w-0 rounded-[10px] border border-border py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] flex flex-col gap-3',
+                            'mp-starsea-aurora flex-1 min-w-0 rounded-panel border border-border py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] flex flex-col gap-3',
                             isHl && '!border-accent ring-1 ring-accent/35',
                           )}
                           onMouseMove={(e) => {
@@ -975,7 +975,7 @@ export function StarseaWorkbenchModal({
                           <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
                             <div
                               className={clsx(
-                                'w-[72px] h-[72px] rounded-[10px] p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
+                                'w-[72px] h-[72px] rounded-panel p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
                                 starseaThumbClass(item.plus, isHl),
                               )}
                             >
@@ -985,14 +985,14 @@ export function StarseaWorkbenchModal({
                               <button
                                 type="button"
                                 onClick={() => setSelected(item.id)}
-                                className="text-[16px] font-bold leading-[22px] text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+                                className="text-heading font-bold text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-panel"
                               >
                                 {displayName}
                               </button>
                               <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden">
                                 <span
                                   className={clsx(
-                                    'inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px] shrink-0',
+                                    'mp-badge shrink-0',
                                     isHl
                                       ? 'bg-[var(--mp-accent-soft)] text-accent font-semibold'
                                       : 'bg-bg-panel text-text-secondary font-medium',
@@ -1001,7 +1001,7 @@ export function StarseaWorkbenchModal({
                                   {typeLabel}
                                 </span>
                                 {item.plus && (
-                                  <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-[#fff8e6] text-[#925c0b] dark:bg-[rgba(245,177,74,0.14)] dark:text-[#f7ca7c] text-[11px] leading-[15px] font-semibold shrink-0">
+                                  <span className="mp-badge mp-chip-gold font-semibold shrink-0">
                                     {t('handbook.advancedIslet')}
                                   </span>
                                 )}
@@ -1011,13 +1011,13 @@ export function StarseaWorkbenchModal({
                                   specialtyNames.map((specName) => (
                                     <span
                                       key={specName}
-                                      className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] border border-border/80 bg-bg-canvas/80 text-[11px] leading-[15px] text-text-secondary truncate max-w-[110px]"
+                                      className="mp-badge border border-border/80 bg-bg-canvas/80 text-text-secondary truncate max-w-[110px]"
                                     >
                                       {specName}
                                     </span>
                                   ))
                                 ) : (
-                                  <span className="text-[11.5px] text-text-muted truncate">
+                                  <span className="text-caption text-text-muted truncate">
                                     {getRegion(item.region ?? 'encounter')}
                                   </span>
                                 )}
@@ -1025,14 +1025,14 @@ export function StarseaWorkbenchModal({
                             </div>
                           </div>
 
-                          <div className="mt-auto pt-[9px] border-t border-border/60 flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2 text-[11.5px] leading-4 text-text-secondary tabular-nums">
+                          <div className="mt-auto pt-1.5 flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2 text-caption leading-4 text-text-secondary tabular-nums">
                               <span className="font-semibold text-text-primary">
                                 {t('handbook.creatureCount', { count: creatureCount })}
                               </span>
                               <span
                                 className={clsx(
-                                  'inline-flex items-center h-6 px-2 rounded-[4px] text-[11.5px] font-semibold shrink-0',
+                                  'inline-flex items-center h-6 px-2 rounded-xs text-caption font-semibold shrink-0',
                                   isVisited
                                     ? 'bg-success/15 text-success'
                                     : 'bg-bg-panel text-text-muted font-medium',
@@ -1061,7 +1061,7 @@ export function StarseaWorkbenchModal({
                 </div>
               ) : (
                 <div className="@container w-full" data-starsea-list-stage="true">
-                  <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_110px_92px_38px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_124px_104px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_140px_116px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
+                  <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_110px_92px_38px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_124px_104px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_140px_116px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-caption font-semibold text-text-muted">
                     <span>{t('handbook.starsea')}</span>
                     <span>{t('handbook.specialties')}</span>
                     <span className="text-right">{t('handbook.creatures')}</span>
@@ -1097,7 +1097,7 @@ export function StarseaWorkbenchModal({
                           key={item.id}
                           data-starsea-list-row={item.id}
                           className={clsx(
-                            'relative min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_110px_92px_38px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_124px_104px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_140px_116px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5',
+                            'relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_110px_92px_38px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_124px_104px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_140px_116px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5',
                             isHl && '!border-accent ring-1 ring-accent/35',
                           )}
                         >
@@ -1115,7 +1115,7 @@ export function StarseaWorkbenchModal({
                           <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
                             <div
                               className={clsx(
-                                'w-[72px] h-[72px] rounded-[10px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-[9px] @[940px]:p-[3px] shrink-0 border inline-flex items-center justify-center overflow-hidden',
+                                'w-[72px] h-[72px] rounded-panel p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-md @[940px]:p-[3px] shrink-0 border inline-flex items-center justify-center overflow-hidden',
                                 starseaThumbClass(item.plus, isHl),
                               )}
                             >
@@ -1125,14 +1125,14 @@ export function StarseaWorkbenchModal({
                               <button
                                 type="button"
                                 onClick={() => setSelected(item.id)}
-                                className="text-[16px] @[940px]:text-[15px] font-bold leading-[22px] @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+                                className="text-heading @[940px]:text-heading font-bold @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-panel"
                               >
                                 {displayName}
                               </button>
                               <div className="flex flex-wrap items-center gap-1">
                                 <span
                                   className={clsx(
-                                    'inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px]',
+                                    'mp-badge',
                                     isHl
                                       ? 'bg-[var(--mp-accent-soft)] text-accent font-semibold'
                                       : 'bg-bg-panel text-text-secondary font-medium',
@@ -1141,7 +1141,7 @@ export function StarseaWorkbenchModal({
                                   {typeLabel}
                                 </span>
                                 {item.plus && (
-                                  <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-[#fff8e6] text-[#925c0b] dark:bg-[rgba(245,177,74,0.14)] dark:text-[#f7ca7c] text-[11px] leading-[15px] font-semibold">
+                                  <span className="mp-badge mp-chip-gold font-semibold">
                                     {t('handbook.advancedIslet')}
                                   </span>
                                 )}
@@ -1154,7 +1154,7 @@ export function StarseaWorkbenchModal({
                                   {specialtyNames.slice(0, 2).map((specName) => (
                                     <span
                                       key={specName}
-                                      className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] border border-border/80 bg-bg-canvas/80 text-[11px] leading-[15px] text-text-secondary truncate max-w-[110px]"
+                                      className="mp-badge border border-border/80 bg-bg-canvas/80 text-text-secondary truncate max-w-[110px]"
                                     >
                                       {specName}
                                     </span>
@@ -1169,24 +1169,24 @@ export function StarseaWorkbenchModal({
                               specialtyNames.map((specName) => (
                                 <span
                                   key={specName}
-                                  className="inline-flex items-center h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap"
+                                  className="inline-flex items-center h-6 px-2 rounded-xs border border-border bg-bg-canvas text-caption font-medium text-text-primary whitespace-nowrap"
                                 >
                                   {specName}
                                 </span>
                               ))
                             ) : (
-                              <span className="text-[11.5px] text-text-muted">—</span>
+                              <span className="text-caption text-text-muted">—</span>
                             )}
                           </div>
 
-                          <div className="hidden @[940px]:block text-right text-[12.5px] font-semibold text-text-primary tabular-nums whitespace-nowrap">
+                          <div className="hidden @[940px]:block text-right text-body font-semibold text-text-primary tabular-nums whitespace-nowrap">
                             {t('handbook.creatureCount', { count: creatureCount })}
                           </div>
 
                           <div className="hidden @[940px]:flex justify-end">
                             <span
                               className={clsx(
-                                'inline-flex items-center h-6 px-2 rounded-[4px] text-[11.5px] whitespace-nowrap',
+                                'inline-flex items-center h-6 px-2 rounded-xs text-caption whitespace-nowrap',
                                 isVisited
                                   ? 'bg-success/15 text-success font-semibold'
                                   : 'bg-bg-panel text-text-muted font-medium',
@@ -1209,13 +1209,13 @@ export function StarseaWorkbenchModal({
                             </button>
                           </div>
 
-                          <div className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px] leading-4 text-text-secondary tabular-nums">
+                          <div className="mt-auto pt-1.5 flex @[940px]:hidden items-center justify-between gap-2 text-caption leading-4 text-text-secondary tabular-nums">
                             <span className="font-semibold text-text-primary">
                               {t('handbook.creatureCount', { count: creatureCount })}
                             </span>
                             <span
                               className={clsx(
-                                'inline-flex items-center h-6 px-2 rounded-[4px] text-[11.5px] shrink-0',
+                                'inline-flex items-center h-6 px-2 rounded-xs text-caption shrink-0',
                                 isVisited
                                   ? 'bg-success/15 text-success font-semibold'
                                   : 'bg-bg-panel text-text-muted font-medium',
@@ -1231,7 +1231,7 @@ export function StarseaWorkbenchModal({
                 </div>
               )
             ) : (
-              <div className="flex-1 min-h-[200px] flex items-center justify-center rounded-[8px] border border-dashed border-border bg-bg-elevated text-sm text-text-secondary">
+              <div className="flex-1 min-h-[200px] flex items-center justify-center rounded-md border border-dashed border-border bg-bg-elevated text-sm text-text-secondary">
                 {t('handbook.noResults')}
               </div>
             )}

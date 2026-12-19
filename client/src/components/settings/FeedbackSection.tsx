@@ -106,7 +106,7 @@ export function FeedbackSection({ failure }: { failure?: FailureFeedback }) {
       </div>
       <IntegritySupportNotice />
       {failure && (
-        <div className="mp-card p-3 text-[13px] leading-5">
+        <div className="mp-card p-3 text-reading leading-5">
           <strong className={failure.startedAt ? 'text-text-primary' : 'text-warning'}>
             {failure.startedAt ? t('feedback.linked') : t('feedback.incomplete')}
           </strong>
@@ -123,7 +123,7 @@ export function FeedbackSection({ failure }: { failure?: FailureFeedback }) {
                 setDraft({ ...draft, [key]: e.target.value }),
             };
             return (
-              <label key={key} className="block space-y-1.5 text-[13px] font-medium text-text-primary">
+              <label key={key} className="block space-y-1.5 text-reading font-medium text-text-primary">
                 <span>{t(`feedback.${key}`)}</span>
                 {key === 'problem' || key === 'steps' ? (
                   <textarea {...field} rows={3} maxLength={2000}
@@ -157,7 +157,7 @@ export function FeedbackSection({ failure }: { failure?: FailureFeedback }) {
             </label>
           </div>
           <textarea readOnly ref={preview} aria-label={t('feedback.preview')}
-            className="w-full flex-1 min-h-80 lg:min-h-96 resize-none bg-bg-canvas p-4 font-mono text-[13px] leading-5 text-text-primary focus:outline-accent"
+            className="w-full flex-1 min-h-80 lg:min-h-96 resize-none bg-bg-canvas p-4 font-mono text-reading leading-5 text-text-primary focus:outline-accent"
             value={snapshot ? report : t('common.loading')} />
           <div className="border-t border-border p-4 space-y-3">
             <p className="text-xs leading-5 text-text-secondary">{t('feedback.privacy')}</p>

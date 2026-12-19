@@ -136,7 +136,7 @@ export function AggregatorItemSubscriptionsPanel({
       <section className="mp-card p-4 space-y-3" aria-labelledby="aggregator-subscription-favorites-heading">
         <div className="flex items-center justify-between gap-2">
           <h3 id="aggregator-subscription-favorites-heading" className="text-sm font-semibold flex items-center gap-1.5"><Star className="w-3.5 h-3.5 text-amber-400" />{t('aggregator.subscriptions.fromFavorites')}</h3>
-          <button type="button" className={`${buttonClass} !min-h-7 !py-1 text-xs`} onClick={() => setFavorites(loadSavedAggregatorFavoriteNames())}>{t('aggregator.refresh')}</button>
+          <button type="button" className={`${buttonClass} mp-btn-xs`} onClick={() => setFavorites(loadSavedAggregatorFavoriteNames())}>{t('aggregator.refresh')}</button>
         </div>
         {favorites.length ? (
           <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
@@ -156,7 +156,7 @@ export function AggregatorItemSubscriptionsPanel({
           {subscriptions.map((subscription) => (
             <article key={subscription.id} className="mp-card p-4 flex items-center justify-between gap-3 min-w-0">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-12 h-12 shrink-0 rounded-[10px] border border-border bg-bg-canvas flex items-center justify-center text-accent"><BellRing className="w-5 h-5" /></div>
+                <div className="w-12 h-12 shrink-0 rounded-panel border border-border bg-bg-canvas flex items-center justify-center text-accent"><BellRing className="w-5 h-5" /></div>
                 <div className="min-w-0">
                   <h4 className="font-semibold text-sm break-words">{subscription.itemName}</h4>
                   <p className="mt-1 text-xs text-text-muted inline-flex items-center gap-1"><CalendarClock className="w-3 h-3" />{formatReminderTime(subscription.remindAt)}</p>
@@ -171,7 +171,7 @@ export function AggregatorItemSubscriptionsPanel({
           ))}
         </div>
       ) : (
-        <div className="flex-1 min-h-40 rounded-[8px] border border-dashed border-border-strong bg-bg-elevated flex items-center justify-center text-center p-8 text-sm text-text-muted">{t('aggregator.subscriptions.empty')}</div>
+        <div className="flex-1 min-h-40 rounded-md border border-dashed border-border-strong bg-bg-elevated flex items-center justify-center text-center p-8 text-sm text-text-muted">{t('aggregator.subscriptions.empty')}</div>
       )}
     </div>
   );
