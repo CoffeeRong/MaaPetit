@@ -28,11 +28,16 @@ fn start_error(id: &str, stop: &maa::StopSignal, error: String) -> Outcome {
     Outcome::Rejected
 }
 
-fn should_notify(outcome: Outcome, reason: Option<maa::StopReason>) -> bool {
-    !matches!(
-        (outcome, reason),
-        (Outcome::Stopped, Some(maa::StopReason::ExplorationRestart))
-    )
+fn should_notify(id: &str, outcome: Outcome, reason: Option<maa::StopReason>) -> bool {
+    if id != maa::EXPLORATION_INSTANCE_ID {
+        return true;
+    }
+    // Losing the game window completes this long-lived task while it waits for reconnection.
+    match outcome {
+        Outcome::Completed => false,
+        Outcome::Stopped => reason == Some(maa::StopReason::User),
+        Outcome::Failed | Outcome::Rejected | Outcome::Skipped => true,
+    }
 }
 
 struct ProgressTimer {
@@ -305,7 +310,7 @@ impl Runner {
             summary.final_fishing(&record, group);
         }
         let reason = result.as_ref().ok().and_then(|group| group.stop_reason());
-        let notification = if should_notify(record.outcome, reason) {
+        let notification = if should_notify(id, record.outcome, reason) {
             summary.plan(&self.config)
         } else {
             None
@@ -521,12 +526,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_exploration_restart_stops_are_silent() {
-        use maa::StopReason::{ExplorationRestart, User};
-        assert!(!should_notify(Outcome::Stopped, Some(ExplorationRestart)));
-        assert!(should_notify(Outcome::Stopped, Some(User)));
-        assert!(should_notify(Outcome::Failed, Some(ExplorationRestart)));
-        assert!(should_notify(Outcome::Rejected, None));
+    fn assist_lifecycle_preserves_failures_and_explicit_stops() {
+        use maa::StopReason::{Exit, ExplorationRestart, User};
+        let id = maa::EXPLORATION_INSTANCE_ID;
+        assert!(!should_notify(id, Outcome::Completed, None));
+        for reason in [None, Some(Exit), Some(ExplorationRestart)] {
+            assert!(!should_notify(id, Outcome::Stopped, reason));
+            assert!(should_notify(id, Outcome::Failed, reason));
+        }
+        assert!(should_notify(id, Outcome::Stopped, Some(User)));
+        assert!(should_notify(id, Outcome::Rejected, None));
+        assert!(should_notify("daily", Outcome::Completed, None));
+        assert!(should_notify("daily", Outcome::Stopped, None));
     }
 
     use serde_json::json;
