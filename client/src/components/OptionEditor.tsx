@@ -1,3 +1,4 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import {
   useState,
@@ -1342,17 +1343,16 @@ function OptionSelectComboBox({
       >
         {/* 搜索输入框 */}
         <div className="p-1.5 border-b border-border flex-shrink-0">
-          <input
+          <SearchInput
             ref={inputRef}
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={setSearchQuery}
             onKeyDown={handleInputKeyDown}
             placeholder={t('optionEditor.searchPlaceholder')}
             aria-label={ariaLabel ? `${ariaLabel} - ${t('optionEditor.searchPlaceholder')}` : t('optionEditor.searchPlaceholder')}
             aria-controls={listboxId}
             aria-activedescendant={activeOptionId}
-            className="mp-input mp-control-sm w-full"
           />
         </div>
 

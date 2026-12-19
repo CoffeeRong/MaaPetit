@@ -1,3 +1,4 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +20,6 @@ import {
   Gauge,
   MoreHorizontal,
   RefreshCw,
-  Search,
   Shell,
   Sparkles,
   Trash2,
@@ -1296,16 +1296,13 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   <div className="mp-card-head flex-wrap">
                     <h2 className="mp-card-title">{t('stats.page.ranking.title')}</h2>
                     <div className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
-                      <div className="relative w-full sm:w-44">
-                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
-                        <input
-                          type="text"
-                          value={speciesQuery}
-                          onChange={(e) => setSpeciesQuery(e.target.value)}
-                          placeholder={t('stats.page.ranking.searchPlaceholder')}
-                          className="w-full h-8 rounded-xl border border-border-strong bg-bg-elevated pl-8 pr-2.5 text-xs text-text-primary outline-none focus:border-accent"
-                        />
-                      </div>
+                      <SearchInput
+                        className="w-full sm:w-44"
+                        type="text"
+                        value={speciesQuery}
+                        onChange={setSpeciesQuery}
+                        placeholder={t('stats.page.ranking.searchPlaceholder')}
+                      />
                       <Segmented
                         label={t('stats.page.ranking.rarityFilter')}
                         value={speciesRarityFilter}

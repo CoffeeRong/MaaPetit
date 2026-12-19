@@ -1,3 +1,4 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 import { SegmentedButton } from './ui/Segmented';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useOptionalShell } from './shell/ShellContext';
@@ -744,6 +745,16 @@ export default function AggregatorPage() {
     ))
   );
 
+  const searchInput = (
+    <SearchInput
+      aria-label={t('aggregator.search')}
+      placeholder={t('aggregator.searchHint')}
+      value={search}
+      onChange={updateSearch}
+      clear={{ label: t('aggregator.clearFilters'), onClick: () => applySearchImmediate('') }}
+    />
+  );
+
   const viewToggle = (
     <div className="mp-segmented shrink-0" role="group" aria-label={t('handbook.layout')}>
       {(['card', 'list'] as const).map(mode => (
@@ -853,7 +864,7 @@ export default function AggregatorPage() {
       {isMobile ? (
         <div className="shrink-0 flex flex-col gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-0"><Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-text-muted pointer-events-none" /><input type="search" aria-label={t('aggregator.search')} placeholder={t('aggregator.searchHint')} value={search} onChange={e => updateSearch(e.target.value)} className={`${inputClass} mp-control-sm mp-input-search`} />{search && <button type="button" className="absolute right-1.5 top-1.5 w-5 h-5 rounded-xs bg-bg-panel text-text-secondary hover:text-text-primary inline-flex items-center justify-center" aria-label={t('aggregator.clearFilters')} onClick={() => applySearchImmediate('')}><X className="w-3 h-3" /></button>}</form>
+            <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-0">{searchInput}</form>
             {viewToggle}
           </div>
           <div className="flex items-center gap-1.5 min-w-0">
@@ -874,7 +885,7 @@ export default function AggregatorPage() {
       ) : (
       <div className="shrink-0 rounded-panel border border-border bg-bg-elevated px-3.5 py-2.5 shadow-[var(--mp-card-shadow)] flex flex-wrap lg:flex-nowrap items-start lg:items-center justify-between gap-2 min-w-0">
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0 flex-1">
-          <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-[160px] max-w-[268px] lg:flex-none lg:w-[210px] xl:w-[248px] shrink-0"><Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-text-muted pointer-events-none" /><input type="search" aria-label={t('aggregator.search')} placeholder={t('aggregator.searchHint')} value={search} onChange={e => updateSearch(e.target.value)} className={`${inputClass} mp-control-sm mp-input-search`} />{search && <button type="button" className="absolute right-1.5 top-1.5 w-5 h-5 rounded-xs bg-bg-panel text-text-secondary hover:text-text-primary inline-flex items-center justify-center" aria-label={t('aggregator.clearFilters')} onClick={() => applySearchImmediate('')}><X className="w-3 h-3" /></button>}</form>
+          <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-[160px] max-w-[268px] lg:flex-none lg:w-[210px] xl:w-[248px] shrink-0">{searchInput}</form>
           {!isExternalSource && channel === 'shop' && <label className="inline-flex h-8 px-3 rounded-md border border-border-strong bg-bg-elevated items-center gap-2 text-xs font-medium text-text-secondary cursor-pointer select-none whitespace-nowrap shrink-0"><input type="checkbox" checked={habitat} onChange={e => { setHabitat(e.target.checked); setPage(1); }} />{t('aggregator.habitatOnly')}</label>}
           {channel === 'vegetable_price' && <div data-tab-wheel-scroll="true" className="flex items-center gap-1.5 min-w-0 overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">{marketFilters}</div>}
           {channel === 'vegetable_price' && <><SelectDropdown align="start" ariaLabel={t('aggregator.sort')} value={order} onChange={val => { setOrder(val as 'asc' | 'desc'); setPage(1); }} className="min-w-[116px] shrink-0" triggerClassName="mp-control-sm" minMenuWidth={132} options={[{ value: 'desc', label: t('aggregator.priceDesc') }, { value: 'asc', label: t('aggregator.priceAsc') }]} /><button type="button" className="mp-btn mp-btn-sm shrink-0" disabled={busyKeys.includes('export') || feed.resetPending} onClick={() => void exportPrices()}><Download className="w-3.5 h-3.5" />{t('aggregator.export')}</button></>}

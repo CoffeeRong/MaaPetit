@@ -1,9 +1,9 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Search,
   Plus,
   Sparkles,
   Loader2,
@@ -964,16 +964,14 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
           <h2 className="text-title font-semibold text-text-primary shrink-0">
             {t('taskList.addTask')}
           </h2>
-          <div className="relative flex-1 max-w-[420px]">
-            <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('addTaskPanel.searchPlaceholder')}
-              className="mp-input w-full pl-9 pr-3"
-            />
-          </div>
+          <SearchInput
+            className="flex-1 max-w-[420px]"
+            compact={false}
+            type="text"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={t('addTaskPanel.searchPlaceholder')}
+          />
           <button
             type="button"
             onClick={() => (onDone ? onDone() : setShowAddTaskPanel(false))}
@@ -1085,20 +1083,14 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
       {/* 搜索框 */}
       <div className="px-2 pb-2 border-b border-border">
         <div className="flex items-center gap-1.5">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('addTaskPanel.searchPlaceholder')}
-              className={clsx(
-                'w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border',
-                'bg-bg-secondary text-text-primary placeholder:text-text-muted',
-                'focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/20',
-              )}
-            />
-          </div>
+          <SearchInput
+            className="flex-1"
+            compact={false}
+            type="text"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={t('addTaskPanel.searchPlaceholder')}
+          />
           <button
             onClick={() => setShowAddTaskPanel(false)}
             className="shrink-0 p-2 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
