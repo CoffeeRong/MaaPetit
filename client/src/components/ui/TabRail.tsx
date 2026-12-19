@@ -371,12 +371,11 @@ export function TabRail<T extends string>({
     activeFocusableItem?.id ?? items.find((item) => !isDisabledItem(item))?.id ?? null;
 
   return (
-    <div className={clsx('mp-rail min-w-0', className)} data-mp-tab-rail="" data-tauri-drag-region>
-      <div data-tauri-drag-region className="relative min-w-0 flex-1 overflow-hidden flex items-center">
+    <div className={clsx('mp-rail min-w-0', className)} data-mp-tab-rail="">
+      <div className="relative min-w-0 flex-1 overflow-hidden flex items-center">
         <div
           ref={scrollRef}
           role="tablist"
-          data-tauri-drag-region
           aria-label={ariaLabel}
           className={clsx(
             'relative mp-rail-scroll mp-has-selection-indicator',

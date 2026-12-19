@@ -29,9 +29,11 @@ interface PageHeaderProps {
 }
 
 export function PageHeader({ children, backBanner, className }: PageHeaderProps) {
+  // Tauri stops at the nearest drag attribute. A bare attribute on a layout
+  // wrapper would mask "deep" for its descendants. Buttons and tabs opt out automatically.
   return (
     <>
-      <header data-tauri-drag-region className={clsx('mp-page-header', className)}>
+      <header data-tauri-drag-region="deep" className={clsx('mp-page-header', className)}>
         {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
         {children}
       </header>

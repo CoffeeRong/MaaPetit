@@ -91,6 +91,7 @@ import {
   showWindow,
 } from '@/utils/windowUtils';
 import { resolveRestoredWindowBounds } from '@/utils/windowBounds';
+import { isWindowsOS } from '@/utils/paths';
 import { loadLastPage } from '@/utils/pageMemory';
 import { LoadingScreen } from './components/app';
 import { useAggregatorItemSubscriptionNotifier } from '@/components/app/subscriptionNotifications/useAggregatorItemSubscriptionNotifier';
@@ -1402,12 +1403,21 @@ function App() {
 
   // 主题变化时更新 DOM
   useEffect(() => {
+    const syncBackground = () => {
+      if (!isTauri() || !isWindowsOS()) return;
+      const color = document.documentElement.style.getPropertyValue('--color-bg-canvas');
+      if (color) {
+        void invoke('set_main_canvas', { color }).catch(err => log.warn('同步窗口背景色失败:', err));
+      }
+    };
+    syncBackground();
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleSystemThemeChange = (e: MediaQueryListEvent) => {
       if (theme === 'system') {
         const mode = e.matches ? 'dark' : 'light';
         const { accentColor } = useAppStore.getState();
         applyTheme(mode, accentColor);
+        syncBackground();
       }
     };
     mediaQuery.addEventListener('change', handleSystemThemeChange);

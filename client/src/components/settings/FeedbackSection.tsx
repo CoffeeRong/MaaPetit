@@ -13,7 +13,7 @@ import { isTauri } from '@/utils/paths';
 import { openDocsPage } from '@/utils/docsLinks';
 import { useExportLogs } from '@/utils/useExportLogs';
 import { IntegritySupportNotice } from '@/components/shell/IntegrityNotice';
-import { ExportLogsModal } from './ExportLogsModal';
+import { ExportLogsModal } from './system/ExportLogsModal';
 import { FeedbackScreenshots } from './FeedbackScreenshots';
 
 async function readFailureNodes(failure?: FailureFeedback): Promise<FeedbackNode[]> {

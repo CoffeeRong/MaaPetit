@@ -4,9 +4,9 @@ import { AlertCircle } from 'lucide-react';
 
 import { isValidHexColor, onAccentColor, sanitizeHexColor, type CustomAccent } from '@/themes';
 import { randomUUID } from '@/utils/randomUUID';
-import { ColorPickerPopover } from '../ColorPickerPopover';
-import { HexColorTextInput } from '../HexColorTextInput';
-import { DialogFrame } from '../ui/DialogFrame';
+import { ColorPickerPopover } from '../../ColorPickerPopover';
+import { HexColorTextInput } from '../../HexColorTextInput';
+import { DialogFrame } from '../../ui/DialogFrame';
 
 interface CustomAccentModalProps {
   isOpen: boolean;

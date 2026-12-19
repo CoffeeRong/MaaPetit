@@ -196,7 +196,7 @@ Pond Auto-Fishing relies primarily on local AI semantic segmentation for water a
 | Sees fish shadows but does not cast or falls short | Make sure the white line is paved right against the pond edge (the natural 0.5-tile offset, without stepping back extra tiles) and loop around wide ponds. |
 | Issues near bridges or grass dividers | Do not run the white line over wooden bridges; grass land bridges between adjacent ponds are separated automatically. |
 | Occasional white-line loss at dusk or night | Verify **In-game Daylight** matches your Weather Clock setting and remove bright white furniture beside the track. |
-| Missed fish, bank snags, or wrong turns | Enable **Developer Mode** under **Settings → Debug**, reproduce once, and send the bundle from **Settings → Debug → Export Logs**. |
+| Missed fish, bank snags, or wrong turns | Enable **Developer Mode** under **Settings → Developer Tools**, reproduce once, and send the bundle from **Settings → Data & Privacy → Export Logs**. |
 
 ## Pre-Flight Checklist
 

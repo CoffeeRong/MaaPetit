@@ -208,14 +208,14 @@ export function ResidentAssistModal({
 
   const headerContent = isPage ? (
     <PageHeader>
-      <div data-tauri-drag-region className="mp-page-header-left">
-        <h1 data-tauri-drag-region className="mp-page-title">{t('redesign.nav.assist')}</h1>
-        <span data-tauri-drag-region className="mp-pill mp-pill-neutral shrink-0 tabular-nums">
+      <div className="mp-page-header-left">
+        <h1 className="mp-page-title">{t('redesign.nav.assist')}</h1>
+        <span className="mp-pill mp-pill-neutral shrink-0 tabular-nums">
           {selectedCount}/{totalCount}
         </span>
       </div>
 
-      <div data-tauri-drag-region className="mp-page-header-right">
+      <div className="mp-page-header-right">
         <button
           type="button"
           data-testid="resident-assist-docs-link"

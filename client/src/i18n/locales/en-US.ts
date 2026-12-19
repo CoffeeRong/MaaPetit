@@ -785,6 +785,37 @@ export default {
 
   // Settings
   settings: {
+    navGroups: {
+      basic: 'General & Interface',
+      game: 'Game & Automation',
+      connect: 'Notifications & Connections',
+      system: 'System & Maintenance',
+      support: 'Support & About',
+    },
+    nav: {
+      appearance: 'Appearance & UI',
+      startup: 'Startup & General',
+      overlays: 'Overlays',
+      gameEngine: 'Display & Engine',
+      runtimeHotkeys: 'Runtime & Hotkeys',
+      notification: 'Notifications',
+      remote: 'Remote Access',
+      dataPrivacy: 'Data & Privacy',
+      updateAndNetwork: 'Updates & Network',
+      debug: 'Developer Tools',
+    },
+    cards: {
+      uiInteraction: 'Interaction & Layout',
+      startupTray: 'Startup & System Tray',
+      accountAndCommunity: 'Accounts & Community',
+      displayAndCapture: 'Display & Window Capture',
+      engineAndCompat: 'Recognition & Compatibility',
+      devSwitches: 'Developer Options & Task Recording',
+      envDiagnostics: 'Environment & Paths',
+      storageAndLogs: 'Local Storage & Logs',
+      networkProxy: 'Network Proxy',
+      downloadAcceleration: 'Download Acceleration & Mirrors',
+    },
     hotkeyStartDesc: "Click the key box on the right and press a key or shortcut to record",
     hotkeyStopDesc: "Immediately stops the running workflow (must differ from Start hotkey)",
     hotkeyToggleDesc: "Supports keyboard keys, shortcuts, and mouse Side 1 / Side 2 / Middle buttons",
@@ -1430,7 +1461,7 @@ export default {
     rescan: 'Rescan',
     noMatchingWindow: 'No matching game window detected. Make sure the game is running and has reached its main window.',
     noMatchingWindowHint: 'If the game is still on the launcher or on another virtual desktop, switch back to the main game screen and click Rescan. On dual monitors, use borderless window mode and run as Administrator.',
-    goToGeneralSettings: 'Go to Settings › General',
+    goToGeneralSettings: 'Go to Settings › Display & Engine',
   },
 
   // Resource
@@ -2584,9 +2615,9 @@ export default {
     hdrAuto: 'Auto compensation',
     hdrForce: 'Forced compensation',
     hdrOff: 'Disabled',
-    hdrAutoDesc: 'Auto brightness compensation is enabled; adjust under Settings > General if needed.',
-    hdrForceDesc: 'Forced HDR brightness compensation is active; adjust under Settings > General if overly bright.',
-    hdrOffDesc: 'HDR brightness compensation is off; enable under Settings > General if system HDR is active.',
+    hdrAutoDesc: 'Auto brightness compensation is enabled; adjust under Settings > Display & Engine if needed.',
+    hdrForceDesc: 'Forced HDR brightness compensation is active; adjust under Settings > Display & Engine if overly bright.',
+    hdrOffDesc: 'HDR brightness compensation is off; enable under Settings > Display & Engine if system HDR is active.',
     connectLater: 'Connect Later',
     connectTitleLinux: 'Connect to Petit Planet (Linux)',
     connectSubtitleLinux: 'On Linux, screen and input are handled through Gamescope or the desktop portal — there is no window enumeration.',
@@ -2614,7 +2645,7 @@ export default {
     continueRun: 'Continue',
     duplicateMoveKeysTitle: 'Duplicate Movement Keybinds',
     duplicateMoveKeysDetail:
-      '{{duplicates}}. The four movement directions must use distinct keys. Update them in Settings → Task Settings → Game Keybinds to match the game.',
+      '{{duplicates}}. Use a different key for each direction and match the in-game movement keys.',
     launcherMissingTitle: 'Official Launcher Not Found',
     launcherMissingDetail:
       '"{{path}}" does not exist. Choose launcher.exe again, or clear the field to auto-detect.',

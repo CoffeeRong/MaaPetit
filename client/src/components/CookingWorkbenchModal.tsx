@@ -645,7 +645,7 @@ export function CookingWorkbenchModal({
       )}
       {isPage ? (
         <PageHeader backBanner={backBanner}>
-          <div data-tauri-drag-region className="mp-page-header-left">
+          <div className="mp-page-header-left">
             <TabRail
               ariaLabel={t('cookingWorkbench.title')}
               activeId={tab}
@@ -670,7 +670,7 @@ export function CookingWorkbenchModal({
               className="min-w-0"
             />
           </div>
-          <div data-tauri-drag-region className="mp-page-header-right">
+          <div className="mp-page-header-right">
             <HandbookProgressPill
               label={t('handbook.recipeCollectionPill', '食谱收集')}
               current={owned.size}

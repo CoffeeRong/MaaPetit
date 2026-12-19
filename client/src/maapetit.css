@@ -258,26 +258,22 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 
 /* Keep a draggable strip before the caption buttons even when every tab is occupied. */
 .mp-window-controls {
-  height: 32px;
+  height: var(--mp-header-height);
   padding-left: 48px;
 }
 .mp-window-controls > button {
-  width: var(--mp-caption-button, 48px);
+  width: var(--mp-header-height);
 }
 [data-window-platform='windows'] {
-  --mp-header-height: 56px;
-  --mp-caption-button: clamp(40px, 4vw, 48px);
-  --mp-caption-space: calc(48px + 3 * var(--mp-caption-button));
-}
-[data-window-platform='windows'] .mp-window-controls:has(+ .mp-shell-banners:empty) {
-  height: var(--mp-header-height);
+  --mp-header-height: 48px;
+  --mp-caption-space: calc(48px + 3 * var(--mp-header-height));
 }
 [data-window-platform='windows'] .mp-page-header {
   padding-right: var(--mp-caption-space) !important;
 }
 [data-window-platform='windows'] .mp-shell-banners:not(:empty) {
   padding-right: var(--mp-caption-space);
-  min-height: 32px;
+  min-height: var(--mp-header-height);
 }
 [data-window-platform='windows'] .mp-shell-banners:not(:empty) ~ * .mp-page-header {
   padding-right: 16px !important;
@@ -1203,6 +1199,13 @@ html.dark .mp-conn-pill-connecting {
    等 utilities，否则同名的 transition 简写会把这里的插值覆盖掉。 */
 .mp-nav-rail {
   transition: width var(--mp-rail-duration) var(--mp-ease);
+}
+.mp-sidebar-content {
+  container-type: inline-size;
+}
+/* 导航与底部工具共用两侧留白，滚动条出现时不挤窄导航按钮。 */
+.mp-sidebar-content > .mp-floating-scroll > nav > div {
+  width: calc(100cqw - 1.5rem);
 }
 
 /* 导航入口行：两种状态共用同一左侧内边距与行高，收起时只把右侧内边距与图标间距收到 0。

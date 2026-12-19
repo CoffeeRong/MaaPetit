@@ -1,4 +1,6 @@
 {
+  "setting.game_engine.label": "畫面與辨識引擎",
+  "setting.task_behavior.label": "任務執行策略",
   "option.SharedFishing_NoCatchNotify.label": "連續 5 分鐘無漁獲時提醒",
   "option.SharedFishing_NoCatchNotify.description": "需開啟自動通知並設定管道。僅在任務仍執行時提醒一次，暫停不計時，釣到魚後重新計時。魚塘若設為 5 分鐘無漁獲停機，優先停機。",
   "interface.welcome": "歡迎使用 **MaaPetit**！本工具用於《星布谷地》（Petit Planet）自動化，基於 MaaFramework 建構。\n\n> **免費開源防詐聲明**：MaaPetit **完全免費開源**，官方從未在任何拍賣或交易平台販售，亦不存在付費序號或啟用碼。若您是**付費購買**取得本軟體，請**立即申請退款並檢舉賣家**！\n> 註：Mirror醬 僅為選用的第三方高速下載通道，軟體本體完全免費。\n\n- **官方倉庫**：https://github.com/architect9331/MaaPetit\n- **官方 QQ 群**：1131051992 / 1139251633 / 1129074063 / 1140330401",
@@ -57,7 +59,6 @@
   "preset.InlandLakeFishing.label": "魚塘自動釣魚",
   "preset.InlandLakeFishing.description": "站在魚塘岸邊的白線上，讓白線朝螢幕上方延伸。啟動後自動沿線巡邏，發現魚影後靠岸拋竿。",
   "setting.game_keys.label": "遊戲鍵位與對話輔助",
-  "setting.runtime_behavior.label": "執行行為",
   "setting.pickup_assist.label": "自動拾取篩選",
   "setting.pickup_assist.description": "依遊戲內實際 [F] 互動場景分別開關自動拾取、成熟作物採摘、雪球拾取與寶箱開啟，並支援自訂黑白名單關鍵詞。",
   "pretask.start_game.label": "啟動遊戲",

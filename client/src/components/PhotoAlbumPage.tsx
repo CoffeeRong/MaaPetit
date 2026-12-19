@@ -29,8 +29,8 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
     return (
       <PageFrame as="section">
         <PageHeader>
-          <div data-tauri-drag-region className="mp-page-header-left">
-            <h1 data-tauri-drag-region className="mp-page-title">{t('photoAlbum.title')}</h1>
+          <div className="mp-page-header-left">
+            <h1 className="mp-page-title">{t('photoAlbum.title')}</h1>
           </div>
         </PageHeader>
         <div className="flex-1 flex items-center justify-center p-6">

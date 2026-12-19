@@ -5,9 +5,9 @@ MaaPetit does not bundle an LLM, call external AI APIs, or upload your local con
 ## Quick Connection Steps
 
 1. Launch `MaaPetit.exe` at least once and accept the first-run notice so `config/mxu-MaaPetit.json` is initialized.
-2. Open **Settings -> AI Assistant** in the desktop client. The page automatically fills in the exact command using your bundled `python\python.exe -m maapetit.mcp` (or `python/bin/python3 -m maapetit.mcp` on Linux).
+2. Open **Settings → Remote Access → AI Assistant** in the desktop client. The page automatically fills in the exact command using your bundled `python\python.exe -m maapetit.mcp` (or `python/bin/python3 -m maapetit.mcp` on Linux).
 3. Leave **Allow AI to Edit Config** off for read-only inspection, or turn it on to append `--allow-write` to the generated setup snippet.
-4. Register the server in your AI client (replace `D:\Apps\MaaPetit` below with your actual folder, or click **Copy** directly inside **Settings -> AI Assistant**):
+4. Register the server in your AI client (replace `D:\Apps\MaaPetit` below with your actual folder, or click **Copy** directly inside **Settings → Remote Access → AI Assistant**):
 
 ### Claude Code
 

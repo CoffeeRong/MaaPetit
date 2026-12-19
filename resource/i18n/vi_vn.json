@@ -1,4 +1,6 @@
 {
+  "setting.game_engine.label": "Display & Vision Engine",
+  "setting.task_behavior.label": "Task Execution Policy",
   "option.SharedFishing_NoCatchNotify.label": "Thông báo sau 5 phút không câu được cá",
   "option.SharedFishing_NoCatchNotify.description": "Cần bật thông báo tự động và thiết lập kênh. Chỉ báo một lần khi đang chạy. Không tính lúc tạm dừng. Tính lại khi câu được cá. Ưu tiên dừng sau 5 phút ở ao.",
   "interface.welcome": "Chào mừng đến với **MaaPetit**! Trợ lý tự động hóa cho Petit Planet, xây dựng trên MaaFramework.\n\n> **Thông báo miễn phí & mã nguồn mở**: MaaPetit **hoàn toàn miễn phí và mã nguồn mở**, các tác giả không bao giờ bán phần mềm trên bất kỳ sàn thương mại nào hay qua mã kích hoạt trả phí. Nếu bạn đã trả tiền cho phần mềm này, hãy **yêu cầu hoàn tiền ngay và tố cáo người bán**!\n> Lưu ý: MirrorChyan chỉ là kênh tải xuống tốc độ cao tùy chọn của bên thứ ba; bản thân MaaPetit hoàn toàn miễn phí.\n\n- **Kho mã nguồn chính thức**: https://github.com/architect9331/MaaPetit\n- **Nhóm QQ chính thức**: 1131051992 / 1139251633 / 1129074063 / 1140330401",
@@ -57,7 +59,6 @@
   "preset.InlandLakeFishing.label": "Tự động câu cá ở ao",
   "preset.InlandLakeFishing.description": "Đứng trên vạch trắng dọc bờ ao, vạch hướng lên phía trên màn hình. Nhân vật đi theo vạch và tiến ra bờ để quăng cần vào bóng cá.",
   "setting.game_keys.label": "Phím game & Hỗ trợ hội thoại",
-  "setting.runtime_behavior.label": "Hành vi khi chạy",
   "setting.pickup_assist.label": "Bộ lọc tự động nhặt",
   "setting.pickup_assist.description": "Bật/tắt từng loại lời nhắc [F] chính xác (nhặt thông thường, thu hoạch cây trồng đã chín, bóng tuyết, mở rương) và từ khóa danh sách đen/trắng tùy chỉnh cho Tự động nhặt thường trú.",
   "pretask.start_game.label": "Khởi động game",

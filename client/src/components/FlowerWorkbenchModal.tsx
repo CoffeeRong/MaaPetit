@@ -1126,7 +1126,7 @@ export function FlowerWorkbenchModal({
       )}
       {isPage ? (
         <PageHeader backBanner={backBanner}>
-          <div data-tauri-drag-region className="mp-page-header-left">
+          <div className="mp-page-header-left">
             <TabRail
               ariaLabel={t('flowerWorkbench.title')}
               activeId={tab}
@@ -1139,7 +1139,7 @@ export function FlowerWorkbenchModal({
               className="min-w-0"
             />
           </div>
-          <div data-tauri-drag-region className="mp-page-header-right">
+          <div className="mp-page-header-right">
             <HandbookProgressPill
               label={t('handbook.flowerColorPill', '花色收集')}
               current={owned.size}

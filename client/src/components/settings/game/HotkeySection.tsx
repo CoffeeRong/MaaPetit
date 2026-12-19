@@ -22,7 +22,7 @@ const MOUSE_BUTTON_NAMES: Record<number, string> = {
   4: 'MouseX2',
 };
 
-export function HotkeySection() {
+export function HotkeySection({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useTranslation();
   const { hotkeys, setHotkeys } = useAppStore(
     useShallow((state) => ({
@@ -168,100 +168,107 @@ export function HotkeySection() {
     },
   ];
 
-  return (
-    <section id="section-hotkeys" className="space-y-4">
-      <h2 className="text-base font-bold text-text-primary">{t('settings.hotkeys')}</h2>
+  const content = (
+    <div id="card-hotkeys" className="space-y-3">
+      {embedded && <h3 className="text-sm font-semibold">{t('settings.hotkeys')}</h3>}
 
-        <div className="space-y-4">
-          {/* 按键映射白卡 */}
-          <div className="mp-card">
-            {rows.map(({ field, label, desc, value }) => {
-              const defaultVal = DEFAULT_HOTKEYS[field];
-              const isRecording = recordingField === field;
-              const isCustomized = value !== defaultVal;
-              return (
-                <div key={field} className="mp-set-row">
-                  <div className="mp-set-row-left">
-                    <div className="mp-set-row-label">
-                      <span>{label}</span>
-                      <HelpTip alwaysVisible content={desc} />
-                    </div>
-                  </div>
-                  <div className="mp-set-row-right">
-                    {isRecording && (
-                      <span className="text-xs text-text-muted">{t('settings.pressEscCancel')}</span>
-                    )}
-                    <KeycapButton
-                      recordId={field}
-                      value={formatHotkeyDisplay(value)}
-                      recording={isRecording}
-                      recordingLabel={t('redesign.hotkey.recording')}
-                      isCustomized={isCustomized}
-                      resetTitle={`${t('redesign.hotkey.resetDefault')} (${defaultVal})`}
-                      ariaLabel={label}
-                      onStartRecord={() => setRecordingField(isRecording ? null : field)}
-                      onReset={() =>
-                        setHotkeys({
-                          ...hotkeys,
-                          [field]: defaultVal,
-                        })
-                      }
-                    />
+      <div className="space-y-4">
+        {/* 按键映射白卡 */}
+        <div className="mp-card">
+          {rows.map(({ field, label, desc, value }) => {
+            const defaultVal = DEFAULT_HOTKEYS[field];
+            const isRecording = recordingField === field;
+            const isCustomized = value !== defaultVal;
+            return (
+              <div key={field} className="mp-set-row">
+                <div className="mp-set-row-left">
+                  <div className="mp-set-row-label">
+                    <span>{label}</span>
+                    <HelpTip alwaysVisible content={desc} />
                   </div>
                 </div>
-              );
-            })}
-          </div>
-
-          {/* 全局快捷键开关白卡 */}
-          <div className="mp-card">
-            <div className="mp-set-row">
-              <div className="mp-set-row-left">
-                <div className="mp-set-row-label">
-                  <span>{t('settings.hotkeysGlobal')}</span>
-                  <HelpTip alwaysVisible content={t('settings.hotkeysGlobalHint')} />
+                <div className="mp-set-row-right">
+                  {isRecording && (
+                    <span className="text-xs text-text-muted">{t('settings.pressEscCancel')}</span>
+                  )}
+                  <KeycapButton
+                    recordId={field}
+                    value={formatHotkeyDisplay(value)}
+                    recording={isRecording}
+                    recordingLabel={t('redesign.hotkey.recording')}
+                    isCustomized={isCustomized}
+                    resetTitle={`${t('redesign.hotkey.resetDefault')} (${defaultVal})`}
+                    ariaLabel={label}
+                    onStartRecord={() => setRecordingField(isRecording ? null : field)}
+                    onReset={() =>
+                      setHotkeys({
+                        ...hotkeys,
+                        [field]: defaultVal,
+                      })
+                    }
+                  />
                 </div>
               </div>
-              <div className="mp-set-row-right">
-                <SwitchButton
-                  value={hotkeys.globalEnabled ?? false}
-                  onChange={(v) => setHotkeys({ ...hotkeys, globalEnabled: v })}
-                />
+            );
+          })}
+        </div>
+
+        {/* 全局快捷键开关白卡 */}
+        <div className="mp-card">
+          <div className="mp-set-row">
+            <div className="mp-set-row-left">
+              <div className="mp-set-row-label">
+                <span>{t('settings.hotkeysGlobal')}</span>
+                <HelpTip alwaysVisible content={t('settings.hotkeysGlobalHint')} />
               </div>
             </div>
-
-            {waylandSession && (hotkeys.globalEnabled ?? false) && (
-              <div className="px-4 py-3 border-t border-border flex items-start gap-2 text-xs leading-5 text-warning">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                <span>{t('settings.hotkeysWaylandWarning')}</span>
-              </div>
-            )}
+            <div className="mp-set-row-right">
+              <SwitchButton
+                value={hotkeys.globalEnabled ?? false}
+                onChange={(v) => setHotkeys({ ...hotkeys, globalEnabled: v })}
+              />
+            </div>
           </div>
 
-          {hasConflict && (
-            <div className="flex items-center gap-2 rounded-[8px] border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {t('settings.hotkeysConflict')}
-                {hotkeys.globalEnabled && ` (${t('settings.hotkeysGlobalOnlyStart')})`}
-              </span>
-            </div>
-          )}
-
-          {globalHotkeyError && (
-            <div className="flex items-start gap-2 rounded-[8px] border border-error/35 bg-error/10 px-3 py-2 text-xs text-error">
-              <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-              <span>
-                {globalHotkeyError.conflict
-                  ? t('settings.hotkeysGlobalConflict', { combo: globalHotkeyError.combo })
-                  : t('settings.hotkeysGlobalRegisterFailed', {
-                      combo: globalHotkeyError.combo,
-                      error: globalHotkeyError.message,
-                    })}
-              </span>
+          {waylandSession && (hotkeys.globalEnabled ?? false) && (
+            <div className="px-4 py-3 border-t border-border flex items-start gap-2 text-xs leading-5 text-warning">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>{t('settings.hotkeysWaylandWarning')}</span>
             </div>
           )}
         </div>
+
+        {hasConflict && (
+          <div className="flex items-center gap-2 rounded-[8px] border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {t('settings.hotkeysConflict')}
+              {hotkeys.globalEnabled && ` (${t('settings.hotkeysGlobalOnlyStart')})`}
+            </span>
+          </div>
+        )}
+
+        {globalHotkeyError && (
+          <div className="flex items-start gap-2 rounded-[8px] border border-error/35 bg-error/10 px-3 py-2 text-xs text-error">
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+            <span>
+              {globalHotkeyError.conflict
+                ? t('settings.hotkeysGlobalConflict', { combo: globalHotkeyError.combo })
+                : t('settings.hotkeysGlobalRegisterFailed', {
+                    combo: globalHotkeyError.combo,
+                    error: globalHotkeyError.message,
+                  })}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  if (embedded) return content;
+  return (
+    <section id="section-hotkeys" className="space-y-4">
+      <h2 className="text-base font-bold text-text-primary">{t('settings.hotkeys')}</h2>
+      {content}
     </section>
   );
 }

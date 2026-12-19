@@ -16,7 +16,7 @@ All tasks below live under the **Daily Claims** group (`Add Task -> Daily Claims
 | **Redeem Gift Codes** | Disabled | Opens `Phone -> Settings -> Account -> Redeem`, pastes codes in batch, and confirms popups | **Use Built-in Launch Gift Codes**: `Enabled` (tries 11 built-in launch codes, logging and skipping claimed/expired ones) or `Custom codes only`; **Custom Gift Codes**: space- or comma-separated codes |
 
 > [!TIP]
-> Pure UI tasks (**Claim Mailbox**, **Event Center Check-In & Rewards**, **Claim Loomi Footprints**, **Claim Encyclopedia**, and **Redeem Gift Codes**) work in **Background Mode** (`Settings -> Task Settings -> Runtime Behavior -> When Game Loses Focus`). Keep the game window unminimized and verify your **Phone Key** (default `ESC`) if you rebound it in-game.
+> Pure UI tasks (**Claim Mailbox**, **Event Center Check-In & Rewards**, **Claim Loomi Footprints**, **Claim Encyclopedia**, and **Redeem Gift Codes**) work in **Background Mode** (`Settings → Runtime & Hotkeys → Task Execution Policy -> When Game Loses Focus`). Keep the game window unminimized and verify your **Phone Key** (default `ESC`) if you rebound it in-game.
 
 ## 3D Auto-Navigation
 

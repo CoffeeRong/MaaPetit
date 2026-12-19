@@ -4,7 +4,7 @@ MaaPetit 客户端本体不内置任何大语言模型，不会在后台调用�
 
 ## 快速接入步骤
 
-1. 打开 MaaPetit 右上角「**设置 → AI 助手**」。页面已根据你当前软件所在的真实路径，自动生成了免配环境的接入命令（直接使用运行包内置的 `./python/python.exe -m maapetit.mcp`（Linux 为 `./python/bin/python3 -m maapetit.mcp`）启动，不需要你在系统里另装 Python，也不需要联网）。
+1. 打开 MaaPetit 右上角「**设置 → 远程与外部接入 → AI 助手**」。页面已根据你当前软件所在的真实路径，自动生成了免配环境的接入命令（直接使用运行包内置的 `./python/python.exe -m maapetit.mcp`（Linux 为 `./python/bin/python3 -m maapetit.mcp`）启动，不需要你在系统里另装 Python，也不需要联网）。
 2. 根据需要决定是否打开「**允许 AI 修改配置**」开关：
    - **保持关闭（默认只读）**：AI 只能读取任务列表、当前参数和用户手册，给你提供配置建议。
    - **开启（写入模式）**：生成的启动命令会自动附带 `--allow-write` 参数，允许 AI 在你确认后写入任务勾选、任务参数和游戏键位。

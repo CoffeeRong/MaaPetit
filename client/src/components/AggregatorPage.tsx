@@ -724,7 +724,7 @@ export default function AggregatorPage() {
 
   return <PageFrame as="section" className="aggregator-surface w-full" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
     <PageHeader>
-      <div data-tauri-drag-region className="mp-page-header-left">
+      <div className="mp-page-header-left">
         {isMobile ? (
           <SelectDropdown
             align="start"
@@ -747,7 +747,7 @@ export default function AggregatorPage() {
           />
         )}
       </div>
-      <div data-tauri-drag-region className="mp-page-header-right">
+      <div className="mp-page-header-right">
         {isMobile ? (
           <>
             <button type="button" className="mp-btn mp-btn-sm !px-2" onClick={openSourceSettings} data-mp-tooltip={t('settings.aggregatorSource.switchTooltip')} aria-label={t('settings.aggregatorSource.switchTooltip')}><Globe className="w-3.5 h-3.5 text-accent" /><span className="text-xs font-medium">{t(`settings.aggregatorSource.short.${aggregatorSource}`)}</span></button>

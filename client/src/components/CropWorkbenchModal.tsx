@@ -417,7 +417,7 @@ export function CropWorkbenchModal({
       )}
       {isPage ? (
         <PageHeader backBanner={backBanner}>
-          <div data-tauri-drag-region className="mp-page-header-left">
+          <div className="mp-page-header-left">
             <TabRail
               ariaLabel={t('cropWorkbench.title')}
               activeId={tab}
@@ -433,7 +433,7 @@ export function CropWorkbenchModal({
               className="min-w-0"
             />
           </div>
-          <div data-tauri-drag-region className="mp-page-header-right">
+          <div className="mp-page-header-right">
             <HandbookProgressPill
               label={t('handbook.fruitIndexPill', '果实图鉴')}
               current={ownedFruits.size}

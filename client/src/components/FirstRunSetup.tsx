@@ -343,10 +343,10 @@ export function FirstRunSetup() {
         : t('firstRun.hdrAuto', '自动补偿');
   const hdrDescription =
     hdrCaptureMode === 'off'
-      ? t('firstRun.hdrOffDesc', '当前未启用 HDR 亮度补偿；若系统开启了 HDR，可在「设置 › 通用」调整')
+      ? t('firstRun.hdrOffDesc', '当前未启用 HDR 亮度补偿；若系统开启了 HDR，可在「设置 › 游戏画面与引擎」调整')
       : hdrCaptureMode === 'force'
-        ? t('firstRun.hdrForceDesc', '已强制开启 HDR 亮度补偿，若画面过亮可在「设置 › 通用」调整')
-        : t('firstRun.hdrAutoDesc', '已启用自动亮度补偿，若识别异常可在「设置 › 通用」调整');
+        ? t('firstRun.hdrForceDesc', '已强制开启 HDR 亮度补偿，若画面过亮可在「设置 › 游戏画面与引擎」调整')
+        : t('firstRun.hdrAutoDesc', '已启用自动亮度补偿，若识别异常可在「设置 › 游戏画面与引擎」调整');
   const hdrIsWarn = hdrCaptureMode !== 'off';
 
   return (
