@@ -86,6 +86,44 @@ export function AppearanceSection({
     setLanguage(lang);
   };
 
+  const chooseBackground = async () => {
+    if (!isTauri()) {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.accept = 'image/png,image/jpeg,image/webp';
+      picker.onchange = async () => {
+        const file = picker.files?.[0];
+        if (!file) return;
+        try {
+          const response = await fetch(`${getApiBase()}/background-image`, {
+            method: 'POST',
+            body: file,
+          });
+          if (!response.ok) throw new Error(String(response.status));
+          setBackgroundImage(await response.json());
+        } catch (error) {
+          window.alert(t('settings.backgroundImage') + ' · ' + String(error));
+        }
+      };
+      picker.click();
+      return;
+    }
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog');
+      const file = await open({
+        multiple: false,
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      });
+      const path = Array.isArray(file) ? file[0] : file;
+      if (path) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        setBackgroundImage(await invoke<string>('import_background', { path }));
+      }
+    } catch (err) {
+      console.error('Failed to select background image:', err);
+    }
+  };
+
   return (
     <section id="section-appearance" className="space-y-4">
       <h2 className="text-base font-bold text-text-primary">{t('settings.nav.appearance')}</h2>
@@ -225,67 +263,13 @@ export function AppearanceSection({
         </div>
       </div>
 
-      <div className="mp-card mp-wallpaper-card">
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">{t('settings.backgroundImage')}</div>
-          </div>
-          <div className="mp-set-row-right">
-            <button
-              type="button"
-              onClick={async () => {
-                if (!isTauri()) {
-                  const picker = document.createElement('input');
-                  picker.type = 'file';
-                  picker.accept = 'image/png,image/jpeg,image/webp';
-                  picker.onchange = async () => {
-                    const file = picker.files?.[0];
-                    if (!file) return;
-                    try {
-                      const response = await fetch(`${getApiBase()}/background-image`, {
-                        method: 'POST',
-                        body: file,
-                      });
-                      if (!response.ok) throw new Error(String(response.status));
-                      setBackgroundImage(await response.json());
-                    } catch (error) {
-                      window.alert(t('settings.backgroundImage') + ' · ' + String(error));
-                    }
-                  };
-                  picker.click();
-                  return;
-                }
-                try {
-                  const { open } = await import('@tauri-apps/plugin-dialog');
-                  const file = await open({
-                    multiple: false,
-                    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
-                  });
-                  const path = Array.isArray(file) ? file[0] : file;
-                  if (path) {
-                    const { invoke } = await import('@tauri-apps/api/core');
-                    setBackgroundImage(await invoke<string>('import_background', { path }));
-                  }
-                } catch (err) {
-                  console.error('Failed to select background image:', err);
-                }
-              }}
-              className="mp-btn mp-btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {t('settings.selectBackgroundImage')}
-            </button>
-            <button
-              type="button"
-              disabled={!backgroundImage}
-              onClick={() => setBackgroundImage(undefined)}
-              className="mp-btn mp-btn-sm mp-btn-ghost disabled:opacity-45"
-            >
-              {t('settings.removeBackgroundImage')}
-            </button>
-          </div>
-        </div>
-        {backgroundImage && <WallpaperPad key={backgroundImage} accents={accentColors} />}
-      </div>
+      <WallpaperPad
+        key={backgroundImage}
+        accents={accentColors}
+        hasImage={!!backgroundImage}
+        onChoose={chooseBackground}
+        onRemove={() => setBackgroundImage(undefined)}
+      />
       <InteractionCard />
     </section>
   );

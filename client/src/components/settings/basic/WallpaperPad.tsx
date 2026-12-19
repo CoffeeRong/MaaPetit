@@ -1,16 +1,24 @@
 import { useContext, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, ArrowUp, Pipette } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, ImagePlus, Trash2 } from 'lucide-react';
 import { WallpaperContext } from '@/components/BackgroundOverlay';
 import { MAX_BACKGROUND_BLUR } from '@/utils/wallpaper';
 import { useAppStore } from '@/stores/appStore';
 import type { AccentInfo } from '@/themes';
 import { closestWallpaperAccent } from './wallpaperAccent';
 
-export function WallpaperPad({ accents }: { accents: AccentInfo[] }) {
+interface WallpaperPadProps {
+  accents: AccentInfo[];
+  hasImage: boolean;
+  onChoose: () => void;
+  onRemove: () => void;
+}
+
+export function WallpaperPad({ accents, hasImage, onChoose, onRemove }: WallpaperPadProps) {
   const wallpaper = useContext(WallpaperContext);
   const save = useAppStore(state => state.setBackgroundEffects);
+  const accent = useAppStore(state => state.accentColor);
   const setAccent = useAppStore(state => state.setAccentColor);
   const { t } = useTranslation();
   const [matchName, setMatchName] = useState<string>();
@@ -42,7 +50,29 @@ export function WallpaperPad({ accents }: { accents: AccentInfo[] }) {
       window.removeEventListener('keydown', escape, true);
     };
   }, [preview]);
-  if (!wallpaper) return null;
+  const title = <div className="mp-set-row-label">{t('settings.backgroundImage')}</div>;
+  const choose = (
+    <button type="button" className="mp-btn mp-btn-sm" onClick={onChoose}>
+      <ImagePlus size={15} aria-hidden="true" />
+      {t(hasImage ? 'settings.changeBackgroundImage' : 'settings.selectBackgroundImage')}
+    </button>
+  );
+  const remove = hasImage && (
+    <button type="button" className="mp-ghost-icon hover:!text-error" onClick={onRemove}
+      aria-label={t('settings.removeBackgroundImage')} data-mp-tooltip={t('settings.removeBackgroundImage')}>
+      <Trash2 size={15} aria-hidden="true" />
+    </button>
+  );
+  if (!wallpaper || !hasImage) {
+    return (
+      <div className="mp-card">
+        <div className="mp-set-row">
+          {title}
+          <div className="mp-set-row-right">{choose}{remove}</div>
+        </div>
+      </div>
+    );
+  }
 
   const { image, effects: { opacity, blur } } = wallpaper;
   const opacityLabel = t('settings.backgroundOpacity');
@@ -59,22 +89,7 @@ export function WallpaperPad({ accents }: { accents: AccentInfo[] }) {
   );
 
   return (
-    <>
-      <div className="mp-wallpaper-help">
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
-          <span className="inline-flex items-center gap-1"><ArrowRight size={15} />{opacityLabel}</span>
-          <span className="inline-flex items-center gap-1"><ArrowUp size={15} />{blurLabel}</span>
-        </div>
-        {match && (
-          <button type="button" className="mp-btn mp-btn-sm self-start"
-            onClick={() => setAccent(match.name)}>
-            <Pipette className="size-3.5" aria-hidden="true" />
-            {t('settings.matchWallpaper')}
-            <span className="size-3 rounded-full" style={{ background: match.color }} />
-            {match.label}
-          </button>
-        )}
-      </div>
+    <div className="mp-card mp-wallpaper-card">
       <div className="mp-wallpaper-pad" role="group" tabIndex={0}
         aria-label={`${opacityLabel} ${opacity}%, ${blurLabel} ${blur}px`}
         onKeyDown={event => {
@@ -115,6 +130,28 @@ export function WallpaperPad({ accents }: { accents: AccentInfo[] }) {
         </div>
         {thumb}
       </div>
+      <div className="mp-wallpaper-help">
+        {title}
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+          <span className="inline-flex items-center gap-1"><ArrowRight size={14} aria-hidden="true" />{opacityLabel}</span>
+          <span className="inline-flex items-center gap-1"><ArrowUp size={14} aria-hidden="true" />{blurLabel}</span>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {choose}
+          {match && (
+            <button type="button" className="mp-btn mp-btn-sm" aria-pressed={accent === match.name}
+              onClick={() => setAccent(match.name)}>
+              {t('settings.matchWallpaper')}
+              <span className="ml-1 inline-flex size-4 items-center justify-center rounded-full text-white"
+                style={{ background: match.color }} aria-hidden="true">
+                {accent === match.name && <Check size={12} strokeWidth={3} />}
+              </span>
+              <span className="text-text-secondary">{match.label}</span>
+            </button>
+          )}
+          {remove}
+        </div>
+      </div>
       {bounds && createPortal(
         <div className="mp-wallpaper-guide" aria-hidden="true"
           style={{ left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height }}>
@@ -122,6 +159,6 @@ export function WallpaperPad({ accents }: { accents: AccentInfo[] }) {
         </div>,
         document.body,
       )}
-    </>
+    </div>
   );
 }
