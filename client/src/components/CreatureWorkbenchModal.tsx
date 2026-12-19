@@ -32,6 +32,7 @@ import {
   summarizeCreaturePool,
   type FarmingPlan,
 } from '@/utils/creaturePlanner';
+import { TabRail } from './ui/TabRail';
 import { DialogFrame } from './ui/DialogFrame';
 import { CreaturePlannerPanel } from './handbook/CreaturePlannerPanel';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
@@ -175,7 +176,7 @@ export function CreatureWorkbenchModal({
     modeGroup.current = group;
     if (!group) return;
     return () => {
-      const children = group.children;
+      const children = group.querySelectorAll?.('button');
       pendingFocusIndex.current =
         children && typeof document !== 'undefined'
           ? Array.from(children).findIndex((button) => button === document.activeElement)
@@ -187,10 +188,7 @@ export function CreatureWorkbenchModal({
     const idx = pendingFocusIndex.current;
     pendingFocusIndex.current = -1;
     if (idx < 0) return;
-    const button = modeGroup.current?.children?.[idx];
-    if (button && typeof (button as { focus?: unknown }).focus === 'function') {
-      (button as HTMLElement).focus();
-    }
+    modeGroup.current?.querySelectorAll('button')[idx]?.focus();
   });
   const [mode, setMode] = useState<WorkbenchMode>('browse');
   const [id, setId] = useState(initialCreatureId);
@@ -524,7 +522,17 @@ export function CreatureWorkbenchModal({
     },
   ];
 
-  const modeChoice = (
+  const modeChoice = modeInHeader ? (
+    <div ref={attachModeGroup} className="flex min-w-0">
+      <TabRail<WorkbenchMode>
+        ariaLabel={t('handbook.creatures')}
+        activeId={mode}
+        items={modeOptions.map(({ id, label }) => ({ id, content: label }))}
+        layoutKey={modeOptions.map(({ label }) => label).join('|')}
+        onSelect={setMode}
+      />
+    </div>
+  ) : (
     <HandbookChoice
       ref={attachModeGroup}
       value={mode}
