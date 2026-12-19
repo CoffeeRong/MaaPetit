@@ -27,9 +27,9 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
   if (!album.tauriRuntime) {
     return (
       <section className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden">
-        <header className="mp-page-header">
-          <div className="mp-page-header-left">
-            <h1 className="mp-page-title">{t('photoAlbum.title')}</h1>
+        <header data-tauri-drag-region className="mp-page-header">
+          <div data-tauri-drag-region className="mp-page-header-left">
+            <h1 data-tauri-drag-region className="mp-page-title">{t('photoAlbum.title')}</h1>
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center p-6">

@@ -669,8 +669,8 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-bg-canvas text-text-primary">
       {/* Chapter 8 Unified 56px Page Header (Mobile: compact 52px header + subbar for account/date controls) */}
-      <header className="mp-page-header">
-        <div className="mp-page-header-left">
+      <header data-tauri-drag-region className="mp-page-header">
+        <div data-tauri-drag-region className="mp-page-header-left">
           {!isDesktopShell && (
             <button
               type="button"
@@ -745,7 +745,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        <div className="mp-page-header-right">
+        <div data-tauri-drag-region className="mp-page-header-right">
           {isMobile ? (
             <div className="inline-flex items-center gap-1.5 shrink-0">
               <button

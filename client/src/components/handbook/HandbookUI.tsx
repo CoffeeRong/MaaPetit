@@ -117,18 +117,18 @@ export function HandbookModal({
   if (isPage) {
     return (
       <div className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden">
-        <header className="mp-page-header">
-          <div className="mp-page-header-left">
+        <header data-tauri-drag-region className="mp-page-header">
+          <div data-tauri-drag-region className="mp-page-header-left">
             {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
             {headerLeft ? (
               headerLeft
             ) : (
-              <h1 id={titleId} className="mp-page-title">
+              <h1 data-tauri-drag-region id={titleId} className="mp-page-title">
                 {title}
               </h1>
             )}
           </div>
-          {headerExtra && <div className="mp-page-header-right">{headerExtra}</div>}
+          {headerExtra && <div data-tauri-drag-region className="mp-page-header-right">{headerExtra}</div>}
         </header>
         {backBanner && (
           <div className="md:hidden shrink-0 h-[34px] px-3 border-b border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] flex items-center">

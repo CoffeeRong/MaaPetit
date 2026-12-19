@@ -932,7 +932,7 @@ export function DesktopMainWorkspace() {
   return (
     <div key="main-view" className="mp-motion-scope flex-1 min-h-0 flex flex-col overflow-hidden bg-bg-canvas">
       {/* Chapter 8 Scheme A 56px Page Header (Mobile: compact 52px header with flow picker + ⋯ + Start/Stop) */}
-      <header className={clsx('mp-page-header', !isMobile && '!pl-2.5 !pr-4')}>
+      <header data-tauri-drag-region className={clsx('mp-page-header', !isMobile && '!pl-2.5 !pr-4')}>
         <div
           id="tab-bar-area"
           data-tauri-drag-region
@@ -955,7 +955,7 @@ export function DesktopMainWorkspace() {
                 <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" />
               </button>
             ) : (
-              <span className="mp-page-title">
+              <span data-tauri-drag-region className="mp-page-title">
                 {t('redesign.nav.instances', '自动流')}
               </span>
             )
@@ -1068,7 +1068,7 @@ export function DesktopMainWorkspace() {
           )}
         </div>
 
-        <div className={clsx('mp-page-header-right', isMobile && '!gap-1.5')}>
+        <div data-tauri-drag-region className={clsx('mp-page-header-right', isMobile && '!gap-1.5')}>
           {isMobile ? (
             recentlyClosed.length > 0 && (
               <button

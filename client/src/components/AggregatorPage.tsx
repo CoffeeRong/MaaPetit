@@ -690,8 +690,8 @@ export default function AggregatorPage() {
   const hasActiveFilters = Boolean(search.trim() || debounced.trim() || crop || flower || habitat || hasShopFilters);
 
   return <section className="aggregator-surface flex-1 min-h-0 flex flex-col w-full bg-bg-canvas text-text-primary overflow-hidden" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
-    <header className="mp-page-header">
-      <div className="mp-page-header-left">
+    <header data-tauri-drag-region className="mp-page-header">
+      <div data-tauri-drag-region className="mp-page-header-left">
         {isMobile ? (
           <SelectDropdown
             align="start"
@@ -714,7 +714,7 @@ export default function AggregatorPage() {
           />
         )}
       </div>
-      <div className="mp-page-header-right">
+      <div data-tauri-drag-region className="mp-page-header-right">
         {isMobile ? (
           <>
             <button type="button" className="mp-btn mp-btn-sm !px-2" onClick={openSourceSettings} title={t('settings.aggregatorSource.switchTooltip')} aria-label={t('settings.aggregatorSource.switchTooltip')}><Globe className="w-3.5 h-3.5 text-accent" /><span className="text-xs font-medium">{t(`settings.aggregatorSource.short.${aggregatorSource}`)}</span></button>

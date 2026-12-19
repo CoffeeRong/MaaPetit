@@ -328,8 +328,8 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
   return (
     <div className="mp-motion-scope flex-1 min-h-0 flex flex-col bg-bg-canvas">
       {/* 顶部导航 */}
-      <header className="mp-page-header">
-        <div className="mp-page-header-left">
+      <header data-tauri-drag-region className="mp-page-header">
+        <div data-tauri-drag-region className="mp-page-header-left">
           {!isDesktopShell && (
             <button
               onClick={onClose ?? (() => setCurrentPage('main'))}
@@ -338,9 +338,9 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
               <ArrowLeft className="w-5 h-5 text-text-secondary" />
             </button>
           )}
-          <h1 className="mp-page-title">{t('settings.title')}</h1>
+          <h1 data-tauri-drag-region className="mp-page-title">{t('settings.title')}</h1>
         </div>
-        <div className="mp-page-header-right">
+        <div data-tauri-drag-region className="mp-page-header-right">
           <span className="text-xs text-text-muted whitespace-nowrap">
             {effectiveSection === 'feedback'
               ? t('feedback.temporary')

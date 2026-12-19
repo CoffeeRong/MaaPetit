@@ -289,6 +289,7 @@ export function AggregatorTabRail({
 
       <div
         role="tablist"
+        data-tauri-drag-region
         aria-label={ariaLabel}
         data-testid="aggregator-tab-rail"
         className="mp-rail min-w-0"

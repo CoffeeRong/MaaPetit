@@ -206,9 +206,9 @@ export function ResidentAssistModal({
   };
 
   const headerContent = isPage ? (
-    <header className="mp-page-header">
-      <div className="mp-page-header-left">
-        <h1 className="mp-page-title">{t('redesign.nav.assist')}</h1>
+    <header data-tauri-drag-region className="mp-page-header">
+      <div data-tauri-drag-region className="mp-page-header-left">
+        <h1 data-tauri-drag-region className="mp-page-title">{t('redesign.nav.assist')}</h1>
         <span
           className={clsx(
             'mp-pill shrink-0',
@@ -237,7 +237,7 @@ export function ResidentAssistModal({
         </span>
       </div>
 
-      <div className="mp-page-header-right">
+      <div data-tauri-drag-region className="mp-page-header-right">
         <button
           type="button"
           data-testid="resident-assist-docs-link"
