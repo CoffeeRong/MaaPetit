@@ -1,3 +1,4 @@
+import { FloatingScroll } from '@/components/shell/FloatingScroll';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -379,89 +380,93 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
       <div className="mp-page-panes flex-1 min-h-0 flex overflow-hidden relative">
         {/* 桌面端：左侧固定目录索引 */}
         {!isMobile && (
-          <nav
-            ref={settingsNavRef}
-            aria-label={t('settings.title')}
-            className="mp-pane-scroll relative w-[184px] flex-shrink-0 bg-bg-canvas p-3 space-y-0.5 overflow-y-auto"
-          >
-            <SelectionIndicator
-              containerRef={settingsNavRef}
-              activeKey={effectiveSection}
-              variant="nav"
-              layoutKey={settingsNavLayoutKey}
-              traverseOrdered
-            />
-            {tocItems.map((item) => {
-              const isActive = effectiveSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  data-selection-key={item.id}
-                  className={clsx(
-                    'relative z-[1] w-full h-8 flex items-center px-3 rounded-[8px] text-[13px] transition-colors text-left',
-                    isActive
-                      ? 'text-accent font-semibold'
-                      : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
-                  )}
-                >
-                  <span className="truncate">{t(item.labelKey)}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <FloatingScroll viewport={settingsNavRef} className="w-[184px] shrink-0">
+            <nav
+              ref={settingsNavRef}
+              aria-label={t('settings.title')}
+              className="mp-pane-scroll relative flex-1 min-h-0 bg-bg-canvas p-3 space-y-0.5 overflow-y-auto"
+            >
+              <SelectionIndicator
+                containerRef={settingsNavRef}
+                activeKey={effectiveSection}
+                variant="nav"
+                layoutKey={settingsNavLayoutKey}
+                traverseOrdered
+              />
+              {tocItems.map((item) => {
+                const isActive = effectiveSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectSection(item.id)}
+                    data-selection-key={item.id}
+                    className={clsx(
+                      'relative z-[1] w-full h-8 flex items-center px-3 rounded-[8px] text-[13px] transition-colors text-left',
+                      isActive
+                        ? 'text-accent font-semibold'
+                        : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
+                    )}
+                  >
+                    <span className="truncate">{t(item.labelKey)}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </FloatingScroll>
         )}
 
         {/* 右侧单分组全宽内容 */}
-        <div className="mp-pane-scroll flex-1 min-w-0 overflow-y-auto" ref={scrollContainerRef}>
-          <div className="w-full min-h-full flex flex-col px-3 py-4 md:px-6 md:py-5">
-            {effectiveSection === 'appearance' && (
-              <AppearanceSection
-                onOpenCreateAccentModal={openCreateAccentModal}
-                onOpenEditAccentModal={openEditAccentModal}
-                onDeleteAccent={handleDeleteAccent}
-              />
-            )}
+        <FloatingScroll viewport={scrollContainerRef} className="flex-1 min-w-0">
+          <div className="mp-pane-scroll flex-1 min-w-0 overflow-y-auto" ref={scrollContainerRef}>
+            <div className="w-full min-h-full flex flex-col px-3 py-4 md:px-6 md:py-5">
+              {effectiveSection === 'appearance' && (
+                <AppearanceSection
+                  onOpenCreateAccentModal={openCreateAccentModal}
+                  onOpenEditAccentModal={openEditAccentModal}
+                  onDeleteAccent={handleDeleteAccent}
+                />
+              )}
 
-            {effectiveSection === 'task-settings' && settingsSections.length > 0 && (
-              <section id="section-task-settings" className="space-y-4">
-                <h2 className="text-base font-bold text-text-primary">
-                  {t('settings.taskSettings')}
-                </h2>
-                <div className="space-y-3">
-                  {settingsSections.map((section) => (
-                    <TaskSettingsSection
-                      key={section.name}
-                      section={section}
-                      projectInterface={projectInterface}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
+              {effectiveSection === 'task-settings' && settingsSections.length > 0 && (
+                <section id="section-task-settings" className="space-y-4">
+                  <h2 className="text-base font-bold text-text-primary">
+                    {t('settings.taskSettings')}
+                  </h2>
+                  <div className="space-y-3">
+                    {settingsSections.map((section) => (
+                      <TaskSettingsSection
+                        key={section.name}
+                        section={section}
+                        projectInterface={projectInterface}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-            {effectiveSection === 'general' && <GeneralSection />}
+              {effectiveSection === 'general' && <GeneralSection />}
 
-            {effectiveSection === 'aggregator' && <AggregatorSection />}
+              {effectiveSection === 'aggregator' && <AggregatorSection />}
 
-            {effectiveSection === 'notification' && <NotificationSection />}
+              {effectiveSection === 'notification' && <NotificationSection />}
 
-            {effectiveSection === 'hotkeys' && <HotkeySection />}
+              {effectiveSection === 'hotkeys' && <HotkeySection />}
 
-            {effectiveSection === 'ai-assistant' && tauriRuntime && <AiAssistantSection />}
+              {effectiveSection === 'ai-assistant' && tauriRuntime && <AiAssistantSection />}
 
-            {effectiveSection === 'webserver' && <WebServerSection />}
+              {effectiveSection === 'webserver' && <WebServerSection />}
 
-            {effectiveSection === 'update' && <UpdateSection />}
+              {effectiveSection === 'update' && <UpdateSection />}
 
-            {effectiveSection === 'debug' && <DebugSection />}
+              {effectiveSection === 'debug' && <DebugSection />}
 
-            {effectiveSection === 'feedback' && <FeedbackSection failure={failure} />}
+              {effectiveSection === 'feedback' && <FeedbackSection failure={failure} />}
 
-            {effectiveSection === 'about' && <AboutSection />}
+              {effectiveSection === 'about' && <AboutSection />}
+            </div>
           </div>
-        </div>
+        </FloatingScroll>
       </div>
 
       {/* 自定义强调色编辑模态框 */}
