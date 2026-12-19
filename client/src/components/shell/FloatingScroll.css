@@ -1,0 +1,43 @@
+.mp-floating-scroll {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-floating-scroll > :first-child {
+  scrollbar-width: none;
+}
+
+.mp-scroll-thumb {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 1px;
+  width: 8px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: var(--color-text-muted) padding-box;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.mp-scroll-thumb.scrolling {
+  opacity: 0.55;
+}
+
+.mp-scroll-thumb:is(:hover, :active) {
+  opacity: 0.9;
+  border-inline-width: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-scroll-thumb { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .mp-floating-scroll > :first-child { scrollbar-width: auto; }
+  .mp-scroll-thumb { display: none; }
+}

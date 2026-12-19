@@ -1,3 +1,4 @@
+import { FloatingScroll } from '@/components/shell/FloatingScroll';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -105,6 +106,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
     connectPopoverOpen,
     toggleConnectPopover,
   } = useShell();
+  const navRef = useRef<HTMLElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const tauriRuntime = isTauri();
 
@@ -236,77 +238,79 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
 
   const sidebarBody = () => (
     <>
-      <nav className="relative z-[1] flex-1 min-h-0 overflow-y-auto pl-3 pt-3 flex flex-col gap-4">
-        {/* Pinned primary entry: 自动流 */}
-        <div>
-          <button
-            id="sidebar-autoflow-entry"
-            type="button"
-            onClick={() => navigateRootPage('main')}
-            aria-current={currentPage === 'main' ? 'page' : undefined}
-            data-selection-key="main"
-            data-mp-tooltip={collapsed ? t('redesign.nav.instances', '自动流') : undefined}
-            className={clsx(
-              'mp-nav-row mp-nav-row-primary relative w-full rounded-[8px] flex items-center text-[14px] text-left focus-visible:outline-2 focus-visible:outline-accent',
-              currentPage === 'main'
-                ? 'text-accent font-semibold'
-                : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium',
-            )}
-          >
-            <img
-              src={GAME_ICONS.footprint}
-              alt=""
-              aria-hidden="true"
-              className={clsx(RAIL_ICON, 'object-contain select-none')}
-            />
-            <span className={RAIL_LABEL}>{t('redesign.nav.instances', '自动流')}</span>
-            {runningCount > 0 && (
-              <>
-                {/* 折叠态圆点与展开态徽标同时常驻，交错淡入淡出，收起过程中不会闪空。 */}
-                <span
-                  className="mp-nav-fade-collapsed absolute right-1 top-1 w-1.5 h-1.5 rounded-full bg-accent task-running-indicator"
-                  aria-hidden="true"
-                />
-                <span
-                  className="mp-nav-fade mp-nav-fade-badge shrink-0"
-                  data-mp-tooltip={t('redesign.nav.running')}
-                  aria-hidden="true"
-                >
-                  <span className="inline-flex items-center gap-1 px-1.5 h-5 rounded-full bg-[var(--mp-accent-soft)] border border-[var(--mp-selected-border)] text-accent text-[12px] font-semibold tabular-nums">
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent task-running-indicator shrink-0" />
-                    <span className="truncate">
-                      {runningCount > 1 ? runningCount : t('redesign.nav.running', '运行中')}
+      <FloatingScroll viewport={navRef} className="flex-1">
+        <nav ref={navRef} className="relative z-[1] flex-1 min-h-0 overflow-y-auto pl-3 pt-3 flex flex-col gap-4">
+          {/* Pinned primary entry: 自动流 */}
+          <div>
+            <button
+              id="sidebar-autoflow-entry"
+              type="button"
+              onClick={() => navigateRootPage('main')}
+              aria-current={currentPage === 'main' ? 'page' : undefined}
+              data-selection-key="main"
+              data-mp-tooltip={collapsed ? t('redesign.nav.instances', '自动流') : undefined}
+              className={clsx(
+                'mp-nav-row mp-nav-row-primary relative w-full rounded-[8px] flex items-center text-[14px] text-left focus-visible:outline-2 focus-visible:outline-accent',
+                currentPage === 'main'
+                  ? 'text-accent font-semibold'
+                  : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium',
+              )}
+            >
+              <img
+                src={GAME_ICONS.footprint}
+                alt=""
+                aria-hidden="true"
+                className={clsx(RAIL_ICON, 'object-contain select-none')}
+              />
+              <span className={RAIL_LABEL}>{t('redesign.nav.instances', '自动流')}</span>
+              {runningCount > 0 && (
+                <>
+                  {/* 折叠态圆点与展开态徽标同时常驻，交错淡入淡出，收起过程中不会闪空。 */}
+                  <span
+                    className="mp-nav-fade-collapsed absolute right-1 top-1 w-1.5 h-1.5 rounded-full bg-accent task-running-indicator"
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="mp-nav-fade mp-nav-fade-badge shrink-0"
+                    data-mp-tooltip={t('redesign.nav.running')}
+                    aria-hidden="true"
+                  >
+                    <span className="inline-flex items-center gap-1 px-1.5 h-5 rounded-full bg-[var(--mp-accent-soft)] border border-[var(--mp-selected-border)] text-accent text-[12px] font-semibold tabular-nums">
+                      <span className="w-1.5 h-1.5 rounded-full bg-accent task-running-indicator shrink-0" />
+                      <span className="truncate">
+                        {runningCount > 1 ? runningCount : t('redesign.nav.running', '运行中')}
+                      </span>
                     </span>
                   </span>
-                </span>
-                <span className="sr-only">
-                  {runningCount > 1
-                    ? `${t('redesign.nav.running', '运行中')} ${runningCount}`
-                    : t('redesign.nav.running', '运行中')}
-                </span>
-              </>
-            )}
-          </button>
-        </div>
+                  <span className="sr-only">
+                    {runningCount > 1
+                      ? `${t('redesign.nav.running', '运行中')} ${runningCount}`
+                      : t('redesign.nav.running', '运行中')}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
 
-        {/* Group 1: 规划 */}
-        <div className="space-y-1">
-          <NavGroupHeading label={t('redesign.nav.planning', '规划')} />
-          <div className="space-y-1">{PLANNING_ITEMS.map(renderNavItem)}</div>
-        </div>
+          {/* Group 1: 规划 */}
+          <div className="space-y-1">
+            <NavGroupHeading label={t('redesign.nav.planning', '规划')} />
+            <div className="space-y-1">{PLANNING_ITEMS.map(renderNavItem)}</div>
+          </div>
 
-        {/* Group 2: 图鉴 */}
-        <div className="space-y-1">
-          <NavGroupHeading label={t('redesign.nav.handbooks', '星布谷图鉴')} />
-          <div className="space-y-1">{HANDBOOK_ITEMS.map(renderNavItem)}</div>
-        </div>
-        {/* Group 3: 社区与工具 */}
-        <div className="space-y-1">
-          <NavGroupHeading label={t('redesign.nav.communityAndTools', '社区与工具')} />
-          <div className="space-y-1">{visibleTools.map(renderNavItem)}</div>
-        </div>
+          {/* Group 2: 图鉴 */}
+          <div className="space-y-1">
+            <NavGroupHeading label={t('redesign.nav.handbooks', '星布谷图鉴')} />
+            <div className="space-y-1">{HANDBOOK_ITEMS.map(renderNavItem)}</div>
+          </div>
+          {/* Group 3: 社区与工具 */}
+          <div className="space-y-1">
+            <NavGroupHeading label={t('redesign.nav.communityAndTools', '社区与工具')} />
+            <div className="space-y-1">{visibleTools.map(renderNavItem)}</div>
+          </div>
 
-      </nav>
+        </nav>
+      </FloatingScroll>
 
       {/* Keep the footer out of its own stacking context so the selection highlight can sweep
           over the connection surface; its contents lift themselves above the indicator. */}
