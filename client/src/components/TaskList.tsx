@@ -373,7 +373,7 @@ export function EmptyInstanceGuide({
           <ListTodo className="w-5 h-5" />
         </div>
         <h2 className="text-[16px] font-semibold text-text-primary">{t('preset.emptyTitle')}</h2>
-        <p className="text-[13px] text-text-secondary max-w-[42ch] leading-5">
+        <p className="text-[13px] text-text-secondary max-w-md text-balance leading-5">
           {hasPresets ? t('preset.emptySubtitle') : t('preset.emptySubtitleNoPreset')}
         </p>
       </div>
