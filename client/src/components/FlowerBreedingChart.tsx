@@ -419,7 +419,7 @@ export function FlowerBreedingChart({
                 {isProduct && active && !(isMultiRecipe && canToggle) && (
                   <span
                     aria-hidden="true"
-                    className="absolute -right-1.5 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-accent text-on-accent shadow-xs"
+                    className="absolute -right-1.5 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full mp-checkbox-checked shadow-xs"
                   >
                     <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
                   </span>

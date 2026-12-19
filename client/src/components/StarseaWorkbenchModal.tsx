@@ -953,7 +953,7 @@ export function StarseaWorkbenchModal({
                           className={clsx(
                             'absolute -top-[7px] -right-[7px] z-20 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
                             isVisited
-                              ? 'bg-accent text-on-accent shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
+                              ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
                               : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
                           )}
                         >
@@ -1088,7 +1088,7 @@ export function StarseaWorkbenchModal({
                       const checkBtnClass = clsx(
                         'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
                         isVisited
-                          ? 'bg-accent text-on-accent shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
+                          ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
                           : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
                       );
 
