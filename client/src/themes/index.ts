@@ -78,7 +78,7 @@ function contrastRatio(a: string, b: string): number {
 /** Prefer white when legible. Black covers the remaining luminance range. */
 export function onAccentColor(hex: string): string {
   if (contrastRatio('#ffffff', hex) >= 4.5) return '#ffffff';
-  return contrastRatio('#16181d', hex) >= 4.5 ? '#16181d' : '#000000';
+  return contrastRatio('#181818', hex) >= 4.5 ? '#181818' : '#000000';
 }
 
 /** Keep the original hue when legible, otherwise blend toward the mode's primary text. */
@@ -124,10 +124,7 @@ const semanticColors = {
     gold: '#eab308',
     purple: '#7c3aed',
     radiant: '#db2777',
-    kbdBg: '#ffffff',
-    kbdBorder: '#cbd5e1',
-    kbdText: '#334155',
-    backdrop: 'rgba(15, 23, 42, 0.36)',
+    backdrop: 'rgba(0, 0, 0, 0.36)',
   },
   dark: {
     success: '#6fd39e',
@@ -137,9 +134,6 @@ const semanticColors = {
     gold: '#f0c45c',
     purple: '#b197fc',
     radiant: '#f58eb2',
-    kbdBg: '#262a33',
-    kbdBorder: '#434a5a',
-    kbdText: '#c5cbd6',
     backdrop: 'rgba(0, 0, 0, 0.56)',
   },
 };
@@ -241,9 +235,9 @@ function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean
   root.style.setProperty('--color-gold', semantic.gold);
   root.style.setProperty('--color-purple', semantic.purple);
   root.style.setProperty('--color-radiant', semantic.radiant);
-  root.style.setProperty('--color-kbd-bg', semantic.kbdBg);
-  root.style.setProperty('--color-kbd-border', semantic.kbdBorder);
-  root.style.setProperty('--color-kbd-text', semantic.kbdText);
+  root.style.setProperty('--color-kbd-bg', bgElevated);
+  root.style.setProperty('--color-kbd-border', mode.border.strong);
+  root.style.setProperty('--color-kbd-text', mode.text.secondary);
   root.style.setProperty('--color-backdrop', semantic.backdrop);
 
   // Use the same contrast target for logs and inline accents.

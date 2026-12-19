@@ -18,33 +18,28 @@
   );
   --mp-hero-border: color-mix(in srgb, var(--color-accent) 26%, var(--color-border));
 
-  /* Flat visual tokens aligned with Artideck v00-palette / visual/themes.css (Cool Light) */
+  /* Flat visual tokens aligned with Artideck v00-palette / visual/themes.css */
   --mp-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --mp-motion-press: 120ms;
   --mp-btn-bg: var(--color-bg-elevated, #ffffff);
   --mp-btn-border-bottom: var(--color-border-strong);
-  --mp-shadow-ctrl: 0 1px 2px rgb(15 23 42 / 0.04);
-  --mp-card-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  --mp-shadow-ctrl: 0 1px 2px rgb(0 0 0 / 0.04);
+  --mp-card-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   --mp-shadow-cta: none;
   --mp-shadow-danger-cta: none;
   --mp-shadow-inset: none;
-  --mp-shadow-thumb: 0 1px 2px rgb(15 23 42 / 0.06);
-  --mp-shadow-popover: 0 1px 3px rgb(15 23 42 / 0.06), 0 10px 28px -6px rgb(15 23 42 / 0.14);
-  --mp-shadow-dialog: 0 2px 6px rgb(15 23 42 / 0.08), 0 20px 44px -10px rgb(15 23 42 / 0.2);
-  --mp-medallion-bg: #eef2f7;
+  --mp-shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.06);
+  --mp-shadow-popover: 0 1px 3px rgb(0 0 0 / 0.06), 0 10px 28px -6px rgb(0 0 0 / 0.14);
+  --mp-shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.08), 0 20px 44px -10px rgb(0 0 0 / 0.2);
   --mp-medallion-ring: none;
-  --mp-medallion-bg-active: #ffffff;
   --mp-medallion-ring-active: none;
   --mp-sprite-shadow: none;
 
-  /* Artideck semantic surfaces (Cool Light) */
+  /* Artideck semantic surfaces */
   --mp-warn-btn-bg: #fff8eb;
   --mp-warn-btn-border: #f0d7a8;
   --mp-warn-btn-text: #92400e;
-  --mp-log-bg: var(--color-log-bg, #f8fafc);
-  --mp-tile-grass: #e9eff6;
-  --mp-tile-planted-bg: #ffffff;
-  --mp-tile-planted-border: #cbd5e1;
+  --mp-log-bg: var(--color-log-bg, #f8f8f8);
   --mp-chip-gold-bg: #fff8e6;
   --mp-chip-blue-bg: #edf5ff;
   --mp-chip-blue-border: #c5ddfc;
@@ -75,7 +70,7 @@ html.dark {
   --mp-hero-border: color-mix(in srgb, var(--color-accent) 28%, var(--color-border));
 
   /* Flat visual tokens aligned with Artideck v00-palette / visual/themes.css (Classic Dark) */
-  --mp-btn-bg: var(--color-bg-elevated, #242832);
+  --mp-btn-bg: var(--color-bg-elevated, #282828);
   --mp-btn-border-bottom: var(--color-border-strong);
   --mp-shadow-ctrl: none;
   --mp-card-shadow: none;
@@ -86,9 +81,7 @@ html.dark {
   --mp-thumb-bg: var(--color-bg-active);
   --mp-shadow-popover: 0 12px 32px rgb(0 0 0 / 0.48);
   --mp-shadow-dialog: 0 20px 48px rgb(0 0 0 / 0.58);
-  --mp-medallion-bg: #2b3140;
   --mp-medallion-ring: none;
-  --mp-medallion-bg-active: #32394a;
   --mp-medallion-ring-active: none;
   --mp-sprite-shadow: none;
 
@@ -96,10 +89,7 @@ html.dark {
   --mp-warn-btn-bg: rgb(245 177 74 / 0.12);
   --mp-warn-btn-border: rgb(245 177 74 / 0.34);
   --mp-warn-btn-text: #f6c473;
-  --mp-log-bg: var(--color-log-bg, #16181d);
-  --mp-tile-grass: #1f232c;
-  --mp-tile-planted-bg: #262b36;
-  --mp-tile-planted-border: #434a5a;
+  --mp-log-bg: var(--color-log-bg, #181818);
   --mp-chip-gold-bg: rgb(245 177 74 / 0.12);
   --mp-chip-blue-bg: rgb(96 165 250 / 0.16);
   --mp-chip-blue-border: rgb(96 165 250 / 0.36);
@@ -627,7 +617,7 @@ html.dark .mp-tab.active .mp-tab-count {
   box-shadow: var(--mp-shadow-thumb);
 }
 html.dark .mp-segmented {
-  background: var(--color-bg-panel, #1e2128);
+  background: var(--color-bg-panel, #212121);
   border-color: var(--color-border);
 }
 html.dark :is(.mp-seg-item, .mp-segmented-item) {
@@ -676,7 +666,7 @@ html.dark .mp-selection-indicator-segmented {
   height: 30px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: var(--mp-medallion-bg);
+  background: var(--color-bg-tertiary);
   box-shadow: var(--mp-medallion-ring);
   display: inline-flex;
   align-items: center;
@@ -691,7 +681,7 @@ html.dark .mp-selection-indicator-segmented {
   height: 42px;
 }
 .mp-row-selected .mp-medallion {
-  background: var(--mp-medallion-bg-active);
+  background: var(--color-bg-elevated);
   box-shadow: var(--mp-medallion-ring-active);
 }
 
@@ -857,7 +847,7 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
   max-width: 100%;
   padding: 4px;
   border-radius: var(--radius-md);
-  background: var(--color-bg-panel, #eef2f7);
+  background: var(--color-bg-panel, #efefef);
   border: 1px solid var(--color-border);
   overflow: hidden;
   position: relative;
@@ -2255,7 +2245,7 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
 .mp-fish-card {
   border-radius: 14px;
   box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.04),
+    0 1px 2px rgb(0 0 0 / 0.04),
     0 6px 18px rgb(14 116 144 / 0.045);
 }
 html.dark .mp-fish-card {
@@ -2281,7 +2271,7 @@ html.dark .mp-fish-banner {
 .mp-fish-kpi:hover {
   border-color: var(--color-border-strong);
   box-shadow:
-    0 2px 6px rgb(15 23 42 / 0.06),
+    0 2px 6px rgb(0 0 0 / 0.06),
     0 8px 22px rgb(14 116 144 / 0.075);
 }
 html.dark .mp-fish-kpi:hover {

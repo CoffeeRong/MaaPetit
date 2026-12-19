@@ -38,15 +38,15 @@ describe('Light 3-tier and Dark Preset D theme token contracts', () => {
   const dark = readJson<ModeTheme>('dark.json');
 
   it('locks exact 3-tier surfaces for Light and Dark Preset D', () => {
-    expect(light.bg.chrome).toBe('#eef2f7');
-    expect(light.bg.primary).toBe('#f8fafc');
-    expect(light.bg.log).toBe('#f8fafc');
+    expect(light.bg.chrome).toBe('#efefef');
+    expect(light.bg.primary).toBe('#f8f8f8');
+    expect(light.bg.log).toBe('#f8f8f8');
     expect(light.bg.elevated).toBe('#ffffff');
 
-    expect(dark.bg.chrome).toBe('#1e2128');
-    expect(dark.bg.primary).toBe('#16181d');
-    expect(dark.bg.log).toBe('#16181d');
-    expect(dark.bg.elevated).toBe('#242832');
+    expect(dark.bg.chrome).toBe('#212121');
+    expect(dark.bg.primary).toBe('#181818');
+    expect(dark.bg.log).toBe('#181818');
+    expect(dark.bg.elevated).toBe('#282828');
   });
 
   it('maintains WCAG AA >= 4.5:1 contrast for primary & secondary text across all 3 surfaces in both modes', () => {

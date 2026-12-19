@@ -187,7 +187,7 @@ describe('theme CTA derivation across all built-in and custom accents', () => {
   );
 
   it('picks dark foreground text for bright custom light accents', () => {
-    expect(onAccentColor('#fde047')).toBe('#16181d');
+    expect(onAccentColor('#fde047')).toBe('#181818');
     expect(onAccentColor('#1d4ed8')).toBe('#ffffff');
   });
 });
