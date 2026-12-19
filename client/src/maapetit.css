@@ -8,8 +8,9 @@
   --mp-titlebar-height: 0px;
 
   /* Derived accent interaction surfaces (full 8-accent & custom accent compatibility) */
-  --mp-accent-soft: color-mix(in srgb, var(--color-accent) 10%, var(--color-bg-canvas, var(--color-bg-primary)));
-  --mp-selected-bg: color-mix(in srgb, var(--color-accent) 13%, var(--color-bg-canvas, var(--color-bg-primary)));
+  /* Use the readable accent so very pale or dark custom fills still stand out. */
+  --mp-selected-bg: color-mix(in srgb, var(--color-accent-text) 15%, var(--color-bg-hover));
+  --mp-accent-soft: color-mix(in srgb, var(--color-accent) 10%, transparent);
   --mp-selected-border: color-mix(in srgb, var(--color-accent) 34%, transparent);
   --mp-hero-bg: linear-gradient(
     135deg,
@@ -65,7 +66,6 @@
 
 html.dark {
   --mp-accent-soft: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  --mp-selected-bg: color-mix(in srgb, var(--color-accent) 14%, var(--color-bg-panel, var(--color-bg-secondary)));
   --mp-selected-border: color-mix(in srgb, var(--color-accent) 38%, transparent);
   --mp-hero-bg: linear-gradient(
     135deg,
@@ -83,7 +83,7 @@ html.dark {
   --mp-shadow-danger-cta: none;
   --mp-shadow-inset: none;
   --mp-shadow-thumb: none;
-  --mp-thumb-bg: #2f3544;
+  --mp-thumb-bg: var(--color-bg-active);
   --mp-shadow-popover: 0 12px 32px rgb(0 0 0 / 0.48);
   --mp-shadow-dialog: 0 20px 48px rgb(0 0 0 / 0.58);
   --mp-medallion-bg: #2b3140;
@@ -587,6 +587,7 @@ html.dark .mp-tab.active .mp-tab-count {
   transition: background-color 120ms var(--mp-ease), color 120ms var(--mp-ease), box-shadow 120ms var(--mp-ease);
 }
 :is(.mp-seg-item, .mp-segmented-item):hover:not(.active):not(.is-active) {
+  background: var(--color-bg-hover);
   color: var(--color-text-primary);
 }
 :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
@@ -615,9 +616,12 @@ html.dark :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
   pointer-events: none;
   transform-origin: top left;
 }
+.mp-selection-indicator-nav,
+.mp-row-selected {
+  background: var(--mp-selected-bg);
+}
 .mp-selection-indicator-nav {
   border-radius: var(--radius-md);
-  background: var(--mp-selected-bg);
 }
 .mp-selection-indicator-segmented {
   border-radius: var(--radius-sm);
@@ -888,9 +892,6 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
 }
 .mp-rail-tab:not(.active):not(.is-active):hover {
   color: var(--color-text-primary);
-}
-html.dark .mp-flow-rail-scroll {
-  --mp-thumb-bg: #383f50;
 }
 .mp-flow-rail-scroll > .mp-rail-tab {
   height: 34px;
@@ -1818,10 +1819,6 @@ html.dark select:not([multiple]):not([size]) {
   background: var(--color-bg-elevated, var(--color-bg-secondary));
   color: var(--color-text-primary);
   box-shadow: var(--mp-shadow-dialog);
-}
-
-.mp-row-selected {
-  background: var(--mp-selected-bg);
 }
 
 .mp-sprite-shadow {

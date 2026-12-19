@@ -803,39 +803,47 @@ body {
   --mxu-bg-primary: color-mix(in srgb, var(--color-bg-primary) 45%, transparent);
   --mxu-bg-secondary: color-mix(in srgb, var(--color-bg-secondary) 40%, transparent);
   --mxu-bg-tertiary: color-mix(in srgb, var(--color-bg-tertiary) 40%, transparent);
-  --mxu-bg-hover: color-mix(in srgb, var(--color-bg-hover) 40%, transparent);
   --mxu-bg-panel: color-mix(in srgb, var(--color-bg-panel) 48%, transparent);
   --mxu-bg-chrome: color-mix(in srgb, var(--color-bg-chrome) 56%, transparent);
   --mxu-bg-elevated: color-mix(in srgb, var(--color-bg-elevated) 72%, transparent);
 }
 
 /* 悬浮层（下拉、弹出面板、抽屉、模态框）：比页面面板更实并叠加毛玻璃，
-   避免壁纸透过来干扰读字。借变量继承让浮层内部的 hover 态跟随同一不透明度。 */
+   避免壁纸透过来干扰读字。 */
 .has-background-image .mxu-overlay-surface {
   --mxu-bg-primary: color-mix(in srgb, var(--color-bg-primary) 55%, transparent);
   --mxu-bg-secondary: color-mix(in srgb, var(--color-bg-secondary) 50%, transparent);
   --mxu-bg-tertiary: color-mix(in srgb, var(--color-bg-tertiary) 50%, transparent);
-  --mxu-bg-hover: color-mix(in srgb, var(--color-bg-hover) 50%, transparent);
   --mxu-bg-panel: color-mix(in srgb, var(--color-bg-panel) 72%, transparent);
   --mxu-bg-elevated: color-mix(in srgb, var(--color-bg-elevated) 78%, transparent);
   backdrop-filter: blur(12px);
 }
 
-.has-background-image .bg-bg-secondary {
-  background-color: var(--mxu-bg-secondary) !important;
+.has-background-image .mp-nav-row[aria-current="page"] {
+  color: var(--color-text-primary);
 }
 
-.has-background-image .bg-bg-tertiary {
-  background-color: var(--mxu-bg-tertiary) !important;
-}
-
-.has-background-image .bg-bg-hover:hover {
-  background-color: var(--mxu-bg-hover) !important;
-}
-
-.has-background-image .bg-bg-primary,
-.has-background-image .bg-bg-canvas {
-  background-color: var(--mxu-bg-primary) !important;
+/* Keep wallpaper fills at utility priority so hover and focus variants can win. */
+@layer utilities {
+  :where(.has-background-image) .bg-bg-secondary {
+    background-color: var(--mxu-bg-secondary);
+  }
+  :where(.has-background-image) .bg-bg-tertiary {
+    background-color: var(--mxu-bg-tertiary);
+  }
+  :where(.has-background-image) .bg-bg-primary,
+  :where(.has-background-image) .bg-bg-canvas {
+    background-color: var(--mxu-bg-primary);
+  }
+  :where(.has-background-image) .bg-bg-panel {
+    background-color: var(--mxu-bg-panel);
+  }
+  :where(.has-background-image) .bg-bg-chrome {
+    background-color: var(--mxu-bg-chrome);
+  }
+  :where(.has-background-image) .bg-bg-elevated {
+    background-color: var(--mxu-bg-elevated);
+  }
 }
 
 /* Tint the whole workspace once, including the rail, header and log. */
@@ -875,18 +883,6 @@ html.dark .has-background-image .mp-nav-shell {
 
 .has-background-image .mp-card {
   background-color: var(--mxu-bg-elevated);
-}
-
-.has-background-image .bg-bg-panel {
-  background-color: var(--mxu-bg-panel) !important;
-}
-
-.has-background-image .bg-bg-chrome {
-  background-color: var(--mxu-bg-chrome) !important;
-}
-
-.has-background-image .bg-bg-elevated {
-  background-color: var(--mxu-bg-elevated) !important;
 }
 
 html.minimap-transparent,
