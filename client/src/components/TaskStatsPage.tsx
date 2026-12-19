@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { petitServerDayKey } from '@/stores/accountStateStore';
+import { HelpTip } from './ui/HelpTip';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOptionalShell } from '@/components/shell/ShellContext';
 import { MobileSheet } from '@/components/shell/MobileSheet';
@@ -770,66 +771,6 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
             </div>
           ) : (
             <>
-              {activeTab === 'daily' && (
-                <>
-                  <div className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
-                    <button
-                      type="button"
-                      onClick={() => setMonthKey((prev) => shiftMonth(prev, -1))}
-                      aria-label={t('stats.page.header.prevMonth')}
-                      className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="inline-flex items-center gap-1.5 px-1.5 text-[13px] font-semibold tabular-nums text-text-primary whitespace-nowrap">
-                      <Calendar className="h-3.5 w-3.5 text-text-muted" />
-                      <span>{formatMonth(monthKey)}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setMonthKey((prev) => shiftMonth(prev, 1))}
-                      aria-label={t('stats.page.header.nextMonth')}
-                      className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMonthKey(todayKey.slice(0, 7));
-                      setSelectedDay(todayKey);
-                    }}
-                    className="mp-btn mp-btn-sm"
-                  >
-                    {t('stats.page.header.today')}
-                  </button>
-                  {latestRecordedDay && latestRecordedDay !== selectedDay && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMonthKey(latestRecordedDay.slice(0, 7));
-                        setSelectedDay(latestRecordedDay);
-                      }}
-                      className="mp-btn mp-btn-sm hidden xl:inline-flex"
-                    >
-                      {t('stats.page.header.latestRecord')}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleExportJson}
-                    disabled={loading || !availableDayKeys.length || !clearTarget}
-                    title={t(`stats.page.export.${reportKind}`)}
-                    className="mp-btn mp-btn-sm mp-header-action"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span className="mp-header-action-label">
-                      {t('stats.page.header.export')}
-                    </span>
-                  </button>
-                </>
-              )}
               <button
                 type="button"
                 onClick={() => void loadStats()}
@@ -854,7 +795,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       </header>
 
       {/* 报告类型切换条：渔获报告 / 赶海报告 / 捕虫报告 */}
-      <div className="shrink-0 max-md:border-b max-md:border-border bg-bg-elevated/60 px-3 py-2 md:px-6 flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 max-md:border-b max-md:border-border bg-bg-elevated/60 px-3 py-2 md:px-6 flex items-center gap-2">
         <div
           role="tablist"
           aria-label={t('stats.page.reportKinds.label')}
@@ -901,9 +842,67 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           })}
         </div>
         {!isMobile && reportKind !== 'fish' && (
-          <span className="text-xs text-text-muted">
-            {t('stats.page.reportKinds.harvestHint')}
-          </span>
+          <HelpTip alwaysVisible content={t('stats.page.reportKinds.harvestHint')} />
+        )}
+        {!isMobile && activeTab === 'daily' && (
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
+              <button
+                type="button"
+                onClick={() => setMonthKey((prev) => shiftMonth(prev, -1))}
+                aria-label={t('stats.page.header.prevMonth')}
+                className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="inline-flex items-center gap-1.5 px-1.5 text-[13px] font-semibold tabular-nums text-text-primary whitespace-nowrap">
+                <Calendar className="h-3.5 w-3.5 text-text-muted" />
+                <span>{formatMonth(monthKey)}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setMonthKey((prev) => shiftMonth(prev, 1))}
+                aria-label={t('stats.page.header.nextMonth')}
+                className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMonthKey(todayKey.slice(0, 7));
+                setSelectedDay(todayKey);
+              }}
+              className="mp-btn mp-btn-sm"
+            >
+              {t('stats.page.header.today')}
+            </button>
+            {latestRecordedDay && latestRecordedDay !== selectedDay && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMonthKey(latestRecordedDay.slice(0, 7));
+                  setSelectedDay(latestRecordedDay);
+                }}
+                className="mp-btn mp-btn-sm hidden xl:inline-flex"
+              >
+                {t('stats.page.header.latestRecord')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExportJson}
+              disabled={loading || !availableDayKeys.length || !clearTarget}
+              title={t(`stats.page.export.${reportKind}`)}
+              className="mp-btn mp-btn-sm mp-header-action"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="mp-header-action-label">
+                {t('stats.page.header.export')}
+              </span>
+            </button>
+          </div>
         )}
       </div>
 
