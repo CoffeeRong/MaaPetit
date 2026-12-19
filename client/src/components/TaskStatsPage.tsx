@@ -690,7 +690,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
             ]}
             layoutKey={`${t('stats.page.tabs.daily')}|${t('stats.page.tabs.overview')}`}
             onSelect={setActiveTab}
-            className="min-w-0"
+            className="shrink-0"
           />
 
           {!isMobile && (sortedAccounts.length > 1 ? (
@@ -700,8 +700,8 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               onChange={handleAccountChange}
               align="start"
               minMenuWidth={200}
-              className="min-w-[168px] max-w-[260px]"
-              triggerClassName="!h-8 !rounded-[8px] !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !font-semibold !text-text-primary"
+              className="@container min-w-14 basis-[260px]"
+              triggerClassName="@max-[110px]:[&_.truncate]:hidden !h-8 !rounded-[8px] !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !font-semibold !text-text-primary"
               triggerLeading={<User className="h-3.5 w-3.5 shrink-0 text-accent" />}
               options={sortedAccounts.map((acc) => ({
                 value: acc.key,
@@ -710,9 +710,9 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
             />
           ) : (
             activeAccount?.uid && (
-              <span className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums">
+              <span className="inline-flex min-w-0 h-8 items-center gap-1.5 rounded-[8px] border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums">
                 <User className="h-3.5 w-3.5 text-accent" />
-                <span>{localizeFishingAccountLabel(activeAccount.key, activeAccount.label)}</span>
+                <span className="truncate">{localizeFishingAccountLabel(activeAccount.key, activeAccount.label)}</span>
               </span>
             )
           ))}
