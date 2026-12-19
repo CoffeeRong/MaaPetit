@@ -2542,3 +2542,7 @@ html[data-mp-motion='off'] *:not(.animate-spin):not([class*='spin-'])::after {
 details[open] > summary > .mp-details-chevron {
   transform: rotate(90deg);
 }
+
+img[data-thumbnail-pending] {
+  opacity: 0;
+}

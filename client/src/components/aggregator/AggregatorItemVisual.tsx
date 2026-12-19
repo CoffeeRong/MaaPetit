@@ -1,3 +1,4 @@
+import { thumbnailProps } from '@/components/ui/thumbnail';
 import { useState } from 'react';
 import { Package } from 'lucide-react';
 import type { AggregatorItemIcon } from './aggregatorIcons';
@@ -61,6 +62,7 @@ export function AggregatorItemVisual({
     >
       {shown.map((icon, index) => (
         <img
+          {...thumbnailProps}
           key={icon.url}
           src={icon.url}
           alt={icon.label}

@@ -1,3 +1,4 @@
+import { thumbnailProps } from '@/components/ui/thumbnail';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import {
@@ -46,6 +47,7 @@ export function ItemIcon({
 
   return (
     <img
+      {...thumbnailProps}
       key={icon.url}
       data-icon-url={icon.url}
       src={icon.url}

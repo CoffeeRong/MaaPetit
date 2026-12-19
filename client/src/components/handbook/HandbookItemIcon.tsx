@@ -1,3 +1,4 @@
+import { thumbnailProps } from '@/components/ui/thumbnail';
 import { useRef, useState, type ReactNode } from 'react';
 import { ImageOff } from 'lucide-react';
 import clsx from 'clsx';
@@ -22,7 +23,10 @@ function IconImage({ icon, placeholder, size }: {
 
   if (!source) return placeholder;
   return (
-    <img src={source} alt="" width={size} height={size} loading="lazy" decoding="async"
+    <img
+      {...thumbnailProps}
+      key={source}
+      src={source} alt="" width={size} height={size} loading="lazy" decoding="async"
       referrerPolicy="no-referrer" className="h-full w-full object-contain"
       onError={() => {
         if (triedFallback.current) {
