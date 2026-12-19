@@ -217,7 +217,7 @@ export function AppearanceSection({
                   type="button"
                   onClick={onOpenCreateAccentModal}
                   className="h-10 flex items-center justify-center px-3 rounded-[8px] text-[13px] font-medium bg-bg-canvas border border-dashed border-border-strong hover:border-accent hover:text-accent text-text-muted transition-colors"
-                  title={t('settings.addCustomAccent')}
+                  data-mp-tooltip={t('settings.addCustomAccent')}
                 >
                   <span>+ {t('common.add', '添加')}</span>
                 </button>

@@ -171,7 +171,7 @@ export function AboutSection() {
               target="_blank"
               rel="noopener noreferrer"
               data-testid="open-docs-from-about"
-              title={t('docs.openCenterHint', '在浏览器中打开在线文档中心')}
+              data-mp-tooltip={t('docs.openCenterHint', '在浏览器中打开在线文档中心')}
               onClick={(event) => handleOpenExternalLink(event, docsCenterUrl)}
               className="mp-btn mp-btn-sm"
             >
@@ -201,7 +201,7 @@ export function AboutSection() {
               href={repositoryUrl}
               target="_blank"
               rel="noopener noreferrer"
-              title={t('about.supportProjectHint', { projectName })}
+              data-mp-tooltip={t('about.supportProjectHint', { projectName })}
               onClick={(event) => {
                 if (isTauri()) {
                   event.preventDefault();

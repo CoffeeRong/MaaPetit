@@ -511,7 +511,7 @@ export function FirstRunSetup() {
                     return (
                       <label
                         key={preset.name}
-                        title={description || title}
+                        data-mp-tooltip={description || title}
                         className={clsx(
                           'flex items-center gap-3 rounded-[8px] border px-3.5 py-3 cursor-pointer transition-colors',
                           checked
@@ -702,7 +702,7 @@ export function FirstRunSetup() {
                     type="button"
                     onClick={() => void scanWindows()}
                     disabled={scanning || connecting}
-                    title={t('firstRun.rescanWindows', '重新扫描窗口')}
+                    data-mp-tooltip={t('firstRun.rescanWindows', '重新扫描窗口')}
                     aria-label={t('firstRun.rescanWindows', '重新扫描窗口')}
                     className="mp-btn w-9 h-9 !px-0 shrink-0 justify-center"
                   >

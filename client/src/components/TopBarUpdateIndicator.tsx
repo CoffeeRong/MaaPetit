@@ -77,7 +77,7 @@ export function TopBarUpdateIndicator({ placement }: { placement: 'titlebar' | '
         className={`${placement === 'titlebar' ? 'w-7 h-7 mx-0.5' : 'w-8 h-8'} shrink-0 flex items-center justify-center rounded-full text-accent hover:bg-accent/10 transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-2px] disabled:opacity-60 ${state === 'ready' ? 'bg-accent/15 ring-1 ring-accent/30' : ''}`}
         style={{ outlineOffset: -2 }}
         disabled={state === 'applying'}
-        title={label}
+        data-mp-tooltip={label}
         aria-label={label}
         aria-expanded={open}
         onClick={() => handleUpdateIndicatorAction(state, togglePanel, applyUpdate)}

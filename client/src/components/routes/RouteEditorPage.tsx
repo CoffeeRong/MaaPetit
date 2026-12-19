@@ -112,13 +112,13 @@ function PointInspector({ point, index, known, map, readOnly, onChange, onRemove
   return <fieldset disabled={readOnly} className="space-y-3 p-3">
     <div className="flex items-center gap-2">
       <h3 className="mr-auto text-sm font-semibold">第 {index+1} 点</h3>
-      <button type="button" onClick={onRun} title="从这个点开始试跑" className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover"><CirclePlay className="h-4 w-4" /></button>
-      <button type="button" onClick={onRemove} title="删除这个点（Delete）" className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error"><Trash2 className="h-4 w-4" /></button>
+      <button type="button" onClick={onRun} data-mp-tooltip="" aria-label="从这个点开始试跑" className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover"><CirclePlay className="h-4 w-4" /></button>
+      <button type="button" onClick={onRemove} data-mp-tooltip="" aria-label="删除这个点（Delete）" className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error"><Trash2 className="h-4 w-4" /></button>
     </div>
     <div>
       <span className="mb-1.5 block text-xs text-text-secondary">到这里后</span>
       <div className="flex flex-wrap gap-1.5">
-        {ACTIONS.map((item) => <button key={item.id} type="button" title={item.hint} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
+        {ACTIONS.map((item) => <button key={item.id} type="button" data-mp-tooltip={item.hint} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
           className={clsx('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors',
             action === item.id ? 'border-accent bg-accent/10 font-medium text-accent' : 'border-border text-text-secondary hover:bg-bg-hover')}>
           {item.color && <span className="h-2 w-2 rounded-full" style={{ background: item.color }} />}{item.label}
@@ -420,7 +420,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
 
   return <div className="flex min-h-0 flex-1 flex-col bg-bg-primary text-text-primary">
     <header className="flex items-center gap-2 border-b border-border bg-bg-secondary px-4 py-2">
-      <button onClick={onClose} title="返回任务列表" aria-label="返回任务列表" className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
+      <button onClick={onClose} data-mp-tooltip="返回任务列表" aria-label="返回任务列表" className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
       <Route className="h-5 w-5 text-accent-secondary" />
       {route ? <input aria-label="路线名称" value={route.title ?? ''} disabled={readOnly} onChange={(event) => commit({ ...route, title: event.target.value })}
         className="min-w-0 max-w-sm flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-base font-semibold outline-none hover:border-border focus:border-accent disabled:hover:border-transparent" />
@@ -428,11 +428,11 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
       {route && !readOnly && <span className="flex items-center gap-1 text-xs text-text-muted">{saved ? <><Check className="h-3 w-3" />已保存</> : <><Loader2 className="h-3 w-3 animate-spin" />保存中</>}</span>}
       <span className="ml-auto flex items-center gap-1.5">
         {route && <>
-          <button onClick={undo} disabled={!history.past.length} title="撤销（Ctrl+Z）" className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
-          <button onClick={redo} disabled={!history.future.length} title="重做（Ctrl+Y）" className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
-          <button onClick={() => void copyRoute()} title="复制路线内容，用来分享" className="rounded-lg p-2 hover:bg-bg-hover"><Copy className="h-4 w-4" /></button>
+          <button onClick={undo} disabled={!history.past.length} data-mp-tooltip="" aria-label="撤销（Ctrl+Z）" className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
+          <button onClick={redo} disabled={!history.future.length} data-mp-tooltip="" aria-label="重做（Ctrl+Y）" className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
+          <button onClick={() => void copyRoute()} data-mp-tooltip="" aria-label="复制路线内容，用来分享" className="rounded-lg p-2 hover:bg-bg-hover"><Copy className="h-4 w-4" /></button>
           {readOnly ? <button onClick={saveAsCopy} className={primaryButton}><Plus className="h-3.5 w-3.5" />另存为我的路线</button> : <button onClick={() => void addToTasks()} disabled={Boolean(errors.length)} className={secondaryButton}><ListPlus className="h-3.5 w-3.5" />加入任务</button>}
-          <button onClick={() => void trial('movement')} disabled={busy} title="只走路，不执行动作" className={secondaryButton}><Footprints className="h-3.5 w-3.5" />试走</button>
+          <button onClick={() => void trial('movement')} disabled={busy} data-mp-tooltip="只走路，不执行动作" className={secondaryButton}><Footprints className="h-3.5 w-3.5" />试走</button>
           <button onClick={() => void trial('full')} disabled={busy} className={primaryButton}><CirclePlay className="h-3.5 w-3.5" />试跑</button>
         </>}
       </span>
@@ -442,8 +442,8 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
       <aside className="flex w-56 shrink-0 flex-col border-r border-border bg-bg-secondary">
         <div className="grid grid-cols-2 gap-1.5 p-2.5">
           <button onClick={() => createRoute()} className={clsx(primaryButton, 'col-span-2 justify-center')}><Plus className="h-3.5 w-3.5" />新建路线</button>
-          <button onClick={() => fileInput.current?.click()} title="从路线文件导入" className={clsx(secondaryButton, 'justify-center')}><FileInput className="h-3.5 w-3.5" />导入</button>
-          <button onClick={() => void exportRoute()} disabled={!route} title={route ? '把当前路线保存为文件' : '先打开一条路线'} className={clsx(secondaryButton, 'justify-center')}><FileOutput className="h-3.5 w-3.5" />导出</button>
+          <button onClick={() => fileInput.current?.click()} data-mp-tooltip="从路线文件导入" className={clsx(secondaryButton, 'justify-center')}><FileInput className="h-3.5 w-3.5" />导入</button>
+          <button onClick={() => void exportRoute()} disabled={!route} data-mp-tooltip={route ? '把当前路线保存为文件' : '先打开一条路线'} className={clsx(secondaryButton, 'justify-center')}><FileOutput className="h-3.5 w-3.5" />导出</button>
           <input ref={fileInput} type="file" accept=".json" className="hidden" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ''; }} />
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
@@ -453,8 +453,8 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               <span className="block truncate text-xs font-medium">{item.title || item.id}</span>
               <span className="block text-[11px] text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {item.points} 点</span>
             </button>
-            <button onClick={() => void revealItemInDir(item.path)} title="打开所在文件夹" className="hidden p-1.5 text-text-muted hover:text-text-primary group-hover:block [@media(any-hover:none)]:block"><FolderOpen className="h-3.5 w-3.5" /></button>
-            <button onClick={() => setPendingDelete(item)} title="删除" className="hidden p-1.5 pr-2 text-text-muted hover:text-error group-hover:block [@media(any-hover:none)]:block"><Trash2 className="h-3.5 w-3.5" /></button>
+            <button onClick={() => void revealItemInDir(item.path)} data-mp-tooltip="" aria-label="打开所在文件夹" className="hidden p-1.5 text-text-muted hover:text-text-primary group-hover:block [@media(any-hover:none)]:block"><FolderOpen className="h-3.5 w-3.5" /></button>
+            <button onClick={() => setPendingDelete(item)} data-mp-tooltip="" aria-label="删除" className="hidden p-1.5 pr-2 text-text-muted hover:text-error group-hover:block [@media(any-hover:none)]:block"><Trash2 className="h-3.5 w-3.5" /></button>
           </div>)}
           <button onClick={() => setShowBuiltin(!showBuiltin)} className="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-text-secondary hover:bg-bg-hover">
             内置路线（参考）<span className="tabular-nums text-text-muted">{routes.builtin.length}</span>
@@ -489,14 +489,14 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
           }} />
 
         <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-xl border border-border bg-bg-secondary/95 p-1 shadow-sm">
-          <button onClick={() => setTool('select')} title="选择和拖动" aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
-          <button onClick={() => setTool('add')} disabled={!route || readOnly} title="添加点（A）：点地图追加，点线段插入" aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
+          <button onClick={() => setTool('select')} data-mp-tooltip="" aria-label="选择和拖动" aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
+          <button onClick={() => setTool('add')} disabled={!route || readOnly} data-mp-tooltip="" aria-label="添加点（A）：点地图追加，点线段插入" aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
-          <button onClick={() => canvas.current?.zoom(1.4)} title="放大" className="rounded-lg p-2 hover:bg-bg-hover"><Plus className="h-4 w-4" /></button>
-          <button onClick={() => canvas.current?.zoom(1/1.4)} title="缩小" className="rounded-lg p-2 hover:bg-bg-hover"><Minus className="h-4 w-4" /></button>
-          <button onClick={() => canvas.current?.fit()} title="显示整条路线" className="rounded-lg p-2 hover:bg-bg-hover"><Maximize className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.zoom(1.4)} data-mp-tooltip="" aria-label="放大" className="rounded-lg p-2 hover:bg-bg-hover"><Plus className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.zoom(1/1.4)} data-mp-tooltip="" aria-label="缩小" className="rounded-lg p-2 hover:bg-bg-hover"><Minus className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.fit()} data-mp-tooltip="" aria-label="显示整条路线" className="rounded-lg p-2 hover:bg-bg-hover"><Maximize className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
-          <button onClick={() => setShowChests((prev) => !prev)} title="显示设计图与大喵宝箱点位（添加点模式下可点击吸附）" aria-pressed={showChests}
+          <button onClick={() => setShowChests((prev) => !prev)} data-mp-tooltip="" aria-label="显示设计图与大喵宝箱点位（添加点模式下可点击吸附）" aria-pressed={showChests}
             className={clsx('rounded-lg p-2', showChests ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Gift className="h-4 w-4" /></button>
         </div>
 
@@ -602,8 +602,8 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
                 <span className={clsx('truncate', !item.action && 'text-text-secondary')}>{pointLabel(item)}{item.jump && <span className="ml-1 text-warning">· 跳跃</span>}</span>
               </button>
               {!readOnly && <span className="hidden pr-1 group-hover:flex [@media(any-hover:none)]:flex">
-                <button onClick={() => movePoint(index, -1)} title="上移" className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowUp className="h-3 w-3" /></button>
-                <button onClick={() => movePoint(index, 1)} title="下移" className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowDown className="h-3 w-3" /></button>
+                <button onClick={() => movePoint(index, -1)} data-mp-tooltip="" aria-label="上移" className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowUp className="h-3 w-3" /></button>
+                <button onClick={() => movePoint(index, 1)} data-mp-tooltip="" aria-label="下移" className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowDown className="h-3 w-3" /></button>
               </span>}
             </li>)}
           </ol>

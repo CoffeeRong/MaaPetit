@@ -100,7 +100,7 @@ export function AiAssistantSection() {
           type="button"
           data-testid="ai-assistant-docs-link"
           onClick={() => void openDocsPage('manual/ai-assistant/', language)}
-          title={t('docs.openTutorialHint', '在文档中心查看对应教程')}
+          data-mp-tooltip={t('docs.openTutorialHint', '在文档中心查看对应教程')}
           className="mp-btn mp-btn-sm shrink-0"
         >
           <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />

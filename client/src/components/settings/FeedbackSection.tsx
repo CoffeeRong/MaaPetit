@@ -88,7 +88,7 @@ export function FeedbackSection({ failure }: { failure?: FailureFeedback }) {
             type="button"
             data-testid="feedback-faq-docs-link"
             className="mp-btn mp-btn-sm"
-            title={t('docs.openFaqHint', '在文档中心查看常见问题与排查指南')}
+            data-mp-tooltip={t('docs.openFaqHint', '在文档中心查看常见问题与排查指南')}
             onClick={() => void openDocsPage('manual/faq/', language)}
           >
             <BookOpen size={14} aria-hidden="true" />

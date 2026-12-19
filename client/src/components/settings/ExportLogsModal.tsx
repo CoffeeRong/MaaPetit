@@ -90,7 +90,7 @@ export function ExportLogsModal({
                 type="button"
                 onClick={handleCopy}
                 className="mp-btn mp-btn-sm !h-7 !px-2.5 !text-xs shrink-0"
-                title={t('logs.copyAll')}
+                data-mp-tooltip={t('logs.copyAll')}
               >
                 {copied ? (
                   <Check className="w-3.5 h-3.5 text-success" />

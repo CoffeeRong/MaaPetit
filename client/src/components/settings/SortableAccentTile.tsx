@@ -69,7 +69,7 @@ export function SortableAccentTile({
             onEdit();
           }}
           className="p-1 rounded-lg text-text-muted hover:text-text-secondary hover:bg-bg-hover"
-          title={t('settings.editCustomAccent')}
+          data-mp-tooltip="" aria-label={t('settings.editCustomAccent')}
         >
           <Pencil className="w-3 h-3" />
         </button>
@@ -80,7 +80,7 @@ export function SortableAccentTile({
             onDelete();
           }}
           className="p-1 rounded-lg text-text-muted hover:text-error hover:bg-error/10"
-          title={t('settings.deleteCustomAccent')}
+          data-mp-tooltip="" aria-label={t('settings.deleteCustomAccent')}
         >
           <Trash2 className="w-3 h-3" />
         </button>

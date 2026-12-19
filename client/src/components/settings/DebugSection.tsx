@@ -331,13 +331,13 @@ export function DebugSection() {
             <>
               <div className="px-4 py-2 border-b sm:border-r border-border flex items-center justify-between gap-3 min-w-0">
                 <span className="text-text-muted shrink-0">{t('debug.cwdLabel')}</span>
-                <span className="font-mono text-text-primary truncate" title={cwd || ''}>
+                <span className="font-mono text-text-primary truncate" data-mp-tooltip={cwd || ''}>
                   {cwd || '—'}
                 </span>
               </div>
               <div className="px-4 py-2 border-b border-border flex items-center justify-between gap-3 min-w-0">
                 <span className="text-text-muted shrink-0">{t('debug.exeDirLabel')}</span>
-                <span className="font-mono text-text-primary truncate" title={exeDir || ''}>
+                <span className="font-mono text-text-primary truncate" data-mp-tooltip={exeDir || ''}>
                   {exeDir || '—'}
                 </span>
               </div>
@@ -400,7 +400,6 @@ export function DebugSection() {
               type="button"
               onClick={handleExportLogs}
               disabled={(exportModal.show && exportModal.status === 'exporting')}
-              title={t('debug.exportLogs')}
               className="mp-btn mp-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {t('debug.exportLogs')}
@@ -409,7 +408,7 @@ export function DebugSection() {
                 type="button"
                 onClick={() => setConfirmClearLogs(true)}
                 disabled={clearingLogs || logsInUse}
-                title={logsInUse ? t('debug.clearLogFilesBusy') : t('debug.clearLogFiles')}
+                data-mp-tooltip={logsInUse ? t('debug.clearLogFilesBusy') : t('debug.clearLogFiles')}
                 className="mp-btn mp-btn-sm mp-btn-ghost text-error hover:text-error disabled:opacity-45"
               >
                 {t('debug.clearLogFiles')}
@@ -443,7 +442,7 @@ export function DebugSection() {
                   type="button"
                   onClick={() => setConfirmClearCache(true)}
                   disabled={clearingCache || cacheInUse}
-                  title={cacheInUse ? t('debug.clearCacheBusy') : t('debug.clearCache')}
+                  data-mp-tooltip={cacheInUse ? t('debug.clearCacheBusy') : t('debug.clearCache')}
                   className="mp-btn mp-btn-sm disabled:opacity-45"
                 >
                   {t('debug.clearCache')}
