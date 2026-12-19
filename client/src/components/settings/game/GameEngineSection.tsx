@@ -1,3 +1,4 @@
+import { SegmentedButton } from '../../ui/Segmented';
 import { Slider } from '@/components/ui/Slider';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -68,18 +69,13 @@ export function GameEngineSection() {
                       { value: 'off', label: t('settings.hdrModeOff') },
                     ] as const
                   ).map((opt) => (
-                    <button
+                    <SegmentedButton
                       key={opt.value}
-                      type="button"
-                      aria-pressed={hdrCaptureMode === opt.value}
                       onClick={() => setHdrCaptureMode(opt.value)}
-                      className={clsx(
-                        'mp-segmented-item',
-                        hdrCaptureMode === opt.value && 'is-active',
-                      )}
+                      active={hdrCaptureMode === opt.value}
                     >
                       {opt.label}
-                    </button>
+                    </SegmentedButton>
                   ))}
                 </div>
               </div>

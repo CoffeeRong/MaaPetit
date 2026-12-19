@@ -1,3 +1,4 @@
+import { SegmentedButton } from '../../ui/Segmented';
 import { Slider } from '@/components/ui/Slider';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -189,18 +190,15 @@ export function DebugSection() {
                 </span>
                 <div className="mp-segmented">
                   {(['always', 'whenRunning'] as const).map((mode) => (
-                    <button
+                    <SegmentedButton
                       key={mode}
-                      type="button"
                       onClick={() => setDebugOverlay({ showMode: mode })}
-                      className={`mp-segmented-item ${
-                        debugOverlay.showMode === mode ? 'is-active' : ''
-                      }`}
+                      active={debugOverlay.showMode === mode}
                     >
                       {mode === 'always'
                         ? t('debug.debugOverlayShowAlways')
                         : t('debug.debugOverlayShowWhenRunning')}
-                    </button>
+                    </SegmentedButton>
                   ))}
                 </div>
               </div>

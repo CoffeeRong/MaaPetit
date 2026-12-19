@@ -1,9 +1,9 @@
+import { SegmentedButton } from '../../ui/Segmented';
 import { WallpaperPad } from './WallpaperPad';
 import { Check } from 'lucide-react';
 import { InteractionCard } from './InteractionCard';
 import { useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import clsx from 'clsx';
 import {
   DndContext,
   PointerSensor,
@@ -174,15 +174,13 @@ export function AppearanceSection({
               {(['light', 'dark', 'system'] as const).map((t_) => {
                 const active = theme === t_;
                 return (
-                  <button
+                  <SegmentedButton
                     key={t_}
-                    type="button"
-                    aria-pressed={active}
                     onClick={() => setTheme(t_)}
-                    className={clsx('mp-segmented-item', active && 'is-active')}
+                    active={active}
                   >
                     {t(`settings.theme${t_.charAt(0).toUpperCase() + t_.slice(1)}`)}
-                  </button>
+                  </SegmentedButton>
                 );
               })}
             </div>

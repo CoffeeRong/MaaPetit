@@ -1,3 +1,4 @@
+import { SegmentedButton } from './ui/Segmented';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronRight, MapPin, X } from 'lucide-react';
@@ -840,18 +841,16 @@ export function StarseaWorkbenchModal({
             )}
             <div className="mp-segmented" role="group" aria-label={t('handbook.layout')}>
               {viewModes.map((id) => (
-                <button
+                <SegmentedButton
                   key={id}
-                  type="button"
-                  aria-pressed={effectiveView === id}
                   onClick={() => {
                     setView(id);
                     setSelected(null);
                   }}
-                  className={clsx('mp-segmented-item', effectiveView === id && 'is-active')}
+                  active={effectiveView === id}
                 >
                   {t(`handbook.${id}`)}
-                </button>
+                </SegmentedButton>
               ))}
             </div>
           </>

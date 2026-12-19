@@ -1,3 +1,4 @@
+import { SegmentedButton } from '../../ui/Segmented';
 import { Slider } from '@/components/ui/Slider';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -285,17 +286,13 @@ export function OverlaySection() {
                             { value: 'always', label: t('settings.fishingOverlayShowAlways') },
                           ] as const
                         ).map((opt) => (
-                          <button
+                          <SegmentedButton
                             key={opt.value}
-                            type="button"
                             onClick={() => setFishingOverlay({ showMode: opt.value })}
-                            className={clsx(
-                              'mp-segmented-item',
-                              fishingOverlay.showMode === opt.value && 'is-active',
-                            )}
+                            active={fishingOverlay.showMode === opt.value}
                           >
                             {opt.label}
-                          </button>
+                          </SegmentedButton>
                         ))}
                       </div>
                     </div>
@@ -359,10 +356,8 @@ export function OverlaySection() {
                               },
                             ] as const
                           ).map((opt) => (
-                            <button
+                            <SegmentedButton
                               key={opt.value}
-                              type="button"
-                              aria-pressed={fishingOverlay.placementMode === opt.value}
                               onClick={() => {
                                 if (fishingOverlay.placementMode === opt.value) return;
                                 const defaultPos =
@@ -398,13 +393,10 @@ export function OverlaySection() {
                                   bumpFishingOverlayPreviewReset();
                                 }
                               }}
-                              className={clsx(
-                                'mp-segmented-item',
-                                fishingOverlay.placementMode === opt.value && 'is-active',
-                              )}
+                              active={fishingOverlay.placementMode === opt.value}
                             >
                               {opt.label}
-                            </button>
+                            </SegmentedButton>
                           ))}
                         </div>
                       </div>

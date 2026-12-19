@@ -1,3 +1,4 @@
+import { SegmentedButton } from './ui/Segmented';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useModalFocusTrap } from './ui/Modal';
@@ -792,17 +793,13 @@ export function CookingWorkbenchModal({
                         { id: 'price_desc', label: t('cookingWorkbench.sortPrice') },
                       ] as const
                     ).map((opt) => (
-                      <button
+                      <SegmentedButton
                         key={opt.id}
-                        type="button"
                         onClick={() => setSortBy(opt.id)}
-                        className={clsx(
-                          'mp-segmented-item flex-1 md:flex-none !px-1.5 md:!px-2.5',
-                          sortBy === opt.id ? 'is-active text-text-primary' : 'text-text-secondary',
-                        )}
+                        active={sortBy === opt.id} className="flex-1 md:flex-none !px-1.5 md:!px-2.5"
                       >
                         {opt.label}
-                      </button>
+                      </SegmentedButton>
                     ))}
                   </div>
 

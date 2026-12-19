@@ -1,3 +1,4 @@
+import { SegmentedButton } from './ui/Segmented';
 import { Slider } from '@/components/ui/Slider';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useModalFocusTrap } from './ui/Modal';
@@ -1232,9 +1233,8 @@ export function FlowerWorkbenchModal({
                     />
                     <div className="mp-segmented" role="group" aria-label={t('flowerWorkbench.categoryGroupAria')}>
                       {FLOWER_CATEGORIES.map((cat) => (
-                        <button
+                        <SegmentedButton
                           key={cat.id}
-                          type="button"
                           onClick={() => {
                             setCategory(cat.id);
                             const list =
@@ -1245,10 +1245,10 @@ export function FlowerWorkbenchModal({
                               handleSelectFamily(list[0].id);
                             }
                           }}
-                          className={clsx('mp-segmented-item', category === cat.id && 'is-active')}
+                          active={category === cat.id}
                         >
                           {getFlowerCategoryLabel(cat.id)}
-                        </button>
+                        </SegmentedButton>
                       ))}
                     </div>
                     <HandbookChoice

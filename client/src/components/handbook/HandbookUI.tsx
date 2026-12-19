@@ -1,3 +1,4 @@
+import { SegmentedButton } from '../ui/Segmented';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
 import { ArrowLeft, Grid2X2, List, Search, X } from 'lucide-react';
@@ -269,15 +270,13 @@ export function HandbookChoice<T extends string>({
   return (
     <div ref={ref} role="group" aria-label={label} className="mp-segmented">
       {options.map((option) => (
-        <button
+        <SegmentedButton
           key={option.id}
-          type="button"
-          aria-pressed={option.id === value}
           onClick={() => onChange(option.id)}
-          className={clsx('mp-segmented-item', option.id === value && 'is-active')}
+          active={option.id === value}
         >
           {option.label}
-        </button>
+        </SegmentedButton>
       ))}
     </div>
   );
@@ -301,16 +300,14 @@ export function HandbookLayoutToggle({
           ['list', List],
         ] as const
       ).map(([mode, Icon]) => (
-        <button
+        <SegmentedButton
           key={mode}
-          type="button"
           aria-label={t(`handbook.${mode}`)}
-          aria-pressed={value === mode}
-          className={clsx('mp-segmented-item !px-2', value === mode && 'is-active')}
+          active={value === mode} className="!px-2"
           onClick={() => onChange(mode)}
         >
           <Icon size={14} />
-        </button>
+        </SegmentedButton>
       ))}
       {children}
     </div>

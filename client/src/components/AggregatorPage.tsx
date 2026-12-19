@@ -1,3 +1,4 @@
+import { SegmentedButton } from './ui/Segmented';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useOptionalShell } from './shell/ShellContext';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -724,6 +725,23 @@ export default function AggregatorPage() {
     </div>
   );
 
+  const viewToggle = (
+    <div className="mp-segmented shrink-0" role="group" aria-label={t('handbook.layout')}>
+      {(['card', 'list'] as const).map(mode => (
+        <SegmentedButton
+          key={mode}
+          active={view === mode}
+          data-mp-tooltip={t('aggregator.' + mode + 'View')}
+          aria-label={t('aggregator.' + mode + 'View')}
+          className="!px-2"
+          onClick={() => { setView(mode); saveViewMode(mode); }}
+        >
+          {mode === 'card' ? <LayoutGrid size={14} /> : <List size={14} />}
+        </SegmentedButton>
+      ))}
+    </div>
+  );
+
   return <PageFrame as="section" className="w-full" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
     <PageHeader>
       <div className="mp-page-header-left">
@@ -817,7 +835,7 @@ export default function AggregatorPage() {
         <div className="shrink-0 flex flex-col gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <form role="search" onSubmit={searchSubmit} className="relative flex-1 min-w-0"><Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-text-muted pointer-events-none" /><input type="search" aria-label={t('aggregator.search')} placeholder={t('aggregator.searchHint')} value={search} onChange={e => updateSearch(e.target.value)} className={`${inputClass} mp-control-sm mp-input-search`} />{search && <button type="button" className="absolute right-1.5 top-1.5 w-5 h-5 rounded-xs bg-bg-panel text-text-secondary hover:text-text-primary inline-flex items-center justify-center" aria-label={t('aggregator.clearFilters')} onClick={() => applySearchImmediate('')}><X className="w-3 h-3" /></button>}</form>
-            <div className="mp-segmented shrink-0">{(['card', 'list'] as const).map(mode => <button key={mode} type="button" data-mp-tooltip={t(`aggregator.${mode}View`)} aria-label={t(`aggregator.${mode}View`)} aria-pressed={view === mode} className={`mp-segmented-item !px-2 ${view === mode ? 'is-active' : ''}`} onClick={() => { setView(mode); saveViewMode(mode); }}>{mode === 'card' ? <LayoutGrid className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}</button>)}</div>
+            {viewToggle}
           </div>
           <div className="flex items-center gap-1.5 min-w-0">
             {channel === 'vegetable_price' ? (
@@ -848,7 +866,7 @@ export default function AggregatorPage() {
         </div>
         <div className="flex items-center gap-2 shrink-0 ml-auto">
           {!isExternalSource && nextReset && <span className="hidden xl:inline text-xs text-text-muted tabular-nums whitespace-nowrap" data-mp-tooltip={channel === 'shop' ? t('aggregator.shopReset') : t('aggregator.vegetableReset')}>{channel === 'shop' ? '06:00' : '12:00 / 20:00'} · {formatCountdownHMS(nextReset - feed.now)}</span>}
-          <div className="mp-segmented">{(['card', 'list'] as const).map(mode => <button key={mode} type="button" data-mp-tooltip={t(`aggregator.${mode}View`)} aria-label={t(`aggregator.${mode}View`)} aria-pressed={view === mode} className={`mp-segmented-item !px-2 ${view === mode ? 'is-active' : ''}`} onClick={() => { setView(mode); saveViewMode(mode); }}>{mode === 'card' ? <LayoutGrid className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}</button>)}</div>
+          {viewToggle}
         </div>
       </div>
       )}

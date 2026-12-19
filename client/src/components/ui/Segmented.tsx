@@ -1,5 +1,20 @@
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import clsx from 'clsx';
+
+type SegmentedButtonProps = Omit<ComponentPropsWithoutRef<'button'>, 'type' | 'aria-pressed'> & {
+  active: boolean;
+};
+
+export function SegmentedButton({ active, className, ...props }: SegmentedButtonProps) {
+  return (
+    <button
+      {...props}
+      type="button"
+      aria-pressed={active}
+      className={clsx('mp-segmented-item', active && 'is-active', className)}
+    />
+  );
+}
 
 export interface SegmentedOption<T extends string> {
   value: T;

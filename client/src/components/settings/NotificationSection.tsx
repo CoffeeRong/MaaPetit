@@ -1,3 +1,4 @@
+import { SegmentedButton } from '../ui/Segmented';
 import { DisclosureChevron, DisclosureSummary } from '@/components/ui/Disclosure';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -416,15 +417,13 @@ export function NotificationSection() {
               ] as const).map((option) => {
                 const active = delivery.detailLevel === option.value;
                 return (
-                  <button
+                  <SegmentedButton
                     key={option.value}
-                    type="button"
-                    aria-pressed={active}
                     onClick={() => setExternalNotificationDelivery({ detailLevel: option.value })}
-                    className={clsx('mp-segmented-item', active && 'is-active')}
+                    active={active}
                   >
                     {option.label}
-                  </button>
+                  </SegmentedButton>
                 );
               })}
             </div>
@@ -447,11 +446,11 @@ export function NotificationSection() {
             </div>
             <div className="mp-segmented self-start" role="group" aria-label={t('notificationReport.previewTitle')}>
               {samples.map(({ kind, label }) => (
-                <button key={kind} type="button" aria-pressed={kind === previewKind}
-                  className={clsx('mp-segmented-item', kind === previewKind && 'is-active')}
+                <SegmentedButton key={kind}
+                  active={kind === previewKind}
                   onClick={() => setPreviewKind(kind)}>
                   {label}
-                </button>
+                </SegmentedButton>
               ))}
             </div>
             {samples.map(({ kind, example, label }) => (

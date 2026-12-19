@@ -1,3 +1,4 @@
+import { SegmentedButton } from './ui/Segmented';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CollectionCheck } from './handbook/CollectionCheck';
@@ -670,15 +671,13 @@ export function CreatureWorkbenchModal({
                       </button>
                     )}
                     <HandbookLayoutToggle value={inAlbum ? null : layout} onChange={setLayout}>
-                      <button
-                        type="button"
-                        aria-pressed={inAlbum}
+                      <SegmentedButton
                         onClick={() => setLayout('album')}
-                        className={clsx('mp-segmented-item gap-1', inAlbum && 'is-active')}
+                        active={inAlbum} className="gap-1"
                       >
                         <BookOpen size={14} />
                         {t('handbook.creatureAlbum')}
-                      </button>
+                      </SegmentedButton>
                     </HandbookLayoutToggle>
                   </div>
                 </div>

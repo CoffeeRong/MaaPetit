@@ -1,3 +1,4 @@
+import { SegmentedButton } from '../ui/Segmented';
 import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { replaceHostProxy } from '@/services/configService';
 import { flushSaveConfigAsync } from '@/stores/appStore';
@@ -684,28 +685,20 @@ export function UpdateSection() {
               </div>
               <div className="mp-set-row-right">
                 <div className="mp-segmented" role="group" aria-label={t('mirrorChyan.channel')}>
-                  <button
-                    type="button"
+                  <SegmentedButton
                     disabled={installStatus === 'installing'}
                     onClick={() => void handleChannelChange('stable')}
-                    className={clsx(
-                      'mp-segmented-item',
-                      mirrorChyanSettings.channel === 'stable' && 'is-active',
-                    )}
+                    active={mirrorChyanSettings.channel === 'stable'}
                   >
                     {t('mirrorChyan.channelStable')}
-                  </button>
-                  <button
-                    type="button"
+                  </SegmentedButton>
+                  <SegmentedButton
                     disabled={installStatus === 'installing'}
                     onClick={() => void handleChannelChange('beta')}
-                    className={clsx(
-                      'mp-segmented-item',
-                      mirrorChyanSettings.channel === 'beta' && 'is-active',
-                    )}
+                    active={mirrorChyanSettings.channel === 'beta'}
                   >
                     {t('mirrorChyan.channelBeta')}
-                  </button>
+                  </SegmentedButton>
                 </div>
               </div>
             </div>
