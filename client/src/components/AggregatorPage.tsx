@@ -48,6 +48,8 @@ import type { AggregatorItemSubscription } from '@/aggregator/aggregatorItemSubs
 import { AggregatorVegetablePriceSubscriptionsPanel } from './aggregator/AggregatorVegetablePriceSubscriptionsPanel';
 import { AGGREGATOR_VEGETABLE_PRICE_SUBSCRIPTIONS_UPDATED, loadAggregatorVegetablePriceSubscriptions, saveAggregatorVegetablePriceSubscriptions } from '@/aggregator/aggregatorVegetablePriceSubscriptions';
 import type { AggregatorVegetablePriceSubscription } from '@/aggregator/aggregatorVegetablePriceSubscriptions';
+import clsx from 'clsx';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { SelectDropdown, type SelectDropdownOption } from './ui/SelectDropdown';
 import { getAggregatorErrorKey, getVegetableReportTarget } from './aggregator/aggregatorUtils';
 import { isPinyinSearchQuery } from '@/utils/pinyinSearch';
@@ -724,8 +726,18 @@ export default function AggregatorPage() {
           </>
         ) : (
           <>
+            <Tooltip content={cooldown ? `${cooldown}s` : t('aggregator.refresh')}>
+              <button
+                type="button"
+                className="mp-ghost-icon"
+                disabled={activePanel !== 'channel' || feed.loading || cooldown > 0 || feed.resetPending}
+                onClick={() => void feed.load(true)}
+                aria-label={t('aggregator.refresh')}
+              >
+                <RefreshCw className={clsx('size-4', feed.loading && 'animate-spin')} />
+              </button>
+            </Tooltip>
             <button type="button" className="mp-btn mp-btn-sm mp-header-action" onClick={openSourceSettings} title={t('settings.aggregatorSource.switchTooltip')} aria-label={t('settings.aggregatorSource.switchTooltip')}><Globe className="w-3.5 h-3.5 text-accent" /><span className="mp-header-action-label">{t(`settings.aggregatorSource.short.${aggregatorSource}`)}</span></button>
-            <button type="button" className="mp-btn mp-btn-sm mp-header-action" disabled={activePanel !== 'channel' || feed.loading || cooldown > 0 || feed.resetPending} onClick={() => void feed.load(true)} title={cooldown ? `${cooldown}s` : t('aggregator.refresh')} aria-label={cooldown ? `${cooldown}s` : t('aggregator.refresh')}><RefreshCw className={`w-3.5 h-3.5 ${feed.loading ? 'animate-spin' : ''}`} /><span className="mp-header-action-label">{cooldown ? `${cooldown}s` : t('aggregator.refresh')}</span></button>
             {!isExternalSource && <button type="button" className="mp-btn mp-btn-sm mp-header-action" onClick={() => setOverlay({ type: 'identity' })} title={t('aggregator.identityTitle')} aria-label={t('aggregator.identityTitle')}><UserRound className="w-3.5 h-3.5" /><span className="mp-header-action-label">{t('aggregator.identityTitle')}</span></button>}
             {!isExternalSource && <button type="button" className="mp-btn mp-btn-sm mp-header-action" onClick={() => setOverlay({ type: 'my_posts' })} title={t('aggregator.myPosts.title')} aria-label={t('aggregator.myPosts.title')}><ClipboardList className="w-3.5 h-3.5" /><span className="mp-header-action-label">{t('aggregator.myPosts.title')}</span></button>}
             {!isExternalSource && <button type="button" className="mp-icon-btn" title={t('aggregator.openSite')} aria-label={t('aggregator.openSite')} onClick={() => void openExternalUrl(currentSiteUrl).catch(() => toast.error(t('aggregator.operationFailed')))}><ExternalLink className="w-3.5 h-3.5" /></button>}

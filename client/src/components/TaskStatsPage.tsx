@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next';
 import { command, query, watchJournal } from '@/services/hostClient';
 import clsx from 'clsx';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { TabRail } from './ui/TabRail';
 import { toast } from 'sonner';
@@ -719,17 +720,17 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           ))}
 
           {!isMobile && removeUidTarget && (
-            <button
-              type="button"
-              onClick={() => setPendingRemoveUidTarget(removeUidTarget)}
-              disabled={removingUid || clearing || loading}
-              title={t('stats.page.header.removeUidHint')}
-              aria-label={t('stats.page.header.removeUid')}
-              className="mp-btn mp-btn-sm mp-btn-ghost mp-header-action text-error shrink-0"
-            >
-              <UserX className="h-3.5 w-3.5" />
-              <span className="mp-header-action-label">{t('stats.page.header.removeUid')}</span>
-            </button>
+            <Tooltip content={t('stats.page.header.removeUidHint')}>
+              <button
+                type="button"
+                onClick={() => setPendingRemoveUidTarget(removeUidTarget)}
+                disabled={removingUid || clearing || loading}
+                aria-label={t('stats.page.header.removeUid')}
+                className="mp-ghost-icon !text-error"
+              >
+                <UserX className="size-4" />
+              </button>
+            </Tooltip>
           )}
 
           {!isMobile && !effectiveMultiAccount && (
@@ -771,24 +772,28 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
             </div>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => void loadStats()}
-                disabled={loading}
-                title={t('stats.page.header.refresh')}
-                className="mp-btn mp-btn-sm mp-header-action"
-              >
-                <RefreshCw className={clsx('h-3.5 w-3.5', loading && 'animate-spin')} />
-                <span className="mp-header-action-label">{t('stats.page.header.refresh')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={openClearDialog}
-                disabled={clearing || loading || !availableDayKeys.length || !clearTarget}
-                className="mp-btn mp-btn-sm mp-btn-ghost text-error"
-              >
-                {t('stats.page.header.clearStats')}
-              </button>
+              <Tooltip content={t('stats.page.header.refresh')}>
+                <button
+                  type="button"
+                  aria-label={t('stats.page.header.refresh')}
+                  onClick={() => void loadStats()}
+                  disabled={loading}
+                  className="mp-ghost-icon"
+                >
+                  <RefreshCw className={clsx('size-4', loading && 'animate-spin')} />
+                </button>
+              </Tooltip>
+              <Tooltip content={t('stats.page.header.clearStats')}>
+                <button
+                  type="button"
+                  aria-label={t('stats.page.header.clearStats')}
+                  onClick={openClearDialog}
+                  disabled={clearing || loading || !availableDayKeys.length || !clearTarget}
+                  className="mp-ghost-icon !text-error"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </Tooltip>
             </>
           )}
         </div>

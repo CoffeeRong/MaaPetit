@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { maskUid } from '@/utils/photoAlbum';
 import type { PhotoAlbumAccount } from '@/services/photoAlbumService';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 
 export interface PhotoAlbumHeaderProps {
@@ -110,16 +111,17 @@ export function PhotoAlbumHeader({
           </div>
         )}
 
-        <button
-          type="button"
-          className="mp-icon-btn"
-          disabled={scanning || !hasGameDir}
-          onClick={onRescan}
-          title={t('photoAlbum.rescan')}
-          aria-label={t('photoAlbum.rescan')}
-        >
-          <RefreshCw className={clsx('h-3.5 w-3.5', scanning && 'animate-spin')} />
-        </button>
+        <Tooltip content={t('photoAlbum.rescan')}>
+          <button
+            type="button"
+            className="mp-ghost-icon"
+            disabled={scanning || !hasGameDir}
+            onClick={onRescan}
+            aria-label={t('photoAlbum.rescan')}
+          >
+            <RefreshCw className={clsx('size-4', scanning && 'animate-spin')} />
+          </button>
+        </Tooltip>
 
         <button
           type="button"
