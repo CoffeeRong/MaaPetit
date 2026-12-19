@@ -17,6 +17,8 @@ pub(crate) mod window_pin;
 /// Keep the IPC surface in the desktop adapter. The application only installs it.
 pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        #[cfg(windows)]
+        crate::resize::set_main_canvas,
         core_bridge::aggregator_fetch,
         core_bridge::aggregator_mutate,
         core_bridge::aggregator_get_icon,

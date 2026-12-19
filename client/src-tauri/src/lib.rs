@@ -1,4 +1,6 @@
 mod commands;
+#[cfg(windows)]
+mod resize;
 mod tray;
 
 use maapetit_config::AppConfigState;
@@ -491,7 +493,9 @@ pub fn run() {
                 // 保持原有的防闪烁行为。
                 #[cfg(target_os = "linux")]
                 builder.build()?.show()?;
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(windows)]
+                resize::paint_exposed_area(&builder.build()?)?;
+                #[cfg(not(any(target_os = "linux", windows)))]
                 builder.build()?;
             }
 
