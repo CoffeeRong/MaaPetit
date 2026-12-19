@@ -122,7 +122,7 @@ export function DebugSection() {
   return (
     <section id="section-debug" className="space-y-4">
       <h2 className="text-base font-bold text-text-primary">{t('settings.nav.debug')}</h2>
-      <div className="mp-card">
+      <div id="card-developer" className="mp-card">
         <div className="mp-card-head">
           <h3 className="mp-card-title">{t('settings.cards.devSwitches')}</h3>
         </div>
@@ -313,7 +313,7 @@ export function DebugSection() {
       )}
 
       {/* 版本、系统与路径信息 */}
-      <div className="mp-card">
+      <div id="card-diagnostics" className="mp-card">
         <div className="mp-card-head">
           <h3 className="mp-card-title">{t('settings.cards.envDiagnostics')}</h3>
           {tauriRuntime && (

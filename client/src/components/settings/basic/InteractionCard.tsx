@@ -56,7 +56,7 @@ export function InteractionCard() {
   }, [setRightPanelWidth, setRightPanelCollapsed, setAddTaskPanelHeight]);
 
   return (
-    <div className="mp-card">
+    <div id="card-interaction" className="mp-card">
       <div className="mp-card-head">
         <h3 className="mp-card-title">{t('settings.cards.uiInteraction')}</h3>
       </div>

@@ -785,6 +785,8 @@ export default {
 
   // 設定
   settings: {
+    searchEmpty: '一致する設定がありません',
+    clearSearch: '検索をクリア',
     navGroups: {
       basic: '一般と画面',
       game: 'ゲームと自動化',

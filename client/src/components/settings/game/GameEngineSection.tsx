@@ -37,7 +37,7 @@ export function GameEngineSection() {
   return (
     <section id="section-game-engine" className="space-y-4">
       <h2 className="text-base font-bold text-text-primary">{t('settings.nav.gameEngine')}</h2>
-      <div className="mp-card">
+      <div id="card-capture" className="mp-card">
         <div className="mp-card-head">
           <h3 className="mp-card-title">{t('settings.cards.displayAndCapture')}</h3>
         </div>
@@ -134,7 +134,7 @@ export function GameEngineSection() {
         )}
       </div>
       <TaskSettingsSection sectionNames={['macos_host']} />
-      <div className="mp-card">
+      <div id="card-engine" className="mp-card">
         <div className="mp-card-head">
           <h3 className="mp-card-title">{t('settings.cards.engineAndCompat')}</h3>
         </div>

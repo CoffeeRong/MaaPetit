@@ -878,7 +878,7 @@ export function UpdateSection() {
         <>
           {/* 代理设置 */}
           {!isProxyDisabled && (
-            <div className="mp-card">
+            <div id="card-proxy" className="mp-card">
               <div className="mp-card-head">
                 <h3 className="mp-card-title">{t('settings.cards.networkProxy')}</h3>
               </div>
@@ -925,7 +925,7 @@ export function UpdateSection() {
               </div>
             </div>
           )}
-          <div className="mp-card">
+          <div id="card-download" className="mp-card">
             <div className="mp-card-head">
               <h3 className="mp-card-title">{t('settings.cards.downloadAcceleration')}</h3>
             </div>

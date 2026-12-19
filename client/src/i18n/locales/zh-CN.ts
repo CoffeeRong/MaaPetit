@@ -785,6 +785,8 @@ export default {
 
   // 设置
   settings: {
+    searchEmpty: '没有匹配的设置',
+    clearSearch: '清空搜索',
     navGroups: {
       basic: '常规与界面',
       game: '游戏与自动化',

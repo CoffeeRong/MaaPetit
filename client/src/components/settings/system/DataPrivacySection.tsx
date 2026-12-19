@@ -187,7 +187,7 @@ export function DataPrivacySection() {
       <h2 className="text-base font-bold text-text-primary">{t('settings.nav.dataPrivacy')}</h2>
       <ConfigTransfer />
       {/* 本地存储与日志导出 */}
-      <div className="mp-card">
+      <div id="card-storage" className="mp-card">
         <div className="mp-card-head">
           <h3 className="mp-card-title">{t('settings.cards.storageAndLogs')}</h3>
           <div className="flex flex-wrap gap-2">
@@ -365,7 +365,7 @@ export function DataPrivacySection() {
         </div>
       </div>
       {/* 帮助改进软件（支持一键关闭全部，也可分项独立开关） */}
-      <div className="mp-card">
+      <div id="card-privacy" className="mp-card">
         <div className="mp-card-head flex items-center justify-between gap-3">
           <div className="inline-flex items-center gap-1 min-w-0">
             <h3 className="mp-card-title">{t('settings.helpImproveSoftware')}</h3>

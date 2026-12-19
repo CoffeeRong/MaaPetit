@@ -103,7 +103,7 @@ export function GeneralSection() {
   return (
     <section id="section-startup" className="space-y-4">
       <h2 className="text-base font-bold text-text-primary">{t('settings.nav.startup')}</h2>
-      <div className="mp-card">
+      <div id="card-startup" className="mp-card">
         <div className="mp-card-head">
           <h3 className="mp-card-title">{t('settings.cards.startupTray')}</h3>
         </div>
@@ -188,7 +188,7 @@ export function GeneralSection() {
           )}
         </div>
       </div>
-      <div className="mp-card">
+      <div id="card-community" className="mp-card">
         <div className="mp-card-head">
           <h3 className="mp-card-title">{t('settings.cards.accountAndCommunity')}</h3>
         </div>

@@ -1,3 +1,4 @@
+import { SettingsSearch } from './settings/navigation/SettingsSearch';
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { settingsPages, resolveSettingsTarget } from './settings/navigation';
@@ -272,7 +273,8 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
           <h1 className="mp-page-title">{t('settings.title')}</h1>
         </div>
         <div className="mp-page-header-right">
-          <span className="text-xs text-text-muted whitespace-nowrap">
+          <SettingsSearch desktop={tauriRuntime} updates={updates} onSelect={setSettingsTargetSection} />
+          <span className="hidden md:inline text-xs text-text-muted whitespace-nowrap">
             {effectiveSection === 'about'
               ? null
               : effectiveSection === 'feedback'

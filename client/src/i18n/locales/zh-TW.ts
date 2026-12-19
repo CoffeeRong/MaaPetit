@@ -785,6 +785,8 @@ export default {
 
   // 設定
   settings: {
+    searchEmpty: '找不到符合的設定',
+    clearSearch: '清除搜尋',
     navGroups: {
       basic: '一般與介面',
       game: '遊戲與自動化',

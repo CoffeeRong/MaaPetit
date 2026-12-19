@@ -785,6 +785,8 @@ export default {
 
   // 설정
   settings: {
+    searchEmpty: '일치하는 설정이 없습니다',
+    clearSearch: '검색 지우기',
     navGroups: {
       basic: '일반 및 화면',
       game: '게임 및 자동화',

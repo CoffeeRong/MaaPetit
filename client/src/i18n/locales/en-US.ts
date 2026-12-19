@@ -785,6 +785,8 @@ export default {
 
   // Settings
   settings: {
+    searchEmpty: 'No matching settings',
+    clearSearch: 'Clear search',
     navGroups: {
       basic: 'General & Interface',
       game: 'Game & Automation',

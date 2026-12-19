@@ -130,7 +130,7 @@ export function AppearanceSection({
       <h2 className="text-title font-bold text-text-primary">{t('settings.nav.appearance')}</h2>
 
       {/* 语言（3 列网格） */}
-      <div className="mp-card">
+      <div id="card-language" className="mp-card">
         <div className="px-4 pt-4">
           <h3 className="mp-card-title">{t('settings.language')}</h3>
         </div>
@@ -164,7 +164,7 @@ export function AppearanceSection({
       </div>
 
       {/* 主题（三段式浅色/深色/系统） */}
-      <div className="mp-card">
+      <div id="card-theme" className="mp-card">
         <div className="mp-set-row">
           <div className="mp-set-row-left">
             <div className="mp-set-row-label">{t('settings.theme')}</div>
@@ -189,7 +189,7 @@ export function AppearanceSection({
       </div>
 
       {/* 强调色（3 列命名双色圆点网格 + 虚线添加位） */}
-      <div className="mp-card">
+      <div id="card-accent" className="mp-card">
         <div className="px-4 pt-4">
           <h3 className="mp-card-title">{t('settings.accentColor')}</h3>
         </div>
