@@ -1,3 +1,4 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 import { SegmentedButton } from './ui/Segmented';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -23,7 +24,6 @@ import {
   Coins,
   Flame,
   RotateCcw,
-  Search,
   Sparkles,
   UtensilsCrossed,
   X,
@@ -755,26 +755,14 @@ export function CookingWorkbenchModal({
                 {/* Row 1: 搜索框 + 排序分段 + 快捷筛选 + 右侧视图切换 */}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex items-center gap-2 w-full md:w-auto md:flex-1 md:min-w-[176px] md:max-w-[260px]">
-                    <div className="relative flex items-center h-8 flex-1 min-w-0 rounded-md border border-border bg-bg-elevated px-2.5 gap-2 focus-within:border-accent transition-colors">
-                      <Search className="h-3.5 w-3.5 text-text-muted shrink-0 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder={t('cookingWorkbench.searchPlaceholder')}
-                        className="w-full min-w-0 bg-transparent text-reading text-text-primary placeholder:text-text-secondary placeholder:opacity-100 focus:outline-none"
-                      />
-                      {query && (
-                        <button
-                          type="button"
-                          onClick={() => setQuery('')}
-                          className="rounded p-0.5 text-text-muted hover:text-text-primary shrink-0"
-                          aria-label={t('cookingWorkbench.clearSearch')}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    <SearchInput
+                      className="flex-1"
+                      type="text"
+                      value={query}
+                      onChange={setQuery}
+                      placeholder={t('cookingWorkbench.searchPlaceholder')}
+                      clear={{ label: t('cookingWorkbench.clearSearch'), onClick: () => setQuery('') }}
+                    />
                     <div className="md:hidden shrink-0">
                       <HandbookLayoutToggle value={layout} onChange={setLayout} />
                     </div>

@@ -1,3 +1,4 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 import {
   useCallback,
   useEffect,
@@ -10,7 +11,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { Check, ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import {
   getMaterialCookingCost,
   searchMaterials,
@@ -216,13 +217,7 @@ export function CookingSlotPicker({
   const pickerBody = open ? (
     <>
       <div className={clsx('relative border-b border-border/70 shrink-0', isMobile ? 'p-2.5' : 'p-2')}>
-        <Search
-          className={clsx(
-            'pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted',
-            isMobile ? 'left-4.5' : 'left-4',
-          )}
-        />
-        <input
+        <SearchInput
           ref={inputRef}
           type="text"
           role="combobox"
@@ -231,16 +226,13 @@ export function CookingSlotPicker({
           aria-autocomplete="list"
           aria-activedescendant={open ? optionId(Math.min(activeIndex, optionItems.length - 1)) : undefined}
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
+          onChange={value => {
+            setQuery(value);
             setActiveIndex(0);
           }}
           onKeyDown={handleInputKeyDown}
           placeholder={t('cookingWorkbench.slotPickerSearchPlaceholder')}
-          className={clsx(
-            'w-full rounded-lg border border-border bg-bg-secondary pl-7 pr-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none',
-            isMobile ? 'py-2' : 'py-1.5',
-          )}
+          compact={!isMobile}
         />
       </div>
       <div

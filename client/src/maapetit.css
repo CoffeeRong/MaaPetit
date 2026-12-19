@@ -211,7 +211,10 @@ html.dark .mp-btn:where(:not(.mp-btn-primary)):hover:not(:disabled) {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.mp-input-search { padding-inline: 2rem 1.75rem; }
+.mp-search-field:placeholder-shown:not(:focus) { padding-inline-start: 2rem; }
+.mp-search-field:focus-visible { outline-offset: -2px; }
+.mp-search-field:is(:focus, :not(:placeholder-shown)) + svg { display: none; }
+.mp-search-field.mp-input-with-action::-webkit-search-cancel-button { display: none; }
 .mp-btn-wrap {
   height: auto;
   min-height: var(--mp-control-height);

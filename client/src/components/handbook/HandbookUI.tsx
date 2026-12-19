@@ -1,7 +1,8 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 import { SegmentedButton } from '../ui/Segmented';
 import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
-import { ArrowLeft, Grid2X2, List, Search, X } from 'lucide-react';
+import { ArrowLeft, Grid2X2, List, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ModalPortal, useModalFocusTrap } from '../ui/Modal';
@@ -235,22 +236,12 @@ export function HandbookSearch({
   const { t } = useTranslation();
   const label = placeholder ?? t('handbook.search');
   return (
-    <div
-      className={clsx(
-        'relative flex items-center h-8 min-w-[180px] flex-1 max-w-[280px] rounded-md border border-border bg-bg-elevated px-2.5 gap-2 focus-within:border-accent transition-colors',
-        className,
-      )}
-    >
-      <Search className="w-3.5 h-3.5 text-text-muted shrink-0 pointer-events-none" aria-hidden="true" />
-      <input
-        type="search"
-        aria-label={label}
-        placeholder={label}
-        className="w-full min-w-0 bg-transparent text-reading text-text-primary placeholder:text-text-secondary placeholder:opacity-100 focus:outline-none"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
+    <SearchInput
+      value={value}
+      onChange={onChange}
+      placeholder={label}
+      className={clsx('min-w-[180px] flex-1 max-w-[280px]', className)}
+    />
   );
 }
 

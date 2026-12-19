@@ -1,3 +1,4 @@
+import { SearchInput } from '@/components/ui/SearchInput';
 /**
  * 种花辅助看板（Issue #212）。
  *
@@ -11,7 +12,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eraser, Grid3X3, Search, Sprout } from 'lucide-react';
+import { Eraser, Grid3X3, Sprout } from 'lucide-react';
 
 import {
   COLOR_SWATCHES,
@@ -120,17 +121,12 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-sm text-text-secondary">{t('flowerWorkbench.boardHint')}</p>
         <FlowerScanButton />
-        <label className="flex items-center gap-1.5 rounded-lg border border-border bg-bg-primary px-2.5 py-1.5 text-sm focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30">
-          <Search className="h-3.5 w-3.5 text-text-secondary" aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('flowerWorkbench.boardSearch')}
-            aria-label={t('flowerWorkbench.boardSearch')}
-            className="w-32 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-secondary sm:w-40"
-          />
-        </label>
+        <SearchInput
+          className="w-44 sm:w-52"
+          value={query}
+          onChange={setQuery}
+          placeholder={t('flowerWorkbench.boardSearch')}
+        />
         <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-bg-primary px-2.5 py-1.5 text-sm text-text-primary">
           <input
             type="checkbox"
