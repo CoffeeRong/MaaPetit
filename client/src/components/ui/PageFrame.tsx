@@ -1,7 +1,8 @@
+import { FloatingScroll } from './FloatingScroll';
 import { useCallback, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import clsx from 'clsx';
 
-type PageFrameProps = ComponentPropsWithoutRef<'div'> & {
+type PageFrameProps = ComponentPropsWithoutRef<'section'> & {
   as?: 'div' | 'section';
   split?: boolean;
   scrollKey?: string;
@@ -13,15 +14,20 @@ export function PageFrame({ as: Root = 'div', split, scrollKey, className, onScr
     if (scrollKey !== undefined && frame) frame.scrollTop = 0;
   }, [scrollKey]);
 
+  if (split) {
+    return <Root ref={resetScroll} onScroll={onScroll} className={clsx('mp-page mp-page-split', className)} {...props} />;
+  }
+
   return (
-    <Root
+    <FloatingScroll
+      as={Root}
       ref={resetScroll}
-      onScroll={split ? onScroll : (event) => {
+      onScroll={(event) => {
         const page = event.currentTarget;
         page.toggleAttribute('data-scrolled', page.scrollTop > 0);
         onScroll?.(event);
       }}
-      className={clsx('mp-page', split && 'mp-page-split', className)}
+      className={clsx('mp-page', className)}
       {...props}
     />
   );

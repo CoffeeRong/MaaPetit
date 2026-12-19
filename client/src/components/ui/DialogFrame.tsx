@@ -1,3 +1,4 @@
+import { FloatingScroll } from './FloatingScroll';
 import { useId, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
@@ -144,9 +145,9 @@ export function DialogFrame({
             )}
           </div>
 
-          <div className={clsx('flex-1 min-h-0 overflow-y-auto px-5 py-4', bodyClassName)}>
+          <FloatingScroll frameClassName="flex-auto" className={clsx('px-5 py-4', bodyClassName)}>
             {children}
-          </div>
+          </FloatingScroll>
 
           {footer && (
             <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border bg-bg-panel/60 shrink-0">
