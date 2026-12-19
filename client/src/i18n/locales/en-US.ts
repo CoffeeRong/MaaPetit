@@ -832,7 +832,6 @@ export default {
       subtitle: 'Choose the region server and data source used by the Community Market tab. Listings refresh automatically after switching.',
       serverLabel: 'Select market server',
       switchTooltip: 'Switch Community Market server source',
-      publishHint: 'China (CN) supports direct in-app publishing. For gameta.gg servers (Asia / America / Europe / TW-HK-MO), clicking Publish opens the corresponding gameta.gg page in your browser.',
       short: {
         cn: 'China',
         gameta_asia: 'Asia',

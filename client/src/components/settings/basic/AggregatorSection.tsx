@@ -117,10 +117,6 @@ export function AggregatorSection({ embedded = false }: { embedded?: boolean } =
           })}
         </div>
       </div>
-
-      <div className="px-4 py-3 text-xs leading-relaxed text-text-secondary bg-bg-secondary/40">
-        {t('settings.aggregatorSource.publishHint')}
-      </div>
     </div>
   );
   if (embedded) return content;

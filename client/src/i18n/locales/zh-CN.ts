@@ -832,7 +832,6 @@ export default {
       subtitle: '选择社区市场（聚合站）的数据来源与对应区服，切换后自动拉取该区服的实时数据。',
       serverLabel: '选择市场区服',
       switchTooltip: '切换社区市场区服数据源',
-      publishHint: '选择「中国服」时可直接在应用内发布信息；选择 gameta.gg（亚洲 / 美洲 / 欧洲 / 港澳台）时，点击「发布」将自动打开 gameta.gg 对应页面。',
       short: {
         cn: '中国服',
         gameta_asia: '亚洲服',

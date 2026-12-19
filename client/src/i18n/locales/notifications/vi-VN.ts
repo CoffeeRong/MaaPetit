@@ -131,7 +131,6 @@ export default {
     addWarning: 'Thêm QQ Bot hoặc Webhook sẽ bật thông báo tự động. Các kênh có sẵn có thể bắt đầu gửi lại.',
     compatibility: 'WeChat hỗ trợ báo cáo chạy, tiến độ câu cá và cá đặc biệt. Cảnh báo vật phẩm và giá nông sản hiện chỉ hỗ trợ QQ Bot và Webhook.',
     noTargets: 'Chưa có kênh nhận tự động. Hãy thêm hoặc cấu hình một kênh bên dưới và bật gửi tự động.',
-    paused: 'Thông báo tự động đang tắt. Bạn vẫn có thể gửi thử từng kênh đã cấu hình.',
     receivers: 'Kênh nhận tự động: {{names}}',
     channels: 'Kênh · {{configured}} đã cấu hình, {{active}} tự động',
     deliveryStatus: {

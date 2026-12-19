@@ -139,7 +139,6 @@ export default {
     addWarning: "新增 QQ 機器人或 Webhook 會開啟自動通知，現有自動管道也可能恢復傳送。",
     compatibility: "微信支援執行報告、釣魚進度、漁獲特殊通知、購物及菜價提醒。",
     noTargets: "目前沒有自動接收管道。請在下方新增管道、完成設定或開啟自動傳送。",
-    paused: "自動通知已關閉，仍可單獨測試可用管道。",
     receivers: "目前自動接收管道：{{names}}",
     channels: "推播管道 · 已設定 {{configured}}，自動接收 {{active}}",
     deliveryStatus: {

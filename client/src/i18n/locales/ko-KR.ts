@@ -832,7 +832,6 @@ export default {
       subtitle: '커뮤니티 마켓 탭에서 불러올 서버와 데이터 소스를 선택합니다. 변경 시 해당 서버의 실시간 데이터를 자동으로 불러옵니다.',
       serverLabel: '마켓 서버 선택',
       switchTooltip: '커뮤니티 마켓 서버 소스 전환',
-      publishHint: '중국 서버(CN)에서는 앱 내에서 바로 게시할 수 있습니다. gameta.gg(아시아 / 아메리카 / 유럽 / 대만·홍콩·마카오) 선택 시 게시 버튼을 누르면 브라우저에서 해당 gameta.gg 페이지가 열립니다.',
       short: {
         cn: '중국',
         gameta_asia: '아시아',

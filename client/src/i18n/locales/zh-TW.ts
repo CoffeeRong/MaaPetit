@@ -832,7 +832,6 @@ export default {
       subtitle: '選擇社群市場（聚合站）的資料來源與對應伺服器，切換後會自動拉取該伺服器的即時資料。',
       serverLabel: '選擇市場伺服器',
       switchTooltip: '切換社群市場伺服器資料來源',
-      publishHint: '選擇「中國服」時可直接在應用程式內發佈；選擇 gameta.gg（亞洲 / 美洲 / 歐洲 / 港澳台）時，點擊「發佈」會自動開啟 gameta.gg 對應頁面。',
       short: {
         cn: '中國服',
         gameta_asia: '亞洲服',

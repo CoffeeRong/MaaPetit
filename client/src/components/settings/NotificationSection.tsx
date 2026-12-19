@@ -314,12 +314,10 @@ export function NotificationSection() {
           </div>
         </div>
       </div>
-      <div className="space-y-1 text-xs leading-5 text-text-secondary" role="status">
-        <p className="font-medium text-text-primary">{!delivery.enable
-          ? t('notification.paused')
-          : !desktop ? t('notification.desktopStatus')
+      <div className="space-y-1 text-xs leading-5 text-text-secondary empty:hidden" role="status">
+        {delivery.enable && <p className="font-medium text-text-primary">{!desktop ? t('notification.desktopStatus')
           : receivers.length ? t('notification.receivers', { names: receivers.join(' · ') })
-          : t('notification.noTargets')}</p>
+          : t('notification.noTargets')}</p>}
         {desktop && weixin.problem && <p className="text-warning">ClawBot · {t(`notification.${weixin.problem}`)}</p>}
       </div>
 

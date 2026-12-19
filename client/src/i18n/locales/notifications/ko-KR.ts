@@ -139,7 +139,6 @@ export default {
     addWarning: "QQ 봇 또는 Webhook을 추가하면 자동 알림이 켜지며 기존 채널의 전송도 재개될 수 있습니다.",
     compatibility: "WeChat은 실행 보고서, 낚시 진행 상황, 특별 어획 알림, 쇼핑 및 채소 가격 알림을 지원합니다.",
     noTargets: "자동 수신 채널이 없습니다. 아래에서 채널을 추가하고 설정한 후 자동 전송을 켜세요.",
-    paused: "자동 알림이 꺼져 있습니다. 사용 가능한 채널은 개별 테스트할 수 있습니다.",
     receivers: "자동 수신 채널: {{names}}",
     channels: "채널 · 설정 {{configured}}개, 자동 수신 {{active}}개",
     deliveryStatus: {

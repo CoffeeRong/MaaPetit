@@ -139,7 +139,6 @@ export default {
     addWarning: "Adding a QQ Bot or Webhook turns on automatic notifications. Existing channels may resume sending.",
     compatibility: "WeChat supports run reports, fishing progress, special catch alerts, shopping reminders and price alerts.",
     noTargets: "No automatic recipients. Add or configure a channel below and enable automatic delivery.",
-    paused: "Automatic notifications are off. You can still test available channels individually.",
     receivers: "Automatic recipients: {{names}}",
     channels: "Channels · {{configured}} configured, {{active}} automatic",
     deliveryStatus: {

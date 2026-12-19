@@ -803,7 +803,6 @@ export default {
       subtitle: 'Chọn máy chủ khu vực cho tab Chợ cộng đồng. Sau khi đổi nguồn, danh sách sẽ tự động cập nhật dữ liệu mới nhất từ máy chủ tương ứng.',
       serverLabel: 'Chọn máy chủ Chợ cộng đồng',
       switchTooltip: 'Đổi máy chủ nguồn Chợ cộng đồng',
-      publishHint: 'Khi chọn Trung Quốc (CN), bạn có thể đăng bài trực tiếp trong ứng dụng. Khi chọn các máy chủ gameta.gg (Châu Á / Châu Mỹ / Châu Âu / TW-HK-MO), nút Đăng sẽ mở thẳng trang gameta.gg trên trình duyệt.',
       short: {
         cn: 'Trung Quốc',
         gameta_asia: 'Châu Á',
