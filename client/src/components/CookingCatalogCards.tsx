@@ -246,7 +246,7 @@ function StaticIngredientChips({
         return (
           <span
             key={`${recipe.id}-slot-${idx}`}
-            title={title}
+            data-mp-tooltip={title}
             onClick={isRare ? onOpen : undefined}
             className={clsx(
               'mp-cook-ing-chip',
@@ -324,7 +324,7 @@ function OwnedCheckButton({
       type="button"
       aria-pressed={isOwned}
       onClick={onToggle}
-      title={isOwned ? t('cookingWorkbench.ownedTooltip') : t('cookingWorkbench.markOwnedTooltip')}
+      data-mp-tooltip={isOwned ? t('cookingWorkbench.ownedTooltip') : t('cookingWorkbench.markOwnedTooltip')}
       aria-label={
         isOwned
           ? t('cookingWorkbench.unmarkOwnedAria', { name: displayName })
@@ -452,7 +452,7 @@ export function CookingCatalogGridCard({
         {cost !== null ? (
           <>
             <span
-              title={priceTooltip}
+              data-mp-tooltip={priceTooltip}
               onClick={priceTooltip ? onOpen : undefined}
               className={clsx(
                 'inline-flex items-baseline gap-[3px]',
@@ -576,7 +576,7 @@ function CookingCatalogListRow({
           {cost !== null ? (
             <>
               <span
-                title={priceTooltip}
+                data-mp-tooltip={priceTooltip}
                 onClick={priceTooltip ? onOpen : undefined}
                 className={clsx(
                   'inline-flex items-baseline gap-[3px] text-[12px] text-text-secondary',

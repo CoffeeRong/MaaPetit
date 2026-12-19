@@ -643,7 +643,7 @@ export function CreatureWorkbenchModal({
                       <button
                         type="button"
                         disabled={!currentScenarioPinned && pinnedPlans.length >= MAX_COMPARE_PLANS}
-                        title={
+                        data-mp-tooltip={
                           !currentScenarioPinned && pinnedPlans.length >= MAX_COMPARE_PLANS
                             ? t('handbook.compareLimitHint')
                             : undefined
@@ -898,7 +898,7 @@ export function CreatureWorkbenchModal({
                               type="button"
                               aria-pressed={isOwned}
                               aria-label={`${t('handbook.markOwned')} · ${displayName}`}
-                              title={`${t('handbook.markOwned')} · ${displayName}`}
+                              data-mp-tooltip={`${t('handbook.markOwned')} · ${displayName}`}
                               onClick={() => toggle(item.id)}
                               className={clsx(checkBtnClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
                             >
@@ -975,7 +975,7 @@ export function CreatureWorkbenchModal({
                                 type="button"
                                 aria-pressed={isOwned}
                                 aria-label={`${t('handbook.markOwned')} · ${displayName}`}
-                                title={`${t('handbook.markOwned')} · ${displayName}`}
+                                data-mp-tooltip={`${t('handbook.markOwned')} · ${displayName}`}
                                 onClick={() => toggle(item.id)}
                                 className={checkBtnClass}
                               >
@@ -1043,7 +1043,7 @@ export function CreatureWorkbenchModal({
                             type="button"
                             aria-pressed={isOwned}
                             aria-label={`${t('handbook.markOwned')} · ${displayName}`}
-                            title={`${t('handbook.markOwned')} · ${displayName}`}
+                            data-mp-tooltip={`${t('handbook.markOwned')} · ${displayName}`}
                             onClick={() => toggle(item.id)}
                             className={clsx(
                               'absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',

@@ -161,27 +161,27 @@ export function RedeemCodesPanel({
 
     if (item.status === 'available') {
       return (
-        <span className="mp-pill mp-pill-accent shrink-0" title={title}>
+        <span className="mp-pill mp-pill-accent shrink-0" data-mp-tooltip={title}>
           {t('redeemCodes.statusAvailable')}
         </span>
       );
     }
     if (item.status === 'redeemed') {
       return (
-        <span className="mp-pill mp-pill-ok shrink-0" title={title}>
+        <span className="mp-pill mp-pill-ok shrink-0" data-mp-tooltip={title}>
           {t('redeemCodes.statusRedeemed')}
         </span>
       );
     }
     if (item.status === 'invalid') {
       return (
-        <span className="mp-pill mp-pill-neutral shrink-0" title={title}>
+        <span className="mp-pill mp-pill-neutral shrink-0" data-mp-tooltip={title}>
           {t('redeemCodes.statusInvalid')}
         </span>
       );
     }
     return (
-      <span className="mp-pill mp-pill-neutral opacity-75 shrink-0" title={title}>
+      <span className="mp-pill mp-pill-neutral opacity-75 shrink-0" data-mp-tooltip={title}>
         {t('redeemCodes.statusExpired')}
       </span>
     );
@@ -259,7 +259,7 @@ export function RedeemCodesPanel({
               'inline-flex items-center gap-1 rounded-lg border border-border bg-bg-primary px-2.5 py-1 text-xs font-medium text-text-secondary transition-colors',
               'hover:bg-bg-hover hover:text-text-primary disabled:opacity-50 disabled:cursor-not-allowed',
             )}
-            title={t('redeemCodes.refreshTooltip')}
+            data-mp-tooltip={t('redeemCodes.refreshTooltip')}
           >
             <RefreshCw className={clsx('h-3.5 w-3.5', (refreshing || loading) && 'animate-spin')} />
             <span>{t('redeemCodes.refresh')}</span>
@@ -360,7 +360,7 @@ export function RedeemCodesPanel({
                       type="button"
                       onClick={() => void handleCopy(item.code)}
                       className="inline-flex items-center rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text-primary transition-colors"
-                      title={t('redeemCodes.copyCode')}
+                      data-mp-tooltip={t('redeemCodes.copyCode')}
                       aria-label={t('redeemCodes.copyCode')}
                     >
                       {copiedCode === item.code ? (
@@ -375,7 +375,7 @@ export function RedeemCodesPanel({
                     {rewardText && (
                       <span
                         className="inline-flex items-center gap-1 min-w-0"
-                        title={item.all_rewards || item.reward}
+                        data-mp-tooltip={item.all_rewards || item.reward}
                       >
                         <Gift className="h-3 w-3 shrink-0 text-accent/80" />
                         <span className="truncate">{rewardText}</span>
@@ -401,7 +401,7 @@ export function RedeemCodesPanel({
                         ? 'border-border bg-bg-primary text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                         : 'border-border bg-bg-primary text-text-secondary hover:border-accent/40 hover:bg-accent/10 hover:text-accent',
                     )}
-                    title={
+                    data-mp-tooltip={
                       isDone
                         ? t('redeemCodes.markUnredeemedTooltip')
                         : t('redeemCodes.markRedeemedTooltip')
@@ -462,7 +462,7 @@ export function RedeemCodesPanel({
                 <span
                   key={rec.code}
                   className="inline-flex items-center gap-1 rounded-md border border-border bg-bg-primary px-2 py-0.5 font-mono text-[11px] text-text-secondary"
-                  title={rec.record_message || undefined}
+                  data-mp-tooltip={rec.record_message || undefined}
                 >
                   <span>{rec.code}</span>
                   <button
@@ -470,7 +470,7 @@ export function RedeemCodesPanel({
                     disabled={disabled || mutatingCode === rec.code}
                     onClick={() => void handleToggle(rec.code, false)}
                     className="text-text-muted hover:text-error transition-colors disabled:opacity-40"
-                    title={t('redeemCodes.markUnredeemedTooltip')}
+                    data-mp-tooltip={t('redeemCodes.markUnredeemedTooltip')}
                     aria-label={t('redeemCodes.markUnredeemed')}
                   >
                     <RotateCcw className="h-3 w-3" />

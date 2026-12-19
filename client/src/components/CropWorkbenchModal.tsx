@@ -600,7 +600,7 @@ export function CropWorkbenchModal({
                                 type="button"
                                 aria-pressed={planted}
                                 aria-label={`${t('handbook.markPlanted')} · ${name}`}
-                                title={`${t('handbook.markPlanted')} · ${name}`}
+                                data-mp-tooltip={`${t('handbook.markPlanted')} · ${name}`}
                                 onClick={() => toggleOwnedFruit(fruitId)}
                                 className={clsx(checkBtnClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
                               >
@@ -653,7 +653,7 @@ export function CropWorkbenchModal({
                                   type="button"
                                   aria-pressed={planted}
                                   aria-label={`${t('handbook.markPlanted')} · ${name}`}
-                                  title={`${t('handbook.markPlanted')} · ${name}`}
+                                  data-mp-tooltip={`${t('handbook.markPlanted')} · ${name}`}
                                   onClick={() => toggleOwnedFruit(fruitId)}
                                   className={checkBtnClass}
                                 >
@@ -708,7 +708,7 @@ export function CropWorkbenchModal({
                               type="button"
                               aria-pressed={planted}
                               aria-label={`${t('handbook.markPlanted')} · ${name}`}
-                              title={`${t('handbook.markPlanted')} · ${name}`}
+                              data-mp-tooltip={`${t('handbook.markPlanted')} · ${name}`}
                               onClick={() => toggleOwnedFruit(fruitId)}
                               className={clsx(
                                 'absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
@@ -1262,7 +1262,7 @@ export function CropWorkbenchModal({
                                   {isColor
                                     ? <span className="rounded bg-bg-primary px-1 text-[11px] leading-tight text-text-primary">{getColorTagDisplay(primaryTag).replace(/^(?:变异|變異|Mutant\s+|変異|변이\s+|Đột biến\s+)/, '')}</span>
                                     : label === 'A' || label === 'A*'
-                                      ? <span className="max-w-full line-clamp-2 break-words text-[10px] leading-tight" title={cropName(selectedCrop)}>{isZh ? selectedCrop.name.slice(0, 2) : cropName(selectedCrop)}</span>
+                                      ? <span className="max-w-full line-clamp-2 break-words text-[10px] leading-tight" data-mp-tooltip={cropName(selectedCrop)}>{isZh ? selectedCrop.name.slice(0, 2) : cropName(selectedCrop)}</span>
                                       : label === 'B'
                                         ? t('cropWorkbench.otherCropShort')
                                         : label === '丰硕'
@@ -1631,7 +1631,7 @@ export function CropWorkbenchModal({
                                     <button
                                       type="button"
                                       disabled={blendEval.totalItems >= MAX_FERTILIZER_INPUT_ITEMS}
-                                      title={
+                                      data-mp-tooltip="" aria-label={
                                         blendEval.totalItems >= MAX_FERTILIZER_INPUT_ITEMS
                                           ? t('cropWorkbench.inputLimitReached', {
                                               max: MAX_FERTILIZER_INPUT_ITEMS,

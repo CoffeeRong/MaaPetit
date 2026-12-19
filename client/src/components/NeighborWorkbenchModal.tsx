@@ -52,7 +52,7 @@ function NeighborMetButton({
       type="button"
       aria-pressed={checked}
       aria-label={label}
-      title={label}
+      data-mp-tooltip={label}
       onClick={onToggle}
       className={clsx(
         className,
@@ -352,7 +352,7 @@ export function NeighborWorkbenchModal({
                     </p>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {gift.preview?.map((itemName, index) => (
-                        <span key={`${itemName}-${index}`} title={nt(itemName)}>
+                        <span key={`${itemName}-${index}`} data-mp-tooltip={nt(itemName)}>
                           <HandbookItemIcon name={itemName} size={24} />
                         </span>
                       ))}

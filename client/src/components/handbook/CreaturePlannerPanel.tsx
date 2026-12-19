@@ -530,7 +530,7 @@ export function CreaturePlannerPanel({
                         <button
                           type="button"
                           disabled={pinDisabled}
-                          title={pinDisabled ? t('handbook.compareLimitHint') : undefined}
+                          data-mp-tooltip={pinDisabled ? t('handbook.compareLimitHint') : undefined}
                           onClick={() => onTogglePinPlan(plan)}
                           className={clsx(
                             'mp-btn mp-btn-sm',

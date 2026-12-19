@@ -94,7 +94,7 @@ export function FlowerScanButton() {
   );
   return (
     <button type="button" disabled={!available} onClick={scan}
-      title={t(available ? 'flowerWorkbench.placement.scanHint' : 'flowerWorkbench.placement.desktop')}
+      data-mp-tooltip={t(available ? 'flowerWorkbench.placement.scanHint' : 'flowerWorkbench.placement.desktop')}
       className={`${button} border-border bg-bg-primary text-text-primary hover:border-accent`}>
       <ScanSearch className="size-3.5" />{t('flowerWorkbench.placement.check')}
     </button>

@@ -304,7 +304,7 @@ function FlowerRecipeCard({
         type="button"
         aria-pressed={isOwned}
         aria-label={`${t('handbook.markOwned')} · ${name}`}
-        title={`${t('handbook.markOwned')} · ${name}`}
+        data-mp-tooltip={`${t('handbook.markOwned')} · ${name}`}
         onClick={onToggleOwned}
         className={clsx(flowerCheckBtnClass(isOwned), 'absolute -top-[7px] -right-[7px] z-10')}
       >
@@ -419,7 +419,7 @@ function FlowerRecipeListRow({
         type="button"
         aria-pressed={isOwned}
         aria-label={`${t('handbook.markOwned')} · ${name}`}
-        title={`${t('handbook.markOwned')} · ${name}`}
+        data-mp-tooltip={`${t('handbook.markOwned')} · ${name}`}
         onClick={onToggleOwned}
         className={clsx(checkClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
       >
@@ -512,7 +512,7 @@ function FlowerRecipeListRow({
           type="button"
           aria-pressed={isOwned}
           aria-label={`${t('handbook.markOwned')} · ${name}`}
-          title={`${t('handbook.markOwned')} · ${name}`}
+          data-mp-tooltip={`${t('handbook.markOwned')} · ${name}`}
           onClick={onToggleOwned}
           className={checkClass}
         >
@@ -1646,7 +1646,7 @@ export function FlowerWorkbenchModal({
                         type="button"
                         onClick={handleEnterCustomFromSolved}
                         disabled={computing || tooLargeToEdit || insufficient}
-                        title={tooLargeToEdit ? t('flowerWorkbench.customSizeExceeded', { size: CUSTOM_GARDEN_MAX_SIZE }) : undefined}
+                        data-mp-tooltip={tooLargeToEdit ? t('flowerWorkbench.customSizeExceeded', { size: CUSTOM_GARDEN_MAX_SIZE }) : undefined}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/20 disabled:opacity-50 transition-colors"
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -1754,7 +1754,7 @@ export function FlowerWorkbenchModal({
                           <button
                             type="button"
                             onClick={() => reSolve({ boundaryMode: 'open_grass' })}
-                            title={t('flowerWorkbench.boundaryOpenHint')}
+                            data-mp-tooltip={t('flowerWorkbench.boundaryOpenHint')}
                             className={clsx(
                               'rounded-md px-2.5 py-1 font-semibold transition-colors',
                               boundaryMode === 'open_grass'
@@ -1767,7 +1767,7 @@ export function FlowerWorkbenchModal({
                           <button
                             type="button"
                             onClick={() => reSolve({ boundaryMode: 'walled' })}
-                            title={t('flowerWorkbench.boundaryWalledHint')}
+                            data-mp-tooltip={t('flowerWorkbench.boundaryWalledHint')}
                             className={clsx(
                               'rounded-md px-2.5 py-1 font-semibold transition-colors',
                               boundaryMode === 'walled'
@@ -1991,7 +1991,7 @@ export function FlowerWorkbenchModal({
                                       'aspect-square border border-dashed border-success/35 bg-success/8 flex items-center justify-center text-[10px] font-medium text-text-primary',
                                       denseGrid ? 'rounded-md' : 'rounded-lg',
                                     )}
-                                    title={t('flowerWorkbench.boundaryOpenHint')}
+                                    data-mp-tooltip={t('flowerWorkbench.boundaryOpenHint')}
                                   >
                                     {!denseGrid && t('flowerWorkbench.grassMarginBadge')}
                                   </div>
@@ -2027,7 +2027,7 @@ export function FlowerWorkbenchModal({
                                     e.preventDefault();
                                     applyCustomCellAction(idx, true);
                                   }}
-                                  title={
+                                  data-mp-tooltip={
                                     isObstacle
                                       ? t('flowerWorkbench.obstacleCellTooltip')
                                       : cell
@@ -2555,7 +2555,7 @@ export function FlowerWorkbenchModal({
                                       <button
                                         type="button"
                                         key={offset}
-                                        title={action}
+                                        data-mp-tooltip={action}
                                         aria-label={`${action} ${getColorName(simFamily, color)}`}
                                         disabled={index + offset < 0 || index + offset >= priority.ordered.length}
                                         onClick={() => moveTarget(index, offset)}
@@ -2593,7 +2593,7 @@ export function FlowerWorkbenchModal({
                       {effectiveQuantityMode !== 'unlimited' && (
                         <label
                           className="inline-flex items-center gap-1.5 text-xs text-text-secondary"
-                          title={t('flowerWorkbench.quantityLimitHint', {
+                          data-mp-tooltip={t('flowerWorkbench.quantityLimitHint', {
                             min: MIN_MAX_FLOWER_COUNT,
                             max: MAX_MAX_FLOWER_COUNT,
                           })}

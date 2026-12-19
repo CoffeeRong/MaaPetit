@@ -39,7 +39,7 @@ export function WorkbenchNavigationBack({ onBack }: { onBack: () => void }) {
       onClick={onBack}
       className={clsx(handbookControl, 'inline-flex shrink-0 items-center gap-1.5 px-2')}
       aria-label={label}
-      title={label}
+      data-mp-tooltip={label}
     >
       <ArrowLeft className="h-4 w-4" />
       <span className="hidden sm:inline">{label}</span>
@@ -335,7 +335,7 @@ export function HandbookMark({
       type="button"
       aria-pressed={checked}
       onClick={onToggle}
-      title={label}
+      data-mp-tooltip={label}
       aria-label={label}
       className={clsx('mp-dex-check', checked && 'on')}
     >

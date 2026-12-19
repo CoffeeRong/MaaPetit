@@ -453,7 +453,7 @@ export function FlowerBreedingChart({
                     active && isMultiRecipe ? (
                       <button
                         type="button"
-                        title={t('flowerWorkbench.multiRecipeRemoveTitle')}
+                        data-mp-tooltip={t('flowerWorkbench.multiRecipeRemoveTitle')}
                         aria-label={t('flowerWorkbench.multiRecipeRemoveTitle')}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -468,7 +468,7 @@ export function FlowerBreedingChart({
                     ) : !active ? (
                       <button
                         type="button"
-                        title={t('flowerWorkbench.multiRecipeAddTitle')}
+                        data-mp-tooltip={t('flowerWorkbench.multiRecipeAddTitle')}
                         aria-label={t('flowerWorkbench.multiRecipeAddTitle')}
                         onClick={(e) => {
                           e.stopPropagation();

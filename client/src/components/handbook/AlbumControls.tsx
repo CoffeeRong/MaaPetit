@@ -97,7 +97,7 @@ export function AlbumControls() {
           busy && 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent',
           !busy && pendingPlan && 'border-warning/60 bg-warning/10 text-warning font-semibold',
         )}
-        title={t('album.tip')}
+        data-mp-tooltip={t('album.tip')}
         aria-label={triggerLabel}
         onClick={() => setOpen(true)}
       >
@@ -125,7 +125,7 @@ export function AlbumControls() {
               type="button"
               className="mp-btn mp-btn-sm"
               disabled={controlsLocked}
-              title={t('album.retryTip')}
+              data-mp-tooltip={t('album.retryTip')}
               onClick={() => void retryAlbum()}
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -179,7 +179,7 @@ export function AlbumControls() {
                     type="button"
                     aria-pressed={selected}
                     disabled={controlsLocked || onlyOne}
-                    title={onlyOne ? t('album.keepOneSection') : undefined}
+                    data-mp-tooltip={onlyOne ? t('album.keepOneSection') : undefined}
                     onClick={() => toggleAlbumSection(key)}
                     className={clsx(
                       'mp-btn mp-btn-sm transition-colors',

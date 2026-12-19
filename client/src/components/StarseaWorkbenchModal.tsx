@@ -328,7 +328,7 @@ function IsletDetails({
                                 <button
                                   type="button"
                                   onClick={() => onHighlight(id)}
-                                  title={`${t('handbook.highlightMap')} · ${t('handbook.otherIslets', {
+                                  data-mp-tooltip={`${t('handbook.highlightMap')} · ${t('handbook.otherIslets', {
                                     count: Math.max(0, isletsForCreature(id).length - 1),
                                   })}`}
                                   className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-xs text-text-secondary hover:bg-bg-panel hover:text-accent transition-colors"
@@ -948,7 +948,7 @@ export function StarseaWorkbenchModal({
                           type="button"
                           aria-pressed={isVisited}
                           aria-label={`${t('handbook.markVisited')} · ${displayName}`}
-                          title={`${t('handbook.markVisited')} · ${displayName}`}
+                          data-mp-tooltip={`${t('handbook.markVisited')} · ${displayName}`}
                           onClick={() => toggle(item.id)}
                           className={clsx(
                             'absolute -top-[7px] -right-[7px] z-20 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
@@ -1105,7 +1105,7 @@ export function StarseaWorkbenchModal({
                             type="button"
                             aria-pressed={isVisited}
                             aria-label={`${t('handbook.markVisited')} · ${displayName}`}
-                            title={`${t('handbook.markVisited')} · ${displayName}`}
+                            data-mp-tooltip={`${t('handbook.markVisited')} · ${displayName}`}
                             onClick={() => toggle(item.id)}
                             className={clsx(checkBtnClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
                           >
@@ -1201,7 +1201,7 @@ export function StarseaWorkbenchModal({
                               type="button"
                               aria-pressed={isVisited}
                               aria-label={`${t('handbook.markVisited')} · ${displayName}`}
-                              title={`${t('handbook.markVisited')} · ${displayName}`}
+                              data-mp-tooltip={`${t('handbook.markVisited')} · ${displayName}`}
                               onClick={() => toggle(item.id)}
                               className={checkBtnClass}
                             >

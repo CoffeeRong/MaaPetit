@@ -213,7 +213,7 @@ function RecipeCard({
               </span>
               {materialCost !== null && (
                 <span
-                  title={priceTooltip}
+                  data-mp-tooltip={priceTooltip}
                   className="relative z-10 inline-flex items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 font-medium text-text-primary tabular-nums"
                 >
                   <Coins className="h-3 w-3 shrink-0" />
@@ -260,7 +260,7 @@ function RecipeCard({
                   ? 'border-success/50 bg-success/15 text-text-primary hover:bg-success/25'
                   : 'border-border bg-bg-secondary text-text-secondary hover:border-accent/40 hover:text-text-primary',
               )}
-              title={
+              data-mp-tooltip={
                 isOwned
                   ? t('cookingWorkbench.ownedTooltip')
                   : t('cookingWorkbench.markOwnedTooltip')
@@ -831,7 +831,7 @@ export function CookingWorkbenchModal({
                     type="button"
                     onClick={() => setZeroRareOnly((v) => !v)}
                     className={clsx('mp-dex-chip', zeroRareOnly && 'active')}
-                    title={t('cookingWorkbench.zeroRareTooltip')}
+                    data-mp-tooltip={t('cookingWorkbench.zeroRareTooltip')}
                   >
                     {t('cookingWorkbench.zeroRareOnly')}
                   </button>
@@ -840,7 +840,7 @@ export function CookingWorkbenchModal({
                     type="button"
                     onClick={() => setUnownedOnly((v) => !v)}
                     className={clsx('mp-dex-chip', unownedOnly && 'active')}
-                    title={t('cookingWorkbench.unownedOnlyTooltip')}
+                    data-mp-tooltip={t('cookingWorkbench.unownedOnlyTooltip')}
                   >
                     {t('cookingWorkbench.unownedOnly')}
                   </button>
@@ -907,7 +907,7 @@ export function CookingWorkbenchModal({
                       key={cat.id}
                       type="button"
                       onClick={() => setCategory(cat.id)}
-                      title={getCategoryHint(cat.id)}
+                      data-mp-tooltip={getCategoryHint(cat.id)}
                       className={clsx('mp-dex-chip sm', category === cat.id && 'active')}
                     >
                       <span>{getCategoryLabel(cat.id)}</span>
@@ -984,7 +984,7 @@ export function CookingWorkbenchModal({
                       key={b.id}
                       type="button"
                       onClick={() => setBuffFamily(b.id)}
-                      title={getBuffFamilySummary(b.id)}
+                      data-mp-tooltip={getBuffFamilySummary(b.id)}
                       className={clsx(
                         'mp-dex-chip sm',
                         buffFamily === b.id ? 'active text-text-primary' : 'text-text-secondary',
@@ -1096,7 +1096,7 @@ export function CookingWorkbenchModal({
                       key={preset.id}
                       type="button"
                       onClick={() => applyPantryPreset(preset.id)}
-                      title={getPantryPresetDescription(preset)}
+                      data-mp-tooltip={getPantryPresetDescription(preset)}
                       className="rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/20 transition-colors"
                     >
                       {getPantryPresetLabel(preset)}
@@ -1529,7 +1529,7 @@ export function CookingWorkbenchModal({
                                 key={recipe.id}
                                 type="button"
                                 onClick={() => toggleOwned(recipe.id)}
-                                title={`${getApplianceLabel(recipe.appliance)} · ${
+                                data-mp-tooltip={`${getApplianceLabel(recipe.appliance)} · ${
                                   recipe.stamina !== null
                                     ? t('cookingWorkbench.staminaTooltip', {
                                         stamina: recipe.stamina,

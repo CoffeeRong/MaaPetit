@@ -265,7 +265,6 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
                     type="button"
                     onClick={() => onSimulateRecipe(item.recipe)}
                     className="rounded-lg border border-border bg-bg-primary px-2 py-1 text-xs font-medium text-text-primary hover:border-accent/60"
-                    title={t('flowerWorkbench.boardGoSimulate')}
                   >
                     <Grid3X3 className="mr-1 inline h-3 w-3" />
                     {t('flowerWorkbench.boardGoSimulate')}
