@@ -147,7 +147,7 @@ export function AggregatorShopFilterBar({
         >
           <span>{expanded ? t('aggregator.itemFilter.collapse') : t('aggregator.itemFilter.expand')}</span>
           {attributeCount > 0 && (
-            <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-accent text-on-accent text-micro font-bold tabular-nums leading-none">
+            <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-cta-bg text-cta-text text-micro font-bold tabular-nums leading-none">
               {attributeCount}
             </span>
           )}

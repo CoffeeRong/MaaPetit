@@ -83,7 +83,7 @@ export function AggregatorSection({ embedded = false }: { embedded?: boolean } =
                       className={clsx(
                         'inline-flex items-center rounded px-1.5 py-0.5 text-micro font-bold tracking-wide',
                         selected
-                          ? 'bg-accent text-on-accent'
+                          ? 'bg-cta-bg text-cta-text'
                           : 'bg-bg-tertiary text-text-secondary',
                       )}
                     >

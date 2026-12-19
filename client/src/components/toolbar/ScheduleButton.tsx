@@ -95,7 +95,7 @@ export function ScheduleButton({
           {enabledCount > 0 && !showPanel && !scheduleExecution && (
             <span
               aria-hidden={compactIconOnly ? true : undefined}
-              className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 flex items-center justify-center bg-accent text-on-accent text-micro font-semibold rounded-full tabular-nums"
+              className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 flex items-center justify-center bg-cta-bg text-cta-text text-micro font-semibold rounded-full tabular-nums"
             >
               {enabledCount}
             </span>

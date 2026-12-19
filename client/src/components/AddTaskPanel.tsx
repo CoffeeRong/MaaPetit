@@ -144,7 +144,7 @@ function TaskButton({
         )}
         {/* 新增任务标记 - 仅在非禁用时显示 */}
         {isNew && !disabled && (
-          <span className="absolute -top-2 -right-2 flex items-center gap-0.5 px-1.5 py-0.5 text-micro font-bold uppercase rounded-full bg-accent text-on-accent animate-pulse-glow-accent">
+          <span className="absolute -top-2 -right-2 flex items-center gap-0.5 px-1.5 py-0.5 text-micro font-bold uppercase rounded-full bg-cta-bg text-cta-text animate-pulse-glow-accent">
             <Sparkles className="w-3 h-3" />
             new
           </span>
@@ -878,7 +878,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
             {label}
           </span>
           {isNew && !disabled && (
-            <span className="px-1.5 py-0.5 text-micro font-semibold uppercase rounded-full bg-accent text-on-accent shrink-0">
+            <span className="px-1.5 py-0.5 text-micro font-semibold uppercase rounded-full bg-cta-bg text-cta-text shrink-0">
               new
             </span>
           )}
