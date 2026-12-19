@@ -109,7 +109,7 @@ export function ConnectPopover() {
       role="dialog"
       aria-label={t('connection.title')}
       style={positionStyle}
-      className="mxu-overlay-surface fixed z-40 w-[min(360px,calc(100vw-24px))] rounded-[12px] border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)] overflow-hidden animate-in"
+      className="mxu-overlay-surface fixed z-40 w-[min(360px,calc(100vw-24px))] rounded-lg border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)] overflow-hidden animate-in"
     >
       <div ref={setConnectionSlotEl} className="max-h-[min(480px,calc(100vh-110px))] overflow-y-auto" />
     </div>

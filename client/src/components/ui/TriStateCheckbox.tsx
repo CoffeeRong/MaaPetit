@@ -38,7 +38,7 @@ export function TriStateCheckbox({
       }}
       onContextMenu={onContextMenu}
       className={clsx(
-        'w-4 h-4 rounded-[5px] border flex items-center justify-center flex-shrink-0 transition-colors',
+        'w-4 h-4 rounded-sm border flex items-center justify-center flex-shrink-0 transition-colors',
         disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
         state === 'off' && 'border-border-strong bg-bg-primary hover:border-accent/60',
         state === 'on' && 'border-accent bg-accent text-on-accent',

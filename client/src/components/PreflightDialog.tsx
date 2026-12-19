@@ -22,7 +22,7 @@ export function PreflightDialog({
       closeLabel={t('common.close')}
       title={
         <span className="inline-flex items-center gap-2.5">
-          <span className="w-7 h-7 rounded-[8px] border border-warning/35 bg-warning/10 text-warning inline-flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 rounded-md border border-warning/35 bg-warning/10 text-warning inline-flex items-center justify-center shrink-0">
             <AlertTriangle className="h-4 w-4" />
           </span>
           <span>{t('preflight.title')}</span>
@@ -44,14 +44,14 @@ export function PreflightDialog({
         {issues.map((issue, idx) => (
           <li
             key={issue.id}
-            className="rounded-[10px] border border-border bg-bg-elevated px-4 py-3 space-y-1.5"
+            className="rounded-panel border border-border bg-bg-elevated px-4 py-3 space-y-1.5"
           >
-            <p className="text-[13.5px] font-semibold text-text-primary">
+            <p className="text-reading font-semibold text-text-primary">
               {idx + 1}. {issue.title}
             </p>
             <p className="text-xs leading-5 text-text-secondary">{issue.detail}</p>
             {issue.once && (
-              <p className="pt-0.5 text-[11.5px] text-text-muted">{t('preflight.onceHint')}</p>
+              <p className="pt-0.5 text-caption text-text-muted">{t('preflight.onceHint')}</p>
             )}
           </li>
         ))}

@@ -345,7 +345,7 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
               <button
                 type="button"
                 onClick={handleClearAll}
-                className="w-7 h-7 rounded-[6px] inline-flex items-center justify-center hover:bg-bg-hover transition-colors text-text-muted hover:text-error"
+                className="w-7 h-7 rounded-sm inline-flex items-center justify-center hover:bg-bg-hover transition-colors text-text-muted hover:text-error"
                 data-mp-tooltip={t('recentlyClosed.clearAll')}
                 aria-label={t('recentlyClosed.clearAll')}
               >

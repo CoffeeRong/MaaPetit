@@ -79,7 +79,7 @@ export function ScheduleReset() {
       ariaLabel={t('redesign.status.gameServer')}
       ownerId="schedule"
       minMenuWidth={208}
-      triggerClassName="-ml-1.5 px-1.5 text-[13px] font-medium tabular-nums !text-white hover:!bg-white/15 aria-expanded:!bg-white/15"
+      triggerClassName="-ml-1.5 px-1.5 text-reading font-medium tabular-nums !text-white hover:!bg-white/15 aria-expanded:!bg-white/15"
       compactTrigger={{
         content: (
           <>
@@ -115,20 +115,20 @@ export function ScheduleReset() {
         <div className="relative">
           {picker}
           <div className="flex items-baseline gap-2 tabular-nums">
-            <time className="text-[32px] font-semibold tracking-tight leading-10">
+            <time className="text-clock font-semibold tracking-tight leading-10">
               {server ? server.toISOString().slice(11, 16) : localTime}
             </time>
             {server && <span className="text-xs text-white/85">{localTime}</span>}
           </div>
           {server && (
-            <div className="text-[13px] leading-6 tabular-nums">
+            <div className="text-reading leading-6 tabular-nums">
               {t('redesign.status.dailyReset', { time: resetCountdown })}
             </div>
           )}
         </div>
       </div>
       {server && (
-        <div className="flex items-center justify-between gap-2 px-1.5 pt-2.5 pb-1 text-[13px]">
+        <div className="flex items-center justify-between gap-2 px-1.5 pt-2.5 pb-1 text-reading">
           <span className="inline-flex items-center gap-1.5 text-text-secondary">
             <img src={GAME_ICONS.wheat} alt="" className="size-4" />
             {t('redesign.status.nextMarket')}

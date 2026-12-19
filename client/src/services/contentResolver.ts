@@ -457,7 +457,7 @@ const tailwindRenderer: RendererObject = {
 
   blockquote({ tokens }) {
     const text = this.parser.parse(tokens);
-    return `<blockquote class="rounded-[8px] border border-border bg-bg-canvas px-4 py-3 my-2 text-text-secondary">${text}</blockquote>`;
+    return `<blockquote class="rounded-md border border-border bg-bg-canvas px-4 py-3 my-2 text-text-secondary">${text}</blockquote>`;
   },
 
   hr() {

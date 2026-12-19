@@ -23,7 +23,7 @@ export function VersionWarningModal({ current, minimum, onClose }: VersionWarnin
     <div
       role="status"
       aria-live="polite"
-      className="shrink-0 min-h-[40px] px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b text-[13px] bg-bg-primary"
+      className="shrink-0 min-h-[40px] px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b text-reading bg-bg-primary"
       style={{
         backgroundImage: 'linear-gradient(var(--mp-warn-btn-bg), var(--mp-warn-btn-bg))',
         borderColor: 'var(--mp-warn-btn-border)',

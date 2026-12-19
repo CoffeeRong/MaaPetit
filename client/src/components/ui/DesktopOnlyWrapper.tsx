@@ -26,7 +26,7 @@ export function DesktopOnlyWrapper({ children, embedded = false }: DesktopOnlyWr
         className={
           embedded
             ? 'flex items-center gap-1.5 px-4 py-2 border-b border-border bg-warning/10 text-xs font-medium text-warning'
-            : 'flex items-center gap-1.5 px-3 py-2 mb-2 rounded-[8px] bg-warning/10 border border-warning/30 text-xs font-medium text-warning'
+            : 'flex items-center gap-1.5 px-3 py-2 mb-2 rounded-md bg-warning/10 border border-warning/30 text-xs font-medium text-warning'
         }
       >
         <Monitor className="w-3.5 h-3.5 shrink-0" />

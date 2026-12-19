@@ -206,7 +206,7 @@ export function MinimapToolbarButtons({
     const showMenu = collapsed && visible;
     const mapLabel = showMenu ? t('minimap.toggleTitle') : toggleTitle;
     const buttonClass = (active: boolean) => clsx(
-      'size-8 max-w-full rounded-[8px] inline-flex items-center justify-center transition-colors disabled:opacity-60',
+      'size-8 max-w-full rounded-md inline-flex items-center justify-center transition-colors disabled:opacity-60',
       active
         ? 'text-accent bg-[var(--mp-accent-soft)]'
         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',

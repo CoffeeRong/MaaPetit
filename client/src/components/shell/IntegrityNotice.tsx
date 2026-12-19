@@ -101,7 +101,7 @@ function FileListBlock({
       <div className="text-xs font-semibold text-text-primary">
         {title} ({total})
       </div>
-      <ul className="max-h-28 overflow-y-auto rounded-[6px] border border-border bg-bg-panel px-2.5 py-1.5 font-mono text-[11px] leading-5 text-text-secondary space-y-0.5">
+      <ul className="max-h-28 overflow-y-auto rounded-sm border border-border bg-bg-panel px-2.5 py-1.5 font-mono text-caption leading-5 text-text-secondary space-y-0.5">
         {files.map((file) => (
           <li key={file} className="break-all">
             {file}
@@ -203,7 +203,7 @@ function IntegrityDetailDialog({
       }
     >
       <div className="space-y-3 text-xs text-text-secondary">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-[8px] border border-border bg-bg-panel px-3 py-2">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-md border border-border bg-bg-panel px-3 py-2">
           <div>
             <span className="text-text-muted">{t('integrity.dialog.statusLabel')}: </span>
             <span className="font-mono text-text-primary">{report.status}</span>
@@ -271,7 +271,7 @@ export function IntegrityBadge() {
           aria-label={label}
           data-mp-tooltip={label}
           onClick={() => setOpen(true)}
-          className="inline-flex size-8 items-center justify-center rounded-[8px] text-warning hover:bg-warning/10"
+          className="inline-flex size-8 items-center justify-center rounded-md text-warning hover:bg-warning/10"
         >
           <ShieldAlert className="size-4" aria-hidden="true" />
         </button>
@@ -350,7 +350,7 @@ export function IntegritySupportNotice() {
       {showNotice && (
         <div
           data-testid="integrity-support-notice"
-          className="rounded-[8px] border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs leading-5 text-text-primary flex items-start gap-2.5"
+          className="rounded-md border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs leading-5 text-text-primary flex items-start gap-2.5"
         >
           <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-1">

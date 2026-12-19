@@ -205,7 +205,7 @@ function SortableTabItem({
           {isRunning && (
             <span className="w-2 h-2 rounded-full bg-accent task-running-indicator flex-shrink-0" />
           )}
-          <span className="flex-1 truncate text-[15px]" data-mp-tooltip={renameHint}>
+          <span className="flex-1 truncate text-heading" data-mp-tooltip={renameHint}>
             {name}
           </span>
           {!isClosing && (

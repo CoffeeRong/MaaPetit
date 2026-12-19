@@ -50,7 +50,7 @@ export function Segmented<T extends string>({
             }}
             className={clsx(
               'mp-seg-item',
-              size === 'sm' ? '!h-6 !px-2.5 !text-xs' : '!h-7 !px-3 !text-[13px]',
+              size === 'sm' ? '!h-6 !px-2.5 !text-xs' : '!h-7 !px-3 !text-reading',
               active && 'active',
               option.disabled && 'opacity-45 cursor-not-allowed',
             )}

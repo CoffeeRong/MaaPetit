@@ -69,7 +69,7 @@ function MenuItemComponent({
         disabled={item.disabled}
         aria-haspopup={hasChildren ? 'menu' : undefined}
         className={clsx(
-          'w-full flex items-center gap-2 px-3 py-1.5 text-[13px] text-left rounded-[4px] transition-colors',
+          'w-full flex items-center gap-2 px-3 py-1.5 text-reading text-left rounded-xs transition-colors',
           item.disabled
             ? 'text-text-muted cursor-not-allowed'
             : item.danger

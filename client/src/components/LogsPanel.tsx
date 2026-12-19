@@ -88,7 +88,7 @@ const LogRow = memo(function LogRow({
         // 富文本内容（focus 消息支持 Markdown/HTML）
         <div
           className={clsx(
-            'py-1 px-2 rounded-[4px] flex items-start gap-3',
+            'py-1 px-2 rounded-xs flex items-start gap-3',
             getLogColor(log.type),
           )}
         >
@@ -103,7 +103,7 @@ const LogRow = memo(function LogRow({
       ) : (
         <div
           className={clsx(
-            'py-1 px-2 rounded-[4px] flex items-start gap-3',
+            'py-1 px-2 rounded-xs flex items-start gap-3',
             getLogColor(log.type),
           )}
         >
@@ -554,7 +554,7 @@ export function LogsPanel({
               onClick={handleClear}
               disabled={!isTauri() && logs.length === 0}
               className={clsx(
-                'w-7 h-7 rounded-[6px] inline-flex items-center justify-center transition-colors',
+                'w-7 h-7 rounded-sm inline-flex items-center justify-center transition-colors',
                 !isTauri() && logs.length === 0
                   ? 'text-text-muted cursor-not-allowed'
                   : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -569,7 +569,7 @@ export function LogsPanel({
         >
           <div
             ref={logsContainerRef}
-            className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 font-mono text-[12px] leading-5 bg-bg-elevated"
+            className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 font-mono text-body leading-5 bg-bg-elevated"
             onScroll={handleLogsScroll}
             onContextMenu={handleContextMenu}
           >
@@ -581,7 +581,7 @@ export function LogsPanel({
           ref={logsContainerRef}
           style={drawerMode && drawerOpen && drawerHeight ? { height: `${drawerHeight}px` } : undefined}
           className={clsx(
-            'min-h-0 overflow-y-auto px-4 py-3 font-mono text-[12px] leading-5',
+            'min-h-0 overflow-y-auto px-4 py-3 font-mono text-body leading-5',
             drawerMode
               ? clsx(!drawerHeight && 'h-[var(--mp-log-height)]', 'bg-bg-elevated')
               : 'flex-1 bg-bg-tertiary dark:bg-bg-secondary',
