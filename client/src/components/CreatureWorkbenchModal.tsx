@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CollectionCheck } from './handbook/CollectionCheck';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
-import { BookOpen, Check, Pin, RotateCcw, Target } from 'lucide-react';
+import { BookOpen, Pin, RotateCcw, Target } from 'lucide-react';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { CreatureAlbum } from './handbook/CreatureAlbum';
 import { albumKindLabel, albumKinds, compareAlbumSlots } from '@/utils/creatureAlbum';
@@ -880,12 +881,6 @@ export function CreatureWorkbenchModal({
                         const isTimeRestricted = item.time !== 'all' || item.weather !== 'all';
                         const isRestricted = isSeasonRestricted || isTimeRestricted;
                         const isOwned = owned.has(item.id);
-                        const checkBtnClass = clsx(
-                          'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
-                          isOwned
-                            ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-                            : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-                        );
 
                         return (
                           <article
@@ -893,16 +888,12 @@ export function CreatureWorkbenchModal({
                             data-creature-list-row={item.id}
                             className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_150px_minmax(0,1fr)_96px_38px] @[1120px]:grid-cols-[292px_172px_minmax(0,1fr)_110px_40px] @[1400px]:grid-cols-[332px_196px_minmax(0,1fr)_124px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
                           >
-                            <button
-                              type="button"
-                              aria-pressed={isOwned}
-                              aria-label={`${t('handbook.markOwned')} · ${displayName}`}
-                              data-mp-tooltip={`${t('handbook.markOwned')} · ${displayName}`}
-                              onClick={() => toggle(item.id)}
-                              className={clsx(checkBtnClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
-                            >
-                              <Check size={14} strokeWidth={2.6} />
-                            </button>
+                            <CollectionCheck
+                              checked={isOwned}
+                              label={`${t('handbook.markOwned')} · ${displayName}`}
+                              onToggle={() => toggle(item.id)}
+                              className="absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden"
+                            />
 
                             <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
                               <div className={clsx(
@@ -970,16 +961,11 @@ export function CreatureWorkbenchModal({
                             </div>
 
                             <div className="hidden @[940px]:flex items-center justify-end relative z-10">
-                              <button
-                                type="button"
-                                aria-pressed={isOwned}
-                                aria-label={`${t('handbook.markOwned')} · ${displayName}`}
-                                data-mp-tooltip={`${t('handbook.markOwned')} · ${displayName}`}
-                                onClick={() => toggle(item.id)}
-                                className={checkBtnClass}
-                              >
-                                <Check size={14} strokeWidth={2.6} />
-                              </button>
+                              <CollectionCheck
+                                checked={isOwned}
+                                label={`${t('handbook.markOwned')} · ${displayName}`}
+                                onToggle={() => toggle(item.id)}
+                              />
                             </div>
 
                             <div className="mt-auto pt-1.5 flex @[940px]:hidden items-center justify-between gap-2 text-caption leading-4 text-text-muted tabular-nums">
@@ -1038,21 +1024,12 @@ export function CreatureWorkbenchModal({
                           data-creature-card={item.id}
                           className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
                         >
-                          <button
-                            type="button"
-                            aria-pressed={isOwned}
-                            aria-label={`${t('handbook.markOwned')} · ${displayName}`}
-                            data-mp-tooltip={`${t('handbook.markOwned')} · ${displayName}`}
-                            onClick={() => toggle(item.id)}
-                            className={clsx(
-                              'absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
-                              isOwned
-                                ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-                                : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-                            )}
-                          >
-                            <Check size={14} strokeWidth={2.6} />
-                          </button>
+                          <CollectionCheck
+                            checked={isOwned}
+                            label={`${t('handbook.markOwned')} · ${displayName}`}
+                            onToggle={() => toggle(item.id)}
+                            className="absolute -top-[7px] -right-[7px] z-10"
+                          />
 
                           <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
                             <div className={clsx(

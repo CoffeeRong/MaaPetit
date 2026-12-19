@@ -6,6 +6,7 @@ import { TabRail } from './ui/TabRail';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CookingHandbookDetail } from './handbook/CookingHandbookDetail';
 import { HandbookBack, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
+import { CollectionCheck } from './handbook/CollectionCheck';
 import { CookingCatalogGridCard, CookingCatalogList, buildRecipePriceTooltip } from './CookingCatalogCards';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { cookingItems, cuisineById, recipeUsesItem } from '@/utils/handbookCooking';
@@ -252,28 +253,13 @@ function RecipeCard({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onToggleOwned(recipe.id)}
-              className={clsx(
-                'relative z-10 flex h-8 w-8 items-center justify-center rounded-lg border transition-colors',
-                isOwned
-                  ? 'border-success/50 bg-success/15 text-text-primary hover:bg-success/25'
-                  : 'border-border bg-bg-secondary text-text-secondary hover:border-accent/40 hover:text-text-primary',
-              )}
-              data-mp-tooltip={
-                isOwned
-                  ? t('cookingWorkbench.ownedTooltip')
-                  : t('cookingWorkbench.markOwnedTooltip')
-              }
-              aria-label={
-                isOwned
-                  ? t('cookingWorkbench.unmarkOwnedAria', { name: displayName })
-                  : t('cookingWorkbench.markOwnedAria', { name: displayName })
-              }
-            >
-              <Check className="h-4 w-4" />
-            </button>
+            <CollectionCheck
+              checked={isOwned}
+              onToggle={() => onToggleOwned(recipe.id)}
+              label={t(isOwned ? 'cookingWorkbench.unmarkOwnedAria' : 'cookingWorkbench.markOwnedAria', { name: displayName })}
+              tooltip={t(isOwned ? 'cookingWorkbench.ownedTooltip' : 'cookingWorkbench.markOwnedTooltip')}
+              className="relative z-10"
+            />
           </div>
         </div>
 

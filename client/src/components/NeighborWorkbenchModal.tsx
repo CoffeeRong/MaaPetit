@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import clsx from 'clsx';
-import { Check } from 'lucide-react';
+import { CollectionCheck } from './handbook/CollectionCheck';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { daysUntilBirthday, handbookName, hasNeighborText, neighborBondUnlock, neighborText } from '@/utils/handbook';
 import { cuisineByName } from '@/utils/handbookCooking';
@@ -36,37 +35,6 @@ interface NeighborCollectionViewProps {
   onToggle: (id: string) => void;
 }
 
-function NeighborMetButton({
-  checked,
-  label,
-  onToggle,
-  className,
-}: {
-  checked: boolean;
-  label: string;
-  onToggle: () => void;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={checked}
-      aria-label={label}
-      data-mp-tooltip={label}
-      onClick={onToggle}
-      className={clsx(
-        className,
-        'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
-        checked
-          ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-          : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-      )}
-    >
-      <Check size={14} strokeWidth={2.6} />
-    </button>
-  );
-}
-
 function NeighborListView({ items, owned, language, onSelect, onToggle }: NeighborCollectionViewProps) {
   const { t } = useTranslation();
   return (
@@ -92,7 +60,7 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
               data-neighbor-list-row={item.id}
               className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
             >
-              <NeighborMetButton
+              <CollectionCheck
                 checked={isMet}
                 label={metLabel}
                 onToggle={() => onToggle(item.id)}
@@ -149,7 +117,7 @@ function NeighborListView({ items, owned, language, onSelect, onToggle }: Neighb
               </div>
 
               <div className="hidden @[940px]:flex items-center justify-center relative z-10">
-                <NeighborMetButton
+                <CollectionCheck
                   checked={isMet}
                   label={metLabel}
                   onToggle={() => onToggle(item.id)}
@@ -189,7 +157,7 @@ function NeighborGridView({ items, owned, language, onSelect, onToggle }: Neighb
             data-neighbor-card={item.id}
             className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
           >
-            <NeighborMetButton
+            <CollectionCheck
               checked={isMet}
               label={`${t('handbook.markMet')} · ${displayName}`}
               onToggle={() => onToggle(item.id)}

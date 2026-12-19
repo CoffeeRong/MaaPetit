@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronRight, MapPin, X } from 'lucide-react';
+import { CollectionCheck } from './handbook/CollectionCheck';
 import clsx from 'clsx';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { handbookName, isVietnameseLanguage, localizedItemName, neighborText } from '@/utils/handbook';
@@ -944,21 +945,12 @@ export function StarseaWorkbenchModal({
 
                     return (
                       <div key={item.id} className="relative @container min-w-0 flex flex-col">
-                        <button
-                          type="button"
-                          aria-pressed={isVisited}
-                          aria-label={`${t('handbook.markVisited')} · ${displayName}`}
-                          data-mp-tooltip={`${t('handbook.markVisited')} · ${displayName}`}
-                          onClick={() => toggle(item.id)}
-                          className={clsx(
-                            'absolute -top-[7px] -right-[7px] z-20 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
-                            isVisited
-                              ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-                              : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-                          )}
-                        >
-                          <Check size={14} strokeWidth={2.6} />
-                        </button>
+                        <CollectionCheck
+                          checked={isVisited}
+                          label={`${t('handbook.markVisited')} · ${displayName}`}
+                          onToggle={() => toggle(item.id)}
+                          className="absolute -top-[7px] -right-[7px] z-20"
+                        />
 
                         <article
                           data-starsea-card={item.id}
@@ -1085,12 +1077,6 @@ export function StarseaWorkbenchModal({
                           return entry ? handbookName(entry, locale) : '';
                         })
                         .filter(Boolean);
-                      const checkBtnClass = clsx(
-                        'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
-                        isVisited
-                          ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-                          : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-                      );
 
                       return (
                         <article
@@ -1101,16 +1087,12 @@ export function StarseaWorkbenchModal({
                             isHl && '!border-accent ring-1 ring-accent/35',
                           )}
                         >
-                          <button
-                            type="button"
-                            aria-pressed={isVisited}
-                            aria-label={`${t('handbook.markVisited')} · ${displayName}`}
-                            data-mp-tooltip={`${t('handbook.markVisited')} · ${displayName}`}
-                            onClick={() => toggle(item.id)}
-                            className={clsx(checkBtnClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
-                          >
-                            <Check size={14} strokeWidth={2.6} />
-                          </button>
+                          <CollectionCheck
+                            checked={isVisited}
+                            label={`${t('handbook.markVisited')} · ${displayName}`}
+                            onToggle={() => toggle(item.id)}
+                            className="absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden"
+                          />
 
                           <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
                             <div
@@ -1197,16 +1179,11 @@ export function StarseaWorkbenchModal({
                           </div>
 
                           <div className="hidden @[940px]:flex items-center justify-end relative z-10">
-                            <button
-                              type="button"
-                              aria-pressed={isVisited}
-                              aria-label={`${t('handbook.markVisited')} · ${displayName}`}
-                              data-mp-tooltip={`${t('handbook.markVisited')} · ${displayName}`}
-                              onClick={() => toggle(item.id)}
-                              className={checkBtnClass}
-                            >
-                              <Check size={14} strokeWidth={2.6} />
-                            </button>
+                            <CollectionCheck
+                              checked={isVisited}
+                              label={`${t('handbook.markVisited')} · ${displayName}`}
+                              onToggle={() => toggle(item.id)}
+                            />
                           </div>
 
                           <div className="mt-auto pt-1.5 flex @[940px]:hidden items-center justify-between gap-2 text-caption leading-4 text-text-secondary tabular-nums">

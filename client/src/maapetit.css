@@ -1968,41 +1968,6 @@ html.dark .mp-cook-tag.is-custom {
   color: var(--color-accent-text);
 }
 
-.mp-cook-check {
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  cursor: pointer;
-  transition: background-color 140ms var(--mp-ease), border-color 140ms var(--mp-ease), color 140ms var(--mp-ease), box-shadow 140ms var(--mp-ease);
-}
-.mp-cook-check.on {
-  background: var(--color-accent);
-  color: var(--color-on-accent, #ffffff);
-  border: none;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--color-accent) 30%, transparent);
-}
-html.dark .mp-cook-check.on {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-}
-.mp-cook-check.off {
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-muted);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-}
-html.dark .mp-cook-check.off {
-  border-color: var(--color-border-strong);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-.mp-cook-check.off:hover {
-  border-color: var(--color-accent);
-  color: var(--color-text-primary);
-}
-
 .mp-cook-ing-chip {
   display: inline-flex;
   align-items: center;

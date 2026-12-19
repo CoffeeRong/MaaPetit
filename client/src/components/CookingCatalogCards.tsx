@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Check } from 'lucide-react';
+import { CollectionCheck } from './handbook/CollectionCheck';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import type { TFunction } from 'i18next';
@@ -320,24 +320,13 @@ function OwnedCheckButton({
 }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
-      aria-pressed={isOwned}
-      onClick={onToggle}
-      data-mp-tooltip={isOwned ? t('cookingWorkbench.ownedTooltip') : t('cookingWorkbench.markOwnedTooltip')}
-      aria-label={
-        isOwned
-          ? t('cookingWorkbench.unmarkOwnedAria', { name: displayName })
-          : t('cookingWorkbench.markOwnedAria', { name: displayName })
-      }
-      className={clsx(
-        'mp-cook-check',
-        isOwned ? 'on' : 'off',
-        corner ? 'absolute -top-[7px] -right-[7px] z-10' : 'relative z-10',
-      )}
-    >
-      <Check size={14} strokeWidth={2.8} />
-    </button>
+    <CollectionCheck
+      checked={isOwned}
+      onToggle={onToggle}
+      tooltip={isOwned ? t('cookingWorkbench.ownedTooltip') : t('cookingWorkbench.markOwnedTooltip')}
+      label={t(isOwned ? 'cookingWorkbench.unmarkOwnedAria' : 'cookingWorkbench.markOwnedAria', { name: displayName })}
+      className={corner ? 'absolute -top-[7px] -right-[7px] z-10' : 'relative z-10'}
+    />
   );
 }
 

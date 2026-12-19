@@ -43,6 +43,7 @@ import { useTranslation } from 'react-i18next';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
 import { useFlowerSolver } from '@/hooks/useFlowerSolver';
 import { AlbumControls } from './handbook/AlbumControls';
+import { CollectionCheck } from './handbook/CollectionCheck';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { TabRail } from './ui/TabRail';
@@ -252,15 +253,6 @@ function qualityMetaTagClass(quality: string) {
   return 'bg-bg-panel text-text-secondary font-medium';
 }
 
-function flowerCheckBtnClass(isOwned: boolean) {
-  return clsx(
-    'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
-    isOwned
-      ? 'mp-checkbox-checked shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-      : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-  );
-}
-
 interface FlowerRecipeItemProps {
   family: FlowerFamilyId;
   color: FlowerColorId;
@@ -301,16 +293,12 @@ function FlowerRecipeCard({
       data-flower-card={color}
       className="relative @container min-w-0 rounded-panel border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
     >
-      <button
-        type="button"
-        aria-pressed={isOwned}
-        aria-label={`${t('handbook.markOwned')} · ${name}`}
-        data-mp-tooltip={`${t('handbook.markOwned')} · ${name}`}
-        onClick={onToggleOwned}
-        className={clsx(flowerCheckBtnClass(isOwned), 'absolute -top-[7px] -right-[7px] z-10')}
-      >
-        <Check size={14} strokeWidth={2.6} />
-      </button>
+      <CollectionCheck
+        checked={isOwned}
+        label={`${t('handbook.markOwned')} · ${name}`}
+        onToggle={onToggleOwned}
+        className="absolute -top-[7px] -right-[7px] z-10"
+      />
 
       <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
         <div
@@ -407,7 +395,6 @@ function FlowerRecipeListRow({
   onSimulate,
 }: FlowerRecipeItemProps) {
   const { t } = useTranslation();
-  const checkClass = flowerCheckBtnClass(isOwned);
   const fallbackSource =
     source ?? (generation ? t('handbook.pendingFormula') : t('flowerWorkbench.initialSource'));
 
@@ -416,16 +403,12 @@ function FlowerRecipeListRow({
       data-flower-list-row={color}
       className="relative min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
     >
-      <button
-        type="button"
-        aria-pressed={isOwned}
-        aria-label={`${t('handbook.markOwned')} · ${name}`}
-        data-mp-tooltip={`${t('handbook.markOwned')} · ${name}`}
-        onClick={onToggleOwned}
-        className={clsx(checkClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
-      >
-        <Check size={14} strokeWidth={2.6} />
-      </button>
+      <CollectionCheck
+        checked={isOwned}
+        label={`${t('handbook.markOwned')} · ${name}`}
+        onToggle={onToggleOwned}
+        className="absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden"
+      />
 
       <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
         <div
@@ -509,16 +492,11 @@ function FlowerRecipeListRow({
       </div>
 
       <div className="hidden @[940px]:flex items-center justify-end relative z-10">
-        <button
-          type="button"
-          aria-pressed={isOwned}
-          aria-label={`${t('handbook.markOwned')} · ${name}`}
-          data-mp-tooltip={`${t('handbook.markOwned')} · ${name}`}
-          onClick={onToggleOwned}
-          className={checkClass}
-        >
-          <Check size={14} strokeWidth={2.6} />
-        </button>
+        <CollectionCheck
+          checked={isOwned}
+          label={`${t('handbook.markOwned')} · ${name}`}
+          onToggle={onToggleOwned}
+        />
       </div>
 
       <div

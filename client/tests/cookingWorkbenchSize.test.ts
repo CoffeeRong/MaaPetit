@@ -99,7 +99,7 @@ describe('CookingWorkbenchModal Artideck UI sizing & specs', () => {
     expect(html).toContain('mp-cook-thumb-purple');
     expect(html).toContain('mp-cook-thumb-normal');
     expect(html).toContain('data-size="64"');
-    expect(html).toContain('mp-cook-check off absolute -top-[7px] -right-[7px] z-10');
+    expect(html).toContain('absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full');
     expect(html).toContain('px-[clamp(14px,5cqi,18px)]');
     expect(html).toContain('cookingWorkbench.costFollowsBase');
     expect(html).toContain('cookingWorkbench.applianceAnyCard');
