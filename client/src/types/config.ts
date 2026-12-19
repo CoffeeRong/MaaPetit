@@ -459,6 +459,7 @@ export interface AppSettings {
   language: 'system' | 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP' | 'ko-KR' | 'vi-VN';
   backgroundImage?: string; // 背景图片路径
   backgroundOpacity?: number; // 背景图片不透明度 (0-100)
+  backgroundBlur?: number;
   /** 删除等危险操作是否需要二次确认 */
   confirmBeforeDelete?: boolean;
   /** 是否按游戏 UID 分账号隔离钓鱼与收获统计（默认 true；关闭后统一写入默认记录） */

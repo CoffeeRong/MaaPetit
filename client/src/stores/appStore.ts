@@ -103,6 +103,7 @@ import { normalizeExplorationSettings } from '@/types/exploration';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { shallow } from 'zustand/shallow';
 
+import { clampBackgroundBlur, DEFAULT_BACKGROUND_BLUR } from '@/utils/wallpaper';
 import { clearLogsOnBackend, logToStdout, pushLogToBackend } from '@/utils/logStdout';
 import {
   cacheBackendAppearance,
@@ -613,6 +614,7 @@ export const useAppStore = create<AppState>()(
     language: 'system',
     backgroundImage: undefined,
     backgroundOpacity: 50,
+    backgroundBlur: DEFAULT_BACKGROUND_BLUR,
     confirmBeforeDelete: false,
     interfaceMotionEnabled: true,
     aggregatorSource: defaultAggregatorSource,
@@ -658,10 +660,13 @@ export const useAppStore = create<AppState>()(
       set({ backgroundImage: path });
       if (!isTauri()) patchWebUIAppearance({ backgroundImage: path });
     },
-    setBackgroundOpacity: (opacity) => {
-      const clamped = Math.max(0, Math.min(100, opacity));
-      set({ backgroundOpacity: clamped });
-      if (!isTauri()) patchWebUIAppearance({ backgroundOpacity: clamped });
+    setBackgroundEffects: (opacity, blur) => {
+      const effects = {
+        backgroundOpacity: Math.max(0, Math.min(100, opacity)),
+        backgroundBlur: clampBackgroundBlur(blur),
+      };
+      set(effects);
+      if (!isTauri()) patchWebUIAppearance(effects);
     },
     setConfirmBeforeDelete: (enabled) => set({ confirmBeforeDelete: enabled }),
     setInterfaceMotionEnabled: (enabled) => set({ interfaceMotionEnabled: enabled }),
@@ -1785,6 +1790,9 @@ export const useAppStore = create<AppState>()(
         : config.settings.backgroundImage;
       const effectiveBgOpacity =
         localAppearance?.backgroundOpacity ?? config.settings.backgroundOpacity ?? 50;
+      const effectiveBgBlur = clampBackgroundBlur(
+        localAppearance?.backgroundBlur ?? config.settings.backgroundBlur,
+      );
       const effectiveCustomAccents = localAppearance?.customAccents ?? config.customAccents ?? [];
 
       // 加载自定义强调色
@@ -1828,6 +1836,7 @@ export const useAppStore = create<AppState>()(
         language: effectiveLanguage,
         backgroundImage: effectiveBgImage,
         backgroundOpacity: effectiveBgOpacity,
+        backgroundBlur: effectiveBgBlur,
         confirmBeforeDelete: config.settings.confirmBeforeDelete ?? false,
         interfaceMotionEnabled: config.settings.interfaceMotionEnabled ?? true,
         aggregatorSource: normalizeAggregatorSource(config.settings.aggregatorSource),
@@ -3097,6 +3106,7 @@ function generateConfig(): MxuConfig {
           language: ba?.language ?? state.language,
           backgroundImage: ba?.backgroundImage ?? state.backgroundImage,
           backgroundOpacity: ba?.backgroundOpacity ?? state.backgroundOpacity,
+          backgroundBlur: ba?.backgroundBlur ?? state.backgroundBlur,
           confirmBeforeDelete: state.confirmBeforeDelete,
           interfaceMotionEnabled: state.interfaceMotionEnabled,
           aggregatorSource: state.aggregatorSource,
@@ -3379,6 +3389,7 @@ useAppStore.subscribe(
         language: state.language,
         backgroundImage: state.backgroundImage,
         backgroundOpacity: state.backgroundOpacity,
+        backgroundBlur: state.backgroundBlur,
         customAccents: state.customAccents,
         windowSize: state.windowSize,
         windowPosition: state.windowPosition,

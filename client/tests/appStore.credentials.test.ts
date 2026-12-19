@@ -265,3 +265,23 @@ describe('silent update settings remain non-sensitive and backward compatible', 
     assert.equal(useAppStore.getState().mirrorChyanSettings.autoCheckIntervalMinutes, 360);
   });
 });
+
+describe('wallpaper settings', () => {
+  it('defaults existing wallpapers and round trips both axes together', () => {
+    const config = asConfig({});
+    config.settings.backgroundOpacity = 42;
+    useAppStore.getState().importConfig(config);
+    assert.equal(useAppStore.getState().backgroundOpacity, 42);
+    assert.equal(useAppStore.getState().backgroundBlur, 6);
+    useAppStore.getState().setBackgroundEffects(73, 15);
+    markReady();
+    const saved = flushConfig();
+    assert.equal(saved?.settings.backgroundOpacity, 73);
+    assert.equal(saved?.settings.backgroundBlur, 15);
+    useAppStore.getState().importConfig(saved!);
+    assert.equal(useAppStore.getState().backgroundBlur, 15);
+    useAppStore.getState().setBackgroundEffects(-1, 50);
+    assert.equal(useAppStore.getState().backgroundOpacity, 0);
+    assert.equal(useAppStore.getState().backgroundBlur, 24);
+  });
+});

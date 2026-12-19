@@ -858,6 +858,8 @@ export default {
     language: 'Ngôn ngữ',
     backgroundImage: 'Ảnh nền',
     backgroundOpacity: 'Độ mờ nền',
+    backgroundBlur: 'Làm mờ',
+    matchWallpaper: 'Khớp hình nền',
     selectBackgroundImage: 'Chọn ảnh nền',
     removeBackgroundImage: 'Xóa ảnh nền',
     languageSystem: 'Theo hệ thống',

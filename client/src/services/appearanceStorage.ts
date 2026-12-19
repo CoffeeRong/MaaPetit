@@ -5,6 +5,7 @@
  * 避免与 Tauri 桌面端互相覆盖。
  */
 
+import { clampBackgroundBlur, DEFAULT_BACKGROUND_BLUR } from '@/utils/wallpaper';
 import type { AccentColor, CustomAccent } from '@/themes/types';
 import type { Theme, Language } from '@/stores/types';
 import type { WindowSize, WindowPosition, ScreenshotFrameRate } from '@/types/config';
@@ -22,6 +23,7 @@ export interface WebUIAppearance {
   language: Language;
   backgroundImage?: string;
   backgroundOpacity: number;
+  backgroundBlur: number;
   customAccents: CustomAccent[];
 }
 
@@ -30,6 +32,7 @@ const defaultAppearance: WebUIAppearance = {
   accentColor: 'quece',
   language: 'system',
   backgroundOpacity: 50,
+  backgroundBlur: DEFAULT_BACKGROUND_BLUR,
   customAccents: [],
 };
 
@@ -37,7 +40,9 @@ export function loadWebUIAppearance(): WebUIAppearance | null {
   try {
     const raw = localStorage.getItem(APPEARANCE_KEY);
     if (!raw) return null;
-    return { ...defaultAppearance, ...JSON.parse(raw) };
+    const appearance = { ...defaultAppearance, ...JSON.parse(raw) };
+    appearance.backgroundBlur = clampBackgroundBlur(appearance.backgroundBlur);
+    return appearance;
   } catch {
     log.warn('WebUI 外观设置加载失败，将使用默认值');
     return null;
@@ -126,6 +131,7 @@ export function cacheBackendAppearance(
     language?: Language;
     backgroundImage?: string;
     backgroundOpacity?: number;
+    backgroundBlur?: number;
   },
   customAccents?: CustomAccent[],
 ): void {
@@ -135,6 +141,7 @@ export function cacheBackendAppearance(
     language: settings.language as Language,
     backgroundImage: settings.backgroundImage,
     backgroundOpacity: settings.backgroundOpacity,
+    backgroundBlur: settings.backgroundBlur,
     customAccents: customAccents || [],
   };
 }

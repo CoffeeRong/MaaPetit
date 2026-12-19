@@ -368,7 +368,6 @@ function App() {
     onboardingCompleted,
     setupVersion,
     backgroundImage,
-    backgroundOpacity,
   } = useAppStore(
     useShallow((state) => ({
       setProjectInterface: state.setProjectInterface,
@@ -408,7 +407,6 @@ function App() {
       onboardingCompleted: state.onboardingCompleted,
       setupVersion: state.setupVersion,
       backgroundImage: state.backgroundImage,
-      backgroundOpacity: state.backgroundOpacity,
     })),
   );
 
@@ -1189,6 +1187,7 @@ function App() {
           language: localAppearance.language,
           backgroundImage: localAppearance.backgroundImage,
           backgroundOpacity: localAppearance.backgroundOpacity,
+          backgroundBlur: localAppearance.backgroundBlur,
           customAccents: localAppearance.customAccents || [],
         });
       }
@@ -2027,7 +2026,6 @@ function App() {
     >
       <DesktopAppShell
         backgroundImageDataUrl={backgroundImageDataUrl}
-        backgroundOpacity={backgroundOpacity}
         topBanner={desktopTopBanner}
         globalModals={globalModals}
         mainWorkspace={<DesktopMainWorkspace />}

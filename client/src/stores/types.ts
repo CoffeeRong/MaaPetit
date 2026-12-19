@@ -198,6 +198,7 @@ export interface AppState {
   language: Language;
   backgroundImage?: string;
   backgroundOpacity: number;
+  backgroundBlur: number;
   /** 删除等危险操作是否需要二次确认 */
   confirmBeforeDelete: boolean;
   /** 界面轻动效；系统的减少动态效果设置始终优先 */
@@ -226,7 +227,7 @@ export interface AppState {
   setAccentColor: (accent: AccentColor) => void;
   setLanguage: (lang: Language) => void;
   setBackgroundImage: (path?: string) => void;
-  setBackgroundOpacity: (opacity: number) => void;
+  setBackgroundEffects: (opacity: number, blur: number) => void;
   setConfirmBeforeDelete: (enabled: boolean) => void;
   setMaxLogsPerInstance: (value: number) => void;
   setAutoClearLogsOnLaunch: (enabled: boolean) => void;

@@ -1,21 +1,39 @@
-interface BackgroundOverlayProps {
-  imageDataUrl?: string;
+import { createContext, useState, type ReactNode } from 'react';
+import { useAppStore } from '@/stores/appStore';
+
+interface Effects {
   opacity: number;
+  blur: number;
 }
 
-export function BackgroundOverlay({ imageDataUrl, opacity }: BackgroundOverlayProps) {
-  if (!imageDataUrl) return null;
+export const WallpaperContext = createContext<{
+  image: string;
+  effects: Effects;
+  preview: (effects: Effects | null) => void;
+} | null>(null);
+
+export function BackgroundOverlay({ imageDataUrl, children }: { imageDataUrl?: string; children: ReactNode }) {
+  const opacity = useAppStore(state => state.backgroundOpacity);
+  const blur = useAppStore(state => state.backgroundBlur);
+  const [draft, preview] = useState<Effects | null>(null);
+  const effects = draft ?? { opacity, blur };
 
   return (
-    <div
-      className="absolute inset-0 pointer-events-none"
-      style={{
-        backgroundImage: `url("${imageDataUrl}")`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-        opacity: opacity / 100,
-      }}
-    />
+    <WallpaperContext.Provider value={imageDataUrl ? { image: imageDataUrl, effects, preview } : null}>
+      {imageDataUrl && (
+        <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+          <img
+            src={imageDataUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            style={{
+              opacity: effects.opacity / 100,
+              filter: effects.blur ? `blur(${effects.blur}px)` : undefined,
+            }}
+          />
+        </div>
+      )}
+      {children}
+    </WallpaperContext.Provider>
   );
 }

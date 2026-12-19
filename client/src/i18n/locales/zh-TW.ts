@@ -887,6 +887,8 @@ export default {
     language: '語言',
     backgroundImage: '背景圖片',
     backgroundOpacity: '背景不透明度',
+    backgroundBlur: '磨砂',
+    matchWallpaper: '配合桌布',
     selectBackgroundImage: '選擇背景圖片',
     removeBackgroundImage: '移除背景',
     languageSystem: '系統',

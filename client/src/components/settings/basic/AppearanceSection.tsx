@@ -1,3 +1,4 @@
+import { WallpaperPad } from './WallpaperPad';
 import { InteractionCard } from './InteractionCard';
 import { useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,8 +43,6 @@ export function AppearanceSection({
     setLanguage,
     backgroundImage,
     setBackgroundImage,
-    backgroundOpacity,
-    setBackgroundOpacity,
   } = useAppStore(
     useShallow((state) => ({
       theme: state.theme,
@@ -56,8 +55,6 @@ export function AppearanceSection({
       setLanguage: state.setLanguage,
       backgroundImage: state.backgroundImage,
       setBackgroundImage: state.setBackgroundImage,
-      backgroundOpacity: state.backgroundOpacity,
-      setBackgroundOpacity: state.setBackgroundOpacity,
     })),
   );
 
@@ -233,9 +230,6 @@ export function AppearanceSection({
         <div className="mp-set-row">
           <div className="mp-set-row-left">
             <div className="mp-set-row-label">{t('settings.backgroundImage')}</div>
-            {backgroundImage && (
-              <div className="text-xs text-text-muted truncate">{backgroundImage}</div>
-            )}
           </div>
           <div className="mp-set-row-right">
             <button
@@ -291,25 +285,7 @@ export function AppearanceSection({
             </button>
           </div>
         </div>
-        <div className={clsx('mp-set-row', !backgroundImage && 'opacity-50')}>
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">{t('settings.backgroundOpacity')}</div>
-          </div>
-          <div className="mp-set-row-right">
-            <input
-              type="range"
-              min="0"
-              max="100"
-              disabled={!backgroundImage}
-              value={backgroundOpacity}
-              onChange={(e) => setBackgroundOpacity(Number(e.target.value))}
-              className="w-[180px] accent-accent cursor-pointer disabled:cursor-not-allowed"
-            />
-            <span className="w-9 text-right text-xs font-mono font-semibold text-text-secondary tabular-nums">
-              {backgroundOpacity}%
-            </span>
-          </div>
-        </div>
+        {backgroundImage && <WallpaperPad key={backgroundImage} accents={accentColors} />}
       </div>
       <InteractionCard />
     </section>

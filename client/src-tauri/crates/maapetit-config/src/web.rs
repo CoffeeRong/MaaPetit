@@ -29,6 +29,7 @@ const DISPLAY: &[&str] = &[
     "theme",
     "accentColor",
     "backgroundOpacity",
+    "backgroundBlur",
     "showOptionPreview",
 ];
 const SETTINGS: &[&str] = &[

@@ -887,6 +887,8 @@ export default {
     language: 'Language',
     backgroundImage: 'Background Image',
     backgroundOpacity: 'Background Opacity',
+    backgroundBlur: 'Blur',
+    matchWallpaper: 'Match wallpaper',
     selectBackgroundImage: 'Select Background',
     removeBackgroundImage: 'Remove Background',
     languageSystem: 'System',

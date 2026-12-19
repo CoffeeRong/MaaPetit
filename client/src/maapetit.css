@@ -2569,3 +2569,60 @@ img[data-thumbnail-pending] {
   /* GTK compositors may provide alpha without blur. */
   [data-window-platform="linux"] { --mp-chrome-tint: 94%; }
 }
+
+.mp-wallpaper-controls {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(200px, 1.5fr);
+  align-items: center;
+  gap: 24px;
+  padding: 16px;
+}
+.mp-wallpaper-pad {
+  position: relative;
+  height: 132px;
+  border-radius: 10px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  background: var(--color-bg-canvas);
+  box-shadow: 0 0 0 1px var(--color-border-strong);
+}
+.mp-wallpaper-pad:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+.mp-wallpaper-sample, .mp-wallpaper-sample img, .mp-wallpaper-pad::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.mp-wallpaper-sample {
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, black);
+}
+.mp-wallpaper-sample img + img {
+  filter: blur(9px);
+  transform: scale(1.2);
+  mask-image: linear-gradient(black 15%, transparent 90%);
+}
+.mp-wallpaper-pad::after {
+  content: '';
+  background: radial-gradient(circle, var(--color-text-primary) 1px, transparent 1.3px) center / 16px 16px;
+  opacity: .17;
+}
+.mp-wallpaper-thumb {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  transform: translate(-50%, 50%);
+  width: 18px;
+  height: 18px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 1px #0003, 0 2px 6px #0005;
+}
+@media (max-width: 900px) {
+  .mp-wallpaper-controls { grid-template-columns: 1fr; gap: 16px; }
+}

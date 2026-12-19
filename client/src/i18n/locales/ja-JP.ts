@@ -887,6 +887,8 @@ export default {
     language: '言語',
     backgroundImage: '背景画像',
     backgroundOpacity: '背景の不透明度',
+    backgroundBlur: 'ぼかし',
+    matchWallpaper: '壁紙に合わせる',
     selectBackgroundImage: '背景を選択',
     removeBackgroundImage: '背景を削除',
     languageSystem: 'システム',
