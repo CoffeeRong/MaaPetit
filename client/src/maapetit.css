@@ -1562,21 +1562,19 @@ html.dark .mp-sidebar-toggle:hover:not(:disabled) {
   transition: border-color 140ms var(--mp-ease), background-color 140ms var(--mp-ease), color 140ms var(--mp-ease);
 }
 .mp-dex-chip:hover {
-  border-color: var(--color-border-strong);
+  background: var(--color-bg-hover);
+  border-color: var(--color-border);
   color: var(--color-text-primary);
 }
 .mp-dex-chip.sm {
   height: 24px;
   padding: 0 8px;
 }
-.mp-dex-chip.active {
+.mp-dex-chip:is(.active, [aria-pressed="true"]) {
   background: var(--mp-selected-bg);
-  border-color: color-mix(in srgb, var(--color-accent) 42%, var(--color-border));
-  color: var(--color-accent-hover-text);
+  border-color: transparent;
+  color: var(--color-text-primary);
   font-weight: 600;
-}
-html.dark .mp-dex-chip.active {
-  color: var(--color-accent-text);
 }
 .mp-dex-link-row {
   display: flex;

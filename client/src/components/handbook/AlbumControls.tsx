@@ -184,7 +184,7 @@ export function AlbumControls() {
                     className={clsx(
                       'mp-btn mp-btn-sm transition-colors',
                       selected
-                        ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent font-semibold'
+                        ? 'mp-btn-selected'
                         : 'text-text-secondary',
                     )}
                   >
@@ -241,7 +241,7 @@ export function AlbumControls() {
                   className={clsx(
                     'mp-btn mp-btn-sm justify-center',
                     speed === index
-                      ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent font-semibold'
+                      ? 'mp-btn-selected'
                       : 'text-text-secondary',
                   )}
                 >

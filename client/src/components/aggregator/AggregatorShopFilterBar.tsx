@@ -29,7 +29,7 @@ interface AggregatorShopFilterBarProps {
 }
 
 const pillBase = 'inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer';
-const pillActive = 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold';
+const pillActive = 'mp-btn-selected';
 const pillIdle = 'border-border bg-bg-canvas text-text-secondary hover:text-text-primary hover:border-border-strong';
 
 function ColorDot({ color }: { color: string }) {
@@ -240,7 +240,7 @@ export function AggregatorShopFilterBar({
                       type="button"
                       data-shop-active-chip={`${group}:${value}`}
                       aria-label={t('aggregator.itemFilter.removeFilter', { label: chipLabel })}
-                      className="inline-flex items-center gap-1 h-6 pl-2 pr-1.5 rounded-full border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent text-caption font-medium hover:brightness-95 transition-all cursor-pointer"
+                      className="inline-flex items-center gap-1 h-6 pl-2 pr-1.5 rounded-full border border-transparent bg-[var(--mp-selected-bg)] text-text-primary text-caption font-medium hover:bg-bg-hover transition-all cursor-pointer"
                       onClick={() => onRemoveChip(group, value)}
                     >
                       {group === 'colors' && <ColorDot color={value} />}

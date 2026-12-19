@@ -77,8 +77,8 @@ export function PhotoThumbCard({
         }
       }}
       className={clsx(
-        'group relative flex flex-col overflow-hidden rounded-lg border bg-bg-elevated transition-all cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-accent shadow-[var(--mp-card-shadow)]',
-        selected ? 'border-accent ring-2 ring-accent/30' : 'border-border hover:border-border-strong',
+        'group relative flex flex-col overflow-hidden rounded-lg border transition-all cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-accent shadow-[var(--mp-card-shadow)]',
+        selected ? 'border-transparent bg-[var(--mp-selected-bg)]' : 'bg-bg-elevated border-border hover:border-border-strong',
       )}
     >
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-bg-panel">

@@ -519,6 +519,7 @@ export function ResidentAssistModal({
                                         event.stopPropagation();
                                         handleSelectPickupMode(mode);
                                       }}
+                                      className="!px-2 !text-xs"
                                       active={active}
                                     >
                                       {t(`residentAssist.features.AssistPickupModes.${mode}`)}
