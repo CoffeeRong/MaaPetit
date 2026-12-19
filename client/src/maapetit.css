@@ -440,6 +440,9 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
     .mp-page-header :is(.mp-rail:not(.mp-workflow-tabs), .mp-segmented) {
       background: color-mix(in srgb, var(--color-bg-panel) 42%, transparent);
     }
+    .has-background-image .mp-page-header .mp-rail-tab:not(.active):not(.is-active):hover {
+      background: var(--color-bg-hover);
+    }
     .mp-page-header .mp-dex-prog {
       background: color-mix(in srgb, var(--color-bg-elevated) 52%, transparent);
     }

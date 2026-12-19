@@ -839,7 +839,7 @@ html:not(.dark) .has-background-image:has([data-lift-selection]) {
 /* Surfaces with their own fill should not inherit the wallpaper's brightness. */
 .has-background-image :is(
   .mp-card, .mp-card-panel, .mp-dialog-panel, .mxu-overlay-surface,
-  .mp-segmented, .mp-rail:not(.mp-workflow-tabs),
+  .mp-segmented:not(.mp-page-header *), .mp-rail:not(.mp-workflow-tabs, .mp-page-header *),
   .bg-bg-elevated, .bg-bg-panel, .bg-bg-primary, .bg-bg-secondary, .bg-bg-tertiary,
   [role="menu"], [role="listbox"], [role="dialog"]
 ) {
