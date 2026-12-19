@@ -93,6 +93,11 @@ const getInitialLanguage = (): SupportedLanguage => {
   return detectSystemLanguage();
 };
 
+// Also covers language changes sent directly to the overlay windows.
+i18n.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined') document.documentElement.lang = language;
+});
+
 i18n.use(initReactI18next).init({
   resources,
   lng: getInitialLanguage(),

@@ -131,6 +131,11 @@ body {
   font-feature-settings: 'tnum';
 }
 
+/* Noto Sans SC gives English closing quotes and apostrophes a full em. */
+html:lang(en) body {
+  font-family: system-ui, 'Noto Sans SC Variable', sans-serif;
+}
+
 button, input, select, textarea { font-family: inherit; }
 ::selection { background: var(--color-accent-light); color: var(--color-text-primary); }
 

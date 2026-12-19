@@ -127,7 +127,7 @@ export default {
     "list": "List",
     "progress": "Collection status",
     "all": "All",
-    "unmet": "Haven’t met",
+    "unmet": "Not met",
     "met": "Met",
     "markMet": "Mark as met",
     "gifts": "Gift preferences",
