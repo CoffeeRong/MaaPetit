@@ -222,7 +222,8 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain('connectionPill.className');
     expect(sidebar).toContain('connectionPill.dotClassName');
     expect(sidebar).toContain("'mp-nav-conn'");
-    expect(sidebar).toContain("<span className={clsx(RAIL_LABEL, 'relative z-[1]')}>{connectionPill.label}</span>");
+    expect(sidebar).toContain('<Gamepad2');
+    expect(sidebar).not.toContain('>{connectionPill.label}</span>');
     expect(sidebar).toContain('aria-label={connectionPill.label}');
     expect(sidebar).toContain('shrink-0 px-3 py-1 flex flex-col gap-1');
   });
@@ -245,9 +246,7 @@ describe('desktop navigation collapse', () => {
   it('lets the selection highlight sweep over the connection row without hiding its contents', () => {
     expect(sidebar).toContain('<div className="shrink-0 px-3 py-1 flex flex-col gap-1">');
     expect(sidebar).not.toContain('relative z-[1] shrink-0 px-3 py-1 flex flex-col gap-1');
-    expect(sidebar).toContain("clsx(RAIL_ICON, 'relative z-[1] flex items-center justify-center')");
-    expect(sidebar).toContain("clsx(RAIL_LABEL, 'relative z-[1]')");
-    expect(sidebar).toContain('mp-nav-fade relative z-[1] inline-flex shrink-0 items-center');
+    expect(sidebar).toContain('relative z-[1] flex flex-wrap items-center gap-1');
     // The selectable settings row stays above the indicator, just like the nav items.
     const settingsButton = sidebar.slice(sidebar.indexOf('data-selection-key="settings"'));
     expect(settingsButton).toContain("'relative z-[1]'");

@@ -2,8 +2,7 @@ import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
-  ChevronDown,
-  ChevronUp,
+  Gamepad2,
   Images,
   PanelLeftClose,
   PanelLeftOpen,
@@ -308,7 +307,32 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
       {/* Keep the footer out of its own stacking context so the selection highlight can sweep
           over the connection surface; its contents lift themselves above the indicator. */}
       <div className="shrink-0 px-3 py-1 flex flex-col gap-1">
-        <div className="relative z-[1] flex flex-wrap items-center gap-1 empty:hidden">
+        <div className="relative z-[1] flex flex-wrap items-center gap-1">
+          <Tooltip
+            content={connectionPill.label}
+            className={connectPopoverOpen ? 'hidden' : undefined}
+          >
+            <button
+              id="connection-panel"
+              ref={connectAnchorRef}
+              type="button"
+              data-connect-trigger="true"
+              onClick={(event) => toggleConnectPopover(event.currentTarget)}
+              aria-expanded={connectPopoverOpen}
+              aria-label={connectionPill.label}
+              className={clsx(
+                'relative size-8 rounded-[8px] inline-flex items-center justify-center',
+                'mp-nav-conn',
+                connectionPill.className,
+              )}
+            >
+              <Gamepad2 className="size-[18px]" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className={clsx('absolute top-1 right-1 size-[7px] rounded-full ring-2 ring-bg-chrome', connectionPill.dotClassName)}
+              />
+            </button>
+          </Tooltip>
           {tauriRuntime && (
             <>
               <MinimapToolbarButtons placement="sidebar" />
@@ -318,38 +342,6 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           )}
           <IntegrityBadge />
         </div>
-        <Tooltip
-          content={connectionPill.label}
-          className={connectPopoverOpen ? 'hidden' : undefined}
-        >
-          <button
-            id="connection-panel"
-            ref={connectAnchorRef}
-            type="button"
-            data-connect-trigger="true"
-            onClick={(event) => toggleConnectPopover(event.currentTarget)}
-            aria-expanded={connectPopoverOpen}
-            aria-label={connectionPill.label}
-            className={clsx(
-              'w-full rounded-[8px] flex items-center text-[13px] select-none text-left focus-visible:outline-2 focus-visible:outline-accent font-medium',
-              RAIL_ROW,
-              'mp-nav-conn',
-              connectionPill.className,
-            )}
-          >
-            <span className={clsx(RAIL_ICON, 'relative z-[1] flex items-center justify-center')}>
-              <span className={clsx('w-[7px] h-[7px] rounded-full shrink-0', connectionPill.dotClassName)} />
-            </span>
-            <span className={clsx(RAIL_LABEL, 'relative z-[1]')}>{connectionPill.label}</span>
-            <span className="mp-nav-fade relative z-[1] inline-flex shrink-0 items-center" aria-hidden="true">
-              {connectPopoverOpen ? (
-                <ChevronDown className="w-3.5 h-3.5 opacity-75" />
-              ) : (
-                <ChevronUp className="w-3.5 h-3.5 opacity-75" />
-              )}
-            </span>
-          </button>
-        </Tooltip>
         <button
           type="button"
           onClick={() => navigateRootPage('settings')}

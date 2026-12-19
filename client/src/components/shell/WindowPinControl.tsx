@@ -89,12 +89,17 @@ export function WindowPinControl() {
   return (
     <>
       {clickThroughActive && (
-        <span role="status" className="order-last w-full text-xs font-medium text-accent">
-          <Trans
-            i18nKey="windowPin.interact"
-            components={{ keycap: <kbd className="mp-kbd mp-status-key" /> }}
-          />
-        </span>
+        <ModalPortal>
+          <div
+            role="status"
+            className="pointer-events-none fixed bottom-14 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-bg-elevated px-3 py-2 text-xs font-medium text-accent shadow-md whitespace-nowrap"
+          >
+            <Trans
+              i18nKey="windowPin.interact"
+              components={{ keycap: <kbd className="mp-kbd mp-status-key" /> }}
+            />
+          </div>
+        </ModalPortal>
       )}
       <Tooltip content={pinned ? t('windowPin.pinned') : t('windowPin.title')} className={open ? 'hidden' : undefined}>
         <button
