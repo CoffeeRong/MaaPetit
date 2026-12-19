@@ -1,5 +1,6 @@
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import clsx from 'clsx';
+import { tooltipSurface } from '../../utils/textTooltip';
 import { createContext, useContext, type ReactNode } from 'react';
 
 const HasTooltipProviderContext = createContext(false);
@@ -70,7 +71,7 @@ export function Tooltip({
 
   const root = (
     <TooltipPrimitive.Root delayDuration={delayDuration}>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Trigger asChild data-mp-tooltip-trigger="">{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           side={side}
@@ -79,15 +80,9 @@ export function Tooltip({
           collisionPadding={collisionPadding}
           avoidCollisions={true}
           className={clsx(
-            // 基础样式
-            'z-[9999] overflow-hidden rounded-lg',
-            'border border-border bg-bg-tertiary shadow-lg',
-            'px-3 py-2 text-xs text-text-primary',
-            // 宽度限制和文本换行
+            tooltipSurface,
+            'overflow-hidden',
             maxWidth,
-            'break-words whitespace-normal',
-            // 进入动画
-            'animate-in fade-in-0 zoom-in-95',
             // 退出动画
             'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
             // 根据方向设置滑入动画

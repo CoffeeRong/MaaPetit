@@ -580,63 +580,32 @@ describe('verifyAndFinalizeResourceLoad', () => {
   });
 });
 
-describe('syncAutoTruncateTitle', () => {
-  it('applies title only when overflowing, clears when wide enough, and preserves explicit titles', async () => {
-    const { syncAutoTruncateTitle } = await import('../src/utils/autoTruncateTitle');
+describe('text tooltips', () => {
+  it('only reveals truncated text while it overflows', async () => {
+    const { clippedText } = await import('../src/utils/textTooltip');
+    const el = { textContent: '  超长任务名称示例  ', scrollWidth: 220, clientWidth: 120, scrollHeight: 20, clientHeight: 20 };
+    expect(clippedText(el as HTMLElement)).toBe('超长任务名称示例');
+    el.clientWidth = 240;
+    expect(clippedText(el as HTMLElement)).toBe('');
+    el.scrollHeight = 40;
+    expect(clippedText(el as HTMLElement)).toBe('超长任务名称示例');
+  });
 
-    const attrs = new Map<string, string>();
-    const dataset: Record<string, string> = {};
-    const makeEl = (opts: {
-      textContent: string;
-      scrollWidth: number;
-      clientWidth: number;
-      scrollHeight?: number;
-      clientHeight?: number;
-      initialTitle?: string;
-    }) => {
-      attrs.clear();
-      Object.keys(dataset).forEach((k) => delete dataset[k]);
-      if (opts.initialTitle !== undefined) attrs.set('title', opts.initialTitle);
-      return {
-        textContent: opts.textContent,
-        scrollWidth: opts.scrollWidth,
-        clientWidth: opts.clientWidth,
-        scrollHeight: opts.scrollHeight ?? 20,
-        clientHeight: opts.clientHeight ?? 20,
-        dataset,
-        hasAttribute: (k: string) => attrs.has(k),
-        getAttribute: (k: string) => attrs.get(k) ?? null,
-        setAttribute: (k: string, v: string) => {
-          attrs.set(k, v);
-        },
-        removeAttribute: (k: string) => {
-          attrs.delete(k);
-        },
-      } as unknown as HTMLElement;
+  it('suppresses redundant labels but keeps disabled reasons and icon-only tooltips', async () => {
+    const { tooltipText } = await import('../src/utils/textTooltip');
+    const el = {
+      dataset: { mpTooltip: '开始任务' },
+      innerText: '开始任务',
+      querySelector: () => null,
+      matches: () => false,
     };
-
-    // Overflowing -> sets title
-    const clipped = makeEl({ textContent: '  超长任务名称示例  ', scrollWidth: 220, clientWidth: 120 });
-    syncAutoTruncateTitle(clipped);
-    expect(attrs.get('title')).toBe('超长任务名称示例');
-    expect(dataset.mpAutoTitle).toBe('1');
-
-    // Widened -> clears auto-applied title
-    (clipped as unknown as { clientWidth: number }).clientWidth = 240;
-    syncAutoTruncateTitle(clipped);
-    expect(attrs.has('title')).toBe(false);
-    expect(dataset.mpAutoTitle).toBeUndefined();
-
-    // Explicit author title -> never overwritten or cleared
-    const explicit = makeEl({
-      textContent: '实例 1',
-      scrollWidth: 200,
-      clientWidth: 80,
-      initialTitle: '双击重命名',
-    });
-    syncAutoTruncateTitle(explicit);
-    expect(attrs.get('title')).toBe('双击重命名');
-    expect(dataset.mpAutoTitle).toBeUndefined();
+    const read = () => tooltipText(el as unknown as HTMLElement);
+    expect(read()).toBe('');
+    el.innerText = '';
+    expect(read()).toBe('开始任务');
+    el.innerText = '开始任务';
+    el.dataset.mpTooltip = '另一个实例正在运行';
+    expect(read()).toBe('另一个实例正在运行');
   });
 });
 

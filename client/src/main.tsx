@@ -21,7 +21,7 @@ import App from './App';
 import { FishingOverlayApp } from './components/FishingOverlayApp';
 import MinimapOverlay from './windows/MinimapOverlay';
 import { DebugOverlayApp } from './components/DebugOverlayApp';
-import { installAutoTruncateTitle } from './utils/autoTruncateTitle';
+import { installTextTooltip } from './utils/textTooltip';
 import { installTabBarWheelScroll } from './utils/tabBarWheelScroll';
 import i18n from './i18n';
 import { useTranslation } from 'react-i18next';
@@ -94,13 +94,15 @@ class MinimapErrorBoundary extends React.Component<
   }
 }
 
+const removeTextTooltip = installTextTooltip();
+import.meta.hot?.dispose(removeTextTooltip);
+
 if (isFishingOverlay) {
   document.documentElement.classList.add('maapetit-overlay-window');
   document.body.classList.add('maapetit-overlay-window');
 } else if (isMinimapWindow) {
   document.documentElement.classList.add('minimap-transparent');
 } else if (!isDebugOverlay) {
-  installAutoTruncateTitle();
   installTabBarWheelScroll();
 }
 
