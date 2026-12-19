@@ -48,6 +48,7 @@ import {
   HandbookSearch,
   HandbookSection,
   handbookControl,
+  handbookSelected,
   type HandbookLayout,
 } from './handbook/HandbookUI';
 
@@ -413,7 +414,7 @@ export function CreatureWorkbenchModal({
             aria-pressed={isCreatureTargeted}
             className={clsx(
               'mp-btn mp-btn-sm',
-              isCreatureTargeted && 'border-transparent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
+              isCreatureTargeted && handbookSelected,
             )}
           >
             <Target size={14} />
@@ -639,7 +640,7 @@ export function CreatureWorkbenchModal({
                         className={clsx(
                           'mp-btn mp-btn-sm',
                           currentScenarioPinned &&
-                            'border-transparent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
+                            handbookSelected,
                         )}
                       >
                         <Pin size={13} />

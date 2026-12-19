@@ -523,7 +523,7 @@ export function SelectDropdown({
                 opt.disabled
                   ? 'opacity-45 cursor-not-allowed text-text-muted'
                   : isSelected
-                    ? 'bg-[var(--mp-selected-bg)] text-accent-hover dark:text-text-primary font-semibold'
+                    ? 'mp-btn-selected'
                     : isActive
                       ? 'bg-bg-hover text-text-primary'
                       : 'text-text-primary hover:bg-bg-hover',

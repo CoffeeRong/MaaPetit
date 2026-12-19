@@ -22,7 +22,7 @@ import {
   type PlanSortMode,
 } from '@/utils/creaturePlanner';
 import { HandbookItemIcon } from './HandbookItemIcon';
-import { HandbookChoice, HandbookLink, HandbookSearch, HandbookSection } from './HandbookUI';
+import { HandbookChoice, HandbookLink, HandbookSearch, HandbookSection, handbookSelected } from './HandbookUI';
 
 interface Props {
   language: string;
@@ -530,7 +530,7 @@ export function CreaturePlannerPanel({
                           onClick={() => onTogglePinPlan(plan)}
                           className={clsx(
                             'mp-btn mp-btn-sm',
-                            pinned && 'border-transparent! bg-[var(--mp-selected-bg)]! text-text-primary font-semibold',
+                            pinned && handbookSelected,
                           )}
                         >
                           <Pin size={13} />

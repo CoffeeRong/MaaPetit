@@ -134,7 +134,7 @@ export function OverlaySection() {
                                 className={clsx(
                                   'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-center',
                                   active
-                                    ? 'bg-[var(--mp-selected-bg)] border-transparent text-text-primary font-semibold'
+                                    ? 'mp-btn-selected'
                                     : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                                 )}
                               >
@@ -176,7 +176,7 @@ export function OverlaySection() {
                                 className={clsx(
                                   'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-left',
                                   active
-                                    ? 'bg-[var(--mp-selected-bg)] border-transparent text-text-primary font-semibold'
+                                    ? 'mp-btn-selected'
                                     : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                                 )}
                               >
@@ -204,7 +204,7 @@ export function OverlaySection() {
                                     className={clsx(
                                       'px-2 py-1 text-caption font-medium rounded-md border tabular-nums transition-colors',
                                       active
-                                        ? 'bg-[var(--mp-selected-bg)] border-transparent text-text-primary font-semibold'
+                                        ? 'mp-btn-selected'
                                         : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                                     )}
                                   >
@@ -308,7 +308,7 @@ export function OverlaySection() {
                         className={clsx(
                           'mp-btn mp-btn-sm shrink-0',
                           fishingOverlayPreview
-                            ? 'border-transparent bg-[var(--mp-selected-bg)] text-text-primary'
+                            ? 'mp-btn-selected'
                             : 'mp-btn-ghost',
                         )}
                       >
@@ -466,7 +466,7 @@ export function OverlaySection() {
                               className={clsx(
                                 'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-center',
                                 active
-                                  ? 'bg-[var(--mp-selected-bg)] border-transparent text-text-primary font-semibold'
+                                  ? 'mp-btn-selected'
                                   : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                               )}
                             >
@@ -519,7 +519,7 @@ export function OverlaySection() {
                                 className={clsx(
                                   'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-center',
                                   active
-                                    ? 'bg-[var(--mp-selected-bg)] border-transparent text-text-primary font-semibold'
+                                    ? 'mp-btn-selected'
                                     : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                                 )}
                               >
@@ -551,7 +551,7 @@ export function OverlaySection() {
                               className={clsx(
                                 'px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors text-left',
                                 active
-                                  ? 'bg-[var(--mp-selected-bg)] border-transparent text-text-primary font-semibold'
+                                  ? 'mp-btn-selected'
                                   : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                               )}
                             >

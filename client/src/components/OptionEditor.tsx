@@ -1389,7 +1389,7 @@ function OptionSelectComboBox({
                   className={clsx(
                     'w-full px-2.5 py-1.5 rounded-md text-left text-reading flex items-center justify-between gap-2 transition-colors',
                     isSelected
-                      ? 'bg-[var(--mp-selected-bg)] text-accent-hover dark:text-text-primary font-semibold'
+                      ? 'mp-btn-selected'
                       : isActive
                         ? 'bg-bg-hover text-text-primary'
                         : 'text-text-primary hover:bg-bg-hover',

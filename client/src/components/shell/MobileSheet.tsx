@@ -233,7 +233,7 @@ export function MobileSheet({
                     className={clsx(
                       'h-7 px-2 rounded-sm inline-flex items-center gap-1 text-xs font-medium transition-colors',
                       expanded
-                        ? 'border border-[var(--mp-selected-border)] bg-[var(--mp-selected-bg)] text-accent'
+                        ? 'border mp-btn-selected'
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                     )}
                   >

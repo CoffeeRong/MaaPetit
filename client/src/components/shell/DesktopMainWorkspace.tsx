@@ -185,7 +185,7 @@ export function FlowQuickPickMenu({
             className={clsx(
               'group w-full h-8 px-1 rounded-sm transition-colors flex items-center gap-1',
               active
-                ? 'bg-[var(--mp-selected-bg)] text-accent font-semibold'
+                ? 'mp-btn-selected'
                 : 'text-text-primary hover:bg-bg-hover',
               isClosing && 'opacity-50 pointer-events-none',
             )}
@@ -1534,7 +1534,7 @@ export function DesktopMainWorkspace() {
                       className={clsx(
                         'min-h-10 px-2.5 py-1.5 rounded-md flex items-center gap-2 transition-colors',
                         isActive
-                          ? 'bg-[var(--mp-selected-bg)] text-accent font-semibold'
+                          ? 'mp-btn-selected'
                           : 'text-text-primary hover:bg-bg-hover',
                       )}
                     >
