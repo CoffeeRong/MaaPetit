@@ -209,31 +209,8 @@ export function ResidentAssistModal({
     <header data-tauri-drag-region className="mp-page-header">
       <div data-tauri-drag-region className="mp-page-header-left">
         <h1 data-tauri-drag-region className="mp-page-title">{t('redesign.nav.assist')}</h1>
-        <span
-          className={clsx(
-            'mp-pill shrink-0',
-            assistEnabled
-              ? assistStatus === 'error'
-                ? 'mp-pill-warn'
-                : 'mp-pill-ok'
-              : 'mp-pill-neutral',
-          )}
-        >
-          <span
-            className={clsx(
-              'h-1.5 w-1.5 rounded-full',
-              assistEnabled
-                ? assistStatus === 'running'
-                  ? 'bg-success animate-pulse'
-                  : assistStatus === 'error'
-                    ? 'bg-warning'
-                    : 'bg-success'
-                : 'bg-text-muted/70',
-            )}
-          />
-          <span>
-            {getExplorationStatusLabel(assistStatus)} · {selectedCount}/{totalCount}
-          </span>
+        <span data-tauri-drag-region className="mp-pill mp-pill-neutral shrink-0 tabular-nums">
+          {selectedCount}/{totalCount}
         </span>
       </div>
 
@@ -249,23 +226,6 @@ export function ResidentAssistModal({
           <span className="mp-header-action-label">{t('docs.tutorial', '教程')}</span>
           <ExternalLink className="h-3 w-3 opacity-70 mp-header-action-label" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          onClick={handleResetDefaults}
-          title={t('residentAssist.resetDefaults')}
-          className="mp-btn mp-btn-sm mp-header-action"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span className="mp-header-action-label">{t('residentAssist.resetDefaults')}</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleDisableAll}
-          disabled={selectedCount === 0}
-          className="mp-btn mp-btn-sm"
-        >
-          <span>{t('residentAssist.disableAll')}</span>
-        </button>
         <span className="hidden md:inline-flex h-8 items-center gap-1.5 text-xs text-text-secondary">
           <kbd className="mp-kbd">{hotkeyLabel}</kbd>
         </span>
@@ -273,10 +233,10 @@ export function ResidentAssistModal({
           className="relative flex cursor-pointer items-center gap-2 text-[13px] font-medium text-text-primary whitespace-nowrap"
           title={t('residentAssist.masterTooltip')}
         >
-          <span>{t('residentAssist.masterSwitchLabel')}</span>
           <input
             type="checkbox"
             role="switch"
+            aria-label={t('residentAssist.masterSwitchLabel')}
             data-testid="resident-assist-master-input"
             className="peer sr-only"
             checked={assistEnabled}
@@ -599,7 +559,7 @@ export function ResidentAssistModal({
         </div>
       </div>
 
-      {/* 弹窗底栏（桌面独立页已将恢复默认/全部关闭放至顶部操作栏） */}
+      {/* 弹窗底栏 */}
       {!isPage && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-bg-primary/60 px-5 py-3">
           <div className="flex flex-wrap items-center gap-2">

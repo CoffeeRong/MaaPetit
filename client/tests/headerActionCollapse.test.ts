@@ -100,9 +100,9 @@ describe('narrow desktop header action collapse', () => {
     expect(albumHeader).not.toContain('hidden sm:inline">{t(\'photoAlbum.selectGameDir\')}');
     // 统计：导出与刷新
     expect(stats.match(/mp-btn mp-btn-sm mp-header-action/g)).toHaveLength(2);
-    // 常驻辅助：重置默认
+    // 常驻辅助：教程
     expect(assist).toContain('mp-btn mp-btn-sm mp-header-action');
-    expect(assist).toContain('title={t(\'residentAssist.resetDefaults\')}');
+    expect(assist).toContain('data-testid="resident-assist-docs-link"');
   });
 
   it('stops using display:none labels on page-level header buttons', () => {
