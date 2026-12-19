@@ -814,7 +814,6 @@ export function OptionEditor({
               <button
                 key={caseItem.name}
                 type="button"
-                aria-pressed={isChecked}
                 onClick={() => {
                   if (isCaseDisabled) return;
                   const newCases = isChecked
