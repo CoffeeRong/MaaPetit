@@ -657,7 +657,11 @@ export default {
       "succeeded": "已到达 {{target}} 的星球，可直接在游戏中操作。",
       "cancelled": "已取消星空码拜访。",
       "timeout": "等待拜访结果超时，请检查游戏内提示，未重复发起请求。",
-      "failedFallback": "星空码拜访未完成，请检查游戏内提示后重试。"
+      "failedFallback": "星空码拜访未完成，请检查游戏内提示后重试。",
+      "copyConfirmTitle": "将覆盖剪贴板",
+      "copyConfirmMessage": "「一键前往」会把星空码 {{code}} 复制到剪贴板，剪贴板里原有的内容（包括图片和文件）会被替换。",
+      "copyConfirmSkipToday": "今日内不再提示",
+      "copyFailed": "星空码未能复制到剪贴板，仍会尝试拜访。"
     },
     "mine": "本人发布",
     "search": "搜索频道",
@@ -1472,7 +1476,7 @@ export default {
     collapse: '折叠上方面板',
     scrollToLogs: '查看日志',
     freeOpenSourceNotice:
-      '【免费开源声明】MaaPetit 完全免费开源，官方从未在闲鱼/淘宝等任何平台售卖，如您是付费购买请立即申请退款并举报商家！官方仓库：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '【免费开源声明】MaaPetit 完全免费开源，官方从未在闲鱼/淘宝等任何平台售卖，如您是付费购买请立即申请退款并举报商家！官方仓库：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // 日志消息
     messages: {
       // 连接消息
@@ -1545,7 +1549,7 @@ export default {
     freeNoticeTitle: '免费开源防骗声明',
     freeNoticeBody:
       'MaaPetit 完全免费开源，官方从未在闲鱼、淘宝、拼多多等任何平台售卖，也不存在付费卡密或激活码。如果你是通过付费购买获得的本软件，请立即申请退款并举报商家！',
-    freeNoticeChannels: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 · 官方仓库：',
+    freeNoticeChannels: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · 官方仓库：',
     freeNoticeMirrorNote:
       '注：Mirror酱 仅为可选第三方高速下载通道，软件本体 100% 免费，与任何收费商家无关。',
   },
@@ -2506,7 +2510,7 @@ export default {
     freeNoticeBody:
       'MaaPetit 完全免费开源，官方从未在闲鱼、淘宝、拼多多等任何平台售卖，也不存在付费卡密或激活码。如果你是通过付费购买获得的本软件，请立即申请退款并举报商家！',
     freeNoticeChannels:
-      '官方仓库：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '官方仓库：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
       '注：Mirror酱 仅为可选第三方高速下载通道，软件本体 100% 免费，与任何收费商家无关。',
     disclaimerBody:
@@ -2532,7 +2536,7 @@ export default {
     welcomeTitle: '欢迎使用 MaaPetit',
     welcomeSubtitle: '《星布谷地》桌面自动化与种植规划伴侣，完成 {{count}} 步即可开始日常挂机。',
     githubRepo: 'GitHub 官方仓库',
-    qqGroup: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+    qqGroup: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     agreeContinue: '同意并继续',
     createQueueTitle: '创建第一个任务队列',
     recommended: '推荐',
@@ -2814,10 +2818,10 @@ export default {
     rowsN: '{{n}} 行',
     colsN: '{{n}} 列',
     clearGarden: '清空花朵',
-    cellBlockedTooltip: '{{name}}：周围 8 格（九宫格内）无空位，无法参与杂交判定！',
+    cellBlockedTooltip: '{{name}} 上下左右都没有出苗空位，其他花株仍可与它配对。',
     cellActiveTooltip: '{{name}}：目标判定 {{target}} 次{{byproduct}}',
     cellByproductSuffix: ' · 串色副产物 {{count}} 次',
-    emptyCellTooltip: '空地（可为周围九宫格花朵提供杂交出苗位）',
+    emptyCellTooltip: '空地可供上下左右相邻的花株出苗。',
     obstacleCellTooltip: '障碍物（河/崖/建筑/道路：不可种花，也不算有效空位；右键擦除）',
     blockedBadge: '受阻',
     emptyBadge: '空位',
@@ -2883,7 +2887,7 @@ export default {
     byproductRiskNotice: '提示：该配方亲本相邻自交会串出「{{colors}}」，默认在同分时自动避让；勾选上方可强制零串色。',
     probPanelTitle: '次日目标产出期望与概率分布（估算参考）',
     probDisclaimer:
-      '说明：单次杂交的基础成功率由游戏服务端结算且未在客户端公开，因此无法直接给出绝对准确的期望对比；此处结合官方浇水加成与空位碰撞模型做参考估算，用于直观观察不同阵型的撞格损耗与产出分布趋势。',
+      '计算器在周围 8 格内配对，只将上下左右的空格计为出苗位。产量按参考成功率、浇水加成和多株争用同一空位的情况估算，实际结果可能不同。',
     baseRateLabel: '单次基础成功率（参考）',
     effectiveRateLabel: '加成后参考单次率',
     expectedDailyYield: '预计目标日产期望',
@@ -2899,7 +2903,7 @@ export default {
     optimalDesc:
       '支持在无限草地或自定义不规则地形下，兼顾亲本数量、避串色、空位碰撞与紧凑度实时求解最优摆法。',
     generate: '选用',
-    blockedWarning: '当前有 {{count}} 株花周围 8 格（3×3 九宫格内）没有有效空位，它们当天不会参与杂交判定。',
+    blockedWarning: '{{count}} 株花上下左右都没有出苗空位。计算器将它们自身的判定记为 0 次，其他花株仍可与它们配对。',
     collectionTitle: '全花系图鉴收集进度',
     collectionDesc: '勾选你已拥有的花色，下方会自动推荐当前可直接杂交出的新花色。',
     resetToBase: '重置为仅基础色',

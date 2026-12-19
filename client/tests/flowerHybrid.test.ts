@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   canToggleMultiRecipe,
   computeEffectiveBreedingRate,
+  createFastMultiEvalContext,
   estimateYieldDistribution,
   evaluateGarden,
+  fastEvaluateMultiGrid,
   getFamilyRecipes,
   getMultiRecipeByproductColors,
   getMultiRecipeTopology,
@@ -18,108 +20,90 @@ function plant(color: FlowerColorId, family: FlowerFamilyId = 'moon_rose'): Flow
   return { family, color };
 }
 
-describe('flowerHybrid 8-neighbor (3x3) spawn and blocking rules', () => {
-  it('does not block a flower when only its 4 orthogonal neighbors are occupied but a diagonal tile is empty', () => {
-    // In this 4x5 layout (open grass outside), cell (2, 2) has all 4 orthogonal neighbors
-    // occupied (up=pink, down=pink, left=blue, right=pink) while its top-right diagonal
-    // (1, 3) is empty.
-    const P = plant('pink');
-    const B = plant('blue');
-    const cells: Array<FlowerPlantCell | null> = [
-      null, B, B, null, null,
-      null, P, P, null, null,
-      null, B, B, P,    null,
-      null, P, P, P,    null,
-    ];
+describe('flowerHybrid eight-way pairing and orthogonal spawning', () => {
+  const P = plant('mauve');
+  const options = {
+    boundaryMode: 'walled', targetFamily: 'moon_rose', targetColor: 'black_velvet',
+    baseRate: 0.08, guestWaterCount: 0, npcWaterCount: 0,
+  } as const;
 
-    const ev = evaluateGarden(4, 5, cells, {
-      boundaryMode: 'open_grass',
-      targetFamily: 'moon_rose',
-      targetColor: 'mauve',
+  it.each([
+    { layout: '.P./PPP/.P.', openings: 0, checks: 0, total: 12, slots: 4 },
+    { layout: 'P.P/.P./P.P', openings: 4, checks: 4, total: 8, slots: 4 },
+    { layout: 'PPP/PPP/PP.', openings: 0, checks: 0, total: 8, slots: 1 },
+  ])('counts only orthogonal openings for the center of $layout (#948)', ({
+    layout, openings, checks, total, slots,
+  }) => {
+    const cells = [...layout.replaceAll('/', '')].map(c => c === 'P' ? P : null);
+    const garden = evaluateGarden(3, 3, cells, options);
+    expect(garden.perCell[4]).toMatchObject({
+      openNeighborCount: openings, blocked: !openings, judgments: checks, targetJudgments: checks,
     });
-
-    const centerIdx = 2 * 5 + 2;
-    expect(ev.blockedCount).toBe(0);
-    expect(ev.perCell[centerIdx].blocked).toBe(false);
-    expect(ev.perCell[centerIdx].openNeighborCount).toBe(1);
-    expect(ev.perCell[centerIdx].targetJudgments).toBe(6);
-
-    // Filling the last empty diagonal (1, 3) completes the 3x3 block around (2, 2),
-    // which must now block (2, 2).
-    const full3x3 = [...cells];
-    full3x3[1 * 5 + 3] = P;
-    const evBlocked = evaluateGarden(4, 5, full3x3, {
-      boundaryMode: 'open_grass',
-      targetFamily: 'moon_rose',
-      targetColor: 'mauve',
-    });
-
-    expect(evBlocked.blockedCount).toBe(1);
-    expect(evBlocked.perCell[centerIdx].blocked).toBe(true);
-    expect(evBlocked.perCell[centerIdx].openNeighborCount).toBe(0);
-    expect(evBlocked.perCell[centerIdx].targetJudgments).toBe(0);
+    expect(garden).toMatchObject({ targetJudgments: total, activeSpawnSlots: slots });
+    const est = estimateYieldDistribution(3, 3, cells, options);
+    expect(est.activeSpawnSlots).toBe(slots);
+    expect(est.rawExpectedTarget).toBeCloseTo(total * options.baseRate, 8);
+    if (slots === 1) expect(est.expectedTargetYield).toBeCloseTo(1 - 0.92 ** total, 8);
   });
 
-  it('allows diagonal budding slots in a walled 3x3 ring and preserves slot-collision bounds', () => {
-    const T = plant('teal');
-    const ring: Array<FlowerPlantCell | null> = [
-      T, T, T,
-      T, null, T,
-      T, T, T,
-    ];
-
-    const ev = evaluateGarden(3, 3, ring, {
-      boundaryMode: 'walled',
-      targetFamily: 'moon_rose',
-      targetColor: 'cream',
+  it('excludes a diagonal-only opening and counts only the right edge on open grass', () => {
+    // The top-left opening is diagonal to P at index 4 and out of reach of P at index 5.
+    const cells = [null, null, null, null, P, P, null, null, null];
+    const obstacles = cells.map((cell, i) => !cell && i !== 0);
+    const walled = { ...options, obstacles };
+    expect(evaluateGarden(3, 3, cells, walled)).toMatchObject({
+      blockedCount: 2, targetJudgments: 0, activeSpawnSlots: 0,
+    });
+    expect(estimateYieldDistribution(3, 3, cells, walled)).toMatchObject({
+      activeSpawnSlots: 0, expectedTargetYield: 0, atLeastOneProb: 0,
     });
 
-    // All 8 outer flowers touch the central empty tile (4 orthogonally + 4 diagonally).
-    expect(ev.blockedCount).toBe(0);
-    expect(ev.activeSpawnSlots).toBe(1);
-    for (let i = 0; i < 9; i++) {
-      if (i === 4) continue;
-      expect(ev.perCell[i].openNeighborCount).toBe(1);
-      expect(ev.perCell[i].blocked).toBe(false);
-    }
+    const open = { ...walled, boundaryMode: 'open_grass' } as const;
+    const garden = evaluateGarden(3, 3, cells, open);
+    expect(garden.perCell[4]).toMatchObject({ blocked: true, judgments: 0 });
+    // The blocked center is still a valid mate for the plant at the right edge.
+    expect(garden.perCell[5]).toMatchObject({ openNeighborCount: 1, targetJudgments: 1 });
+    expect(garden.activeSpawnSlots).toBe(1);
+    expect(estimateYieldDistribution(3, 3, cells, open).expectedTargetYield).toBeCloseTo(0.08, 8);
+  });
 
+  it('limits collisions in a walled ring to the four plants sharing the center', () => {
+    const ring = [P, P, P, P, null, P, P, P, P];
+    const garden = evaluateGarden(3, 3, ring, options);
+    expect(garden).toMatchObject({ blockedCount: 4, targetJudgments: 16, activeSpawnSlots: 1 });
     const est = estimateYieldDistribution(3, 3, ring, {
-      boundaryMode: 'walled',
-      targetFamily: 'moon_rose',
-      targetColor: 'cream',
-      baseRate: 0.1,
-      guestWaterCount: 4,
-      npcWaterCount: 4,
+      ...options, baseRate: 0.1, guestWaterCount: 4, npcWaterCount: 4,
     });
-    expect(computeEffectiveBreedingRate(0.1, 4, 4)).toBeCloseTo(0.195, 6);
-    const probSum = est.distribution.reduce((s, b) => s + b.prob, 0);
-    expect(probSum).toBeCloseTo(1, 6);
-    expect(est.expectedTargetYield).toBeLessThanOrEqual(1.0001);
-    expect(est.collisionLoss).toBeGreaterThan(1);
-    expect(est.atLeastOneProb).toBeCloseTo(1 - est.distribution[0].prob, 6);
+    expect(est.effectiveRate).toBeCloseTo(0.195, 6);
+    const expected = 1 - (1 - 0.195) ** 16;
+    expect(est.expectedTargetYield).toBeCloseTo(expected, 8);
+    expect(est.atLeastOneProb).toBeCloseTo(expected, 8);
+    expect(est.collisionLoss).toBeCloseTo(16 * 0.195 - expected, 8);
+    expect(est.distribution.reduce((s, b) => s + b.prob, 0)).toBeCloseTo(1, 8);
   });
 
-  it('keeps 4 diagonal empty corners active for a plus-shaped cluster', () => {
-    const P = plant('pink');
-    const B = plant('blue');
-    const cells: Array<FlowerPlantCell | null> = [
-      null, P, null,
-      P,    B, P,
-      null, P, null,
-    ];
-
-    const ev = evaluateGarden(3, 3, cells, {
-      boundaryMode: 'walled',
-      targetFamily: 'moon_rose',
-      targetColor: 'mauve',
+  it('scores two recipes competing for a shared slot without counting their blocked hub', () => {
+    // White is blocked. Orange and red can each pair with white and reach the center.
+    const grid = new Int8Array([1, 2, -1, 3, 0, -1, -1, -1, -1]);
+    const colors: FlowerColorId[] = ['white', 'orange', 'red'];
+    const targets: FlowerColorId[] = ['cream', 'blush'];
+    const cells = Array.from(grid, v => v > 0 ? plant(colors[v - 1], 'winter_adonis') : null);
+    const est = estimateYieldDistribution(3, 3, cells, {
+      ...options, targetFamily: 'winter_adonis', targetColors: targets, obstacles: Array.from(grid, v => v < 0),
     });
-
-    const center = ev.perCell[4];
-    expect(ev.blockedCount).toBe(0);
-    expect(center.blocked).toBe(false);
-    expect(center.openNeighborCount).toBe(4);
-    expect(center.targetJudgments).toBe(4);
-    expect(ev.activeSpawnSlots).toBe(4);
+    const ctx = createFastMultiEvalContext(
+      3, 3, false, 'winter_adonis', colors, new Set(targets), options.baseRate, { cream: 1, blush: 2 },
+    );
+    const score = fastEvaluateMultiGrid(grid, ctx);
+    expect(score).toMatchObject({ targetJudgments: 2, checksByRank: [1, 1], byproductJudgments: 0 });
+    expect(est.activeSpawnSlots).toBe(1);
+    expect(est.expectedTargetYield).toBeCloseTo(1 - 0.92 ** 2, 8);
+    expect(score.expectedYield).toBeCloseTo(est.expectedTargetYield, 8);
+    expect(est.perTargetYields).toHaveLength(2);
+    for (const target of est.perTargetYields) {
+      expect(target.judgments).toBe(1);
+      expect(target.expectedYield).toBeCloseTo(est.expectedTargetYield / 2, 8);
+    }
   });
 
   it('solves asymmetric 1A + 8B without boxing A into a full 3x3', () => {
@@ -155,12 +139,10 @@ describe('flowerHybrid 8-neighbor (3x3) spawn and blocking rules', () => {
   });
 
   it.each([
-    // The final pass frees a better spot for the isolated white flower.
-    { white: 92, maxUsedWhite: 75, minChecks: 300, minYield: 18.7086 },
-    // No move improves the score here. Save the 78th white flower instead.
-    { white: 86, maxUsedWhite: 77, minChecks: 304, minYield: 18.8634 },
-  ])('relocates or saves an isolated flower with 23 orange and $white white winter adonis', ({
-    white, maxUsedWhite, minChecks, minYield,
+    { white: 92, minChecks: 270, minYield: 18.4 },
+    { white: 86, minChecks: 280, minYield: 18.1 },
+  ])('avoids wasting isolated plants with 23 orange and $white white winter adonis', ({
+    white, minChecks, minYield,
   }) => {
     const res = solveOptimalFlowerLayout({
       family: 'winter_adonis',
@@ -192,72 +174,48 @@ describe('flowerHybrid 8-neighbor (3x3) spawn and blocking rules', () => {
 
     expect(ev.targetJudgments).toBeGreaterThanOrEqual(minChecks);
     expect(est.expectedTargetYield).toBeGreaterThanOrEqual(minYield);
-    expect(ev.blockedCount).toBe(0);
     expect(ev.byproductJudgments).toBe(0);
-    expect(res.usedB).toBeLessThanOrEqual(maxUsedWhite);
-    expect(res.cells.every((cell, i) => !cell || ev.perCell[i].targetJudgments > 0)).toBe(true);
+    expect(res.usedB).toBeLessThanOrEqual(white);
+    // A plant with no checks of its own must still improve the yield as a mate.
+    for (const [i, cell] of res.cells.entries()) {
+      if (!cell || ev.perCell[i].targetJudgments > 0) continue;
+      const without = res.cells.slice();
+      without[i] = null;
+      const reduced = estimateYieldDistribution(res.rows, res.cols, without, options);
+      expect(reduced.expectedTargetYield).toBeLessThan(est.expectedTargetYield);
+    }
     expect(res.cells.filter((cell) => cell?.color === 'orange')).toHaveLength(res.usedA);
     expect(res.cells.filter((cell) => cell?.color === 'white')).toHaveLength(res.usedB);
     expect(res.unusedA).toBe(23 - res.usedA);
     expect(res.unusedB).toBe(white - res.usedB);
   });
 
-  it('uses 8-neighbor density in walled 5x5 fill mode with zero blocked flowers and strict byproduct guard', () => {
-    const walled5x5 = solveOptimalFlowerLayout({
-      family: 'moon_rose',
-      parentA: 'pink',
-      parentB: 'blue',
-      targetColor: 'mauve',
-      spaceMode: 'custom',
-      rows: 5,
-      cols: 5,
-      boundaryMode: 'walled',
-      quantityMode: 'unlimited',
-      countA: 25,
-      countB: 25,
-      totalCount: 25,
-      strictNoByproduct: false,
-      objective: 'max_judgments',
-      effectiveRate: 0.08,
+  it.each([
+    { size: 5, parentA: 'pink', parentB: 'blue', targetColor: 'mauve', minChecks: 56, minPlants: 19 },
+    { size: 6, parentA: 'teal', parentB: 'teal', targetColor: 'cream', minChecks: 116, minPlants: 27 },
+  ] as const)('keeps only useful blocked mates in a walled $size × $size fill', ({
+    size, parentA, parentB, targetColor, minChecks, minPlants,
+  }) => {
+    const stock = size * size;
+    const { cells } = solveOptimalFlowerLayout({
+      family: 'moon_rose', parentA, parentB, targetColor,
+      spaceMode: 'custom', rows: size, cols: size, boundaryMode: 'walled',
+      quantityMode: 'unlimited', countA: stock, countB: parentA === parentB ? 0 : stock, totalCount: stock,
+      strictNoByproduct: false, objective: 'max_judgments', effectiveRate: 0.08,
     });
-    const ev5x5 = evaluateGarden(5, 5, walled5x5.cells, {
-      obstacles: walled5x5.obstacles,
-      boundaryMode: 'walled',
-      targetFamily: 'moon_rose',
-      targetColor: 'mauve',
-    });
+    const options = { boundaryMode: 'walled', targetFamily: 'moon_rose', targetColor } as const;
+    const ev = evaluateGarden(size, size, cells, options);
+    expect(ev.plantedCount).toBeGreaterThanOrEqual(minPlants);
+    expect(ev.targetJudgments).toBeGreaterThanOrEqual(minChecks);
+    for (const [i, info] of ev.perCell.entries()) {
+      if (!info.blocked) continue;
+      const without = cells.slice();
+      without[i] = null;
+      expect(evaluateGarden(size, size, without, options).targetJudgments).toBeLessThan(ev.targetJudgments);
+    }
+  });
 
-    expect(ev5x5.blockedCount).toBe(0);
-    expect(ev5x5.plantedCount).toBeGreaterThanOrEqual(21);
-    expect(ev5x5.targetJudgments).toBeGreaterThanOrEqual(74);
-
-    // In walled 6x6 fill mode, 3x3 center-hole tiling achieves 8/9 density (32/36 flowers, 0 blocked).
-    const walled6x6 = solveOptimalFlowerLayout({
-      family: 'moon_rose',
-      parentA: 'teal',
-      parentB: 'teal',
-      targetColor: 'cream',
-      spaceMode: 'custom',
-      rows: 6,
-      cols: 6,
-      boundaryMode: 'walled',
-      quantityMode: 'unlimited',
-      countA: 36,
-      countB: 0,
-      totalCount: 36,
-      strictNoByproduct: false,
-      objective: 'max_judgments',
-      effectiveRate: 0.08,
-    });
-    const ev6x6 = evaluateGarden(6, 6, walled6x6.cells, {
-      obstacles: walled6x6.obstacles,
-      boundaryMode: 'walled',
-      targetFamily: 'moon_rose',
-      targetColor: 'cream',
-    });
-    expect(ev6x6.blockedCount).toBe(0);
-    expect(ev6x6.plantedCount).toBe(32);
-
+  it('respects the strict byproduct guard on open grass', () => {
     const strictViolet = solveOptimalFlowerLayout({
       family: 'violet',
       parentA: 'primrose',
@@ -347,7 +305,7 @@ describe('flowerHybrid 8-neighbor (3x3) spawn and blocking rules', () => {
       expect(item.ev.blockedCount).toBe(0);
       expect(item.ev.byproductJudgments).toBe(0);
     }
-    expect(exp16x16.est.expectedTargetYield).toBeGreaterThanOrEqual(10.5);
+    expect(exp16x16.est.expectedTargetYield).toBeGreaterThanOrEqual(9.5);
     expect(exp16x16.est.expectedTargetYield).toBeGreaterThanOrEqual(
       exp11x11.est.expectedTargetYield - 1e-6,
     );
@@ -363,7 +321,7 @@ describe('flowerHybrid 8-neighbor (3x3) spawn and blocking rules', () => {
     const jdg15x16 = solveCase(15, 16, 'max_judgments');
     const jdg16x15 = solveCase(16, 15, 'max_judgments');
     const jdg16x16 = solveCase(16, 16, 'max_judgments');
-    expect(jdg16x16.ev.targetJudgments).toBeGreaterThanOrEqual(120);
+    expect(jdg16x16.ev.targetJudgments).toBeGreaterThanOrEqual(110);
     expect(jdg16x16.ev.targetJudgments).toBeGreaterThanOrEqual(jdg15x16.ev.targetJudgments);
     expect(jdg16x16.ev.targetJudgments).toBeGreaterThanOrEqual(jdg16x15.ev.targetJudgments);
     expect(jdg15x16.ev.targetJudgments).toBe(jdg16x15.ev.targetJudgments);
@@ -474,7 +432,7 @@ describe('flowerHybrid 8-neighbor (3x3) spawn and blocking rules', () => {
     expect(chainEv.blockedCount).toBe(0);
     expect(chainEv.byproductJudgments).toBe(0);
     expect(chainEst.perTargetYields).toHaveLength(3);
-    expect(chainEst.expectedTargetYield).toBeGreaterThanOrEqual(9.5);
+    expect(chainEst.expectedTargetYield).toBeGreaterThanOrEqual(9.3);
     const chainSum = chainEst.perTargetYields.reduce((s, item) => s + item.expectedYield, 0);
     expect(chainSum).toBeCloseTo(chainEst.expectedTargetYield, 6);
 

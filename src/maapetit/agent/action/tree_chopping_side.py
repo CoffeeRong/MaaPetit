@@ -117,7 +117,7 @@ class SideRouteOptions:
     chop_hits: int = tc.DEFAULT_CHOP_HITS
     chop_interval_s: float = tc.DEFAULT_CHOP_INTERVAL_S
     chop_hold_s: float = 0.0
-    pickup_hold_s: float = tc.DEFAULT_PICKUP_HOLD_S
+    pickup_hold_s: float | None = tc.DEFAULT_PICKUP_HOLD_S
     auto_eat: bool = True
     max_trees: int = 0
     # The forward walk's safety stop: this many steps in a row without chopping (a route has no step limit).
@@ -307,7 +307,9 @@ class _SideRoute:
         self.ahead = options.ahead
         scale_fn = lambda: getattr(runtime, "capture_horizontal_scale", 1.0)  # noqa: E731
         self.food_vision = food_vision or FoodVision(horizontal_scale_fn=scale_fn)
-        self.pickup_detector = pickup_detector or PickupDetector(horizontal_scale_fn=scale_fn)
+        self.pickup_detector = pickup_detector
+        if self.pickup_detector is None and options.pickup_hold_s is not None:
+            self.pickup_detector = PickupDetector(horizontal_scale_fn=scale_fn)
         self.dialogue_detector = dialogue_detector or DialogueDetector(
             horizontal_scale_fn=scale_fn,
             vertical_scale_fn=lambda: getattr(runtime, "capture_vertical_scale", 1.0),
@@ -958,8 +960,8 @@ class _SideRoute:
         self.trees += 1
         report_tree_count(self.trees)
         self.chop_step = self.steps
-        self.log(f"已完成第 {self.trees} 处砍树点（{tc.chop_done_zh(self.opt.chop_hits, self.opt.chop_hold_s)} + 长按拾取）。",
-                 show=True)
+        detail = tc.chop_done_zh(self.opt.chop_hits, self.opt.chop_hold_s, self.opt.pickup_hold_s)
+        self.log(f"已完成第 {self.trees} 处砍树点（{detail}）。", show=True)
         self.return_to_road()
         if self.opt.max_trees and self.trees >= self.opt.max_trees:
             raise _Stop(True, "max_trees_reached", f"已达到设定的砍树数量（{self.trees} 处），自动砍树完成。")
@@ -1007,7 +1009,7 @@ def run_side_route(
     chop_hits: int = tc.DEFAULT_CHOP_HITS,
     chop_interval_s: float = tc.DEFAULT_CHOP_INTERVAL_S,
     chop_hold_s: float = 0.0,
-    pickup_hold_s: float = tc.DEFAULT_PICKUP_HOLD_S,
+    pickup_hold_s: float | None = tc.DEFAULT_PICKUP_HOLD_S,
     auto_eat: bool = True,
     max_trees: int = tc.DEFAULT_MAX_TREES,
     max_steps_without_tree: int = tc.DEFAULT_MAX_STEPS_WITHOUT_TREE,
@@ -1024,7 +1026,7 @@ def run_side_route(
         chop_hits=max(1, int(chop_hits)),
         chop_interval_s=float(chop_interval_s),
         chop_hold_s=float(chop_hold_s),
-        pickup_hold_s=float(pickup_hold_s),
+        pickup_hold_s=pickup_hold_s,
         auto_eat=bool(auto_eat),
         max_trees=max(0, int(max_trees)),
         max_steps_without_tree=max(1, int(max_steps_without_tree)),

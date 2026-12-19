@@ -34,6 +34,23 @@ function stats(params: SolveMultiRecipeParams, layout: SolveMultiRecipeResult) {
 }
 
 describe('flower solver candidate selection', () => {
+  it('keeps a blocked diagonal mate when only the other parent can spawn', () => {
+    // Of the three playable tiles, only (1, 0) can reach the empty (0, 0)
+    // and pair with (2, 1). The latter cannot initiate a check of its own.
+    const input: SolveMultiRecipeParams = {
+      ...pair, spaceMode: 'custom', rows: 3, cols: 3, boundaryMode: 'walled',
+      colorCounts: { orange: 1, white: 1 }, totalCount: 2,
+      obstacles: Array.from({ length: 9 }, (_, i) => ![0, 3, 7].includes(i)),
+    };
+    const quick = solveFlowerPlan(input, 'quick');
+    for (const result of [solveMultiRecipeFlowerLayout(input), quick, solveFlowerPlan(input, 'deep', quick)]) {
+      expect(result.cells.flatMap((cell, i) => cell ? [i] : [])).toEqual([3, 7]);
+      const score = stats(input, result);
+      expect(score).toMatchObject({ judgments: 1, blocked: 1, byproducts: 0 });
+      expect(score.expected).toBeCloseTo(0.08, 8);
+    }
+  });
+
   it('uses the small-board result in quick mode and leaves the central obstacle intact', () => {
     const input: SolveMultiRecipeParams = {
       ...pair, family: 'dahlia', recipes: getFamilyRecipes('dahlia').filter(r => r.result === 'blush'),
@@ -50,10 +67,11 @@ describe('flower solver candidate selection', () => {
     const input: SolveMultiRecipeParams = {
       ...pair, spaceMode: 'custom', rows: 3, cols: 3, recipes: winter.slice(0, 2),
       quantityMode: 'auto_split', totalCount: 7, objective: 'max_judgments',
-      obstacles: Array.from({ length: 9 }, (_, i) => i === 6 || i === 7),
+      // Opposite corners leave a blocked center. Both 16 + 0 and 8 + 8 are optimal.
+      obstacles: Array.from({ length: 9 }, (_, i) => i === 2 || i === 6),
     };
     const result = solveFlowerPlan(input, 'deep');
-    expect(stats(input, result)).toMatchObject({ checks: [8, 8], blocked: 0, byproducts: 0 });
+    expect(stats(input, result)).toMatchObject({ checks: [8, 8], blocked: 1, byproducts: 0 });
     expect(result.totalUsed + result.totalUnused).toBe(7);
     expect(result.bestSplitByColor).toEqual(result.usedByColor);
   });
@@ -81,8 +99,10 @@ describe('flower solver candidate selection', () => {
     const quick = solveFlowerPlan(pair, 'quick');
     const deep = solveFlowerPlan(pair, 'deep', quick);
     expect(Math.max(deep.rows, deep.cols)).toBeLessThanOrEqual(15);
-    expect(stats(pair, deep).expected).toBeGreaterThan(19.55);
-    expect(stats(pair, deep)).toMatchObject({ blocked: 0, byproducts: 0 });
+    const score = stats(pair, deep);
+    expect(score.expected).toBeGreaterThan(18.4);
+    expect(score.expected).toBeGreaterThanOrEqual(stats(pair, quick).expected - 1e-6);
+    expect(score).toMatchObject({ blocked: 0, byproducts: 0 });
     expect(deep.totalUsed + deep.totalUnused).toBe(115);
     for (const color of deep.parentColors) {
       const used = deep.cells.filter(cell => cell?.color === color).length;
@@ -93,12 +113,15 @@ describe('flower solver candidate selection', () => {
 
   it('keeps the max-check objective even when another layout produces a higher yield', () => {
     const input = { ...pair, objective: 'max_judgments' } as const;
-    const deep = solveFlowerPlan(input, 'deep');
-    expect(stats(input, deep).judgments).toBeGreaterThanOrEqual(314);
+    const checks = stats(input, solveFlowerPlan(input, 'deep'));
+    const yieldPlan = stats(pair, solveFlowerPlan(pair, 'deep'));
+    expect(checks.judgments).toBeGreaterThanOrEqual(290);
+    expect(checks.judgments).toBeGreaterThan(yieldPlan.judgments);
+    expect(checks.expected).toBeLessThan(yieldPlan.expected);
   });
 
   it('refines symmetric square terrain without relying on a transpose', () => {
-    const input = { ...pair, spaceMode: 'custom', rows: 13, cols: 13 } as const;
+    const input = { ...pair, spaceMode: 'custom', rows: 15, cols: 15 } as const;
     const quick = solveFlowerPlan(input, 'quick');
     const deep = solveFlowerPlan(input, 'deep', quick);
     expect(stats(input, deep).expected).toBeGreaterThan(stats(input, quick).expected);

@@ -657,7 +657,11 @@ export default {
       "succeeded": "已抵達 {{target}} 的星球，可直接在遊戲中操作。",
       "cancelled": "已取消星空碼拜訪。",
       "timeout": "等待拜訪結果逾時，請檢查遊戲內提示，未重複發起請求。",
-      "failedFallback": "星空碼拜訪未完成，請檢查遊戲內提示後重試。"
+      "failedFallback": "星空碼拜訪未完成，請檢查遊戲內提示後重試。",
+      "copyConfirmTitle": "將覆蓋剪貼簿",
+      "copyConfirmMessage": "「一鍵前往」會把星空碼 {{code}} 複製到剪貼簿，剪貼簿裡原有的內容（包括圖片和檔案）會被取代。",
+      "copyConfirmSkipToday": "今日內不再提示",
+      "copyFailed": "星空碼未能複製到剪貼簿，仍會嘗試拜訪。"
     },
     "mine": "本人發佈",
     "search": "搜尋頻道",
@@ -1473,7 +1477,7 @@ export default {
     collapse: '摺疊上方面板',
     scrollToLogs: '查看日誌',
     freeOpenSourceNotice:
-      '【免費開源聲明】MaaPetit 完全免費開源，官方從未在閒魚/淘寶等任何平台販售，若您為付費購買請立即申請退款並檢舉賣家！官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '【免費開源聲明】MaaPetit 完全免費開源，官方從未在閒魚/淘寶等任何平台販售，若您為付費購買請立即申請退款並檢舉賣家！官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // 日誌訊息
     messages: {
       // 連接訊息
@@ -1546,7 +1550,7 @@ export default {
     freeNoticeTitle: '免費開源防詐騙聲明',
     freeNoticeBody:
       'MaaPetit 完全免費開源，官方從未在閒魚、淘寶、拼多多等任何平台販售，也不存在付費卡密或啟用碼。如果您是透過付費購買取得的本軟體，請立即申請退款並檢舉賣家！',
-    freeNoticeChannels: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 · 官方儲存庫：',
+    freeNoticeChannels: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · 官方儲存庫：',
     freeNoticeMirrorNote:
       '註：Mirror醬 僅為可選第三方高速下載通道，軟體本體 100% 免費，與任何收費商家無關。',
   },
@@ -2505,7 +2509,7 @@ export default {
     freeNoticeBody:
       'MaaPetit 完全免費開源，官方從未在閒魚、淘寶、拼多多等任何平台販售，也不存在付費卡密或啟用碼。如果您是透過付費購買取得的本軟體，請立即申請退款並檢舉賣家！',
     freeNoticeChannels:
-      '官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
       '註：Mirror醬 僅為可選第三方高速下載通道，軟體本體 100% 免費，與任何收費商家無關。',
     disclaimerBody: 'MaaPetit 是非官方的開源工具，與遊戲開發商無關。它僅透過截圖和模擬鍵鼠操作《星布谷地》，不修改遊戲檔案，也不讀寫記憶體，但第三方工具仍可能不符合遊戲規範。',
@@ -2529,7 +2533,7 @@ export default {
     welcomeTitle: '歡迎使用 MaaPetit',
     welcomeSubtitle: '《星布谷地》桌面自動化與種植規劃夥伴，完成 {{count}} 步即可開始日常掛機。',
     githubRepo: 'GitHub 官方儲存庫',
-    qqGroup: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+    qqGroup: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     agreeContinue: '同意並繼續',
     createQueueTitle: '建立第一個任務佇列',
     recommended: '推薦',
@@ -2803,10 +2807,10 @@ export default {
     rowsN: '{{n}} 列',
     colsN: '{{n}} 欄',
     clearGarden: '清空花朵',
-    cellBlockedTooltip: '{{name}}：周圍 8 格（九宮格內）無空位，無法參與雜交判定！',
+    cellBlockedTooltip: '{{name}} 上下左右都沒有出苗空位，其他花株仍可與它配對。',
     cellActiveTooltip: '{{name}}：目標判定 {{target}} 次{{byproduct}}',
     cellByproductSuffix: ' · 串色副產物 {{count}} 次',
-    emptyCellTooltip: '空地（可為周圍九宮格花朵提供雜交出苗位）',
+    emptyCellTooltip: '空地可供上下左右相鄰的花株出苗。',
     obstacleCellTooltip: '障礙物（河／崖／建築／道路：不可種花，也不算有效空位；右鍵擦除）',
     blockedBadge: '受阻',
     emptyBadge: '空位',
@@ -2871,7 +2875,7 @@ export default {
     strictNoByproductLabel: '嚴格防串色（禁止親本自交出副產物）',
     byproductRiskNotice: '提示：該配方親本相鄰自交會串出「{{colors}}」，預設在同分時自動避讓；勾選上方可強制零串色。',
     probPanelTitle: '次日目標產出期望與機率分佈（估算參考）',
-    probDisclaimer: '說明：單次雜交的基礎成功率由遊戲伺服器結算且未在用戶端公開，因此無法直接給出絕對準確的期望對比；此處結合官方澆水加成與空位碰撞模型做參考估算，用於直觀觀察不同陣型的撞格損耗與產出分佈趨勢。',
+    probDisclaimer: '計算器在周圍 8 格內配對，只將上下左右的空格計為出苗位。產量依參考成功率、澆水加成和多株爭用同一空位的情況估算，實際結果可能不同。',
     baseRateLabel: '單次基礎成功率（參考）',
     effectiveRateLabel: '加成後參考單次率',
     expectedDailyYield: '預計目標日產期望',
@@ -2886,7 +2890,7 @@ export default {
     optimalTitle: '一鍵產生 {{rows}}×{{cols}} 最佳高判定陣型',
     optimalDesc: '支援在無限草地或自訂不規則地形下，兼顧親本數量、避串色、空位碰撞與緊湊度即時求解最佳擺法。',
     generate: '選用',
-    blockedWarning: '目前有 {{count}} 株花周圍 8 格（3×3 九宮格內）沒有有效空位，它們當天不會參與雜交判定。',
+    blockedWarning: '{{count}} 株花上下左右都沒有出苗空位。計算器將它們自身的判定計為 0 次，其他花株仍可與它們配對。',
     collectionTitle: '全花系圖鑑收集進度',
     collectionDesc: '勾選你已擁有的花色，下方會自動推薦目前可直接雜交出的新花色。',
     resetToBase: '重設為僅基礎色',

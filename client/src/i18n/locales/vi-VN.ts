@@ -1494,7 +1494,7 @@ export default {
     collapse: 'Thu gọn các bảng phía trên',
     scrollToLogs: 'Xem nhật ký',
     freeOpenSourceNotice:
-      '[Thông báo miễn phí & mã nguồn mở] MaaPetit hoàn toàn miễn phí, mã nguồn mở và không bao giờ được tác giả bán. Nếu bạn đã trả tiền để có nó, hãy yêu cầu hoàn tiền và báo cáo người bán ngay lập tức! Repo: https://github.com/architect9331/MaaPetit · Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '[Thông báo miễn phí & mã nguồn mở] MaaPetit hoàn toàn miễn phí, mã nguồn mở và không bao giờ được tác giả bán. Nếu bạn đã trả tiền để có nó, hãy yêu cầu hoàn tiền và báo cáo người bán ngay lập tức! Repo: https://github.com/architect9331/MaaPetit · Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // Log messages
     messages: {
       // Connection messages
@@ -1569,7 +1569,7 @@ export default {
     freeNoticeTitle: 'Tuyên bố miễn phí & mã nguồn mở',
     freeNoticeBody:
       'MaaPetit hoàn toàn miễn phí và mã nguồn mở. Tác giả không bao giờ bán phần mềm trên bất kỳ sàn thương mại nào hay qua mã kích hoạt trả phí. Nếu bạn đã trả tiền để có phần mềm này, hãy yêu cầu hoàn tiền và tố cáo người bán ngay lập tức!',
-    freeNoticeChannels: 'Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401 · Kho mã chính thức:',
+    freeNoticeChannels: 'Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · Kho mã chính thức:',
     freeNoticeMirrorNote:
       'Lưu ý: MirrorChyan chỉ là kênh tải tốc độ cao tùy chọn của bên thứ ba. Bản thân MaaPetit hoàn toàn miễn phí và không liên quan đến bất kỳ người bán lại nào.',
   },
@@ -2555,7 +2555,7 @@ export default {
     freeNoticeBody:
       'MaaPetit hoàn toàn miễn phí và mã nguồn mở 100%. Tác giả không bao giờ bán phần mềm trên bất kỳ sàn nào hay qua mã kích hoạt trả phí. Nếu bạn đã trả tiền để có phần mềm này, hãy yêu cầu hoàn tiền và tố cáo người bán ngay!',
     freeNoticeChannels:
-      'Kho mã chính thức: https://github.com/architect9331/MaaPetit · Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+      'Kho mã chính thức: https://github.com/architect9331/MaaPetit · Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
       'Lưu ý: MirrorChyan chỉ là máy chủ tải tốc độ cao bên thứ ba tùy chọn. Bản thân MaaPetit hoàn toàn miễn phí và không liên quan đến bất kỳ người bán lại nào.',
     disclaimerBody:
@@ -2587,7 +2587,7 @@ export default {
     welcomeTitle: 'Chào mừng đến với MaaPetit',
     welcomeSubtitle: 'Trợ lý tự động hóa & lập kế hoạch cày cuốc trên máy tính cho Petit Planet. Hoàn thành {{count}} bước để bắt đầu.',
     githubRepo: 'Kho GitHub chính thức',
-    qqGroup: 'Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401',
+    qqGroup: 'Nhóm QQ chính thức: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     agreeContinue: 'Đồng ý & Tiếp tục',
     createQueueTitle: 'Tạo hàng đợi tác vụ đầu tiên',
     recommended: 'Khuyến nghị',
@@ -2876,10 +2876,10 @@ export default {
     rowsN: '{{n}} hàng',
     colsN: '{{n}} cột',
     clearGarden: 'Xóa hoa',
-    cellBlockedTooltip: '{{name}}: Không có ô trống trong vùng 3×3 xung quanh (8 ô bao quanh); không thể kích hoạt lai tạo!',
+    cellBlockedTooltip: '{{name}} không còn ô trống chung cạnh. Cây khác vẫn có thể ghép đôi với cây này.',
     cellActiveTooltip: '{{name}}: {{target}} lượt lai mục tiêu{{byproduct}}',
     cellByproductSuffix: ' · {{count}} lượt lai phụ phẩm',
-    emptyCellTooltip: 'Ô trống (cung cấp chỗ nảy nụ cho các hoa trong vùng 3×3 xung quanh)',
+    emptyCellTooltip: 'Cây ở ô chung cạnh có thể tạo nụ tại đây.',
     obstacleCellTooltip: 'Chướng ngại (sông/vách đá/công trình/lối đi: không thể trồng hay nảy nụ; nhấp chuột phải để xóa)',
     blockedBadge: 'Bị chặn',
     emptyBadge: 'Trống',
@@ -2946,7 +2946,7 @@ export default {
       'Lưu ý: cây bố mẹ cùng màu đứng cạnh nhau có thể tạo ra "{{colors}}". Tự động tránh khi hòa điểm; đánh dấu ở trên để cấm tuyệt đối.',
     probPanelTitle: 'Ước tính & Phân bố sản lượng mục tiêu ngày hôm sau (Tham khảo)',
     probDisclaimer:
-      'Lưu ý: Xác suất lai cơ bản mỗi lượt lai được tính phía máy chủ và không công bố trong tệp client, nên không thể đảm bảo sản lượng dự kiến chính xác. Các ước tính dưới đây kết hợp thưởng tưới nước chính thức với tính toán va chạm ô để so sánh xu hướng chen chúc và phân bố.',
+      'Công cụ tìm cây ghép đôi trong 8 ô xung quanh và chỉ tính ô trống chung cạnh làm chỗ mọc nụ. Sản lượng ước tính dựa trên tỷ lệ tham khảo, thưởng tưới nước và mức độ tranh chỗ giữa các cây. Kết quả thực tế có thể khác.',
     baseRateLabel: 'Tỉ lệ lai cơ bản (TK)',
     effectiveRateLabel: 'Tỉ lệ sau thưởng tưới',
     expectedDailyYield: 'Sản lượng dự kiến mỗi ngày',
@@ -2963,7 +2963,7 @@ export default {
       'Tối ưu cách bố trí hoa trên bãi cỏ trống hoặc địa hình tùy chỉnh, có tính đến số cây bố mẹ, tránh lai lẫn màu, chừa ô nảy nụ và xếp gọn.',
     generate: 'Tạo bố cục',
     blockedWarning:
-      '{{count}} hoa không có ô trống trong vùng 8 ô (3×3) xung quanh và sẽ không lai tạo hôm nay.',
+      '{{count}} cây không còn ô trống chung cạnh nên có 0 lượt lai riêng. Các cây khác vẫn có thể ghép đôi với chúng.',
     collectionTitle: 'Tiến độ sưu tập danh mục hoa',
     collectionDesc:
       'Đánh dấu các màu bạn đã có để tự động xem những màu lai mới có thể lai tiếp.',
