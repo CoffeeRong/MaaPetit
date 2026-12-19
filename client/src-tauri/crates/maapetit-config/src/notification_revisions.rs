@@ -41,7 +41,7 @@ pub(crate) struct NotificationRevisions {
     bot_authorization: u64,
 }
 
-fn tree_intervals(data: &Value) -> HashMap<(String, String), (bool, &Value, &Value)> {
+fn tree_intervals(data: &Value) -> HashMap<(String, String), (&Value, &Value)> {
     let mut result = HashMap::new();
     for instance in data["instances"].as_array().into_iter().flatten() {
         let Some(id) = instance["id"].as_str() else {
@@ -58,7 +58,6 @@ fn tree_intervals(data: &Value) -> HashMap<(String, String), (bool, &Value, &Val
             result.insert(
                 (id.to_owned(), key.to_owned()),
                 (
-                    crate::task_enabled(task, &instance["controllerName"]),
                     &options["TreeChopping_IntervalNotify"],
                     &options["TreeChopping_IntervalMinutes"],
                 ),
@@ -212,11 +211,37 @@ mod tests {
     }
 
     #[test]
+    fn queue_edits_do_not_restart_progress_for_a_running_task() {
+        let mut data = json!({"instances":[{"id":"i","controllerName":"pc","tasks":[{
+            "id":"a","taskName":"tree_chopping","enabled":true,
+            "optionValues":{"TreeChopping_IntervalNotify":{"value":true}}
+        }]}]});
+        let mut state = NotificationRevisions::default();
+        for (revision, field, value) in [
+            (1, "enabled", json!(false)),
+            (2, "enabledByController", json!({"pc":false})),
+            (3, "enabled", json!(true)),
+            (4, "enabledByController", json!({"pc":true})),
+        ] {
+            let mut next = data.clone();
+            next["instances"][0]["tasks"][0][field] = value;
+            state = state.advance(&data, &next, "test", revision);
+            assert_eq!(state.tree_interval("i", "a"), 0);
+            data = next;
+        }
+        let mut changed = data.clone();
+        changed["instances"][0]["tasks"][0]["optionValues"]["TreeChopping_IntervalMinutes"] =
+            json!({"values":{"minutes":"1"}});
+        let state = state.advance(&data, &changed, "test", 5);
+        assert_eq!(state.tree_interval("i", "a"), 5);
+    }
+
+    #[test]
     fn tree_revision_tracks_only_this_task_and_the_master_switch() {
         let config = |enabled: bool, first: bool| json!({
             "settings":{"externalNotification":{"delivery":{"enable":enabled}}},
             "instances":[{"id":"i","tasks":[
-                {"taskName":"tree_chopping","id":"a","enabled":first},
+                {"taskName":"tree_chopping","id":"a","optionValues":{"TreeChopping_IntervalNotify":{"value":first}}},
                 {"taskName":"tree_chopping","id":"b","enabled":true}
             ]}]
         });

@@ -26,12 +26,6 @@ pub use web::ConfigChange;
 pub use app_config::read_interface_project_name;
 pub use credential::clear_os_credentials;
 
-pub fn task_enabled(task: &serde_json::Value, controller: &serde_json::Value) -> bool {
-    controller.as_str()
-        .and_then(|key| task["enabledByController"][key].as_bool())
-        .unwrap_or(task["enabled"] == true)
-}
-
 impl AppConfigState {
     /// A desktop form can omit a locked field. Check the saved task before running it.
     pub fn check_task_secrets(

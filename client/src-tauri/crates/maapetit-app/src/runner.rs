@@ -40,10 +40,10 @@ fn unique_item<'a>(list: &'a serde_json::Value, id: &str) -> Option<&'a serde_js
     matches.next().is_none().then_some(first)
 }
 
-fn tree_interval(task: &serde_json::Value, controller: &serde_json::Value) -> Option<Duration> {
+// Queue checkboxes govern future submissions. A manual run can start an unchecked task.
+fn tree_interval(task: &serde_json::Value) -> Option<Duration> {
     let options = &task["optionValues"];
     if task["taskName"] != "tree_chopping"
-        || !maapetit_config::task_enabled(task, controller)
         || options["TreeChopping_IntervalNotify"]["value"] != true
     {
         return None;
@@ -67,10 +67,7 @@ fn current_tree_interval(data: &serde_json::Value, id: &str, key: &str) -> Optio
         return None;
     }
     let instance = unique_item(&data["instances"], id)?;
-    tree_interval(
-        unique_item(&instance["tasks"], key)?,
-        &instance["controllerName"],
-    )
+    tree_interval(unique_item(&instance["tasks"], key)?)
 }
 
 struct ProgressTimer {
@@ -84,6 +81,10 @@ struct ProgressTimer {
 }
 
 impl ProgressTimer {
+    fn elapsed_minutes(&self) -> u64 {
+        self.since.elapsed().as_secs() / 60
+    }
+
     fn tick(
         timer: &mut Option<Self>,
         task: &str,
@@ -152,8 +153,10 @@ impl Runner {
         let native_id = group.running_task_id(key);
         match mode {
             ProgressKind::Tree(_) => {
+                // The submission freezes the entry. Recheck native details only at dispatch.
+                let (_, submitted) = group.submitted().lookup(native_id?)?;
                 if running.values().filter(|s| *s == "running").count() != 1
-                    || !group.tree_progress_guard(key, native_id?)()
+                    || submitted? != maa::BuiltinTask::named("tree_chopping")?
                 {
                     return None;
                 }
@@ -169,7 +172,7 @@ impl Runner {
                 Box::new(group.progress_guard(native_id, mode.entry())),
             )),
             ProgressKind::Tree(version) => {
-                let minutes = timer.as_ref()?.since.elapsed().as_secs() / 60;
+                let minutes = timer.as_ref()?.elapsed_minutes();
                 let current = group.tree_progress_guard(key, native_id?);
                 let config = Arc::clone(&self.config);
                 let instance = id.to_owned();
@@ -346,7 +349,8 @@ impl Runner {
                 }
                 if notify {
                     timeouts.poll(group, &self.config, run.id(), id);
-                    if let Some((summary, current)) = self.progress_due(id, &run, &mut timer, group) {
+                    if let Some((summary, current)) = self.progress_due(id, &run, &mut timer, group)
+                    {
                         while sending.try_join_next().is_some() {}
                         if sending.is_empty() {
                             if let Some(plan) = summary.plan(&self.config) {
@@ -565,9 +569,7 @@ pub async fn begin_manual_until<F: std::future::Future<Output = ()> + Send + 'st
                 Err(start_error(&id, &stop, "Preparation interrupted".into()))
             }
         };
-        runner
-            .report(&id, run, result, fishing)
-            .await;
+        runner.report(&id, run, result, fishing).await;
     });
     started.await.map_err(|_| "启动准备中断".to_string())?
 }
@@ -608,16 +610,17 @@ mod tests {
 
     use serde_json::json;
     #[test]
-    fn tree_progress_rechecks_selection_and_controller_before_dispatch() {
+    fn manual_tree_progress_ignores_queue_selection_but_requires_unique_identity() {
         let task = json!({"id":"a","taskName":"tree_chopping","enabled":false,
             "enabledByController":{"pc":true},"optionValues":{"TreeChopping_IntervalNotify":{"value":true}}});
         let mut data = json!({"settings":{"externalNotification":{"delivery":{"enable":true}}},
             "instances":[{"id":"i","controllerName":"pc","tasks":[task]}]});
         let read = |data: &serde_json::Value| current_tree_interval(data, "i", "a");
         assert_eq!(read(&data), Some(Duration::from_secs(1800)));
+        data["instances"][0]["tasks"][0]["enabledByController"]["pc"] = json!(false);
+        assert_eq!(read(&data), Some(Duration::from_secs(1800)));
         data["instances"][0]["controllerName"] = json!("other");
-        assert_eq!(read(&data), None);
-        data["instances"][0]["controllerName"] = json!("pc");
+        assert_eq!(read(&data), Some(Duration::from_secs(1800)));
         data["instances"][0]["tasks"] = json!([task, task]);
         assert_eq!(read(&data), None);
         data["instances"][0]["tasks"] = json!([]);
@@ -627,14 +630,11 @@ mod tests {
     #[test]
     fn every_tree_route_uses_the_task_interval() {
         let mut task = json!({"taskName":"tree_chopping","enabled":true,"optionValues":{}});
-        assert_eq!(tree_interval(&task, &json!("test")), None);
+        assert_eq!(tree_interval(&task), None);
         task["optionValues"]["TreeChopping_IntervalNotify"] = json!({"value":true});
         for route in ["line", "low_angle_backward", "blind", "orchard_select"] {
             task["optionValues"]["TreeChopping_Route"] = json!({"value": route});
-            assert_eq!(
-                tree_interval(&task, &json!("test")),
-                Some(Duration::from_secs(1800))
-            );
+            assert_eq!(tree_interval(&task), Some(Duration::from_secs(1800)));
         }
         for bad in [
             json!("0"),
@@ -647,15 +647,14 @@ mod tests {
         ] {
             task["optionValues"]["TreeChopping_IntervalMinutes"] =
                 json!({"values":{"minutes":bad}});
-            assert_eq!(tree_interval(&task, &json!("test")), None);
+            assert_eq!(tree_interval(&task), None);
         }
         task["optionValues"]["TreeChopping_IntervalMinutes"] = json!({"values":{"minutes":"9999"}});
-        assert_eq!(
-            tree_interval(&task, &json!("test")),
-            Some(Duration::from_secs(599940))
-        );
+        assert_eq!(tree_interval(&task), Some(Duration::from_secs(599940)));
         task["enabled"] = json!(false);
-        assert_eq!(tree_interval(&task, &json!("test")), None);
+        assert_eq!(tree_interval(&task), Some(Duration::from_secs(599940)));
+        task["optionValues"]["TreeChopping_IntervalNotify"]["value"] = json!(false);
+        assert_eq!(tree_interval(&task), None);
     }
 
     #[tokio::test(start_paused = true)]
@@ -668,22 +667,25 @@ mod tests {
                 Some(3),
                 ProgressKind::Tree(version),
                 Duration::from_secs(minutes * 60),
-            )
+            )?;
+            Some(timer.as_ref()?.elapsed_minutes())
         };
         assert!(tick("a", 1, 30).is_none());
         tokio::time::advance(Duration::from_secs(1799)).await;
         assert!(tick("a", 1, 30).is_none());
         tokio::time::advance(Duration::from_secs(1)).await;
-        assert!(tick("a", 1, 30).is_some());
+        assert_eq!(tick("a", 1, 30), Some(30));
         tokio::time::advance(Duration::from_secs(300)).await;
         assert!(tick("a", 1, 30).is_none());
         assert!(tick("a", 2, 1).is_none());
+        tokio::time::advance(Duration::from_secs(60)).await;
+        assert_eq!(tick("a", 2, 1), Some(1));
         tokio::time::advance(Duration::from_secs(60)).await;
         assert!(tick("a", 4, 1).is_none());
         tokio::time::advance(Duration::from_secs(60)).await;
         assert!(tick("b", 4, 1).is_none());
         tokio::time::advance(Duration::from_secs(600)).await;
-        assert!(tick("b", 4, 1).is_some());
+        assert_eq!(tick("b", 4, 1), Some(10));
         assert!(tick("b", 4, 1).is_none());
     }
 
