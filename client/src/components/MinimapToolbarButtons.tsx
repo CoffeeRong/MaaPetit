@@ -284,9 +284,7 @@ export function MinimapToolbarButtons({
             : 'flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-sm transition-colors',
           busy && 'opacity-60',
           visible
-            ? desktopHeaderMode
-              ? '!border-accent !text-accent bg-[var(--mp-selected-bg)]'
-              : 'bg-accent/10 text-accent'
+            ? 'mp-btn-selected'
             : lastError
               ? 'text-red-500 hover:bg-red-500/10'
               : !desktopHeaderMode && 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',

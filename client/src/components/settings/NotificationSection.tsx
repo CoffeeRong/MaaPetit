@@ -435,13 +435,12 @@ export function NotificationSection() {
           </DisclosureSummary>
           <div className="flex flex-col gap-3 pt-2">
             <p className="text-xs text-text-muted">{t('notificationReport.previewHint')}</p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label={t('notification.qqFormat')}>
+            <div className="mp-segmented flex-wrap self-start" role="group" aria-label={t('notification.qqFormat')}>
               {(['plain', 'markdown', 'json'] as const).map(item => (
-                <button type="button" key={item} aria-pressed={item === previewFormat}
-                  className="mp-btn mp-btn-sm aria-pressed:text-accent aria-pressed:border-accent"
+                <SegmentedButton key={item} active={item === previewFormat}
                   onClick={() => setPreviewFormat(item)}>
                   {item === 'plain' ? t('notification.qqPlain') : item === 'markdown' ? 'QQ Markdown' : 'Webhook JSON'}
-                </button>
+                </SegmentedButton>
               ))}
             </div>
             <div className="mp-segmented self-start" role="group" aria-label={t('notificationReport.previewTitle')}>
@@ -715,7 +714,7 @@ export function NotificationSection() {
                             key={format}
                             type="button"
                             aria-pressed={(config.format ?? 'plain') === format}
-                            className="mp-btn mp-btn-sm aria-pressed:text-accent aria-pressed:border-accent"
+                            className={clsx('mp-btn mp-btn-sm', (config.format ?? 'plain') === format && 'mp-btn-selected')}
                             onClick={() => updateExternalNotificationConfig(config.id, { ...config, format })}
                           >
                             {format === 'plain' ? t('notification.qqPlain') : 'Markdown (β)'}

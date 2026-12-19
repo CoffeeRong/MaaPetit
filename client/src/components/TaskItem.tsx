@@ -1517,7 +1517,7 @@ export function TaskItem({
                         event.stopPropagation();
                         void run();
                       }}
-                      className="rounded-md p-1 text-text-muted transition-colors hover:bg-accent/10 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-md p-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Icon className="h-3.5 w-3.5" />
                     </button>
@@ -1951,7 +1951,7 @@ export function TaskItem({
               <Tooltip key={label} content={label}>
                 <button type="button" aria-label={label} disabled={isInstanceRunning || isIncompatible}
                   onClick={(event) => { event.stopPropagation(); void run(); }}
-                  className="rounded-lg p-1 text-text-muted transition-colors hover:bg-accent/10 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-muted">
+                  className="rounded-lg p-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-muted">
                   <Icon className="h-4 w-4" />
                 </button>
               </Tooltip>)}

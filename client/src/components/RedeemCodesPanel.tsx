@@ -300,11 +300,12 @@ export function RedeemCodesPanel({
               <button
                 key={tab}
                 type="button"
+                aria-pressed={filter === tab}
                 onClick={() => setFilter(tab)}
                 className={clsx(
                   'rounded-md px-2 py-0.5 text-caption font-medium transition-colors',
                   filter === tab
-                    ? 'bg-accent/15 text-accent'
+                    ? 'mp-btn-selected'
                     : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                 )}
               >
@@ -399,7 +400,7 @@ export function RedeemCodesPanel({
                       'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-caption font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed',
                       isDone
                         ? 'border-border bg-bg-primary text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-                        : 'border-border bg-bg-primary text-text-secondary hover:border-accent/40 hover:bg-accent/10 hover:text-accent',
+                        : 'border-border bg-bg-primary text-text-secondary hover:border-accent/40 hover:bg-bg-hover hover:text-accent',
                     )}
                     data-mp-tooltip={
                       isDone

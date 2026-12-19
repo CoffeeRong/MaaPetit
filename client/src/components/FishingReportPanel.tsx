@@ -898,7 +898,7 @@ export function FishingReportPanel({
                   type="button"
                   onClick={() => setFishFilter('all')}
                   aria-label={T('detail.clearFishFilter')}
-                  className="ml-0.5 rounded-full p-0.5 hover:bg-accent/15"
+                  className="ml-0.5 rounded-full p-0.5 hover:bg-bg-hover"
                 >
                   <X className="h-3 w-3" />
                 </button>

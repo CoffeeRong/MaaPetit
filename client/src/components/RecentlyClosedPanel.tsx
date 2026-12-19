@@ -236,7 +236,7 @@ export function RecentlyClosedPanel({ onClose, anchorRef }: RecentlyClosedPanelP
                           e.stopPropagation();
                           handleReopen(item.id);
                         }}
-                        className="p-1 rounded-lg hover:bg-accent/10 text-accent transition-colors"
+                        className="p-1 rounded-lg hover:bg-bg-hover text-accent transition-colors"
                         data-mp-tooltip="" aria-label={t('recentlyClosed.reopen')}
                       >
                         <RotateCcw className="w-3.5 h-3.5" />

@@ -654,7 +654,7 @@ function PolicyCard({
                   {time}
                   <button
                     onClick={() => onUpdate({ times: policy.times.filter((x) => x !== time) })}
-                    className="p-0.5 rounded-lg hover:bg-accent/20"
+                    className="p-0.5 rounded-lg hover:bg-bg-hover"
                   >
                     <X className="w-3 h-3" />
                   </button>

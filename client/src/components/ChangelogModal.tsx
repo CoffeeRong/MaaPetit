@@ -254,7 +254,7 @@ export function ChangelogModal({ onClose, initialTab = 'current' }: ChangelogMod
                           className={clsx(
                             'shrink-0 sm:w-full text-left px-3 py-2 rounded-lg transition-colors flex flex-col gap-0.5',
                             isSelected
-                              ? 'bg-accent/15 text-accent font-medium'
+                              ? 'mp-btn-selected'
                               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                           )}
                         >

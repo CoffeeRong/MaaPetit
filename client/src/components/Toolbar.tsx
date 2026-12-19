@@ -2067,7 +2067,7 @@ export function Toolbar({
           className={clsx(
             'flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-sm whitespace-nowrap shrink-0 transition-colors',
             showAddPanel
-              ? 'bg-accent/10 text-accent'
+              ? 'mp-btn-selected'
               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
           )}
           data-mp-tooltip={t('taskList.addTask')}

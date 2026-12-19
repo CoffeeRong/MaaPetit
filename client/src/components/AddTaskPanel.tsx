@@ -1077,7 +1077,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
         aria-label={t('addTaskPanel.resizeHandleAriaLabel')}
         onMouseDown={handleResizeStart}
         onKeyDown={handleResizeKeyDown}
-        className="flex items-center justify-center h-2 cursor-ns-resize group hover:bg-accent/10 transition-colors"
+        className="flex items-center justify-center h-2 cursor-ns-resize group hover:bg-bg-hover transition-colors"
       >
         <GripHorizontal className="w-4 h-3 text-text-muted/40 group-hover:text-accent/60 transition-colors" />
       </div>
