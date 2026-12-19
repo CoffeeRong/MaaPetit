@@ -77,7 +77,7 @@ export function PhotoThumbCard({
         }
       }}
       className={clsx(
-        'group relative flex flex-col overflow-hidden rounded-[12px] border bg-bg-elevated transition-all cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-accent shadow-[var(--mp-card-shadow)]',
+        'group relative flex flex-col overflow-hidden rounded-lg border bg-bg-elevated transition-all cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-accent shadow-[var(--mp-card-shadow)]',
         selected ? 'border-accent ring-2 ring-accent/30' : 'border-border hover:border-border-strong',
       )}
     >
@@ -93,7 +93,7 @@ export function PhotoThumbCard({
         ) : thumbFailed ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-text-muted">
             <AlertCircle className="h-5 w-5 opacity-70" />
-            <span className="text-[11px]">{t('photoAlbum.decodeFailedShort')}</span>
+            <span className="text-caption">{t('photoAlbum.decodeFailedShort')}</span>
           </div>
         ) : (
           <div className="flex h-full w-full items-center justify-center text-text-muted/60 animate-pulse">
@@ -110,7 +110,7 @@ export function PhotoThumbCard({
             onToggleSelect(entry, event.shiftKey);
           }}
           className={clsx(
-            'absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-[7px] border transition-all',
+            'absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-md border transition-all',
             selected
               ? 'border-accent bg-accent text-on-accent opacity-100 shadow-sm'
               : 'border-white/70 bg-black/45 text-white opacity-0 group-hover:opacity-100',
@@ -128,7 +128,7 @@ export function PhotoThumbCard({
             event.stopPropagation();
             onOpenPreview(entry);
           }}
-          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-[7px] border border-white/30 bg-black/45 text-white opacity-0 transition-opacity hover:bg-black/70 group-hover:opacity-100"
+          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-md border border-white/30 bg-black/45 text-white opacity-0 transition-opacity hover:bg-black/70 group-hover:opacity-100"
         >
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
@@ -136,14 +136,14 @@ export function PhotoThumbCard({
 
       <div className="flex items-center justify-between gap-1.5 px-2.5 py-2">
         <span
-          className="truncate text-[12px] font-medium tabular-nums text-text-primary"
+          className="truncate text-body font-medium tabular-nums text-text-primary"
           data-mp-tooltip={fullTime || entry.id}
         >
           {shortTime}
         </span>
         <span
           className={clsx(
-            'shrink-0 rounded-[5px] border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide',
+            'shrink-0 rounded-sm border px-1.5 py-0.5 text-micro font-semibold tracking-wide',
             entry.cacheFile
               ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent'
               : 'border-border bg-bg-panel text-text-muted',

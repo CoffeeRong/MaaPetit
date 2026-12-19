@@ -303,7 +303,7 @@ export function HarvestReportPanel({
 
   if (error) {
     return (
-      <div className="rounded-[8px] border border-error/30 bg-error/10 p-4 text-sm text-error">
+      <div className="rounded-md border border-error/30 bg-error/10 p-4 text-sm text-error">
         {kt('loadError', { error })}
       </div>
     );
@@ -311,9 +311,9 @@ export function HarvestReportPanel({
 
   if (!loading && !hasAnyDays) {
     return (
-      <section className="flex-1 min-h-60 rounded-[8px] border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
+      <section className="flex-1 min-h-60 rounded-md border border-dashed border-border-strong bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">
         <h2 className="text-base font-bold text-text-primary">{meta.emptyTitle}</h2>
-        <p className="text-[13px] leading-5 text-text-muted max-w-[460px]">{meta.emptyHint}</p>
+        <p className="text-reading leading-5 text-text-muted max-w-[460px]">{meta.emptyHint}</p>
         {canOpenAssist && onNavigateAssist && (
           <div className="pt-1">
             <button type="button" onClick={onNavigateAssist} className="mp-btn mp-btn-sm mp-btn-primary">
@@ -333,7 +333,7 @@ export function HarvestReportPanel({
           <span className="text-xs font-medium text-text-muted">{kt('dayHarvest')}</span>
           <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
             <span>{fmt(dayCatches)}</span>
-            <span className="text-[13px] font-medium text-text-secondary">{meta.unit}</span>
+            <span className="text-reading font-medium text-text-secondary">{meta.unit}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
             <span className="font-semibold text-[#b45309] dark:text-amber-300">
@@ -360,7 +360,7 @@ export function HarvestReportPanel({
           <span className="text-xs font-medium text-text-muted">{t('stats.harvest.report.speciesKinds')}</span>
           <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
             <span>{daySpeciesRows.length}</span>
-            <span className="text-[13px] font-medium text-text-secondary">{t('stats.harvest.common.speciesUnit')}</span>
+            <span className="text-reading font-medium text-text-secondary">{t('stats.harvest.common.speciesUnit')}</span>
           </div>
           <div className="text-xs text-text-muted tabular-nums">
             {t('stats.harvest.report.monthLine', {
@@ -388,7 +388,7 @@ export function HarvestReportPanel({
           <div className="text-xl sm:text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1">
             <span>{dayProfit.pricedCount > 0 ? `≈ ${formatDough(dayProfit.directWeighted)}` : '—'}</span>
             {dayProfit.pricedCount > 0 && (
-              <span className="text-[13px] font-medium text-text-secondary">{t('stats.harvest.common.coins')}</span>
+              <span className="text-reading font-medium text-text-secondary">{t('stats.harvest.common.coins')}</span>
             )}
           </div>
           <div className="text-xs text-text-muted tabular-nums">
@@ -472,7 +472,7 @@ export function HarvestReportPanel({
                       key={row.name}
                       data-mp-tooltip={title}
                       className={clsx(
-                        'inline-flex items-center gap-1.5 rounded-[7px] border px-2.5 py-1 text-xs font-medium tabular-nums',
+                        'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums',
                         pillTone,
                       )}
                     >
@@ -500,7 +500,7 @@ export function HarvestReportPanel({
                     return (
                       <div
                         key={item.hour}
-                        className="rounded-[6px] border border-border bg-bg-canvas px-2.5 py-1.5 text-xs tabular-nums"
+                        className="rounded-sm border border-border bg-bg-canvas px-2.5 py-1.5 text-xs tabular-nums"
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-text-muted">

@@ -61,7 +61,7 @@ export function HarvestCalendarCard({
             align="end"
             minMenuWidth={168}
             className="max-w-[168px]"
-            triggerClassName="!h-7 !rounded-[6px] !border-border-strong !bg-bg-canvas !px-2 !text-xs !text-text-primary"
+            triggerClassName="!h-7 !rounded-sm !border-border-strong !bg-bg-canvas !px-2 !text-xs !text-text-primary"
             options={[
               { value: 'all', label: t(`stats.harvest.kinds.${kind}.filterAll`) },
               ...availableSpecies.map(([name, qty]) => ({
@@ -73,7 +73,7 @@ export function HarvestCalendarCard({
         )}
       </div>
 
-      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-text-muted">
+      <div className="grid grid-cols-7 gap-1 text-center text-caption font-medium text-text-muted">
         {weekdayHeaders(i18n.language).map((wd, idx) => (
           <div key={idx} className="py-1">
             {wd}
@@ -109,7 +109,7 @@ export function HarvestCalendarCard({
               type="button"
               onClick={() => onSelectedDayChange(day)}
               className={clsx(
-                'relative h-11 rounded-[7px] border flex flex-col items-center justify-center transition-colors tabular-nums',
+                'relative h-11 rounded-md border flex flex-col items-center justify-center transition-colors tabular-nums',
                 heatClass,
                 isSelected
                   ? 'border-accent ring-1 ring-accent/50'
@@ -120,7 +120,7 @@ export function HarvestCalendarCard({
               data-mp-tooltip={t('stats.harvest.calendar.cellTitle', { day, n: count, unit: meta.unit })}
             >
               <span className="text-xs leading-tight">{Number(day.slice(-2))}</span>
-              <span className="text-[10px] leading-tight text-text-secondary">
+              <span className="text-micro leading-tight text-text-secondary">
                 {count > 0 ? t('stats.harvest.calendar.cell', { n: count, unit: meta.unit }) : '·'}
               </span>
               {hasRare && count > 0 && (
@@ -134,7 +134,7 @@ export function HarvestCalendarCard({
         })}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-[11px] text-text-muted tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-caption text-text-muted tabular-nums">
         <span>{t('stats.harvest.calendar.footer')}</span>
         <span>
           {t('stats.harvest.calendar.monthLine', { gold: monthGold, purple: monthPurple, radiant: monthRadiant })}

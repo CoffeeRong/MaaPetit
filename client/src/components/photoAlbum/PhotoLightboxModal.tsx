@@ -90,18 +90,18 @@ export function PhotoLightboxModal({
           aria-modal="true"
           aria-label={t('photoAlbum.previewPhoto')}
           tabIndex={-1}
-          className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-[14px] border border-white/15 bg-bg-elevated text-text-primary shadow-[var(--mp-shadow-dialog)]"
+          className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-white/15 bg-bg-elevated text-text-primary shadow-[var(--mp-shadow-dialog)]"
         >
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-[13px] font-semibold tabular-nums text-text-primary truncate">
+              <span className="text-reading font-semibold tabular-nums text-text-primary truncate">
                 {title}
               </span>
-              <span className="rounded-full border border-border bg-bg-panel px-2 py-0.5 text-[11px] font-medium tabular-nums text-text-secondary">
+              <span className="rounded-full border border-border bg-bg-panel px-2 py-0.5 text-caption font-medium tabular-nums text-text-secondary">
                 {index + 1} / {total}
               </span>
               {previewBlob && (
-                <span className="hidden sm:inline-flex items-center rounded-full border border-border bg-bg-panel px-2 py-0.5 text-[11px] font-mono text-text-muted uppercase">
+                <span className="hidden sm:inline-flex items-center rounded-full border border-border bg-bg-panel px-2 py-0.5 text-caption font-mono text-text-muted uppercase">
                   {previewBlob.ext.replace('.', '')} · {formatByteSize(previewBlob.byteLength)}
                 </span>
               )}
@@ -167,18 +167,18 @@ export function PhotoLightboxModal({
             {previewLoading ? (
               <div className="flex flex-col items-center gap-2 text-white/75">
                 <Loader2 className="h-6 w-6 animate-spin" />
-                <span className="text-[12px]">{t('common.loading')}</span>
+                <span className="text-body">{t('common.loading')}</span>
               </div>
             ) : previewBlob ? (
               <img
                 src={previewBlob.url}
                 alt={title}
-                className="max-h-full max-w-full rounded-[6px] object-contain"
+                className="max-h-full max-w-full rounded-sm object-contain"
               />
             ) : (
               <div className="flex flex-col items-center gap-2 text-white/70">
                 <AlertCircle className="h-6 w-6" />
-                <span className="text-[13px]">{t('photoAlbum.decodeFailedShort')}</span>
+                <span className="text-reading">{t('photoAlbum.decodeFailedShort')}</span>
               </div>
             )}
 

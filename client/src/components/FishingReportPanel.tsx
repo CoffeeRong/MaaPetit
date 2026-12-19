@@ -741,7 +741,7 @@ export function FishingReportPanel({
     <div className="flex flex-col gap-4 shrink-0 lg:min-h-0 lg:flex-1">
       {/* 独立嵌入模式下的控制条（桌面端统计页已上提至统一 56px 顶栏，不重复渲染） */}
       {!hideToolbar && (
-        <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-border bg-bg-elevated px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-bg-elevated px-4 py-3">
           <div className="flex items-center gap-2">
             <CalendarDays className="h-4 w-4 text-accent" />
             <span className="text-sm font-semibold text-text-primary">{T('toolbar.title')}</span>
@@ -750,12 +750,12 @@ export function FishingReportPanel({
             </span>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-[8px] border border-border bg-bg-canvas">
+            <div className="inline-flex items-center rounded-md border border-border bg-bg-canvas">
               <button
                 type="button"
                 onClick={() => setMonthKey((prev) => shiftMonth(prev, -1))}
                 aria-label={T('toolbar.prevMonth')}
-                className="rounded-l-[8px] p-1.5 text-text-secondary hover:bg-bg-hover"
+                className="rounded-l-md p-1.5 text-text-secondary hover:bg-bg-hover"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
@@ -766,7 +766,7 @@ export function FishingReportPanel({
                 type="button"
                 onClick={() => setMonthKey((prev) => shiftMonth(prev, 1))}
                 aria-label={T('toolbar.nextMonth')}
-                className="rounded-r-[8px] p-1.5 text-text-secondary hover:bg-bg-hover"
+                className="rounded-r-md p-1.5 text-text-secondary hover:bg-bg-hover"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -829,7 +829,7 @@ export function FishingReportPanel({
       )}
 
       {error && (
-        <div className="rounded-[8px] border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning">
+        <div className="rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning">
           {T('loadError', { error })}
         </div>
       )}
@@ -874,7 +874,7 @@ export function FishingReportPanel({
                     {badge > 0 && (
                       <span
                         className={clsx(
-                          'rounded-full px-1.5 py-0.2 text-[10px] leading-4',
+                          'rounded-full px-1.5 py-0.2 text-micro leading-4',
                           active
                             ? 'bg-[var(--mp-accent-soft)] text-accent font-semibold'
                             : 'bg-bg-panel text-text-muted',
@@ -971,7 +971,7 @@ export function FishingReportPanel({
           </div>
           <div className="text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1.5">
             <span>{num(fishFilter === 'all' ? scopeSnapshot.catches : scopeSnapshot.filteredFishTotal)}</span>
-            <span className="text-[13px] font-medium text-text-secondary">{T('units.fish')}</span>
+            <span className="text-reading font-medium text-text-secondary">{T('units.fish')}</span>
           </div>
           {fishFilter !== 'all' && filteredSpeciesRarity ? (
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-text-muted tabular-nums">
@@ -1047,7 +1047,7 @@ export function FishingReportPanel({
           </div>
           <div className="text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1.5">
             <span>{scopeSnapshot.cph > 0 ? scopeSnapshot.cph : '0'}</span>
-            <span className="text-[13px] font-medium text-text-secondary">{TDash('kpi.cphUnit')}</span>
+            <span className="text-reading font-medium text-text-secondary">{TDash('kpi.cphUnit')}</span>
           </div>
           <div className="text-xs text-text-muted tabular-nums">
             {scopeSnapshot.casts > 0
@@ -1067,7 +1067,7 @@ export function FishingReportPanel({
           <div className="text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1.5">
             <span>{scopeSnapshot.profit.pricedCount > 0 ? formatDough(bestScopeProfit) : '—'}</span>
             {scopeSnapshot.profit.pricedCount > 0 && (
-              <span className="text-[13px] font-medium text-text-secondary">
+              <span className="text-reading font-medium text-text-secondary">
                 {t('stats.fishing.profitCard.coins')}
               </span>
             )}
@@ -1105,7 +1105,7 @@ export function FishingReportPanel({
           <div className="space-y-1.5 max-w-[460px]">
             <h2 className="text-base font-bold text-text-primary text-balance">{T('empty.title')}</h2>
             <p className="text-xs font-medium text-accent">{TDash('empty.cuteSubtitle')}</p>
-            <p className="text-[13px] leading-5 text-text-muted text-pretty">
+            <p className="text-reading leading-5 text-text-muted text-pretty">
               {T('empty.body')}
             </p>
           </div>
@@ -1627,7 +1627,7 @@ export function FishingReportPanel({
                           key={session.id || `${session.started_at ?? 'session'}-${sessionIdx}`}
                           className="rounded-xl border border-border bg-bg-canvas/85 p-3.5 space-y-2.5 tabular-nums transition-[border-color] duration-150 hover:border-border-strong"
                         >
-                          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                          <div className="flex flex-wrap items-center gap-2 text-reading">
                             <span className="font-mono text-xs text-text-muted">
                               {formatTimeOnly(session.started_at)}
                               {sessionEndTime

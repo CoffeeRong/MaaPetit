@@ -354,7 +354,7 @@ export const RouteMapCanvas = forwardRef<MapCanvasHandle, {
         }
       }}
       onPointerLeave={() => setCursor(null)} />
-    {cursor && <span className="pointer-events-none absolute bottom-2 right-3 rounded bg-bg-secondary/90 px-2 py-0.5 text-[11px] tabular-nums text-text-muted">
+    {cursor && <span className="pointer-events-none absolute bottom-2 right-3 rounded bg-bg-secondary/90 px-2 py-0.5 text-caption tabular-nums text-text-muted">
       {cursor.chest && <strong className="mr-2 font-medium text-accent">{cursor.chest}</strong>}
       {cursor.x.toFixed(1)}, {cursor.y.toFixed(1)}
     </span>}
