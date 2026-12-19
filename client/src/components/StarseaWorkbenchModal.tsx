@@ -855,9 +855,8 @@ export function StarseaWorkbenchModal({
             </div>
           </>
         }
-      >
-        {isMobile && (
-          <div className="shrink-0 border-b border-border bg-bg-canvas px-3 py-2">
+        headerBottom={isMobile && (
+          <div className="px-3 py-2">
             <TabRail
               ariaLabel={t('handbook.labels.area')}
               activeId={region}
@@ -868,9 +867,10 @@ export function StarseaWorkbenchModal({
             />
           </div>
         )}
-        <div className="flex-1 min-h-0 flex overflow-hidden">
+      >
+        <div className="grow shrink-0 flex">
           {/* Left Stage: Search + Region visited count + Option B Map (or Grid/List for encounters) */}
-          <div className="flex-1 min-w-0 flex flex-col overflow-y-auto px-3 py-3 md:px-6 md:py-4 gap-3.5">
+          <div className="flex-1 min-w-0 flex flex-col px-3 py-3 md:px-6 md:py-4 gap-3.5">
             <div className="rounded-[10px] border border-border bg-bg-elevated px-3.5 py-2.5 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-[360px]">
                 <HandbookSearch
@@ -1241,7 +1241,7 @@ export function StarseaWorkbenchModal({
           {!isMobile && map && effectiveView === 'map' && islet && (
             <aside
               aria-label={handbookName(islet.names, locale)}
-              className="w-[360px] max-w-[42vw] shrink-0 border-l border-border bg-bg-elevated flex flex-col overflow-hidden"
+              className="w-[360px] max-w-[42vw] [contain:size] shrink-0 border-l border-border bg-bg-elevated flex flex-col overflow-hidden"
             >
               <IsletDetails
                 key={islet.id}

@@ -86,6 +86,7 @@ export function HandbookModal({
   variant = 'modal',
   headerLeft,
   headerExtra,
+  headerBottom,
   backBanner,
   noBodyPadding = false,
 }: {
@@ -99,6 +100,7 @@ export function HandbookModal({
   variant?: 'modal' | 'page';
   headerLeft?: ReactNode;
   headerExtra?: ReactNode;
+  headerBottom?: ReactNode;
   backBanner?: ReactNode;
   noBodyPadding?: boolean;
 }) {
@@ -116,37 +118,40 @@ export function HandbookModal({
 
   if (isPage) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden">
-        <header data-tauri-drag-region className="mp-page-header">
-          <div data-tauri-drag-region className="mp-page-header-left">
-            {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
-            {headerLeft ? (
-              headerLeft
-            ) : (
-              <h1 data-tauri-drag-region id={titleId} className="mp-page-title">
-                {title}
-              </h1>
-            )}
-          </div>
-          {headerExtra && <div data-tauri-drag-region className="mp-page-header-right">{headerExtra}</div>}
-        </header>
-        {backBanner && (
-          <div className="md:hidden shrink-0 h-[34px] px-3 border-b border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] flex items-center">
-            {backBanner}
-          </div>
-        )}
-        {saveFailed && (
-          <p
-            role="alert"
-            className="shrink-0 border-b border-warning/30 bg-warning/10 px-3 md:px-6 py-2 text-xs text-text-primary"
-          >
-            {t('common.workbenchSaveFailed')}
-          </p>
-        )}
+      <div className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-y-auto">
+        <div className="mp-frosted-header">
+          <header data-tauri-drag-region className="mp-page-header">
+            <div data-tauri-drag-region className="mp-page-header-left">
+              {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
+              {headerLeft ? (
+                headerLeft
+              ) : (
+                <h1 data-tauri-drag-region id={titleId} className="mp-page-title">
+                  {title}
+                </h1>
+              )}
+            </div>
+            {headerExtra && <div data-tauri-drag-region className="mp-page-header-right">{headerExtra}</div>}
+          </header>
+          {backBanner && (
+            <div className="md:hidden shrink-0 h-[34px] px-3 border-b border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] flex items-center">
+              {backBanner}
+            </div>
+          )}
+          {saveFailed && (
+            <p
+              role="alert"
+              className="shrink-0 border-b border-warning/30 bg-warning/10 px-3 md:px-6 py-2 text-xs text-text-primary"
+            >
+              {t('common.workbenchSaveFailed')}
+            </p>
+          )}
+          {headerBottom}
+        </div>
         <div
           className={clsx(
-            'flex-1 min-h-0 flex flex-col',
-            noBodyPadding ? 'overflow-hidden' : 'overflow-y-auto px-3 py-3 md:px-6 md:py-5',
+            'grow shrink-0 flex flex-col',
+            !noBodyPadding && 'px-3 py-3 md:px-6 md:py-5',
           )}
         >
           {children}

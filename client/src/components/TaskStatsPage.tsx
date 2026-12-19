@@ -668,8 +668,8 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
   const caughtParts = splitAroundValue(t('stats.page.modes.caught', { value: '\u0000' }));
   const pendingClearKind = pendingClearTarget?.reportKind ?? 'fish';
 
-  return (
-    <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-bg-canvas text-text-primary">
+  const pageHeader = (
+    <div className="mp-frosted-header">
       {/* Chapter 8 Unified 56px Page Header (Mobile: compact 52px header + subbar for account/date controls) */}
       <header data-tauri-drag-region className="mp-page-header">
         <div data-tauri-drag-region className="mp-page-header-left">
@@ -913,7 +913,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
 
       {/* Mobile Subbar: Account selector + Live badge + Month stepper */}
       {isMobile && (hasMobileSubbarLeading || activeTab === 'daily') && (
-        <div className="shrink-0 px-3 py-2 bg-bg-canvas flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
           {hasMobileSubbarLeading && (
             <div className="flex items-center gap-2 min-w-0">
               {sortedAccounts.length > 1 ? (
@@ -1007,6 +1007,12 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
+    </div>
+  );
+
+  return (
+    <div className="flex flex-1 min-h-0 flex-col overflow-y-auto bg-bg-canvas text-text-primary">
+      {pageHeader}
 
       {/* Mobile Overflow Sheet */}
       {isMobile && mobileMoreOpen && (
@@ -1061,7 +1067,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       )}
 
       {/* 主滚动区域 */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 md:px-6 md:py-5 flex flex-col">
+      <div className="grow shrink-0 px-3 py-3 md:px-6 md:py-5 flex flex-col">
         {activeTab === 'daily' ? (
           reportKind === 'fish' ? (
             <FishingReportPanel

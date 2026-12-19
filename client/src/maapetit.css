@@ -308,8 +308,35 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   justify-content: space-between;
   gap: 16px;
 }
-html.dark .mp-page-header {
-  background: var(--color-bg-canvas, var(--color-bg-primary));
+/* Keep the filter behind controls so it cannot contain fixed menus or dialogs. */
+.mp-frosted-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex-shrink: 0;
+}
+.mp-frosted-header > .mp-page-header {
+  background: transparent;
+}
+.mp-frosted-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--color-bg-canvas);
+}
+@supports (backdrop-filter: blur(1px)) {
+  @media not (prefers-reduced-transparency: reduce) {
+    .mp-frosted-header::before {
+      background: color-mix(in srgb, var(--color-bg-canvas) 85%, transparent);
+      backdrop-filter: blur(20px) saturate(115%);
+    }
+    html.dark .mp-frosted-header::before {
+      background: color-mix(in srgb, var(--color-bg-canvas) 80%, transparent);
+      backdrop-filter: blur(20px) saturate(125%);
+    }
+  }
 }
 .mp-page-header-left {
   display: flex;
