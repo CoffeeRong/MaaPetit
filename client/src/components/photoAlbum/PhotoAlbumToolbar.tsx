@@ -76,7 +76,7 @@ export function PhotoAlbumToolbar({
 
   return (
     <>
-      <div className="shrink-0 max-md:border-b max-md:border-border bg-bg-canvas px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="shrink-0 max-md:border-b max-md:border-border px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1">
             <button
