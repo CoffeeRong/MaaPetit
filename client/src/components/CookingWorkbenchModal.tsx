@@ -112,7 +112,7 @@ function QualityBadge({ quality }: { quality: DishQuality }) {
         'mp-pill',
         quality === 'gold' && 'mp-pill-gold',
         quality === 'purple' && 'mp-pill-purple',
-        quality === 'normal' && 'mp-pill-ok',
+        quality === 'normal' && 'mp-accent-tint',
       )}
     >
       {getQualityLabel(quality)}
@@ -130,29 +130,11 @@ function BuffBadge({ recipe }: { recipe: CuisineRecipe }) {
     );
   }
   return (
-    <span
-      className={clsx(
-        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold',
-        recipe.buffFamily === 'fishing' &&
-          'border-sky-500/35 bg-sky-500/12 text-text-primary',
-        recipe.buffFamily === 'stealth' &&
-          'border-indigo-500/35 bg-indigo-500/12 text-text-primary',
-        recipe.buffFamily === 'chop' &&
-          'border-orange-500/35 bg-orange-500/12 text-text-primary',
-        recipe.buffFamily === 'sow' &&
-          'border-emerald-500/35 bg-emerald-500/12 text-text-primary',
-        recipe.buffFamily === 'till' &&
-          'border-teal-500/35 bg-teal-500/12 text-text-primary',
-        recipe.buffFamily === 'happy' &&
-          'border-pink-500/35 bg-pink-500/12 text-text-primary',
-        recipe.buffFamily === 'mystery' &&
-          'border-slate-500/35 bg-slate-500/12 text-text-primary',
-      )}
-    >
+    <span className="mp-pill mp-accent-tint">
       <Sparkles className="h-3 w-3 shrink-0" />
       <span>{getRecipeBuffLabel(recipe)}</span>
       {recipe.buffChance !== null && (
-        <span className="ml-0.5 rounded bg-black/8 dark:bg-white/12 px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums">
+        <span className="ml-0.5 rounded bg-bg-hover px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums">
           {recipe.buffChance === 100
             ? t('cookingWorkbench.buffGuaranteed')
             : `${recipe.buffChance}%`}
@@ -217,7 +199,7 @@ function RecipeCard({
               {materialCost !== null && (
                 <span
                   data-mp-tooltip={priceTooltip}
-                  className="relative z-10 inline-flex items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 font-medium text-text-primary tabular-nums"
+                  className="relative z-10 inline-flex items-center gap-1 rounded-md mp-accent-tint px-1.5 py-0.5 font-medium tabular-nums"
                 >
                   <Coins className="h-3 w-3 shrink-0" />
                   {t('cookingWorkbench.priceLabel', { price: formatMaterialCost(materialCost) })}
@@ -951,7 +933,7 @@ export function CookingWorkbenchModal({
                       data-mp-tooltip={getBuffFamilySummary(b.id)}
                       className={clsx(
                         'mp-dex-chip sm',
-                        buffFamily === b.id ? 'active text-text-primary' : 'text-text-secondary',
+                        buffFamily === b.id && 'active',
                       )}
                     >
                       {getBuffFamilyLabel(b.id)}

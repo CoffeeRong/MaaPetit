@@ -127,6 +127,20 @@ function formatDuration(minutes: number, t: (key: string, opts?: Record<string, 
   return t('cropWorkbench.durationMinutes', { m });
 }
 
+function CropBadges({ crop, owned }: { crop: (typeof CROP_CATALOG)[number]; owned: number }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <span className={clsx('mp-badge font-semibold', crop.singleDay ? 'mp-badge-accent' : 'mp-badge-neutral')}>
+        {crop.singleDay ? t('cropWorkbench.tag1Day') : t('cropWorkbench.tagMulti')}
+      </span>
+      <span className="mp-badge mp-badge-accent font-semibold tabular-nums">
+        {owned}/{crop.fruits.length}
+      </span>
+    </div>
+  );
+}
+
 export function CropWorkbenchModal({
   open,
   onClose,
@@ -604,17 +618,7 @@ export function CropWorkbenchModal({
                                 >
                                   {name}
                                 </button>
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <span className={clsx(
-                                    'mp-badge font-semibold',
-                                    crop.singleDay ? 'bg-success/15 text-success' : 'bg-bg-panel text-text-secondary',
-                                  )}>
-                                    {crop.singleDay ? t('cropWorkbench.tag1Day') : t('cropWorkbench.tagMulti')}
-                                  </span>
-                                  <span className="mp-badge mp-badge-neutral font-medium text-text-secondary tabular-nums">
-                                    {formsOwned}/{crop.fruits.length}
-                                  </span>
-                                </div>
+                                <CropBadges crop={crop} owned={formsOwned} />
                               </div>
                             </div>
 
@@ -704,24 +708,8 @@ export function CropWorkbenchModal({
                               >
                                 {name}
                               </button>
-                              <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden">
-                                <span
-                                  className={clsx(
-                                    'mp-badge font-semibold shrink-0',
-                                    crop.singleDay ? 'bg-success/15 text-success' : 'bg-bg-panel text-text-secondary',
-                                  )}
-                                >
-                                  {crop.singleDay ? t('cropWorkbench.tag1Day') : t('cropWorkbench.tagMulti')}
-                                </span>
-                                <span className="mp-badge mp-badge-neutral font-medium text-text-secondary shrink-0">
-                                  {cycleText}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1 min-h-[18px]">
-                                <span className="mp-badge mp-badge-accent font-semibold tabular-nums">
-                                  {formsOwned}/{crop.fruits.length}
-                                </span>
-                              </div>
+                              <CropBadges crop={crop} owned={formsOwned} />
+                              <span className="text-caption text-text-secondary">{cycleText}</span>
                             </div>
                           </div>
 
@@ -796,11 +784,7 @@ export function CropWorkbenchModal({
                         <span
                           className={clsx(
                             'rounded px-1 py-0.5 text-micro font-medium',
-                            active
-                              ? 'bg-[var(--mp-selected-bg)] text-text-primary'
-                              : crop.singleDay
-                                ? 'bg-success/15 text-text-primary'
-                                : 'bg-bg-tertiary text-text-secondary',
+                            crop.singleDay ? 'mp-badge-accent' : 'mp-badge-neutral',
                           )}
                         >
                           {crop.singleDay ? t('cropWorkbench.tag1Day') : t('cropWorkbench.tagMulti')}

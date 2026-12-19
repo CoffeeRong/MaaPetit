@@ -9,6 +9,8 @@
 
   /* Derived accent interaction surfaces (full 8-accent & custom accent compatibility) */
   --mp-selected-bg: var(--color-bg-active);
+  --mp-tint-text: color-mix(in srgb, var(--color-accent-text) 78%, var(--color-text-primary));
+  --mp-choice-text: var(--mp-tint-text);
   --mp-accent-soft: color-mix(in srgb, var(--color-accent) 10%, transparent);
   --mp-selected-border: color-mix(in srgb, var(--color-accent) 34%, transparent);
   --mp-hero-bg: linear-gradient(
@@ -612,7 +614,7 @@ html.dark .mp-tab.active .mp-tab-count {
 }
 :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
   background: var(--color-bg-elevated, var(--color-bg-secondary));
-  color: var(--color-text-primary);
+  color: var(--mp-choice-text);
   font-weight: 600;
   box-shadow: var(--mp-shadow-thumb);
 }
@@ -625,7 +627,7 @@ html.dark :is(.mp-seg-item, .mp-segmented-item) {
 }
 html.dark :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
   background: var(--mp-thumb-bg);
-  color: var(--color-text-primary);
+  color: var(--mp-choice-text);
 }
 
 .mp-selection-indicator {
@@ -818,11 +820,15 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
   background: var(--color-bg-panel);
   color: var(--color-text-secondary);
 }
-.mp-badge-accent {
+.mp-badge-accent, .mp-accent-tint, .mp-cook-tag.is-normal {
   background: var(--mp-accent-soft);
-  color: var(--color-accent-text);
+  color: var(--mp-tint-text);
 }
-.mp-chip-blue, .mp-cook-thumb-normal, .mp-cook-tag.is-normal {
+.mp-cook-thumb-normal {
+  background: var(--color-bg-tertiary);
+  border-color: var(--color-border);
+}
+.mp-chip-blue {
   background: var(--mp-chip-blue-bg);
   border-color: var(--mp-chip-blue-border);
   color: var(--mp-chip-blue-text);
@@ -951,13 +957,13 @@ html.dark .mp-select-trigger:hover:not(:disabled) {
 }
 .mp-rail-tab:is(.active, .is-active) {
   background: var(--color-bg-elevated, #ffffff);
-  color: var(--color-text-primary);
+  color: var(--mp-choice-text);
   font-weight: 600;
   box-shadow: var(--mp-shadow-thumb);
 }
 html.dark .mp-rail-tab:is(.active, .is-active) {
   background: var(--mp-thumb-bg);
-  color: var(--color-text-primary);
+  color: var(--mp-choice-text);
 }
 
 /* Chapter 8 (.p-card) Tier-3 elevated card + hairline settings rows */
@@ -1559,7 +1565,7 @@ html.dark .mp-sidebar-toggle:hover:not(:disabled) {
 .mp-dex-chip:is(.active, [aria-pressed="true"]) {
   background: var(--mp-selected-bg);
   border-color: transparent;
-  color: var(--color-text-primary);
+  color: var(--mp-choice-text);
   font-weight: 600;
 }
 .mp-dex-link-row {

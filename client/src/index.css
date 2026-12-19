@@ -825,6 +825,7 @@ body {
 }
 .has-background-image {
   --mp-wallpaper-selection: var(--color-bg-active);
+  --mp-choice-text: var(--color-text-primary);
 }
 html:not(.dark) .has-background-image:has([data-lift-selection]) {
   --mp-wallpaper-selection: color-mix(in srgb, var(--color-bg-secondary) 38%, transparent);
