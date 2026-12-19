@@ -809,6 +809,7 @@ body {
 
 /* 背景图片模式下让UI元素背景半透明 */
 .has-background-image {
+  --mp-log-bg: color-mix(in srgb, var(--color-log-bg, var(--color-bg-canvas)) 62%, transparent);
   --mxu-bg-primary: color-mix(in srgb, var(--color-bg-primary) 45%, transparent);
   --mxu-bg-secondary: color-mix(in srgb, var(--color-bg-secondary) 40%, transparent);
   --mxu-bg-tertiary: color-mix(in srgb, var(--color-bg-tertiary) 40%, transparent);
