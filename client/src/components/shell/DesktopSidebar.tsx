@@ -307,7 +307,14 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
       {/* Keep the footer out of its own stacking context so the selection highlight can sweep
           over the connection surface; its contents lift themselves above the indicator. */}
       <div className="shrink-0 px-3 py-1 flex flex-col gap-1">
-        <div className="relative z-[1] flex flex-wrap items-center gap-1">
+        <div className="relative z-[1] flex flex-wrap items-center gap-1 empty:hidden">
+          {tauriRuntime && <TopBarUpdateIndicator placement="sidebar" />}
+          <IntegrityBadge />
+        </div>
+        <div className={clsx(
+          'relative z-[1] grid justify-items-center',
+          collapsed ? 'grid-cols-1 gap-1' : '-mx-2 grid-cols-5',
+        )}>
           <Tooltip
             content={connectionPill.label}
             className={connectPopoverOpen ? 'hidden' : undefined}
@@ -321,7 +328,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
               aria-expanded={connectPopoverOpen}
               aria-label={connectionPill.label}
               className={clsx(
-                'relative size-8 rounded-[8px] inline-flex items-center justify-center',
+                'relative size-8 max-w-full rounded-[8px] inline-flex items-center justify-center',
                 'mp-nav-conn',
                 connectionPill.className,
               )}
@@ -337,10 +344,8 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
             <>
               <MinimapToolbarButtons placement="sidebar" />
               <WindowPinControl />
-              <TopBarUpdateIndicator placement="sidebar" />
             </>
           )}
-          <IntegrityBadge />
         </div>
         <button
           type="button"
@@ -374,7 +379,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
       data-collapsed={collapsed ? 'true' : 'false'}
       aria-label={t('redesign.nav.sidebarLabel', 'Navigation')}
       className={clsx(
-        'mp-nav-rail relative shrink-0 bg-bg-chrome flex flex-col min-h-0 select-none',
+        'mp-nav-rail group/sidebar relative shrink-0 bg-bg-chrome flex flex-col min-h-0 select-none',
         sidebarCollapsed
           ? 'w-[var(--mp-sidebar-collapsed-width)]'
           : 'w-[var(--mp-sidebar-width)]',

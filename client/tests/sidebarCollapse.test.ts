@@ -246,7 +246,7 @@ describe('desktop navigation collapse', () => {
   it('lets the selection highlight sweep over the connection row without hiding its contents', () => {
     expect(sidebar).toContain('<div className="shrink-0 px-3 py-1 flex flex-col gap-1">');
     expect(sidebar).not.toContain('relative z-[1] shrink-0 px-3 py-1 flex flex-col gap-1');
-    expect(sidebar).toContain('relative z-[1] flex flex-wrap items-center gap-1');
+    expect(sidebar).toContain('relative z-[1] grid justify-items-center');
     // The selectable settings row stays above the indicator, just like the nav items.
     const settingsButton = sidebar.slice(sidebar.indexOf('data-selection-key="settings"'));
     expect(settingsButton).toContain("'relative z-[1]'");

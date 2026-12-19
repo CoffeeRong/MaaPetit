@@ -88,18 +88,16 @@ export function WindowPinControl() {
 
   return (
     <>
-      {clickThroughActive && (
-        <ModalPortal>
-          <div
-            role="status"
-            className="pointer-events-none fixed bottom-14 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-bg-elevated px-3 py-2 text-xs font-medium text-accent shadow-md whitespace-nowrap"
-          >
-            <Trans
-              i18nKey="windowPin.interact"
-              components={{ keycap: <kbd className="mp-kbd mp-status-key" /> }}
-            />
-          </div>
-        </ModalPortal>
+      {clickThroughActive && !open && (
+        <div
+          role="status"
+          className="pointer-events-none absolute bottom-0 left-[calc(100%+20px)] h-8 flex items-center gap-1 rounded-lg bg-bg-elevated px-3 text-xs font-medium text-text-secondary shadow-md whitespace-nowrap"
+        >
+          <Trans
+            i18nKey="windowPin.interact"
+            components={{ keycap: <kbd className="mp-kbd mp-status-key" /> }}
+          />
+        </div>
       )}
       <Tooltip content={pinned ? t('windowPin.pinned') : t('windowPin.title')} className={open ? 'hidden' : undefined}>
         <button
@@ -111,7 +109,7 @@ export function WindowPinControl() {
           onClick={() => setOpen((prev) => !prev)}
           aria-label={pinned ? t('windowPin.pinned') : t('windowPin.title')}
           className={clsx(
-            'size-8 rounded-[8px] inline-flex items-center justify-center transition-colors',
+            'size-8 max-w-full rounded-[8px] inline-flex items-center justify-center transition-colors',
             pinned
               ? 'text-accent bg-[var(--mp-accent-soft)]'
               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',

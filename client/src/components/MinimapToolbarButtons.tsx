@@ -7,7 +7,6 @@ import { AppWindow, Layers, Lock, Map as MapIcon, Pencil } from 'lucide-react';
 import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
-import { ContextMenu } from './ContextMenu';
 import { ButtonGroup } from './ui/ButtonGroup';
 import { Tooltip } from './ui/Tooltip';
 
@@ -26,17 +25,12 @@ export function MinimapToolbarButtons({ placement = 'toolbar' }: { placement?: '
   const { t, i18n } = useTranslation();
   const minimap = useAppStore((state) => state.minimapSettings);
   const updateMinimapSettings = useAppStore((state) => state.updateMinimapSettings);
-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const [visible, setVisible] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const busyRef = useRef(false);
   const lastOpenedAtRef = useRef(0);
-
-  useEffect(() => {
-    if (!visible) setMenuPosition(null);
-  }, [visible]);
 
   const reportError = (action: string, err: unknown) => {
     const detail = formatInvokeError(err);
@@ -197,46 +191,40 @@ export function MinimapToolbarButtons({ placement = 'toolbar' }: { placement?: '
   const modeTitle = isWindowed ? t('minimap.switchToOverlay') : t('minimap.switchToWindowed');
 
   if (placement === 'sidebar') {
-    const label = visible ? t('minimap.toggleTitle') : toggleTitle;
-    return (
-      <>
-        <Tooltip content={label} className={menuPosition ? 'hidden' : undefined}>
-          <button
-            type="button"
-            aria-label={label}
-            aria-pressed={visible}
-            aria-expanded={visible ? !!menuPosition : undefined}
-            disabled={busy}
-            onClick={(event) => {
-              if (!visible) {
-                void handleToggleWindow();
-                return;
-              }
-              const rect = event.currentTarget.getBoundingClientRect();
-              setMenuPosition({ x: rect.right + 8, y: rect.top });
-            }}
-            className={clsx(
-              'size-8 rounded-[8px] inline-flex items-center justify-center transition-colors disabled:opacity-60',
-              visible
+    const action = (
+      label: string,
+      Icon: typeof MapIcon,
+      active: boolean,
+      onClick: () => Promise<void>,
+      requiresMap = false,
+    ) => (
+      <Tooltip content={requiresMap && !visible ? t('minimap.requiresVisible') : label}>
+        <button
+          type="button"
+          aria-label={label}
+          aria-pressed={active}
+          disabled={busy || (requiresMap && !visible)}
+          onClick={() => void onClick()}
+          className={clsx(
+            'size-8 max-w-full rounded-[8px] inline-flex items-center justify-center transition-colors',
+            requiresMap && !visible
+              ? 'invisible group-data-[collapsed=true]/sidebar:visible text-text-muted opacity-35'
+              : active
                 ? 'text-accent bg-[var(--mp-accent-soft)]'
                 : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
-            )}
-          >
-            <MapIcon className="size-4" aria-hidden="true" />
-          </button>
-        </Tooltip>
-        {visible && menuPosition && (
-          <ContextMenu
-            position={menuPosition}
-            onClose={() => setMenuPosition(null)}
-            items={[
-              { id: 'edit', label: editTitle, onClick: handleToggleEdit },
-              { id: 'mode', label: modeTitle, onClick: handleToggleWindowMode },
-              { id: 'close', label: toggleTitle, onClick: handleToggleWindow },
-            ]}
-          />
-        )}
-      </>
+            busy && 'opacity-60',
+          )}
+        >
+          <Icon className="size-4" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    );
+    return (
+      <div role="group" aria-label={t('minimap.toggleTitle')} className="contents">
+        {action(toggleTitle, MapIcon, visible, handleToggleWindow)}
+        {action(editTitle, editing ? Lock : Pencil, editing, handleToggleEdit, true)}
+        {action(modeTitle, isWindowed ? Layers : AppWindow, isWindowed, handleToggleWindowMode, true)}
+      </div>
     );
   }
 
