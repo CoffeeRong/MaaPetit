@@ -1336,7 +1336,7 @@ export function TaskItem({
         onClick={() => onSelect?.()}
         onContextMenu={handleContextMenu}
         className={clsx(
-          'group relative min-h-[56px] px-2.5 py-2 rounded-md flex items-center gap-2.5 transition-colors select-none mp-touch-no-callout',
+          'mp-task-row group relative min-h-[56px] px-2.5 py-2 rounded-md flex items-center gap-2.5 transition-colors select-none mp-touch-no-callout',
           canReorder && !isEditing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
           isSelected ? 'mp-row-selected' : 'hover:bg-bg-hover',
           isDragging && 'shadow-lg ring-2 ring-accent/60 bg-bg-elevated z-10',
