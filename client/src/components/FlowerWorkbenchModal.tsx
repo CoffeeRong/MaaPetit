@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useModalFocusTrap } from './ui/Modal';
 import { DialogFrame } from './ui/DialogFrame';
 import { FlowerFormula, FlowerHandbookDetail } from './handbook/FlowerHandbookDetail';
@@ -1124,37 +1125,29 @@ export function FlowerWorkbenchModal({
         </p>
       )}
       {isPage ? (
-        <>
-          <header data-tauri-drag-region className="mp-page-header">
-            <div data-tauri-drag-region className="mp-page-header-left">
-              {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
-              <TabRail
-                ariaLabel={t('flowerWorkbench.title')}
-                activeId={tab}
-                items={flowerTabs.map((item) => ({
-                  id: item.id,
-                  content: item.label,
-                }))}
-                layoutKey={flowerTabs.map((item) => item.label).join('|')}
-                onSelect={openTab}
-                className="min-w-0"
-              />
-            </div>
-            <div data-tauri-drag-region className="mp-page-header-right">
-              <HandbookProgressPill
-                label={t('handbook.flowerColorPill', '花色收集')}
-                current={owned.size}
-                total={totalCatalogColors}
-              />
-              <AlbumControls />
-            </div>
-          </header>
-          {backBanner && (
-            <div className="md:hidden shrink-0 h-[34px] px-3 border-b border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] flex items-center">
-              {backBanner}
-            </div>
-          )}
-        </>
+        <PageHeader backBanner={backBanner}>
+          <div data-tauri-drag-region className="mp-page-header-left">
+            <TabRail
+              ariaLabel={t('flowerWorkbench.title')}
+              activeId={tab}
+              items={flowerTabs.map((item) => ({
+                id: item.id,
+                content: item.label,
+              }))}
+              layoutKey={flowerTabs.map((item) => item.label).join('|')}
+              onSelect={openTab}
+              className="min-w-0"
+            />
+          </div>
+          <div data-tauri-drag-region className="mp-page-header-right">
+            <HandbookProgressPill
+              label={t('handbook.flowerColorPill', '花色收集')}
+              current={owned.size}
+              total={totalCatalogColors}
+            />
+            <AlbumControls />
+          </div>
+        </PageHeader>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-bg-secondary px-6 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -1220,7 +1213,7 @@ export function FlowerWorkbenchModal({
       )}
 
       {/* 主体滚动区 */}
-      <div key={tab} className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+      <div key={tab} className={clsx(isPage ? 'grow shrink-0' : 'flex-1 min-h-0 overflow-y-auto', 'px-6 py-5 space-y-5')}>
         {!isPage && detailColor ? <div key={flowerKey(selectedFamily, detailColor)} className="space-y-4">
           <HandbookBack onBack={() => setDetailColor(null)} />
           <FlowerHandbookDetail family={selectedFamily} color={detailColor}
@@ -3187,9 +3180,9 @@ export function FlowerWorkbenchModal({
 
   if (isPage) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden">
+      <PageFrame>
         {workbenchContent}
-      </div>
+      </PageFrame>
     );
   }
 

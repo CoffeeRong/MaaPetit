@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -206,7 +207,7 @@ export function ResidentAssistModal({
   };
 
   const headerContent = isPage ? (
-    <header data-tauri-drag-region className="mp-page-header">
+    <PageHeader>
       <div data-tauri-drag-region className="mp-page-header-left">
         <h1 data-tauri-drag-region className="mp-page-title">{t('redesign.nav.assist')}</h1>
         <span data-tauri-drag-region className="mp-pill mp-pill-neutral shrink-0 tabular-nums">
@@ -245,7 +246,7 @@ export function ResidentAssistModal({
           <SwitchTrack checked={assistEnabled} />
         </label>
       </div>
-    </header>
+    </PageHeader>
   ) : (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-bg-primary/60 px-5 py-3.5">
       <div className="flex min-w-0 items-center gap-3">
@@ -353,8 +354,7 @@ export function ResidentAssistModal({
       {/* 主体：桌面端 Chapter 8 三张白卡 + 2 列 1px 分割线网格 / 移动端分组卡片 */}
       <div
         className={clsx(
-          'flex-1 min-h-0 overflow-y-auto',
-          isPage ? 'px-6 py-4' : 'p-4 sm:p-5',
+          isPage ? 'grow shrink-0 px-6 py-4' : 'flex-1 min-h-0 overflow-y-auto p-4 sm:p-5',
         )}
       >
         <div className={clsx(isPage ? 'w-full space-y-3' : 'space-y-3.5')}>
@@ -598,9 +598,9 @@ export function ResidentAssistModal({
 
   if (isPage) {
     return (
-      <div className="flex h-full min-h-0 flex-col bg-bg-canvas">
+      <PageFrame>
         {bodyContent}
-      </div>
+      </PageFrame>
     );
   }
 

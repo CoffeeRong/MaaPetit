@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useAppStore } from '@/stores/appStore';
 import { useModalFocusTrap } from './ui/Modal';
 import { DialogFrame } from './ui/DialogFrame';
@@ -415,40 +416,32 @@ export function CropWorkbenchModal({
         </p>
       )}
       {isPage ? (
-        <>
-          <header data-tauri-drag-region className="mp-page-header">
-            <div data-tauri-drag-region className="mp-page-header-left">
-              {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
-              <TabRail
-                ariaLabel={t('cropWorkbench.title')}
-                activeId={tab}
-                items={cropTabs.map((item) => ({
-                  id: item.id,
-                  content: item.label,
-                }))}
-                layoutKey={cropTabs.map((item) => item.label).join('|')}
-                onSelect={(id) => {
-                  setDetailSeed(null);
-                  setTab(id);
-                }}
-                className="min-w-0"
-              />
-            </div>
-            <div data-tauri-drag-region className="mp-page-header-right">
-              <HandbookProgressPill
-                label={t('handbook.fruitIndexPill', '果实图鉴')}
-                current={ownedFruits.size}
-                total={totalFruitsCount}
-              />
-              <AlbumControls />
-            </div>
-          </header>
-          {backBanner && (
-            <div className="md:hidden shrink-0 h-[34px] px-3 border-b border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] flex items-center">
-              {backBanner}
-            </div>
-          )}
-        </>
+        <PageHeader backBanner={backBanner}>
+          <div data-tauri-drag-region className="mp-page-header-left">
+            <TabRail
+              ariaLabel={t('cropWorkbench.title')}
+              activeId={tab}
+              items={cropTabs.map((item) => ({
+                id: item.id,
+                content: item.label,
+              }))}
+              layoutKey={cropTabs.map((item) => item.label).join('|')}
+              onSelect={(id) => {
+                setDetailSeed(null);
+                setTab(id);
+              }}
+              className="min-w-0"
+            />
+          </div>
+          <div data-tauri-drag-region className="mp-page-header-right">
+            <HandbookProgressPill
+              label={t('handbook.fruitIndexPill', '果实图鉴')}
+              current={ownedFruits.size}
+              total={totalFruitsCount}
+            />
+            <AlbumControls />
+          </div>
+        </PageHeader>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-bg-secondary px-6 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -514,7 +507,7 @@ export function CropWorkbenchModal({
       )}
 
       {/* 主体内容区 */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+      <div className={clsx(isPage ? 'grow shrink-0' : 'flex-1 min-h-0 overflow-y-auto', 'px-6 py-5 space-y-5')}>
         {!isPage && detailCrop ? <div key={detailCrop.seedId}>
           <HandbookBack onBack={() => setDetailSeed(null)} />
           <CropHandbookDetail crop={detailCrop} owned={ownedFruits} onToggle={toggleOwnedFruit} onRecipe={onJumpToRecipe}
@@ -2171,9 +2164,9 @@ export function CropWorkbenchModal({
 
   if (isPage) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden">
+      <PageFrame>
         {workbenchContent}
-      </div>
+      </PageFrame>
     );
   }
 

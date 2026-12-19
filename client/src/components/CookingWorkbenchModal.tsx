@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useModalFocusTrap } from './ui/Modal';
 import { DialogFrame } from './ui/DialogFrame';
@@ -643,49 +644,41 @@ export function CookingWorkbenchModal({
         </p>
       )}
       {isPage ? (
-        <>
-          <header data-tauri-drag-region className="mp-page-header">
-            <div data-tauri-drag-region className="mp-page-header-left">
-              {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
-              <TabRail
-                ariaLabel={t('cookingWorkbench.title')}
-                activeId={tab}
-                items={cookingTabs.map((item) => ({
-                  id: item.id,
-                  content: (
-                    <>
-                      <span>{item.label}</span>
-                      {item.id === 'pantry' && selectedPantry.size > 0 && (
-                        <span className="text-xs tabular-nums opacity-75">
-                          ({selectedPantry.size})
-                        </span>
-                      )}
-                    </>
-                  ),
-                }))}
-                layoutKey={`${cookingTabs.map((item) => item.label).join('|')}|${selectedPantry.size}`}
-                onSelect={(id) => {
-                  setDetailId(null);
-                  setTab(id);
-                }}
-                className="min-w-0"
-              />
-            </div>
-            <div data-tauri-drag-region className="mp-page-header-right">
-              <HandbookProgressPill
-                label={t('handbook.recipeCollectionPill', '食谱收集')}
-                current={owned.size}
-                total={totalRecipes}
-              />
-              <AlbumControls />
-            </div>
-          </header>
-          {backBanner && (
-            <div className="md:hidden shrink-0 h-[34px] px-3 border-b border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] flex items-center">
-              {backBanner}
-            </div>
-          )}
-        </>
+        <PageHeader backBanner={backBanner}>
+          <div data-tauri-drag-region className="mp-page-header-left">
+            <TabRail
+              ariaLabel={t('cookingWorkbench.title')}
+              activeId={tab}
+              items={cookingTabs.map((item) => ({
+                id: item.id,
+                content: (
+                  <>
+                    <span>{item.label}</span>
+                    {item.id === 'pantry' && selectedPantry.size > 0 && (
+                      <span className="text-xs tabular-nums opacity-75">
+                        ({selectedPantry.size})
+                      </span>
+                    )}
+                  </>
+                ),
+              }))}
+              layoutKey={`${cookingTabs.map((item) => item.label).join('|')}|${selectedPantry.size}`}
+              onSelect={(id) => {
+                setDetailId(null);
+                setTab(id);
+              }}
+              className="min-w-0"
+            />
+          </div>
+          <div data-tauri-drag-region className="mp-page-header-right">
+            <HandbookProgressPill
+              label={t('handbook.recipeCollectionPill', '食谱收集')}
+              current={owned.size}
+              total={totalRecipes}
+            />
+            <AlbumControls />
+          </div>
+        </PageHeader>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-bg-secondary px-6 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -751,7 +744,7 @@ export function CookingWorkbenchModal({
       )}
 
       {/* 主体滚动区 */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-y-auto px-3 py-3 md:px-6 md:py-5 space-y-4 md:space-y-5">
+      <div className={clsx(isPage ? 'grow shrink-0' : 'flex-1 min-h-0 overflow-y-auto', 'flex flex-col px-3 py-3 md:px-6 md:py-5 space-y-4 md:space-y-5')}>
         {!isPage && detailRecipe ? <div key={detailRecipe.id}>
           <HandbookBack onBack={() => setDetailId(null)} />
           <CookingHandbookDetail recipe={detailRecipe} owned={owned} buff={<BuffBadge recipe={detailRecipe} />}
@@ -1194,7 +1187,7 @@ export function CookingWorkbenchModal({
               {/* 左右双栏：左侧选食材（宽屏吸附），右侧实时呈现匹配料理 */}
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
                 {/* 左侧：食材分组勾选 */}
-                <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3 lg:col-span-5 lg:sticky lg:top-0 lg:max-h-[calc(90vh-220px)] lg:overflow-y-auto">
+                <div className="rounded-2xl border border-border bg-bg-primary p-4 space-y-3 lg:col-span-5 lg:sticky lg:top-[var(--mp-page-inset,0px)] lg:max-h-[calc(90vh-220px)] lg:overflow-y-auto">
                   {PANTRY_GROUPS.map((group) => {
                     const opts = PANTRY_OPTIONS.filter((o) => o.group === group.id);
                     return (
@@ -1625,9 +1618,9 @@ export function CookingWorkbenchModal({
 
   if (isPage) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden">
+      <PageFrame>
         {workbenchContent}
-      </div>
+      </PageFrame>
     );
   }
 

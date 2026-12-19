@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
@@ -26,12 +27,12 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
 
   if (!album.tauriRuntime) {
     return (
-      <section className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden">
-        <header data-tauri-drag-region className="mp-page-header">
+      <PageFrame as="section">
+        <PageHeader>
           <div data-tauri-drag-region className="mp-page-header-left">
             <h1 data-tauri-drag-region className="mp-page-title">{t('photoAlbum.title')}</h1>
           </div>
-        </header>
+        </PageHeader>
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="max-w-md rounded-xl border border-border bg-bg-elevated p-6 text-center shadow-[var(--mp-card-shadow)] space-y-2">
             <div className="mp-medallion mp-medallion-lg mx-auto text-accent">
@@ -45,17 +46,50 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
             </p>
           </div>
         </div>
-      </section>
+      </PageFrame>
     );
   }
 
+  const toolbar = album.activeAccount && (
+    <PhotoAlbumToolbar
+      visibleCount={album.visibleEntries.length}
+      selectedCount={album.selectedEntries.length}
+      totalCount={album.sortedEntries.length}
+      dateBuckets={album.dateBuckets}
+      dateFilter={album.dateFilter}
+      onDateFilterChange={(val) => {
+        album.setDateFilter(val);
+        album.handleClearSelection();
+      }}
+      sortOrder={album.sortOrder}
+      onSortOrderChange={album.setSortOrder}
+      quality={album.quality}
+      onQualityChange={album.handleQualityChange}
+      incremental={album.incremental}
+      onToggleIncremental={album.handleToggleIncremental}
+      createUidSubfolder={album.createUidSubfolder}
+      onToggleUidSubfolder={album.handleToggleUidSubfolder}
+      exportDir={album.exportDir}
+      onPickExportDir={() => void album.handlePickExportDir()}
+      onSelectAll={album.handleSelectAllVisible}
+      onInvertSelection={album.handleInvertSelection}
+      onClearSelection={album.handleClearSelection}
+      exporting={album.exporting}
+      exportProgress={album.exportProgress}
+      onCancelExport={album.cancelExport}
+      lastExportResult={album.lastExportResult}
+      onDismissExportResult={() => album.setLastExportResult(null)}
+    />
+  );
+
   return (
-    <section
-      className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-hidden"
+    <PageFrame
+      as="section"
       aria-label={t('photoAlbum.title')}
       data-testid="photo-album-page"
     >
       <PhotoAlbumHeader
+        toolbar={toolbar}
         accounts={album.accounts}
         activeAccount={album.activeAccount}
         revealUid={album.revealUid}
@@ -72,39 +106,7 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
         onExport={() => void album.executeExport(album.exportTargets)}
       />
 
-      {album.activeAccount && (
-        <PhotoAlbumToolbar
-          visibleCount={album.visibleEntries.length}
-          selectedCount={album.selectedEntries.length}
-          totalCount={album.sortedEntries.length}
-          dateBuckets={album.dateBuckets}
-          dateFilter={album.dateFilter}
-          onDateFilterChange={(val) => {
-            album.setDateFilter(val);
-            album.handleClearSelection();
-          }}
-          sortOrder={album.sortOrder}
-          onSortOrderChange={album.setSortOrder}
-          quality={album.quality}
-          onQualityChange={album.handleQualityChange}
-          incremental={album.incremental}
-          onToggleIncremental={album.handleToggleIncremental}
-          createUidSubfolder={album.createUidSubfolder}
-          onToggleUidSubfolder={album.handleToggleUidSubfolder}
-          exportDir={album.exportDir}
-          onPickExportDir={() => void album.handlePickExportDir()}
-          onSelectAll={album.handleSelectAllVisible}
-          onInvertSelection={album.handleInvertSelection}
-          onClearSelection={album.handleClearSelection}
-          exporting={album.exporting}
-          exportProgress={album.exportProgress}
-          onCancelExport={album.cancelExport}
-          lastExportResult={album.lastExportResult}
-          onDismissExportResult={() => album.setLastExportResult(null)}
-        />
-      )}
-
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 md:px-6 py-4 md:py-5">
+      <div className="grow shrink-0 px-4 md:px-6 py-4 md:py-5">
         {album.scanning || album.detecting ? (
           <div className="flex h-64 flex-col items-center justify-center gap-2.5 text-text-secondary">
             <Loader2 className="h-6 w-6 animate-spin text-accent" />
@@ -226,6 +228,6 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
         onStep={album.stepPreview}
         onClose={album.closePreview}
       />
-    </section>
+    </PageFrame>
   );
 }

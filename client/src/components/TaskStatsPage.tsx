@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { command, query, watchJournal } from '@/services/hostClient';
@@ -668,137 +669,8 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
   const caughtParts = splitAroundValue(t('stats.page.modes.caught', { value: '\u0000' }));
   const pendingClearKind = pendingClearTarget?.reportKind ?? 'fish';
 
-  const pageHeader = (
-    <div className="mp-frosted-header">
-      {/* Chapter 8 Unified 56px Page Header (Mobile: compact 52px header + subbar for account/date controls) */}
-      <header data-tauri-drag-region className="mp-page-header">
-        <div data-tauri-drag-region className="mp-page-header-left">
-          {!isDesktopShell && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t('stats.page.header.back')}
-              className="rounded-lg p-1.5 hover:bg-bg-hover"
-            >
-              <ArrowLeft className="h-5 w-5 text-text-secondary" />
-            </button>
-          )}
-          <TabRail
-            ariaLabel={t('stats.page.tabs.label')}
-            activeId={activeTab}
-            items={[
-              { id: 'daily', content: t('stats.page.tabs.daily') },
-              { id: 'overview', content: t('stats.page.tabs.overview') },
-            ]}
-            layoutKey={`${t('stats.page.tabs.daily')}|${t('stats.page.tabs.overview')}`}
-            onSelect={setActiveTab}
-            className="shrink-0"
-          />
-
-          {!isMobile && (sortedAccounts.length > 1 ? (
-            <SelectDropdown
-              ariaLabel={t('stats.page.header.switchAccount')}
-              value={activeAccountKey}
-              onChange={handleAccountChange}
-              align="start"
-              minMenuWidth={200}
-              className="@container min-w-14 basis-[260px]"
-              triggerClassName="@max-[110px]:[&_.truncate]:hidden !h-8 !rounded-[8px] !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !font-semibold !text-text-primary"
-              triggerLeading={<User className="h-3.5 w-3.5 shrink-0 text-accent" />}
-              options={sortedAccounts.map((acc) => ({
-                value: acc.key,
-                label: formatFishingAccountOption(acc),
-              }))}
-            />
-          ) : (
-            activeAccount?.uid && (
-              <span className="inline-flex min-w-0 h-8 items-center gap-1.5 rounded-[8px] border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums">
-                <User className="h-3.5 w-3.5 text-accent" />
-                <span className="truncate">{localizeFishingAccountLabel(activeAccount.key, activeAccount.label)}</span>
-              </span>
-            )
-          ))}
-
-          {!isMobile && removeUidTarget && (
-            <Tooltip content={t('stats.page.header.removeUidHint')}>
-              <button
-                type="button"
-                onClick={() => setPendingRemoveUidTarget(removeUidTarget)}
-                disabled={removingUid || clearing || loading}
-                aria-label={t('stats.page.header.removeUid')}
-                className="mp-ghost-icon !text-error"
-              >
-                <UserX className="size-4" />
-              </button>
-            </Tooltip>
-          )}
-
-          {!isMobile && !effectiveMultiAccount && (
-            <span className="mp-pill mp-pill-neutral shrink-0">
-              {t('stats.page.header.singleAccountMode')}
-            </span>
-          )}
-
-          {!isMobile && liveActive && (
-            <span className="mp-pill mp-pill-accent shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-              {t('stats.page.header.liveSyncing')}
-            </span>
-          )}
-        </div>
-
-        <div data-tauri-drag-region className="mp-page-header-right">
-          {isMobile ? (
-            <div className="inline-flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => void loadStats()}
-                disabled={loading}
-                aria-label={t('redesign.mobile.refreshStats', '刷新统计')}
-                data-mp-tooltip={t('redesign.mobile.refreshStats', '刷新统计')}
-                className="mp-icon-btn"
-              >
-                <RefreshCw className={clsx('w-4 h-4', loading && 'animate-spin')} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileMoreOpen(true)}
-                aria-label={t('redesign.mobile.moreActions', '更多操作')}
-                data-mp-tooltip={t('redesign.mobile.moreActions', '更多操作')}
-                className="mp-icon-btn"
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
-            <>
-              <Tooltip content={t('stats.page.header.refresh')}>
-                <button
-                  type="button"
-                  aria-label={t('stats.page.header.refresh')}
-                  onClick={() => void loadStats()}
-                  disabled={loading}
-                  className="mp-ghost-icon"
-                >
-                  <RefreshCw className={clsx('size-4', loading && 'animate-spin')} />
-                </button>
-              </Tooltip>
-              <Tooltip content={t('stats.page.header.clearStats')}>
-                <button
-                  type="button"
-                  aria-label={t('stats.page.header.clearStats')}
-                  onClick={openClearDialog}
-                  disabled={clearing || loading || !availableDayKeys.length || !clearTarget}
-                  className="mp-ghost-icon !text-error"
-                >
-                  <Trash2 className="size-4" />
-                </button>
-              </Tooltip>
-            </>
-          )}
-        </div>
-      </header>
-
+  const reportToolbar = (
+    <>
       {/* 报告类型切换条：渔获报告 / 赶海报告 / 捕虫报告 */}
       <div className="shrink-0 px-3 py-2 md:px-6 flex items-center gap-2">
         <div
@@ -1007,12 +879,138 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
-    </div>
+    </>
   );
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col overflow-y-auto bg-bg-canvas text-text-primary">
-      {pageHeader}
+    <PageFrame>
+      <PageHeader toolbar={reportToolbar}>
+        <div data-tauri-drag-region className="mp-page-header-left">
+          {!isDesktopShell && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('stats.page.header.back')}
+              className="rounded-lg p-1.5 hover:bg-bg-hover"
+            >
+              <ArrowLeft className="h-5 w-5 text-text-secondary" />
+            </button>
+          )}
+          <TabRail
+            ariaLabel={t('stats.page.tabs.label')}
+            activeId={activeTab}
+            items={[
+              { id: 'daily', content: t('stats.page.tabs.daily') },
+              { id: 'overview', content: t('stats.page.tabs.overview') },
+            ]}
+            layoutKey={`${t('stats.page.tabs.daily')}|${t('stats.page.tabs.overview')}`}
+            onSelect={setActiveTab}
+            className="shrink-0"
+          />
+
+          {!isMobile && (sortedAccounts.length > 1 ? (
+            <SelectDropdown
+              ariaLabel={t('stats.page.header.switchAccount')}
+              value={activeAccountKey}
+              onChange={handleAccountChange}
+              align="start"
+              minMenuWidth={200}
+              className="@container min-w-14 basis-[260px]"
+              triggerClassName="@max-[110px]:[&_.truncate]:hidden !h-8 !rounded-[8px] !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !font-semibold !text-text-primary"
+              triggerLeading={<User className="h-3.5 w-3.5 shrink-0 text-accent" />}
+              options={sortedAccounts.map((acc) => ({
+                value: acc.key,
+                label: formatFishingAccountOption(acc),
+              }))}
+            />
+          ) : (
+            activeAccount?.uid && (
+              <span className="inline-flex min-w-0 h-8 items-center gap-1.5 rounded-[8px] border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums">
+                <User className="h-3.5 w-3.5 text-accent" />
+                <span className="truncate">{localizeFishingAccountLabel(activeAccount.key, activeAccount.label)}</span>
+              </span>
+            )
+          ))}
+
+          {!isMobile && removeUidTarget && (
+            <Tooltip content={t('stats.page.header.removeUidHint')}>
+              <button
+                type="button"
+                onClick={() => setPendingRemoveUidTarget(removeUidTarget)}
+                disabled={removingUid || clearing || loading}
+                aria-label={t('stats.page.header.removeUid')}
+                className="mp-ghost-icon !text-error"
+              >
+                <UserX className="size-4" />
+              </button>
+            </Tooltip>
+          )}
+
+          {!isMobile && !effectiveMultiAccount && (
+            <span className="mp-pill mp-pill-neutral shrink-0">
+              {t('stats.page.header.singleAccountMode')}
+            </span>
+          )}
+
+          {!isMobile && liveActive && (
+            <span className="mp-pill mp-pill-accent shrink-0">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+              {t('stats.page.header.liveSyncing')}
+            </span>
+          )}
+        </div>
+
+        <div data-tauri-drag-region className="mp-page-header-right">
+          {isMobile ? (
+            <div className="inline-flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void loadStats()}
+                disabled={loading}
+                aria-label={t('redesign.mobile.refreshStats', '刷新统计')}
+                data-mp-tooltip={t('redesign.mobile.refreshStats', '刷新统计')}
+                className="mp-icon-btn"
+              >
+                <RefreshCw className={clsx('w-4 h-4', loading && 'animate-spin')} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(true)}
+                aria-label={t('redesign.mobile.moreActions', '更多操作')}
+                data-mp-tooltip={t('redesign.mobile.moreActions', '更多操作')}
+                className="mp-icon-btn"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <Tooltip content={t('stats.page.header.refresh')}>
+                <button
+                  type="button"
+                  aria-label={t('stats.page.header.refresh')}
+                  onClick={() => void loadStats()}
+                  disabled={loading}
+                  className="mp-ghost-icon"
+                >
+                  <RefreshCw className={clsx('size-4', loading && 'animate-spin')} />
+                </button>
+              </Tooltip>
+              <Tooltip content={t('stats.page.header.clearStats')}>
+                <button
+                  type="button"
+                  aria-label={t('stats.page.header.clearStats')}
+                  onClick={openClearDialog}
+                  disabled={clearing || loading || !availableDayKeys.length || !clearTarget}
+                  className="mp-ghost-icon !text-error"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </Tooltip>
+            </>
+          )}
+        </div>
+      </PageHeader>
 
       {/* Mobile Overflow Sheet */}
       {isMobile && mobileMoreOpen && (
@@ -1575,6 +1573,6 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
         }}
         onCancel={() => setPendingRemoveUidTarget(null)}
       />
-    </div>
+    </PageFrame>
   );
 }

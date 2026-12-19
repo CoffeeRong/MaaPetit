@@ -1,3 +1,4 @@
+import { PageFrame, PageHeader } from '@/components/ui/PageFrame';
 import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
 import { ArrowLeft, Check, Grid2X2, List, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -118,36 +119,34 @@ export function HandbookModal({
 
   if (isPage) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col bg-bg-canvas text-text-primary overflow-y-auto">
-        <div className="mp-frosted-header">
-          <header data-tauri-drag-region className="mp-page-header">
-            <div data-tauri-drag-region className="mp-page-header-left">
-              {backBanner && <span className="hidden md:inline-flex shrink-0">{backBanner}</span>}
-              {headerLeft ? (
-                headerLeft
-              ) : (
-                <h1 data-tauri-drag-region id={titleId} className="mp-page-title">
-                  {title}
-                </h1>
+      <PageFrame>
+        <PageHeader
+          backBanner={backBanner}
+          toolbar={
+            <>
+              {saveFailed && (
+                <p
+                  role="alert"
+                  className="shrink-0 border-b border-warning/30 bg-warning/10 px-3 md:px-6 py-2 text-xs text-text-primary"
+                >
+                  {t('common.workbenchSaveFailed')}
+                </p>
               )}
-            </div>
-            {headerExtra && <div data-tauri-drag-region className="mp-page-header-right">{headerExtra}</div>}
-          </header>
-          {backBanner && (
-            <div className="md:hidden shrink-0 h-[34px] px-3 border-b border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] flex items-center">
-              {backBanner}
-            </div>
-          )}
-          {saveFailed && (
-            <p
-              role="alert"
-              className="shrink-0 border-b border-warning/30 bg-warning/10 px-3 md:px-6 py-2 text-xs text-text-primary"
-            >
-              {t('common.workbenchSaveFailed')}
-            </p>
-          )}
-          {headerBottom}
-        </div>
+              {headerBottom}
+            </>
+          }
+        >
+          <div data-tauri-drag-region className="mp-page-header-left">
+            {headerLeft ? (
+              headerLeft
+            ) : (
+              <h1 data-tauri-drag-region id={titleId} className="mp-page-title">
+                {title}
+              </h1>
+            )}
+          </div>
+          {headerExtra && <div data-tauri-drag-region className="mp-page-header-right">{headerExtra}</div>}
+        </PageHeader>
         <div
           className={clsx(
             'grow shrink-0 flex flex-col',
@@ -156,7 +155,7 @@ export function HandbookModal({
         >
           {children}
         </div>
-      </div>
+      </PageFrame>
     );
   }
 

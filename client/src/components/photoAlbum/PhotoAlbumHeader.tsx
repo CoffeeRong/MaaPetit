@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { PageHeader } from '@/components/ui/PageFrame';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
@@ -17,6 +18,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 
 export interface PhotoAlbumHeaderProps {
+  toolbar?: ReactNode;
   accounts: readonly PhotoAlbumAccount[];
   activeAccount: PhotoAlbumAccount | null;
   revealUid: boolean;
@@ -34,6 +36,7 @@ export interface PhotoAlbumHeaderProps {
 }
 
 export function PhotoAlbumHeader({
+  toolbar,
   accounts,
   activeAccount,
   revealUid,
@@ -63,7 +66,7 @@ export function PhotoAlbumHeader({
   const exportCount = selectedCount > 0 ? selectedCount : visibleCount;
 
   return (
-    <header data-tauri-drag-region className="mp-page-header">
+    <PageHeader toolbar={toolbar}>
       <div data-tauri-drag-region className="mp-page-header-left overflow-hidden">
         <h1 data-tauri-drag-region className="mp-page-title truncate">{t('photoAlbum.title')}</h1>
         <span
@@ -151,6 +154,6 @@ export function PhotoAlbumHeader({
           </span>
         </button>
       </div>
-    </header>
+    </PageHeader>
   );
 }

@@ -297,12 +297,24 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   padding-left: 80px;
 }
 
-/* Shared page header. Workflow tabs keep a baseline above the queue. */
+.mp-page {
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  scroll-padding-top: var(--mp-page-inset, 0px);
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+.mp-page-split {
+  overflow: hidden;
+}
 .mp-page-header {
   height: var(--mp-header-height, 56px);
   flex-shrink: 0;
   padding: 0 24px;
-  background: var(--color-bg-canvas, var(--color-bg-primary));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -315,9 +327,6 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   z-index: 30;
   flex-shrink: 0;
 }
-.mp-frosted-header > .mp-page-header {
-  background: transparent;
-}
 .mp-frosted-header::before {
   content: '';
   position: absolute;
@@ -329,12 +338,18 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 @supports (backdrop-filter: blur(1px)) {
   @media not (prefers-reduced-transparency: reduce) {
     .mp-frosted-header::before {
-      background: color-mix(in srgb, var(--color-bg-canvas) 85%, transparent);
-      backdrop-filter: blur(20px) saturate(115%);
+      background: color-mix(in srgb, var(--color-bg-canvas) 72%, transparent);
+      backdrop-filter: blur(16px) saturate(130%);
     }
     html.dark .mp-frosted-header::before {
-      background: color-mix(in srgb, var(--color-bg-canvas) 80%, transparent);
-      backdrop-filter: blur(20px) saturate(125%);
+      background: color-mix(in srgb, var(--color-bg-canvas) 60%, transparent);
+      backdrop-filter: blur(16px) saturate(145%);
+    }
+    .mp-frosted-header .mp-page-header :is(.mp-rail:not(.mp-workflow-tabs), .mp-segmented) {
+      background: color-mix(in srgb, var(--color-bg-panel) 42%, transparent);
+    }
+    .mp-frosted-header .mp-page-header .mp-dex-prog {
+      background: color-mix(in srgb, var(--color-bg-elevated) 52%, transparent);
     }
   }
 }
