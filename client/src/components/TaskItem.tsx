@@ -2185,6 +2185,7 @@ export function TaskDetailPanel({
     : resolveI18nText(taskDef?.label, langKey) || task.taskName;
   const displayName = task.customName || originalLabel;
   const taskDocsPath = getTaskDocsPath(task.taskName);
+  const disclosureLabel = descOpen ? t('taskItem.collapseDescription') : t('taskItem.expandDescription');
   const hasOptions = Boolean(taskDef?.option && taskDef.option.length > 0);
   const hasDescription = Boolean(rawDescription);
   const canEditOptions =
@@ -2294,13 +2295,13 @@ export function TaskDetailPanel({
             </div>
           </div>
 
-          <div className="shrink-0 flex items-center gap-1">
+          <div className="shrink-0 flex h-[var(--mp-medallion-lg-size)] items-center gap-1">
             <button
               type="button"
               data-testid="task-detail-docs-link"
               onClick={() => void openDocsPage(taskDocsPath, language)}
               data-mp-tooltip={t('docs.openTutorialHint', '在文档中心查看对应教程')}
-              className="inline-flex items-center gap-1 text-reading font-medium text-text-secondary hover:text-text-primary px-2 py-1 rounded-sm hover:bg-bg-hover transition-colors"
+              className="inline-flex items-center gap-1 text-reading font-medium text-text-secondary hover:text-text-primary h-8 px-2 rounded-sm hover:bg-bg-hover transition-colors"
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{t('docs.tutorial', '教程')}</span>
@@ -2311,8 +2312,8 @@ export function TaskDetailPanel({
                 type="button"
                 onClick={() => setDescOpen((prev) => !prev)}
                 aria-expanded={descOpen}
-                aria-label={t('taskItem.usageGuide')}
-                data-mp-tooltip={t('taskItem.usageGuide')}
+                aria-label={disclosureLabel}
+                data-mp-tooltip={disclosureLabel}
                 className="mp-ghost-icon"
               >
                 <DisclosureChevron expanded={descOpen} />

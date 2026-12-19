@@ -1,5 +1,6 @@
 /* Cosmetic and design-system tokens/utilities; no queue, settings, capture or input behavior changes. */
 :root {
+  --mp-medallion-lg-size: 42px;
   --mp-control-height: 2.25rem;
   --mp-control-lg: 2.5rem;
   --mp-control-sm: 2rem;
@@ -679,8 +680,8 @@ html.dark .mp-selection-indicator-segmented {
   height: 28px;
 }
 .mp-medallion-lg {
-  width: 42px;
-  height: 42px;
+  width: var(--mp-medallion-lg-size);
+  height: var(--mp-medallion-lg-size);
 }
 .mp-row-selected .mp-medallion {
   background: var(--color-bg-elevated);
