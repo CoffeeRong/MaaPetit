@@ -19,6 +19,10 @@ import { isWin32Instance } from '@/utils/idleRelease';
 import { useExplorationStore } from '@/services/explorationService';
 import { SelectionIndicator } from '@/components/ui/SelectionIndicator';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { MinimapToolbarButtons } from '../MinimapToolbarButtons';
+import { TopBarUpdateIndicator } from '../TopBarUpdateIndicator';
+import { IntegrityBadge } from './IntegrityNotice';
+import { WindowPinControl } from './WindowPinControl';
 import { useShell } from './ShellContext';
 
 interface SidebarNavItem {
@@ -92,7 +96,7 @@ function NavGroupHeading({ label }: { label: string }) {
   );
 }
 
-export function DesktopSidebar() {
+export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
   const { t } = useTranslation();
   const {
     navigateRootPage,
@@ -126,6 +130,7 @@ export function DesktopSidebar() {
   );
 
   const collapsed = sidebarCollapsed;
+  const assistEnabled = useExplorationStore(state => state.enabled);
   const assistStatus = useExplorationStore((state) => state.status);
 
   const runningCount = useMemo(
@@ -180,38 +185,49 @@ export function DesktopSidebar() {
   const renderNavItem = (item: SidebarNavItem) => {
     const active = currentPage === item.page;
     const label = t(item.labelKey, item.fallback);
+    const assist = item.page === 'assist';
+    const description = assist
+      ? [label, t(assistEnabled ? 'redesign.status.on' : 'redesign.status.off'), dialogueHotkey].join(' · ')
+      : label;
     return (
-      <button
-        key={item.page}
-        type="button"
-        onClick={() => navigateRootPage(item.page)}
-        aria-current={active ? 'page' : undefined}
-        data-selection-key={item.page}
-        title={collapsed ? label : undefined}
-        className={clsx(
-          'w-full rounded-[8px] flex items-center text-[13px] select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
-          RAIL_ROW,
-          active
-            ? 'text-accent font-semibold'
-            : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium',
-        )}
-      >
-        {item.iconSrc ? (
-          <img
-            src={item.iconSrc}
-            alt=""
-            aria-hidden="true"
-            className={clsx(RAIL_ICON, 'object-contain select-none')}
-          />
-        ) : item.icon ? (
-          <item.icon
-            className={clsx(RAIL_GLYPH, active ? 'text-accent' : 'text-text-muted')}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-        ) : null}
-        <span className={RAIL_LABEL}>{label}</span>
-      </button>
+      <Tooltip key={item.page} side="right" content={collapsed || assist ? description : undefined}>
+        <button
+          type="button"
+          onClick={() => navigateRootPage(item.page)}
+          aria-current={active ? 'page' : undefined}
+          data-selection-key={item.page}
+          aria-label={assist ? description : undefined}
+          className={clsx(
+            'w-full rounded-[8px] flex items-center text-[13px] select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
+            RAIL_ROW,
+            active
+              ? 'text-accent font-semibold'
+              : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium',
+          )}
+        >
+          {item.iconSrc ? (
+            <img
+              src={item.iconSrc}
+              alt=""
+              aria-hidden="true"
+              className={clsx(RAIL_ICON, 'object-contain select-none')}
+            />
+          ) : item.icon ? (
+            <item.icon
+              className={clsx(RAIL_GLYPH, active ? 'text-accent' : 'text-text-muted')}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          ) : null}
+          <span className={RAIL_LABEL}>{label}</span>
+          {assist && (
+            <span className="mp-nav-fade flex shrink-0 items-center gap-1.5 text-xs">
+              <span className={clsx('size-1.5 rounded-full', assistEnabled ? 'bg-success' : 'bg-text-muted')} />
+              <kbd className="mp-kbd mp-status-key max-w-12 truncate">{dialogueHotkey}</kbd>
+            </span>
+          )}
+        </button>
+      </Tooltip>
     );
   };
 
@@ -292,6 +308,16 @@ export function DesktopSidebar() {
       {/* Keep the footer out of its own stacking context so the selection highlight can sweep
           over the connection surface; its contents lift themselves above the indicator. */}
       <div className="shrink-0 px-3 py-1 flex flex-col gap-1">
+        <div className="relative z-[1] flex flex-wrap items-center gap-1 empty:hidden">
+          {tauriRuntime && (
+            <>
+              <MinimapToolbarButtons placement="sidebar" />
+              <WindowPinControl />
+              <TopBarUpdateIndicator placement="sidebar" />
+            </>
+          )}
+          <IntegrityBadge />
+        </div>
         <Tooltip
           content={connectionPill.label}
           className={connectPopoverOpen ? 'hidden' : undefined}

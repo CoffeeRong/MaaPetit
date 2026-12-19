@@ -249,8 +249,8 @@ function IntegrityDetailDialog({
   );
 }
 
-/** Persistent status bar pill shown only for `unofficial_build` or `official_modified`. */
-export function IntegrityBadge({ compact = false }: { compact?: boolean }) {
+/** Sidebar warning shown only for `unofficial_build` or `official_modified`. */
+export function IntegrityBadge() {
   const { t } = useTranslation();
   const report = useIntegrityStore((s) => s.report);
   const [open, setOpen] = useState(false);
@@ -265,23 +265,16 @@ export function IntegrityBadge({ compact = false }: { compact?: boolean }) {
   return (
     <>
       {showPill && (
-        <>
-          <button
-            type="button"
-            data-testid="statusbar-integrity"
-            data-integrity-status={report.status}
-            onClick={() => setOpen(true)}
-            title={label}
-            className={clsx(
-              'inline-flex items-center gap-1.5 rounded-full border border-warning/35 bg-warning/10 text-warning text-xs font-semibold transition-colors whitespace-nowrap hover:bg-warning/15 shrink-0',
-              compact ? 'h-7 px-2' : 'h-6 px-2.5',
-            )}
-          >
-            <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{label}</span>
-          </button>
-          {!compact && <span className="w-px h-3 bg-border-strong shrink-0" aria-hidden="true" />}
-        </>
+        <button
+          type="button"
+          data-testid="sidebar-integrity"
+          aria-label={label}
+          title={label}
+          onClick={() => setOpen(true)}
+          className="inline-flex size-8 items-center justify-center rounded-[8px] text-warning hover:bg-warning/10"
+        >
+          <ShieldAlert className="size-4" aria-hidden="true" />
+        </button>
       )}
       {open && <IntegrityDetailDialog open={open} onClose={() => setOpen(false)} report={report} />}
     </>

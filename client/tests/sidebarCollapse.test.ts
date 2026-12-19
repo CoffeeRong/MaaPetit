@@ -12,10 +12,6 @@ const sidebar = readFileSync(
   new URL('../src/components/shell/DesktopSidebar.tsx', import.meta.url),
   'utf8',
 );
-const statusBar = readFileSync(
-  new URL('../src/components/shell/StatusBar.tsx', import.meta.url),
-  'utf8',
-);
 const appShell = readFileSync(
   new URL('../src/components/shell/DesktopAppShell.tsx', import.meta.url),
   'utf8',
@@ -84,8 +80,6 @@ describe('desktop navigation collapse', () => {
     expect(appShell).toContain('sidebarCollapsed,');
     expect(appShell).toContain('mp-nav-shell h-full min-w-0 flex min-h-0');
     expect(appShell).toContain("data-nav-collapsed={sidebarCollapsed ? 'true' : 'false'}");
-    expect(appShell).toContain('flex-1 min-w-0 flex flex-col min-h-0');
-    expect(appShell).toMatch(/<\/main>\s*<StatusBar \/>/s);
     expect(sidebar).toContain('mp-nav-rail relative shrink-0');
   });
 
@@ -177,7 +171,7 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain("const RAIL_ICON = 'w-[18px] h-[18px] shrink-0';");
     expect(sidebar).toContain("const RAIL_GLYPH = 'w-[17px] h-[17px] shrink-0';");
     expect(sidebar).toContain("const RAIL_LABEL = 'mp-nav-fade flex-1 min-w-0 truncate';");
-    expect(sidebar).toContain('title={collapsed ? label : undefined}');
+    expect(sidebar).toContain('content={collapsed || assist ? description : undefined}');
     expect(sidebar).toContain('<span className={RAIL_LABEL}>{label}</span>');
     expect(sidebar).toContain("<span className={RAIL_LABEL}>{t('settings.title', '设置')}</span>");
     expect(sidebar).toContain("<NavGroupHeading label={t('redesign.nav.planning', '规划')} />");
@@ -231,9 +225,6 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain("<span className={clsx(RAIL_LABEL, 'relative z-[1]')}>{connectionPill.label}</span>");
     expect(sidebar).toContain('aria-label={connectionPill.label}');
     expect(sidebar).toContain('shrink-0 px-3 py-1 flex flex-col gap-1');
-    expect(statusBar).not.toContain('id="connection-panel"');
-    expect(statusBar).not.toContain('mp-nav-seam');
-    expect(statusBar).not.toContain('mp-conn-pill');
   });
 
   it('removes the docs shortcut and footer divider while keeping standard nav spacing', () => {
@@ -288,18 +279,6 @@ describe('desktop navigation collapse', () => {
     expect(css).not.toContain('.mp-conn-pill-ok.open');
     expect(sidebar).not.toContain("connectPopoverOpen && 'open'");
     expect(sidebar).toContain('aria-expanded={connectPopoverOpen}');
-  });
-
-  it('keeps the daily-reset readout on the narrow status bar now that the drawer is gone', () => {
-    // The removed mobile drawer was the only <768px readout; assert the narrow status bar carries it.
-    const mobileBranch = statusBar.slice(
-      statusBar.indexOf('if (isMobile) {'),
-      statusBar.indexOf('return (\n    <footer className="h-8'),
-    );
-    expect(mobileBranch).toContain("t('redesign.status.dailyReset', { time: resetCountdown })");
-    expect(mobileBranch).toContain('<IntegrityBadge compact />');
-    expect(mobileBranch).not.toContain('connection-panel');
-    expect(mobileBranch).not.toContain('mp-conn-pill');
   });
 
   it('repositions the open connection popover when the sidebar width changes', () => {

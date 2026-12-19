@@ -19,6 +19,8 @@ import { DialogFrame } from './ui/DialogFrame';
 import { ModalPortal } from './ui/Modal';
 import { SwitchButton } from './FormControls';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { ScheduleReset } from './ScheduleReset';
+import { isTargetInsideOwnedSelectMenu } from './ui/SelectDropdown';
 import { MobileSheet } from './shell/MobileSheet';
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
@@ -88,6 +90,7 @@ export function ScheduleQuickPopover({
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && popoverRef.current?.contains(target)) return;
+      if (isTargetInsideOwnedSelectMenu('schedule', target)) return;
       if (target?.closest?.('[data-schedule-trigger="true"]')) return;
       onClose();
     };
@@ -157,7 +160,7 @@ export function ScheduleQuickPopover({
   );
 
   const footerBar = (
-    <div className="flex items-center px-4 py-2.5 border-t border-border bg-bg-panel/40">
+    <div className="flex flex-wrap items-center justify-between gap-1 px-4 py-2.5 border-t border-border bg-bg-panel/40">
       <button
         type="button"
         onClick={onAddPolicy}
@@ -166,6 +169,7 @@ export function ScheduleQuickPopover({
         <Plus className="w-3.5 h-3.5" />
         <span>{t('schedule.addPolicyBtn')}</span>
       </button>
+      <ScheduleReset />
     </div>
   );
 

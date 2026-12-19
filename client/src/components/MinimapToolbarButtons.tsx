@@ -20,7 +20,7 @@ function formatInvokeError(err: unknown): string {
   }
 }
 
-export function MinimapToolbarButtons({ placement = 'toolbar' }: { placement?: 'toolbar' | 'header' | 'status' }) {
+export function MinimapToolbarButtons({ placement = 'toolbar' }: { placement?: 'toolbar' | 'header' | 'sidebar' }) {
   const desktopHeaderMode = placement === 'header';
   const { t, i18n } = useTranslation();
   const minimap = useAppStore((state) => state.minimapSettings);
@@ -190,7 +190,7 @@ export function MinimapToolbarButtons({ placement = 'toolbar' }: { placement?: '
   const editTitle = `${editing ? t('minimap.lockDone') : t('minimap.editMode')} (${minimap.editHotkey})`;
   const modeTitle = isWindowed ? t('minimap.switchToOverlay') : t('minimap.switchToWindowed');
 
-  if (placement === 'status') {
+  if (placement === 'sidebar') {
     const action = (label: string, active: boolean, onClick: () => Promise<void>, Icon: typeof MapIcon) => (
       <Tooltip content={label}>
         <button
@@ -200,19 +200,19 @@ export function MinimapToolbarButtons({ placement = 'toolbar' }: { placement?: '
           aria-disabled={busy}
           onClick={() => void onClick()}
           className={clsx(
-            'size-6 rounded-[4px] inline-flex items-center justify-center transition-colors',
+            'size-8 rounded-[8px] inline-flex items-center justify-center transition-colors',
             active
               ? 'text-accent bg-[var(--mp-accent-soft)]'
               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
             busy && 'opacity-60',
           )}
         >
-          <Icon className="size-3.5" aria-hidden="true" />
+          <Icon className="size-4" aria-hidden="true" />
         </button>
       </Tooltip>
     );
     return (
-      <div role="group" aria-label={t('minimap.toggleTitle')} className="inline-flex shrink-0 items-center gap-1">
+      <div role="group" aria-label={t('minimap.toggleTitle')} className="contents">
         {action(toggleTitle, visible, handleToggleWindow, MapIcon)}
         {visible && action(editTitle, editing, handleToggleEdit, editing ? Lock : Pencil)}
         {visible && action(modeTitle, isWindowed, handleToggleWindowMode, isWindowed ? Layers : AppWindow)}

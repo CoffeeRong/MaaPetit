@@ -43,7 +43,7 @@ export function handleUpdateIndicatorAction(
   openPanel();
 }
 
-export function TopBarUpdateIndicator({ placement }: { placement: 'titlebar' | 'tabbar' }) {
+export function TopBarUpdateIndicator({ placement }: { placement: 'titlebar' | 'tabbar' | 'sidebar' }) {
   const { t } = useTranslation();
   const download = useAppStore(state => state.downloadStatus);
   const install = useAppStore(state => state.installStatus);
@@ -53,7 +53,7 @@ export function TopBarUpdateIndicator({ placement }: { placement: 'titlebar' | '
   const [open, setOpen] = useState(false);
   const state = updateIndicatorState(download, install, info);
 
-  if ((placement === 'titlebar') !== hasCustomTitleBar() || state === 'hidden') return null;
+  if (state === 'hidden' || (placement !== 'sidebar' && (placement === 'titlebar') !== hasCustomTitleBar())) return null;
 
   const percent = Math.max(0, Math.min(100, Math.round(progress?.progress ?? 0)));
   const determinate = Boolean(progress?.totalSize && percent > 0);

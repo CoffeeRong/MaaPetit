@@ -11,7 +11,6 @@ import { ResidentAssistModal } from '@/components/ResidentAssistModal';
 import { detectPlatform, isTauri } from '@/utils/paths';
 import { playInterfaceEntry } from '@/utils/interfaceMotion';
 import { DesktopSidebar } from './DesktopSidebar';
-import { StatusBar } from './StatusBar';
 import { ConnectPopover } from './ConnectPopover';
 import { useShell } from './ShellContext';
 import { WorkbenchBackPill } from '@/components/handbook/HandbookUI';
@@ -268,155 +267,152 @@ export function DesktopAppShell({
           className="mp-nav-shell h-full min-w-0 flex min-h-0"
           data-nav-collapsed={sidebarCollapsed ? 'true' : 'false'}
         >
-          <DesktopSidebar />
-          <div className="flex-1 min-w-0 flex flex-col min-h-0">
-            <main ref={mainRef} className="flex-1 min-w-0 flex flex-col bg-bg-canvas overflow-hidden relative">
-              {renderMainRoute()}
-              <Suspense fallback={currentPage === 'crop' ? loadingFallback : null}>
-                {visitedWorkbenches.crop && (
-                  <CropWorkbenchModal
-                    open={currentPage === 'crop'}
-                    variant="page"
-                    backBanner={currentPage === 'crop' ? backBanner : null}
-                    onClose={returnToMain}
-                    initialTab={cropInitialTab}
-                    jumpSeq={cropJumpSeq}
-                    onJumpToFlower={(family, color) =>
-                      openFlowerPage(
-                        { family, color, openDetail: true },
-                        { fromPage: 'crop', label: t('quickAssist.cropTileTitle', '作物与堆肥') },
-                      )
-                    }
-                    onJumpToRecipe={(id) =>
-                      openCookingPage(id, {
-                        fromPage: 'crop',
-                        label: t('quickAssist.cropTileTitle', '作物与堆肥'),
-                      })
-                    }
-                  />
-                )}
-              </Suspense>
-              <Suspense fallback={currentPage === 'flower' ? loadingFallback : null}>
-                {visitedWorkbenches.flower && (
-                  <FlowerWorkbenchModal
-                    open={currentPage === 'flower'}
-                    variant="page"
-                    backBanner={currentPage === 'flower' ? backBanner : null}
-                    onClose={returnToMain}
-                    initialTarget={flowerJumpTarget}
-                    jumpSeq={flowerJumpSeq}
-                    onJumpToNeighbor={(id) =>
-                      openNeighborPage(id, {
-                        fromPage: 'flower',
-                        label: t('quickAssist.flowerTileTitle', '花朵杂交'),
-                      })
-                    }
-                    onJumpToStarsea={(id) =>
-                      openStarseaPage(
-                        { id },
-                        { fromPage: 'flower', label: t('quickAssist.flowerTileTitle', '花朵杂交') },
-                      )
-                    }
-                  />
-                )}
-              </Suspense>
-              <Suspense fallback={currentPage === 'cooking' ? loadingFallback : null}>
-                {visitedWorkbenches.cooking && (
-                  <CookingWorkbenchModal
-                    open={currentPage === 'cooking'}
-                    variant="page"
-                    backBanner={currentPage === 'cooking' ? backBanner : null}
-                    onClose={returnToMain}
-                    initialRecipeId={cookingJumpRecipeId}
-                    jumpSeq={cookingJumpSeq}
-                    onJumpToNeighbor={(id) =>
-                      openNeighborPage(id, {
-                        fromPage: 'cooking',
-                        label: t('quickAssist.cookingTileTitle', '料理食谱'),
-                      })
-                    }
-                  />
-                )}
-              </Suspense>
-              <Suspense fallback={currentPage === 'neighbor' ? loadingFallback : null}>
-                {visitedWorkbenches.neighbor && (
-                  <NeighborWorkbenchModal
-                    open={currentPage === 'neighbor'}
-                    variant="page"
-                    backBanner={currentPage === 'neighbor' ? backBanner : null}
-                    onClose={returnToMain}
-                    initialNeighborId={neighborJumpId}
-                    jumpSeq={neighborJumpSeq}
-                    onJumpToRecipe={(id) =>
-                      openCookingPage(id, {
-                        fromPage: 'neighbor',
-                        label: t('handbook.neighbors', '友邻手册'),
-                      })
-                    }
-                    onJumpToStarsea={(id) =>
-                      openStarseaPage(
-                        { id },
-                        { fromPage: 'neighbor', label: t('handbook.neighbors', '友邻手册') },
-                      )
-                    }
-                  />
-                )}
-              </Suspense>
-              <Suspense fallback={currentPage === 'creature' ? loadingFallback : null}>
-                {visitedWorkbenches.creature && (
-                  <CreatureWorkbenchModal
-                    open={currentPage === 'creature'}
-                    variant="page"
-                    backBanner={currentPage === 'creature' ? backBanner : null}
-                    onClose={returnToMain}
-                    initialCreatureId={creatureJumpId}
-                    jumpSeq={creatureJumpSeq}
-                    onJumpToStarsea={(id, highlight) =>
-                      openStarseaPage(
-                        { id, highlight },
-                        { fromPage: 'creature', label: t('handbook.creatures', '生物手册') },
-                      )
-                    }
-                  />
-                )}
-              </Suspense>
-              <Suspense fallback={currentPage === 'starsea' ? loadingFallback : null}>
-                {visitedWorkbenches.starsea && (
-                  <StarseaWorkbenchModal
-                    open={currentPage === 'starsea'}
-                    variant="page"
-                    backBanner={currentPage === 'starsea' ? backBanner : null}
-                    onClose={returnToMain}
-                    initialIsletId={starseaJumpTarget?.id}
-                    initialHighlightCreatureId={starseaJumpTarget?.highlight}
-                    jumpSeq={starseaJumpSeq}
-                    onJumpToCreature={(id) =>
-                      openCreaturePage(id, {
-                        fromPage: 'starsea',
-                        label: t('handbook.starsea', '星海探索'),
-                      })
-                    }
-                    onJumpToFlower={(family, color) =>
-                      openFlowerPage(
-                        { family, color, openDetail: true },
-                        { fromPage: 'starsea', label: t('handbook.starsea', '星海探索') },
-                      )
-                    }
-                    onJumpToNeighbor={(id) =>
-                      openNeighborPage(id, {
-                        fromPage: 'starsea',
-                        label: t('handbook.starsea', '星海探索'),
-                      })
-                    }
-                  />
-                )}
-              </Suspense>
-              <Suspense fallback={currentPage === 'album' ? loadingFallback : null}>
-                {visitedWorkbenches.album && <PhotoAlbumPage open={currentPage === 'album'} />}
-              </Suspense>
-            </main>
-            <StatusBar />
-          </div>
+          <DesktopSidebar dialogueHotkey={dialogueHotkey} />
+          <main ref={mainRef} className="flex-1 min-w-0 flex flex-col bg-bg-canvas overflow-hidden relative">
+            {renderMainRoute()}
+            <Suspense fallback={currentPage === 'crop' ? loadingFallback : null}>
+              {visitedWorkbenches.crop && (
+                <CropWorkbenchModal
+                  open={currentPage === 'crop'}
+                  variant="page"
+                  backBanner={currentPage === 'crop' ? backBanner : null}
+                  onClose={returnToMain}
+                  initialTab={cropInitialTab}
+                  jumpSeq={cropJumpSeq}
+                  onJumpToFlower={(family, color) =>
+                    openFlowerPage(
+                      { family, color, openDetail: true },
+                      { fromPage: 'crop', label: t('quickAssist.cropTileTitle', '作物与堆肥') },
+                    )
+                  }
+                  onJumpToRecipe={(id) =>
+                    openCookingPage(id, {
+                      fromPage: 'crop',
+                      label: t('quickAssist.cropTileTitle', '作物与堆肥'),
+                    })
+                  }
+                />
+              )}
+            </Suspense>
+            <Suspense fallback={currentPage === 'flower' ? loadingFallback : null}>
+              {visitedWorkbenches.flower && (
+                <FlowerWorkbenchModal
+                  open={currentPage === 'flower'}
+                  variant="page"
+                  backBanner={currentPage === 'flower' ? backBanner : null}
+                  onClose={returnToMain}
+                  initialTarget={flowerJumpTarget}
+                  jumpSeq={flowerJumpSeq}
+                  onJumpToNeighbor={(id) =>
+                    openNeighborPage(id, {
+                      fromPage: 'flower',
+                      label: t('quickAssist.flowerTileTitle', '花朵杂交'),
+                    })
+                  }
+                  onJumpToStarsea={(id) =>
+                    openStarseaPage(
+                      { id },
+                      { fromPage: 'flower', label: t('quickAssist.flowerTileTitle', '花朵杂交') },
+                    )
+                  }
+                />
+              )}
+            </Suspense>
+            <Suspense fallback={currentPage === 'cooking' ? loadingFallback : null}>
+              {visitedWorkbenches.cooking && (
+                <CookingWorkbenchModal
+                  open={currentPage === 'cooking'}
+                  variant="page"
+                  backBanner={currentPage === 'cooking' ? backBanner : null}
+                  onClose={returnToMain}
+                  initialRecipeId={cookingJumpRecipeId}
+                  jumpSeq={cookingJumpSeq}
+                  onJumpToNeighbor={(id) =>
+                    openNeighborPage(id, {
+                      fromPage: 'cooking',
+                      label: t('quickAssist.cookingTileTitle', '料理食谱'),
+                    })
+                  }
+                />
+              )}
+            </Suspense>
+            <Suspense fallback={currentPage === 'neighbor' ? loadingFallback : null}>
+              {visitedWorkbenches.neighbor && (
+                <NeighborWorkbenchModal
+                  open={currentPage === 'neighbor'}
+                  variant="page"
+                  backBanner={currentPage === 'neighbor' ? backBanner : null}
+                  onClose={returnToMain}
+                  initialNeighborId={neighborJumpId}
+                  jumpSeq={neighborJumpSeq}
+                  onJumpToRecipe={(id) =>
+                    openCookingPage(id, {
+                      fromPage: 'neighbor',
+                      label: t('handbook.neighbors', '友邻手册'),
+                    })
+                  }
+                  onJumpToStarsea={(id) =>
+                    openStarseaPage(
+                      { id },
+                      { fromPage: 'neighbor', label: t('handbook.neighbors', '友邻手册') },
+                    )
+                  }
+                />
+              )}
+            </Suspense>
+            <Suspense fallback={currentPage === 'creature' ? loadingFallback : null}>
+              {visitedWorkbenches.creature && (
+                <CreatureWorkbenchModal
+                  open={currentPage === 'creature'}
+                  variant="page"
+                  backBanner={currentPage === 'creature' ? backBanner : null}
+                  onClose={returnToMain}
+                  initialCreatureId={creatureJumpId}
+                  jumpSeq={creatureJumpSeq}
+                  onJumpToStarsea={(id, highlight) =>
+                    openStarseaPage(
+                      { id, highlight },
+                      { fromPage: 'creature', label: t('handbook.creatures', '生物手册') },
+                    )
+                  }
+                />
+              )}
+            </Suspense>
+            <Suspense fallback={currentPage === 'starsea' ? loadingFallback : null}>
+              {visitedWorkbenches.starsea && (
+                <StarseaWorkbenchModal
+                  open={currentPage === 'starsea'}
+                  variant="page"
+                  backBanner={currentPage === 'starsea' ? backBanner : null}
+                  onClose={returnToMain}
+                  initialIsletId={starseaJumpTarget?.id}
+                  initialHighlightCreatureId={starseaJumpTarget?.highlight}
+                  jumpSeq={starseaJumpSeq}
+                  onJumpToCreature={(id) =>
+                    openCreaturePage(id, {
+                      fromPage: 'starsea',
+                      label: t('handbook.starsea', '星海探索'),
+                    })
+                  }
+                  onJumpToFlower={(family, color) =>
+                    openFlowerPage(
+                      { family, color, openDetail: true },
+                      { fromPage: 'starsea', label: t('handbook.starsea', '星海探索') },
+                    )
+                  }
+                  onJumpToNeighbor={(id) =>
+                    openNeighborPage(id, {
+                      fromPage: 'starsea',
+                      label: t('handbook.starsea', '星海探索'),
+                    })
+                  }
+                />
+              )}
+            </Suspense>
+            <Suspense fallback={currentPage === 'album' ? loadingFallback : null}>
+              {visitedWorkbenches.album && <PhotoAlbumPage open={currentPage === 'album'} />}
+            </Suspense>
+          </main>
         </div>
       </div>
 
