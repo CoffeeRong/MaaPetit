@@ -64,8 +64,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_runtime_option_pipeline_and_i18n_and_mode_resolution() -> None:
     runtime_opt = json.loads((ROOT / "options" / "Runtime.json").read_text(encoding="utf-8"))
     assert POSITION_CALIBRATION_OPTION in runtime_opt["global_option"]
-    behavior = next(s for s in runtime_opt["setting"] if s["name"] == "runtime_behavior")
-    assert POSITION_CALIBRATION_OPTION in behavior["option"]
+    engine = next(s for s in runtime_opt["setting"] if s["name"] == "game_engine")
+    assert POSITION_CALIBRATION_OPTION in engine["option"]
     opt_def = runtime_opt["option"][POSITION_CALIBRATION_OPTION]
     assert opt_def["type"] == "select"
     assert opt_def["default_case"] == "ImageRecognition"

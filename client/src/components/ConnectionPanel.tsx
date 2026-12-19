@@ -2127,7 +2127,7 @@ export function ConnectionPanel({
                     type="button"
                     onClick={() => {
                       const store = useAppStore.getState();
-                      store.setSettingsTargetSection('general');
+                      store.setSettingsTargetSection('game-engine');
                       store.setCurrentPage('settings');
                     }}
                     className="w-full flex items-center justify-between text-[12.5px] font-medium text-accent hover:text-accent-hover transition-colors py-0.5"

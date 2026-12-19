@@ -176,13 +176,15 @@ MaaPetit 在 `interface.json` 中声明 1 个 Windows 控制器与 2 个 Linux �
 
 ### 全局选项与设置面板分组
 
-跨任务共享的选项通过顶层 `global_option` 声明，在 `config/mxu-MaaPetit.json` 中保存在根级 `globalOptionValues` 下，并由 `setting` 数组组织到客户端设置面板中：
+跨任务共享的选项通过顶层 `global_option` 声明，在 `config/mxu-MaaPetit.json` 中保存在根级 `globalOptionValues` 下。全局选项按 `setting` 分组。
 
 | 设置组 `setting.name` | 中文名称 | 默认展开 | 包含的 `global_option` 键 |
 | --- | --- | --- | --- |
 | `game_keys` | 游戏键位与对话辅助 | `true` | `GameKey_Skip`, `AssistDialogueChoice`, `AssistDialogueChoiceSkipNpc`, `AssistDialogueChoiceBlacklist` |
-| `runtime_behavior` | 运行行为 | `true` | `FocusLostBehavior`, `TaskKeepAwake`, `GameDisplayProfile`, `MouseMotionSpeed`, `DirectMLAcceleration`, `NetworkReconnect` |
-| `pickup_assist` | 自动拾取过滤 | `false` | `AssistPickupAllowPick`, `AssistPickupAllowHarvest`, `AssistPickupAllowSnowball`, `AssistPickupAllowOpen`, `AssistPickupWhitelist`, `AssistPickupBlacklist` |
+| `pickup_assist` | 自动拾取过滤 | `false` | `AssistPickupMode`, `AssistPickupAllowPick`, `AssistPickupAllowHarvest`, `AssistPickupAllowSnowball`, `AssistPickupAllowOpen`, `AssistPickupWhitelist`, `AssistPickupBlacklist` |
+| `game_engine` | 画面与识别引擎 | `true` | `GameDisplayProfile`, `DirectMLAcceleration`, `PlayerPositionCalibration` |
+| `task_behavior` | 任务运行策略 | `true` | `FocusLostBehavior`, `TaskKeepAwake`, `MouseMotionSpeed`, `NetworkReconnect` |
+| `macos_host` | macOS 宿主 | `false` | `MacOSHost` |
 
 ### 选项参考表
 

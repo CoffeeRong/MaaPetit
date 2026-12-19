@@ -1,6 +1,15 @@
+import { DirectoryButton } from './DirectoryButton';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Archive, ChevronDown, FileInput, FileOutput, History, Loader2, type LucideIcon } from 'lucide-react';
+import {
+  Archive,
+  ChevronDown,
+  FileInput,
+  FileOutput,
+  History,
+  Loader2,
+  type LucideIcon,
+} from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -10,18 +19,28 @@ import { flushSaveConfigAsync } from '@/stores/appStore';
 
 const catalog = () => query<string[]>('config_backups', '/config/backups');
 const backup = () => command<string>('config_backup', '/config/backups');
-const snapshot = (backup: string | null) => command<unknown>('config_export', '/config/export', { backup });
+const snapshot = (backup: string | null) =>
+  command<unknown>('config_export', '/config/export', { backup });
 
 type Source = { kind: 'restore'; name: string } | { kind: 'import'; file: File };
 
-function TransferButton({ label, icon: Icon, onClick }: {
+function TransferButton({
+  label,
+  icon: Icon,
+  onClick,
+}: {
   label: string;
   icon: LucideIcon;
   onClick: () => void;
 }) {
   return (
     <Tooltip content={label}>
-      <button type="button" className="mp-btn mp-btn-sm mp-btn-ghost !px-2" aria-label={label} onClick={onClick}>
+      <button
+        type="button"
+        className="mp-btn mp-btn-sm mp-btn-ghost !px-2"
+        aria-label={label}
+        onClick={onClick}
+      >
         <Icon className="size-4" aria-hidden="true" />
         <span className="hidden @[36rem]:inline">{label}</span>
       </button>
@@ -40,10 +59,16 @@ export function ConfigTransfer() {
   useEffect(() => {
     let active = true;
     catalog().then(
-      (names) => { if (active) setCopies(names); },
-      (error) => { if (active) setStatus({ error: String(error) }); },
+      (names) => {
+        if (active) setCopies(names);
+      },
+      (error) => {
+        if (active) setStatus({ error: String(error) });
+      },
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -68,9 +93,10 @@ export function ConfigTransfer() {
     if (!source) return;
     setSource(null);
     void perform(async () => {
-      const config = source.kind === 'restore'
-        ? await snapshot(source.name)
-        : JSON.parse(await source.file.text());
+      const config =
+        source.kind === 'restore'
+          ? await snapshot(source.name)
+          : JSON.parse(await source.file.text());
       await backup();
       await importConfiguration(config);
     });
@@ -90,7 +116,8 @@ export function ConfigTransfer() {
   const options = copies.map((name, index) => ({
     value: name,
     label: labels[index],
-    description: labels[index] === labels[index - 1] || labels[index] === labels[index + 1] ? name : undefined,
+    description:
+      labels[index] === labels[index - 1] || labels[index] === labels[index + 1] ? name : undefined,
   }));
   const confirmText = source?.kind === 'import' ? t('transfer.import') : t('transfer.restore');
 
@@ -102,10 +129,17 @@ export function ConfigTransfer() {
           <div className="mp-set-row-label">
             {t('transfer.title')}
             {busy && <Loader2 className="size-4 animate-spin text-text-muted" aria-hidden="true" />}
-            <output className="text-xs font-normal text-success">{status === 'done' && t('transfer.done')}</output>
+            <output className="text-xs font-normal text-success">
+              {status === 'done' && t('transfer.done')}
+            </output>
           </div>
-          <div className="ml-auto flex items-center gap-1">
-            <TransferButton label={t('transfer.backup')} icon={Archive} onClick={() => void perform(backup)} />
+          <div className="ml-auto flex flex-wrap items-center gap-1">
+            <DirectoryButton kind="config" />
+            <TransferButton
+              label={t('transfer.backup')}
+              icon={Archive}
+              onClick={() => void perform(backup)}
+            />
             {copies.length > 0 && (
               <SelectDropdown
                 value=""
@@ -138,12 +172,22 @@ export function ConfigTransfer() {
                 if (file) setSource({ kind: 'import', file });
               }}
             />
-            <TransferButton label={t('transfer.import')} icon={FileInput} onClick={() => input.current?.click()} />
-            <TransferButton label={t('transfer.export')} icon={FileOutput} onClick={() => void perform(download)} />
+            <TransferButton
+              label={t('transfer.import')}
+              icon={FileInput}
+              onClick={() => input.current?.click()}
+            />
+            <TransferButton
+              label={t('transfer.export')}
+              icon={FileOutput}
+              onClick={() => void perform(download)}
+            />
           </div>
         </div>
         {typeof status === 'object' && (
-          <p role="alert" className="break-words px-4 pb-3 text-sm text-error">{status.error}</p>
+          <p role="alert" className="break-words px-4 pb-3 text-sm text-error">
+            {status.error}
+          </p>
         )}
       </fieldset>
       <ConfirmDialog

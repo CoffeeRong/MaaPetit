@@ -47,6 +47,11 @@ export default {
     reportDispatchError: '通知命令执行失败，请检查通知设置。',
   },
   notification: {
+    botRemoteCardTitle: '聊天机器人远程控制',
+    botRemoteBindLink: '配置 QQ / 微信渠道',
+    botRemoteRedirectTitle: 'Bot 远程控制',
+    botRemoteRedirectHint: '在「远程与外部接入」中设置指令查询和远程启停。',
+    botRemoteRedirectAction: '前往设置',
     badUrl: "地址无效",
     badHeaders: "请求头无效",
     badBody: "JSON 模板无效",

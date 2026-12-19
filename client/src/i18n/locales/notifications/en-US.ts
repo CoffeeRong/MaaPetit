@@ -47,6 +47,11 @@ export default {
     reportDispatchError: 'The notification command failed. Check the notification settings.',
   },
   notification: {
+    botRemoteCardTitle: 'Chatbot Remote Control',
+    botRemoteBindLink: 'Configure QQ / WeChat',
+    botRemoteRedirectTitle: 'Bot Remote Control',
+    botRemoteRedirectHint: 'Manage bot queries and remote start and stop in Remote Access.',
+    botRemoteRedirectAction: 'Open settings',
     badUrl: "Invalid URL",
     badHeaders: "Invalid headers",
     badBody: "Invalid JSON template",

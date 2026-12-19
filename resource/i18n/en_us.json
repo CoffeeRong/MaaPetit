@@ -1,4 +1,6 @@
 {
+  "setting.game_engine.label": "Display & Vision Engine",
+  "setting.task_behavior.label": "Task Execution Policy",
   "option.SharedFishing_NoCatchNotify.label": "Alert after 5 minutes without a catch",
   "option.SharedFishing_NoCatchNotify.description": "Requires automatic notifications and a channel. Alerts once while running. Pauses do not count. A catch resets the timer. The 5-minute pond stop takes priority.",
   "interface.welcome": "Welcome to **MaaPetit**! An automation assistant for Petit Planet, powered by MaaFramework.\n\n> **Free & Open-Source Notice**: MaaPetit is **100% free and open-source** and is never sold by the authors on any marketplace or via paid activation keys. If you paid for this software, please **request a refund immediately and report the seller**!\n> Note: MirrorChyan is only an optional third-party high-speed download mirror; MaaPetit itself is completely free.\n\n- **Official Repository**: https://github.com/architect9331/MaaPetit\n- **Official QQ Groups**: 1131051992 / 1139251633 / 1129074063 / 1140330401",
@@ -57,7 +59,6 @@
   "preset.InlandLakeFishing.label": "Pond Auto-Fishing",
   "preset.InlandLakeFishing.description": "Stand on the white line along the pond bank with the line pointing up the screen. The character follows the line and moves to the bank to cast at fish shadows. For a ring of separate ponds, you can also patrol the inner bank.",
   "setting.game_keys.label": "Game Keybinds & Dialogue Assist",
-  "setting.runtime_behavior.label": "Runtime Behavior",
   "setting.pickup_assist.label": "Auto-Pickup Filter",
   "setting.pickup_assist.description": "Toggle exact [F] prompt categories (standard pickup, mature crop harvest, snowballs, chest opening) and custom blacklist/whitelist keywords for Resident Auto-Pickup.",
   "pretask.start_game.label": "Launch Game",

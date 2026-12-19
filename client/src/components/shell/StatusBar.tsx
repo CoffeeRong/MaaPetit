@@ -100,7 +100,7 @@ export function StatusBar() {
   const selectedServer = serverOptions.find((option) => option.value === gameServer);
   const tauriRuntime = isTauri();
   const isDark = resolveThemeMode(theme) === 'dark';
-  const ThemeIcon = theme === 'system' ? Monitor : theme === 'light' ? Sun : Moon;
+  const ThemeIcon = isDark ? Sun : Moon;
 
   // Reuse upstream #166 silent updater state machine
   const updateState = tauriRuntime
@@ -143,7 +143,7 @@ export function StatusBar() {
             title={isDark ? t('settings.themeLight', '浅色模式') : t('settings.themeDark', '深色模式')}
             className="w-7 h-7 rounded-[6px] border border-border-strong bg-bg-elevated inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors shrink-0"
           >
-            {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            <ThemeIcon className="size-3.5" aria-hidden="true" />
           </button>
         </div>
       </footer>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Check, Copy, ExternalLink } from 'lucide-react';
+import { BookOpen, ChevronRight, Check, Copy, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
 import { SwitchButton } from '@/components/FormControls';
@@ -73,7 +73,7 @@ function CopyBlock({
 }
 
 /** Connection details for the user's own AI tool; this app never calls a model. */
-export function AiAssistantSection() {
+export function AiAssistantSection({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useTranslation();
   const basePath = useAppStore((state) => state.basePath);
   const language = useAppStore((state) => state.language);
@@ -89,53 +89,69 @@ export function AiAssistantSection() {
     `args = ["-m", "maapetit.mcp"${allowWrite ? ', "--allow-write"' : ''}]`,
   ].join('\n');
 
+  const Heading = embedded ? 'h3' : 'h2';
+  const header = (
+    <div className="flex items-center justify-between gap-3">
+      <div className="inline-flex items-center gap-1">
+        {embedded && <ChevronRight className="size-4 group-open:rotate-90" aria-hidden="true" />}
+        <Heading className="text-base font-bold text-text-primary">
+          {t('aiAssistantSection.title')}
+        </Heading>
+        <HelpTip alwaysVisible content={t('aiAssistantSection.description')} />
+      </div>
+      <button
+        type="button"
+        data-testid="ai-assistant-docs-link"
+        onClick={() => void openDocsPage('manual/ai-assistant/', language)}
+        title={t('docs.openTutorialHint', '在文档中心查看对应教程')}
+        className="mp-btn mp-btn-sm shrink-0"
+      >
+        <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>{t('docs.tutorial', '教程')}</span>
+        <ExternalLink className="w-3 h-3 opacity-70" aria-hidden="true" />
+      </button>
+    </div>
+  );
+  const content = (
+    <>
+      <div className="mp-set-row">
+        <div className="mp-set-row-left">
+          <div className="mp-set-row-label">
+            <span>{t('aiAssistantSection.allowWrite')}</span>
+            <HelpTip alwaysVisible content={t('aiAssistantSection.allowWriteHint')} />
+          </div>
+        </div>
+        <div className="mp-set-row-right">
+          <SwitchButton value={allowWrite} onChange={setAllowWrite} />
+        </div>
+      </div>
+
+      <div className="p-4 border-t border-border space-y-4">
+        <CopyBlock
+          title="Claude Code"
+          text={`claude mcp add maapetit -- "${python}" -m maapetit.mcp${flag}`}
+        />
+        <CopyBlock title={t('aiAssistantSection.codexTitle')} text={codex} />
+        <CopyBlock title={t('aiAssistantSection.skillTitle')} text={skillPath} />
+        <CopyBlock
+          title={t('aiAssistantSection.promptTitle')}
+          text={t('aiAssistantSection.promptSample')}
+          prose
+        />
+      </div>
+    </>
+  );
+  if (embedded)
+    return (
+      <details id="card-ai-assistant" className="mp-card group">
+        <summary className="list-none cursor-pointer px-4 py-3">{header}</summary>
+        {content}
+      </details>
+    );
   return (
     <section id="section-ai-assistant" className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1">
-          <h2 className="text-base font-bold text-text-primary">{t('aiAssistantSection.title')}</h2>
-          <HelpTip alwaysVisible content={t('aiAssistantSection.description')} />
-        </div>
-        <button
-          type="button"
-          data-testid="ai-assistant-docs-link"
-          onClick={() => void openDocsPage('manual/ai-assistant/', language)}
-          title={t('docs.openTutorialHint', '在文档中心查看对应教程')}
-          className="mp-btn mp-btn-sm shrink-0"
-        >
-          <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{t('docs.tutorial', '教程')}</span>
-          <ExternalLink className="w-3 h-3 opacity-70" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div className="mp-card">
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('aiAssistantSection.allowWrite')}</span>
-              <HelpTip alwaysVisible content={t('aiAssistantSection.allowWriteHint')} />
-            </div>
-          </div>
-          <div className="mp-set-row-right">
-            <SwitchButton value={allowWrite} onChange={setAllowWrite} />
-          </div>
-        </div>
-
-        <div className="p-4 border-t border-border space-y-4">
-          <CopyBlock
-            title="Claude Code"
-            text={`claude mcp add maapetit -- "${python}" -m maapetit.mcp${flag}`}
-          />
-          <CopyBlock title={t('aiAssistantSection.codexTitle')} text={codex} />
-          <CopyBlock title={t('aiAssistantSection.skillTitle')} text={skillPath} />
-          <CopyBlock
-            title={t('aiAssistantSection.promptTitle')}
-            text={t('aiAssistantSection.promptSample')}
-            prose
-          />
-        </div>
-      </div>
+      {header}
+      <div className="mp-card">{content}</div>
     </section>
   );
 }

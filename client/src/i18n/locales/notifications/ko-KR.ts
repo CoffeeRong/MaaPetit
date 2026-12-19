@@ -47,6 +47,11 @@ export default {
     reportDispatchError: '알림 명령 실행 실패. 알림 설정을 확인하세요.',
   },
   notification: {
+    botRemoteCardTitle: '채팅 봇 원격 제어',
+    botRemoteBindLink: 'QQ / WeChat 채널 설정',
+    botRemoteRedirectTitle: '봇 원격 제어',
+    botRemoteRedirectHint: '원격 및 외부 접속에서 명령 조회와 원격 시작 및 중지를 설정하세요.',
+    botRemoteRedirectAction: '설정 열기',
     badUrl: "잘못된 URL",
     badHeaders: "잘못된 헤더",
     badBody: "잘못된 JSON 템플릿",

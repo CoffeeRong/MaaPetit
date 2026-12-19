@@ -47,6 +47,11 @@ export default {
     reportDispatchError: '通知コマンドの実行に失敗しました。通知設定を確認してください。',
   },
   notification: {
+    botRemoteCardTitle: 'チャットボットの遠隔操作',
+    botRemoteBindLink: 'QQ / WeChat を設定',
+    botRemoteRedirectTitle: 'ボットの遠隔操作',
+    botRemoteRedirectHint: 'リモートアクセスでコマンド照会と遠隔起動・停止を設定します。',
+    botRemoteRedirectAction: '設定を開く',
     badUrl: "URL が無効です",
     badHeaders: "ヘッダーが無効です",
     badBody: "JSON テンプレートが無効です",
