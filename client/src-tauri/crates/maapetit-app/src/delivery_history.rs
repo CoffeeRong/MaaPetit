@@ -27,6 +27,7 @@ pub(super) enum Source {
     Stopped,
     StartFailed,
     FishingProgress,
+    TreeChoppingProgress,
     RadiantCatch,
     FishingNoCatch,
     Shopping,

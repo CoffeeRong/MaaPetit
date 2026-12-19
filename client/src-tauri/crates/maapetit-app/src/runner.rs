@@ -28,11 +28,57 @@ fn start_error(id: &str, stop: &maa::StopSignal, error: String) -> Outcome {
     Outcome::Rejected
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProgressKind {
+    Fishing(FishingMode),
+    Tree(u64),
+}
+
+fn unique_item<'a>(list: &'a serde_json::Value, id: &str) -> Option<&'a serde_json::Value> {
+    let mut matches = items(list).iter().filter(|item| item["id"] == id);
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
+fn tree_interval(task: &serde_json::Value, controller: &serde_json::Value) -> Option<Duration> {
+    let options = &task["optionValues"];
+    if task["taskName"] != "tree_chopping"
+        || !maapetit_config::task_enabled(task, controller)
+        || options["TreeChopping_IntervalNotify"]["value"] != true
+    {
+        return None;
+    }
+    let minutes = match options.get("TreeChopping_IntervalMinutes") {
+        None => 30,
+        Some(input) => {
+            let values = input["values"].as_object()?;
+            let raw = values.get("minutes").map_or(Some("30"), |v| v.as_str())?;
+            if raw.len() > 4 || raw.starts_with('0') || !raw.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            raw.parse::<u64>().ok()?
+        }
+    };
+    Some(Duration::from_secs(minutes * 60))
+}
+
+fn current_tree_interval(data: &serde_json::Value, id: &str, key: &str) -> Option<Duration> {
+    if data["settings"]["externalNotification"]["delivery"]["enable"] != true {
+        return None;
+    }
+    let instance = unique_item(&data["instances"], id)?;
+    tree_interval(
+        unique_item(&instance["tasks"], key)?,
+        &instance["controllerName"],
+    )
+}
+
 struct ProgressTimer {
     task: Box<str>,
     native_id: Option<i64>,
-    mode: FishingMode,
+    mode: ProgressKind,
     interval: Duration,
+    since: tokio::time::Instant,
     started: i64,
     next: tokio::time::Instant,
 }
@@ -42,9 +88,9 @@ impl ProgressTimer {
         timer: &mut Option<Self>,
         task: &str,
         native_id: Option<i64>,
-        mode: FishingMode,
+        mode: ProgressKind,
         interval: Duration,
-    ) -> Option<(FishingMode, i64)> {
+    ) -> Option<(ProgressKind, i64)> {
         let now = tokio::time::Instant::now();
         if let Some(active) = timer {
             if active.task.as_ref() == task
@@ -64,6 +110,7 @@ impl ProgressTimer {
             native_id,
             mode,
             interval,
+            since: now,
             started: chrono::Utc::now().timestamp_millis(),
             next: now + interval,
         });
@@ -73,35 +120,72 @@ impl ProgressTimer {
 
 impl Runner {
     /// Resolve the running selected task only when the user has enabled progress reports.
-    fn fishing_interval(
+    fn progress_due(
         &self,
         id: &str,
+        run: &Run,
         timer: &mut Option<ProgressTimer>,
         group: &maa::TaskGroup,
-    ) -> Option<(FishingMode, i64, Option<i64>)> {
+    ) -> Option<(Summary, Box<dyn FnOnce() -> bool + Send>)> {
         let previous = timer.take();
         let snapshot = self.config.snapshot();
         let data = &snapshot.value;
         if data["settings"]["externalNotification"]["delivery"]["enable"] != true {
             return None;
         }
-        let instance = items(&data["instances"]).iter().find(|v| v["id"] == id)?;
+        let instance = unique_item(&data["instances"], id)?;
         let state = maa::get_instance_state(&self.maa, id).ok()?;
+        let running = &state.task_run_state.statuses;
         let (key, mode, interval) = items(&instance["tasks"]).iter().find_map(|task| {
             let key = task["id"].as_str()?;
-            if state.task_run_state.statuses.get(key)?.as_str() != "running" {
+            if running.get(key)?.as_str() != "running" {
                 return None;
             }
+            if task["taskName"] == "tree_chopping" {
+                let interval = current_tree_interval(data, id, key)?;
+                let version = snapshot.tree_interval_revision(id, key);
+                return Some((key, ProgressKind::Tree(version), interval));
+            }
             let (mode, interval) = FishingMode::interval(task)?;
-            Some((key, mode, interval))
+            Some((key, ProgressKind::Fishing(mode), interval))
         })?;
         let native_id = group.running_task_id(key);
-        if mode == FishingMode::BazaarBridge && native_id.is_none() {
-            return None;
+        match mode {
+            ProgressKind::Tree(_) => {
+                if running.values().filter(|s| *s == "running").count() != 1
+                    || !group.tree_progress_guard(key, native_id?)()
+                {
+                    return None;
+                }
+            }
+            ProgressKind::Fishing(FishingMode::BazaarBridge) if native_id.is_none() => return None,
+            _ => {}
         }
         *timer = previous;
-        ProgressTimer::tick(timer, key, native_id, mode, interval)
-            .map(|(mode, start)| (mode, start, native_id))
+        let (_, start) = ProgressTimer::tick(timer, key, native_id, mode, interval)?;
+        match mode {
+            ProgressKind::Fishing(mode) => Some((
+                Summary::progress(mode, start, run, native_id),
+                Box::new(group.progress_guard(native_id, mode.entry())),
+            )),
+            ProgressKind::Tree(version) => {
+                let minutes = timer.as_ref()?.since.elapsed().as_secs() / 60;
+                let current = group.tree_progress_guard(key, native_id?);
+                let config = Arc::clone(&self.config);
+                let instance = id.to_owned();
+                let key = key.to_owned();
+                Some((
+                    Summary::tree_progress(run, minutes, group.tree_count(native_id?)),
+                    Box::new(move || {
+                        let latest = config.snapshot();
+                        latest.tree_interval_revision(&instance, &key) == version
+                            && current_tree_interval(&latest.value, &instance, &key)
+                                == Some(interval)
+                            && current()
+                    }),
+                ))
+            }
+        }
     }
 
     async fn launch(&self, id: &str, permit: maa::Reservation) -> Result<maa::TaskGroup, String> {
@@ -262,14 +346,11 @@ impl Runner {
                 }
                 if notify {
                     timeouts.poll(group, &self.config, run.id(), id);
-                    if let Some((mode, start, task)) = self.fishing_interval(id, &mut timer, group)
-                    {
+                    if let Some((summary, current)) = self.progress_due(id, &run, &mut timer, group) {
                         while sending.try_join_next().is_some() {}
                         if sending.is_empty() {
-                            let summary = Summary::progress(mode, start, &run, task);
                             if let Some(plan) = summary.plan(&self.config) {
                                 let config = Arc::clone(&self.config);
-                                let current = group.progress_guard(task, mode.entry());
                                 sending.spawn(async move {
                                     summary.send_if_current(&config, plan, current).await;
                                 });
@@ -526,25 +607,106 @@ mod tests {
     }
 
     use serde_json::json;
+    #[test]
+    fn tree_progress_rechecks_selection_and_controller_before_dispatch() {
+        let task = json!({"id":"a","taskName":"tree_chopping","enabled":false,
+            "enabledByController":{"pc":true},"optionValues":{"TreeChopping_IntervalNotify":{"value":true}}});
+        let mut data = json!({"settings":{"externalNotification":{"delivery":{"enable":true}}},
+            "instances":[{"id":"i","controllerName":"pc","tasks":[task]}]});
+        let read = |data: &serde_json::Value| current_tree_interval(data, "i", "a");
+        assert_eq!(read(&data), Some(Duration::from_secs(1800)));
+        data["instances"][0]["controllerName"] = json!("other");
+        assert_eq!(read(&data), None);
+        data["instances"][0]["controllerName"] = json!("pc");
+        data["instances"][0]["tasks"] = json!([task, task]);
+        assert_eq!(read(&data), None);
+        data["instances"][0]["tasks"] = json!([]);
+        assert_eq!(read(&data), None);
+    }
+
+    #[test]
+    fn every_tree_route_uses_the_task_interval() {
+        let mut task = json!({"taskName":"tree_chopping","enabled":true,"optionValues":{}});
+        assert_eq!(tree_interval(&task, &json!("test")), None);
+        task["optionValues"]["TreeChopping_IntervalNotify"] = json!({"value":true});
+        for route in ["line", "low_angle_backward", "blind", "orchard_select"] {
+            task["optionValues"]["TreeChopping_Route"] = json!({"value": route});
+            assert_eq!(
+                tree_interval(&task, &json!("test")),
+                Some(Duration::from_secs(1800))
+            );
+        }
+        for bad in [
+            json!("0"),
+            json!("10000"),
+            json!("1.5"),
+            json!("+1"),
+            json!("0001"),
+            json!(null),
+            json!(1),
+        ] {
+            task["optionValues"]["TreeChopping_IntervalMinutes"] =
+                json!({"values":{"minutes":bad}});
+            assert_eq!(tree_interval(&task, &json!("test")), None);
+        }
+        task["optionValues"]["TreeChopping_IntervalMinutes"] = json!({"values":{"minutes":"9999"}});
+        assert_eq!(
+            tree_interval(&task, &json!("test")),
+            Some(Duration::from_secs(599940))
+        );
+        task["enabled"] = json!(false);
+        assert_eq!(tree_interval(&task, &json!("test")), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tree_clock_tracks_continuous_time_and_resets_on_edits() {
+        let mut timer = None;
+        let mut tick = |key: &str, version, minutes: u64| {
+            ProgressTimer::tick(
+                &mut timer,
+                key,
+                Some(3),
+                ProgressKind::Tree(version),
+                Duration::from_secs(minutes * 60),
+            )
+        };
+        assert!(tick("a", 1, 30).is_none());
+        tokio::time::advance(Duration::from_secs(1799)).await;
+        assert!(tick("a", 1, 30).is_none());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(tick("a", 1, 30).is_some());
+        tokio::time::advance(Duration::from_secs(300)).await;
+        assert!(tick("a", 1, 30).is_none());
+        assert!(tick("a", 2, 1).is_none());
+        tokio::time::advance(Duration::from_secs(60)).await;
+        assert!(tick("a", 4, 1).is_none());
+        tokio::time::advance(Duration::from_secs(60)).await;
+        assert!(tick("b", 4, 1).is_none());
+        tokio::time::advance(Duration::from_secs(600)).await;
+        assert!(tick("b", 4, 1).is_some());
+        assert!(tick("b", 4, 1).is_none());
+    }
+
     #[tokio::test(start_paused = true)]
     async fn inland_progress_uses_its_own_deadline_and_never_bursts_after_sleep() {
-        use FishingMode::{Coastal, InlandLake};
+        let coastal = ProgressKind::Fishing(FishingMode::Coastal);
+        let inland = ProgressKind::Fishing(FishingMode::InlandLake);
         let interval = Duration::from_secs(60);
         let mut timer = None;
-        assert!(ProgressTimer::tick(&mut timer, "a", Some(1), Coastal, interval).is_none());
+        assert!(ProgressTimer::tick(&mut timer, "a", Some(1), coastal, interval).is_none());
         tokio::time::advance(interval).await;
-        assert!(ProgressTimer::tick(&mut timer, "b", Some(2), InlandLake, interval).is_none());
+        assert!(ProgressTimer::tick(&mut timer, "b", Some(2), inland, interval).is_none());
         tokio::time::advance(interval).await;
-        assert!(ProgressTimer::tick(&mut timer, "b", Some(3), InlandLake, interval).is_none());
+        assert!(ProgressTimer::tick(&mut timer, "b", Some(3), inland, interval).is_none());
         tokio::time::advance(interval).await;
-        let due = ProgressTimer::tick(&mut timer, "b", Some(3), InlandLake, interval).unwrap();
-        assert_eq!(due.0, InlandLake);
+        let due = ProgressTimer::tick(&mut timer, "b", Some(3), inland, interval).unwrap();
+        assert_eq!(due.0, inland);
         tokio::time::advance(interval * 10).await;
         assert_eq!(
-            ProgressTimer::tick(&mut timer, "b", Some(3), InlandLake, interval),
+            ProgressTimer::tick(&mut timer, "b", Some(3), inland, interval),
             Some(due)
         );
-        assert!(ProgressTimer::tick(&mut timer, "b", Some(3), InlandLake, interval).is_none());
+        assert!(ProgressTimer::tick(&mut timer, "b", Some(3), inland, interval).is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -556,7 +718,7 @@ mod tests {
                 &mut timer,
                 "bazaar",
                 Some(id),
-                FishingMode::BazaarBridge,
+                ProgressKind::Fishing(FishingMode::BazaarBridge),
                 interval,
             )
         };
@@ -564,12 +726,18 @@ mod tests {
         tokio::time::advance(Duration::from_secs(29 * 60)).await;
         assert!(tick(7).is_none());
         tokio::time::advance(Duration::from_secs(60)).await;
-        assert_eq!(tick(7).unwrap().0, FishingMode::BazaarBridge);
+        assert_eq!(
+            tick(7).unwrap().0,
+            ProgressKind::Fishing(FishingMode::BazaarBridge)
+        );
         tokio::time::advance(Duration::from_secs(5 * 60)).await;
         assert!(tick(7).is_none());
         assert!(tick(8).is_none());
         tokio::time::advance(interval).await;
-        assert_eq!(tick(8).unwrap().0, FishingMode::BazaarBridge);
+        assert_eq!(
+            tick(8).unwrap().0,
+            ProgressKind::Fishing(FishingMode::BazaarBridge)
+        );
     }
 
     #[tokio::test]

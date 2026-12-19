@@ -632,6 +632,49 @@ impl TaskGroup {
         running
     }
 
+    pub fn tree_count(&self, task: i64) -> Option<crate::TreeCount> {
+        self.jobs.tree_counts.borrow().and_then(|snapshot| snapshot.for_task(task))
+    }
+
+    /// Bind a tree progress tick to this reservation, selection and native submission.
+    pub fn tree_progress_guard(&self, selected: &str, id: i64) -> impl Fn() -> bool + use<> {
+        let state = Arc::clone(&self.reservation.state);
+        let instance = self.reservation.instance.clone();
+        let run = self.reservation.id.clone();
+        let selected = selected.to_owned();
+        let stop = self.reservation.stop.clone();
+        let tasker = self.jobs.tasker.clone();
+        let submitted = self.ids().contains(&id);
+        move || {
+            if !submitted || stop.requested() || !tasker.running() {
+                return false;
+            }
+            let owned = state.instances.lock().is_ok_and(|instances| {
+                instances.get(&instance).is_some_and(|runtime| {
+                    let tasks = &runtime.task_run_state;
+                    runtime
+                        .active_run
+                        .as_ref()
+                        .is_some_and(|active| active.id == run)
+                        && tasks
+                            .statuses
+                            .get(&selected)
+                            .is_some_and(|status| status == "running")
+                        && tasks.statuses.values().filter(|s| *s == "running").count() == 1
+                        && tasks.mappings.get(&id) == Some(&selected)
+                })
+            });
+            owned
+                && matches!(TaskStatus::query(&tasker, id), Ok(TaskStatus::Running))
+                && tasker
+                    .get_task_detail(id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|detail| detail.entry == "MaaPetit_TreeChopping")
+                && !stop.requested()
+        }
+    }
+
     /// Recheck progress eligibility after the asynchronous journal read.
     pub fn progress_guard(
         &self,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from maapetit.agent.client_events import report_tree_count
 from maapetit.agent.task_control import task_time
 from collections import Counter
 from collections.abc import Callable, Generator, Mapping
@@ -143,6 +144,7 @@ class Controller:
 
     def save_progress(self) -> None:
         self.ledger.sync(self.selection.version, self.book)
+        report_tree_count(len(self.book.confirmed), "confirmed")
         write_json(self.folder / "last_run.json", {
             "day": self.ledger.day,
             "map": self.selection.version,

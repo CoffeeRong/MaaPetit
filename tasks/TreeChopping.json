@@ -1,5 +1,39 @@
 {
   "option": {
+    "TreeChopping_IntervalNotify": {
+      "type": "switch",
+      "advanced": true,
+      "label": "$option.TreeChopping_IntervalNotify.label",
+      "description": "$option.TreeChopping_IntervalNotify.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on",
+          "option": [
+            "TreeChopping_IntervalMinutes"
+          ]
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off"
+        }
+      ]
+    },
+    "TreeChopping_IntervalMinutes": {
+      "type": "input",
+      "label": "$option.TreeChopping_IntervalMinutes.label",
+      "inputs": [
+        {
+          "name": "minutes",
+          "label": "$option.TreeChopping_IntervalMinutes.label",
+          "default": "30",
+          "pipeline_type": "int",
+          "verify": "^[1-9][0-9]{0,3}$",
+          "pattern_msg": "$option.TreeChopping_IntervalMinutes.error"
+        }
+      ]
+    },
     "TreeChopping_Route": {
       "type": "select",
       "label": "$option.TreeChopping_Route.label",
@@ -505,7 +539,8 @@
         "petit_macos"
       ],
       "option": [
-        "TreeChopping_Route"
+        "TreeChopping_Route",
+        "TreeChopping_IntervalNotify"
       ]
     }
   ]

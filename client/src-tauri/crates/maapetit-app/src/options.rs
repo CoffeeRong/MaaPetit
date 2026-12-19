@@ -203,10 +203,7 @@ impl Options<'_> {
         }
         for saved in items(&instance["tasks"]) {
             let name = saved["taskName"].as_str().ok_or("缺少任务名")?;
-            let enabled = self.controller["name"]
-                .as_str()
-                .and_then(|key| saved["enabledByController"][key].as_bool())
-                .unwrap_or(saved["enabled"] == true);
+            let enabled = maapetit_config::task_enabled(saved, &self.controller["name"]);
             // A single task or the first task of a manual suffix may be unchecked.
             if let Some(ids) = &mut remaining {
                 if !saved["id"].as_str().is_some_and(|id| ids.remove(id)) {

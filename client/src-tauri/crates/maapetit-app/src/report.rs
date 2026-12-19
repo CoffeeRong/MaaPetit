@@ -30,12 +30,14 @@ pub enum ReportOutcome {
     Coastal,
     InlandLake,
     BazaarBridge,
+    TreeChopping(u64, Option<maapetit_maa::TreeCount>),
 }
 
 impl ReportOutcome {
     /// Leading icon of the QQ Markdown title; plain titles stay text-only.
     fn icon(self) -> &'static str {
         match self {
+            Self::TreeChopping(..) => "🪵",
             Self::Completed => "✅",
             Self::Failed => "❌",
             Self::Stopped => "⏹️",
@@ -151,6 +153,32 @@ impl RunReport {
             Trigger::Startup => text.get("自启动", "Startup"),
         };
         let status = match self.outcome {
+            ReportOutcome::TreeChopping(minutes, count) => {
+                use maapetit_maa::TreeCount::*;
+                let title = text.get("自动砍树进度", "Auto tree chopping progress");
+                let mut body = if text.zh {
+                    format!("任务仍在运行 · 已计时 {minutes} 分钟")
+                } else {
+                    format!("Task still running · Timer: {minutes} min")
+                };
+                if let Some(count) = count {
+                    let detail = match (text.zh, count) {
+                        (true, Points(n)) => format!("本次任务已完成 {n} 处砍树点"),
+                        (true, Actions(n)) => format!("本次盲砍已执行 {n} 个点位"),
+                        (true, Confirmed(n)) => format!("本次任务已确认砍树 {n} 棵"),
+                        (false, Points(n)) => format!("Chopping points completed: {n}"),
+                        (false, Actions(n)) => format!("Blind chopping points attempted: {n}"),
+                        (false, Confirmed(n)) => format!("Trees confirmed: {n}"),
+                    };
+                    body.push('\n');
+                    body.push_str(&detail);
+                }
+                if let Some(qq) = &mut lines.qq {
+                    qq.push(format!("{} **{title}**\n\n{body}", self.outcome.icon()));
+                }
+                lines.plain.push(body);
+                return title.to_owned();
+            }
             ReportOutcome::Completed => text.get("运行完成", "Completed"),
             ReportOutcome::Failed => text.get("任务失败", "Failed"),
             ReportOutcome::Stopped => text.get("已停止", "Stopped"),
@@ -801,6 +829,19 @@ mod tests {
         });
         let active = maapetit_account::track_fishing_run("example");
         let mut examples = serde_json::Map::new();
+        let tree = RunReport::new(ReportOutcome::TreeChopping(30, Some(maapetit_maa::TreeCount::Points(47))), Trigger::Manual, 0, 0);
+        for language in ["zh-CN", "en-US"] {
+            let (title, content, markdown) =
+                tree.render_delivery(&Utc, Some(language), false, false, None, true);
+            assert_eq!(
+                (title.clone(), content.clone()),
+                tree.render(&Utc, Some(language), true, true, None)
+            );
+            examples.insert(
+                format!("tree/{language}"),
+                json!({ "title": title, "content": content, "markdown": markdown }),
+            );
+        }
         for (name, progress) in [("progress", true), ("failure", false)] {
             if !progress {
                 row["status"] = json!("completed");

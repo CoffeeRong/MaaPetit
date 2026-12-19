@@ -4,6 +4,8 @@ mod submitted;
 pub use submitted::{BuiltinTask, SubmittedJobs};
 mod agent;
 mod no_catch;
+mod tree_count;
+pub use tree_count::TreeCount;
 pub use no_catch::{FishingScene, NoCatch};
 mod commands;
 mod events;

@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 
+from maapetit.agent.client_events import report_tree_count
 from maapetit.agent.chop_viewgen_ai import get_chop_viewgen_segmenter
 from maapetit.agent.coastal_samples import CoastalSampleCollector
 from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
@@ -911,6 +912,7 @@ def run_low_angle_backward_route(
                     )
                     continue
                 trees_chopped += 1
+                report_tree_count(trees_chopped)
                 last_tree_step = grid_steps
                 runtime.log(f"已完成第 {trees_chopped} 处砍树点（低俯角{side_zh} 进站长按砍树 + 长按拾取）。")
                 if tree_cap > 0 and trees_chopped >= tree_cap:

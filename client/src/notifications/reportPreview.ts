@@ -79,9 +79,14 @@ export function reportPreview(
   language: string | undefined,
   detailLevel: 'compact' | 'detailed',
   includeFishingStats: boolean,
-  event: 'progress' | 'failure' = 'failure',
+  event: 'tree' | 'progress' | 'failure' = 'failure',
 ): ReportPreviewExample {
   const resolved = uiLanguage(language);
+  if (event === 'tree') {
+    if (resolved === 'zh-CN' || resolved === 'en-US') return examples[`tree/${resolved}`];
+    const t = i18n.getFixedT(resolved);
+    return { title: t('notificationReport.treePreview'), content: t('notificationReport.treeSample') };
+  }
   if (resolved === 'zh-CN' || resolved === 'en-US') {
     const key = `${event}/${resolved}/${detailLevel}/${includeFishingStats ? 'with' : 'without'}` as const;
     return resolved === 'en-US' ? localizeEnExample(examples[key]) : examples[key];

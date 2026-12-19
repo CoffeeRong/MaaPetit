@@ -72,6 +72,10 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn tree_interval_revision(&self, instance: &str, task: &str) -> u64 {
+        self.notification.tree_interval(instance, task)
+    }
+
     pub fn notification_channel_revision(&self, key: &str) -> u64 {
         self.notification.channel(key)
     }

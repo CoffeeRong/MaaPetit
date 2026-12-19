@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+from collections.abc import Generator
 from datetime import datetime
 import json
 import sys
@@ -72,3 +75,23 @@ def emit_radiant_catch(*, fish_name: str | None, cast_index: int | None) -> None
             "cast_index": normalized_cast,
         },
     )
+
+
+_tree_task: ContextVar[int | None] = ContextVar("tree_task", default=None)
+
+
+@contextmanager
+def tree_task(task: int | None) -> Generator[None]:
+    """Scope cumulative route counts to just this native action."""
+    token = _tree_task.set(task if type(task) is int and task > 0 else None)
+    try:
+        yield
+    finally:
+        _tree_task.reset(token)
+
+
+def report_tree_count(count: int, unit: str = "points") -> None:
+    task = _tree_task.get()
+    if task is not None:
+        data = {"task": task, "unit": unit, "count": count}
+        _write_event_line("__MAAPETIT_TREE_COUNT_V1__" + json.dumps(data))

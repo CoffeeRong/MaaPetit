@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, assert_never
 
+from maapetit.agent.client_events import report_tree_count
 from maapetit.agent.coastal_samples import CoastalSampleCollector
 from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
 from maapetit.agent.daily.runtime import Runtime
@@ -468,6 +469,7 @@ def run_line_route(
                     break
                 if outcome != "no_tree":
                     trees_chopped += 1
+                    report_tree_count(trees_chopped)
                 final_rail, moved_side = tc._recenter_on_rail(
                     runtime,
                     adapter,

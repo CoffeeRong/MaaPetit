@@ -78,5 +78,15 @@
     "title": "Failed · Scheduled · 12-16",
     "content": "09:00–09:35 · about 35 min\n──────────\n✗ Failed 1: #2 Claim Mailbox\n✓ Succeeded 1: #1 Galactic Bazaar Bridge Auto-Fishing\nCheck the local run history\n\nRegards, MaaPetit",
     "markdown": "### ❌ Failed\n\n> Scheduled · 12-16 09:00–09:35 · about 35 min\n\n❌ **Failed 1**: #2 Claim Mailbox\n✅ Succeeded 1: #1 Galactic Bazaar Bridge Auto-Fishing\nCheck the local run history\n\nRegards, MaaPetit"
+  },
+  "tree/zh-CN": {
+    "title": "自动砍树进度",
+    "content": "任务仍在运行 · 已计时 30 分钟\n本次任务已完成 47 处砍树点",
+    "markdown": "🪵 **自动砍树进度**\n\n任务仍在运行 · 已计时 30 分钟\n本次任务已完成 47 处砍树点"
+  },
+  "tree/en-US": {
+    "title": "Auto tree chopping progress",
+    "content": "Task still running · Timer: 30 min\nChopping points completed: 47",
+    "markdown": "🪵 **Auto tree chopping progress**\n\nTask still running · Timer: 30 min\nChopping points completed: 47"
   }
 }

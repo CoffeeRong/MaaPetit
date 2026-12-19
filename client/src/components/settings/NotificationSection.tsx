@@ -855,6 +855,7 @@ export function NotificationSection() {
         </div>
         {[
           { example: progressPreview, label: t('notificationReport.intervalPreview') },
+          { example: reportPreview(language, detailLevel, includeFishingStats, 'tree'), label: t('notificationReport.treePreview') },
           { example: preview, label: t('notificationReport.endPreview') },
         ].map(({ example, label }) => (
           <figure key={label} className="m-0 min-w-0">

@@ -2,7 +2,7 @@ import i18n, { detectSystemLanguage } from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { fishingInterval, fishingProgressSpec } from '@/notifications/fishingInterval';
+import { taskInterval, taskProgressSpec } from '@/notifications/taskInterval';
 import { inspectChannel } from '@/notifications/channel';
 import { reportMarkdownPreview, reportPreview, catchPreviewLanguage } from '@/notifications/reportPreview';
 import { NotificationSection } from '@/components/settings/NotificationSection';
@@ -47,6 +47,10 @@ vi.mock('@/stores/appStore', async () => {
         { id: 'current', selectedTasks: [
           patrol('first', '30'), patrol('second', '60'), patrol('invalid', '0'),
           { taskName: 'fishing_inland_lake', id: 'pond', optionValues: {} },
+          { taskName: 'tree_chopping', id: 'tree1', customName: 'Grove', optionValues: {} },
+          { taskName: 'tree_chopping', id: 'tree2', customName: 'Grove', optionValues: {
+            TreeChopping_IntervalNotify: { type: 'switch', value: true },
+          } },
           { taskName: 'fishing_bazaar_bridge', id: 'bazaar-old', optionValues: {} },
           { taskName: 'fishing_bazaar_bridge', id: 'bazaar-on', optionValues: {
             BazaarFishing_IntervalNotify: { type: 'switch', value: true },
@@ -160,10 +164,13 @@ it('labels each preview outside its message border without changing the message 
   const cards = Array.from(html.matchAll(/<figcaption[^>]*>(.*?)<\/figcaption><div class="[^"]*\bborder\b[^"]*"><pre[^>]*>(.*?)<\/pre>/gs));
   expect(cards.map(card => card[1])).toEqual([
     i18n.t('notificationReport.intervalPreview'),
+    i18n.t('notificationReport.treePreview'),
     i18n.t('notificationReport.endPreview'),
   ]);
   expect(cards[0][2]).toContain(reportPreview(undefined, 'detailed', true, 'progress').title);
-  expect(cards[1][2]).toContain(reportPreview(undefined, 'detailed', true, 'failure').title);
+  expect(cards[1][2]).toContain(reportPreview(undefined, 'detailed', true, 'tree').content);
+  expect(cards[1][2]).toContain('47');
+  expect(cards[2][2]).toContain(reportPreview(undefined, 'detailed', true, 'failure').title);
   for (const card of cards) expect(card[2]).not.toContain('notificationReport.');
 });
 
@@ -175,7 +182,7 @@ it('marks the chosen QQ format and shows its experimental preview', () => {
     expect(markup).toContain(i18n.t('notification.qqExperiment'));
     expect(markup).toContain('QQ Markdown');
     expect(markup).toContain('Webhook JSON');
-    expect(markup.match(/<pre /g)).toHaveLength(2);
+    expect(markup.match(/<pre /g)).toHaveLength(3);
   } finally {
     settings.markdown = false;
   }
@@ -233,11 +240,12 @@ it('lists each interval in the current profile, including disabled and invalid v
     const every = (minutes: number) => i18n.t('notification.every', { minutes }).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const coastal = i18n.t('notification.coastal');
     const lake = i18n.t('notification.inland_lake');
+    const tree = i18n.t('notification.tree_chopping');
     const bazaar = i18n.t('notification.bazaar_bridge');
     const invalid = i18n.t('notification.invalid').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const off = i18n.t('notification.off');
     expect(markup).toMatch(new RegExp(
-      `${coastal} #1.*${every(30)}.*${coastal} #2.*${every(60)}.*${coastal} #3.*${invalid}.*${lake} #1.*${off}.*${bazaar} #1.*${off}.*${bazaar} #2.*${every(45)}`,
+      `${coastal} #1.*${every(30)}.*${coastal} #2.*${every(60)}.*${coastal} #3.*${invalid}.*${lake} #1.*${off}.*${tree} #1 · Grove.*${off}.*${tree} #2 · Grove.*${every(30)}.*${bazaar} #1.*${off}.*${bazaar} #2.*${every(45)}`,
       's',
     ));
     expect(markup).not.toContain(i18n.t('notification.every', { minutes: 90 }));
@@ -403,12 +411,12 @@ it('renders the current history, including empty, pending and omitted states', (
 });
 
 it('uses the Bazaar task default and rejects invalid progress intervals', () => {
-  const spec = fishingProgressSpec('fishing_bazaar_bridge')!;
+  const spec = taskProgressSpec('fishing_bazaar_bridge')!;
   const toggle = { type: 'switch', value: true };
-  expect(fishingInterval({}, spec)).toBe('off');
-  expect(fishingInterval({ BazaarFishing_IntervalNotify: toggle }, spec)).toBe(30);
+  expect(taskInterval({}, spec)).toBe('off');
+  expect(taskInterval({ BazaarFishing_IntervalNotify: toggle }, spec)).toBe(30);
   for (const [minutes, expected] of [['1', 1], ['9999', 9999], ['0', 'invalid'], ['10000', 'invalid'], ['', 'invalid'], ['1.5', 'invalid'], [' 30', 'invalid']] as const) {
-    expect(fishingInterval({
+    expect(taskInterval({
       BazaarFishing_IntervalNotify: toggle,
       BazaarFishing_IntervalMinutes: { type: 'input', values: { minutes } },
     }, spec)).toBe(expected);
@@ -427,4 +435,13 @@ it('renders Bot query and remote start/stop switches off by default with control
   expect(controlSwitch).toBeTruthy();
   expect(controlSwitch).toContain('aria-checked="false"');
   expect(controlSwitch).toContain('disabled=""');
+});
+
+it('matches tree interval input validation without changing legacy fishing options', () => {
+  const spec = taskProgressSpec('tree_chopping')!;
+  const toggle = { TreeChopping_IntervalNotify: { type: 'switch', value: true } };
+  expect(taskInterval(toggle, spec)).toBe(30);
+  for (const minutes of ['+1', '0001', '', '0', '10000']) {
+    expect(taskInterval({ ...toggle, TreeChopping_IntervalMinutes: { type: 'input', values: { minutes } } }, spec)).toBe('invalid');
+  }
 });

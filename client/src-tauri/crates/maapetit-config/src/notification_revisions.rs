@@ -35,12 +35,48 @@ pub fn channels(notification: &Value) -> impl Iterator<Item = (String, &Value)> 
 
 #[derive(Clone, Default)]
 pub(crate) struct NotificationRevisions {
+    tree_intervals: HashMap<(String, String), u64>,
     switches: [u64; SWITCHES.len()],
     channels: HashMap<String, u64>,
     bot_authorization: u64,
 }
 
+fn tree_intervals(data: &Value) -> HashMap<(String, String), (bool, &Value, &Value)> {
+    let mut result = HashMap::new();
+    for instance in data["instances"].as_array().into_iter().flatten() {
+        let Some(id) = instance["id"].as_str() else {
+            continue;
+        };
+        for task in instance["tasks"].as_array().into_iter().flatten() {
+            if task["taskName"] != "tree_chopping" {
+                continue;
+            }
+            let Some(key) = task["id"].as_str() else {
+                continue;
+            };
+            let options = &task["optionValues"];
+            result.insert(
+                (id.to_owned(), key.to_owned()),
+                (
+                    crate::task_enabled(task, &instance["controllerName"]),
+                    &options["TreeChopping_IntervalNotify"],
+                    &options["TreeChopping_IntervalMinutes"],
+                ),
+            );
+        }
+    }
+    result
+}
+
 impl NotificationRevisions {
+    pub(crate) fn tree_interval(&self, instance: &str, task: &str) -> u64 {
+        self.tree_intervals
+            .get(&(instance.to_owned(), task.to_owned()))
+            .copied()
+            .unwrap_or_default()
+            .max(self.switch("enable"))
+    }
+
     pub(crate) fn advance(
         &self,
         previous: &Value,
@@ -48,6 +84,19 @@ impl NotificationRevisions {
         project: &str,
         revision: u64,
     ) -> Self {
+        // Preserve off/on and period changes even between runner polls.
+        let old = tree_intervals(previous);
+        let tree_intervals = tree_intervals(next)
+            .into_iter()
+            .map(|(key, values)| {
+                let version = if old.get(&key) == Some(&values) {
+                    self.tree_intervals.get(&key).copied().unwrap_or_default()
+                } else {
+                    revision
+                };
+                (key, version)
+            })
+            .collect();
         // Compare the persisted configuration without keeping a second copy of credentials.
         let previous = &previous["settings"]["externalNotification"];
         let next = &next["settings"]["externalNotification"];
@@ -112,8 +161,8 @@ impl NotificationRevisions {
                 .flatten()
                 .filter(|channel| channel["type"] == "qqBot" && channel["enabled"] != false)
                 .map(|channel| {
-                    let canonical = crate::notification(project, channel)
-                        .unwrap_or_else(|_| channel.clone());
+                    let canonical =
+                        crate::notification(project, channel).unwrap_or_else(|_| channel.clone());
                     serde_json::json!({
                         "enabled": channel["enabled"],
                         "channel": canonical,
@@ -130,6 +179,7 @@ impl NotificationRevisions {
             self.bot_authorization
         };
         Self {
+            tree_intervals,
             switches,
             channels,
             bot_authorization,
@@ -159,6 +209,27 @@ mod tests {
 
     fn config(delivery: Value, configs: Vec<Value>) -> Value {
         json!({"settings":{"externalNotification":{"delivery":delivery,"configs":configs}}})
+    }
+
+    #[test]
+    fn tree_revision_tracks_only_this_task_and_the_master_switch() {
+        let config = |enabled: bool, first: bool| json!({
+            "settings":{"externalNotification":{"delivery":{"enable":enabled}}},
+            "instances":[{"id":"i","tasks":[
+                {"taskName":"tree_chopping","id":"a","enabled":first},
+                {"taskName":"tree_chopping","id":"b","enabled":true}
+            ]}]
+        });
+        let on = config(true, true);
+        let off = config(true, false);
+        let state = NotificationRevisions::default()
+            .advance(&on, &off, "test", 1)
+            .advance(&off, &on, "test", 2);
+        assert_eq!(state.tree_interval("i", "a"), 2);
+        assert_eq!(state.tree_interval("i", "b"), 0);
+        let disabled = config(false, true);
+        let state = state.advance(&on, &disabled, "test", 3).advance(&disabled, &on, "test", 4);
+        assert_eq!(state.tree_interval("i", "b"), 4);
     }
 
     #[test]

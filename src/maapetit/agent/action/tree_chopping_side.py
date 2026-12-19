@@ -30,6 +30,7 @@ from typing import Any, Callable, assert_never
 
 from maapetit.agent import tree_chopping_line as tl
 from maapetit.agent import tree_chopping_side as sv
+from maapetit.agent.client_events import report_tree_count
 from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.game_view import RATIO_TOLERANCE
@@ -955,6 +956,7 @@ class _SideRoute:
         if outcome == "stopped":
             raise _Stop(False, "stopped")
         self.trees += 1
+        report_tree_count(self.trees)
         self.chop_step = self.steps
         self.log(f"已完成第 {self.trees} 处砍树点（{tc.chop_done_zh(self.opt.chop_hits, self.opt.chop_hold_s)} + 长按拾取）。",
                  show=True)

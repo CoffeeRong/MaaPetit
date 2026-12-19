@@ -76,6 +76,7 @@ struct FishingEvidence {
 enum Report {
     Final(Outcome),
     Progress(FishingMode),
+    TreeChopping,
 }
 
 /// No paths, arguments, arbitrary user labels, or raw native errors in outbound reports.
@@ -137,6 +138,25 @@ impl Summary {
 }
 
 impl Summary {
+    pub(super) fn tree_progress(
+        run: &crate::history::Run,
+        minutes: u64,
+        count: Option<maapetit_maa::TreeCount>,
+    ) -> Self {
+        Self {
+            report: Some(RunReport::new(
+                ReportOutcome::TreeChopping(minutes, count),
+                run.trigger,
+                0,
+                0,
+            )),
+            result: Report::TreeChopping,
+            trigger: run.trigger,
+            run_id: uuid::Uuid::parse_str(run.id()).ok(),
+            fishing: None,
+        }
+    }
+
     /// A progress timer belongs to one running fishing task.
     pub(super) fn progress(
         mode: FishingMode,
@@ -195,7 +215,7 @@ impl Summary {
         let evidence = self.fishing.as_ref()?;
         let mode = match self.result {
             Report::Progress(mode) => Some(mode.journal()),
-            Report::Final(_) => None,
+            Report::Final(_) | Report::TreeChopping => None,
         };
         maapetit_account::fishing_report_stats(root, &evidence.run, &evidence.tasks, mode).await
     }
@@ -207,7 +227,7 @@ impl Summary {
 
     fn preference(&self) -> Option<&'static str> {
         match self.result {
-            Report::Progress(_) => None,
+            Report::Progress(_) | Report::TreeChopping => None,
             Report::Final(outcome) => Some(outcome.preference()),
         }
     }
@@ -216,9 +236,14 @@ impl Summary {
         match self.result {
             Report::Final(Outcome::Completed) => Source::Completed,
             Report::Final(Outcome::Stopped) => Source::Stopped,
-            Report::Final(Outcome::Rejected) if matches!(self.trigger, Trigger::Schedule | Trigger::Startup) => Source::StartFailed,
+            Report::Final(Outcome::Rejected)
+                if matches!(self.trigger, Trigger::Schedule | Trigger::Startup) =>
+            {
+                Source::StartFailed
+            }
             Report::Final(_) => Source::Failed,
             Report::Progress(_) => Source::FishingProgress,
+            Report::TreeChopping => Source::TreeChoppingProgress,
         }
     }
 
@@ -259,7 +284,10 @@ impl Summary {
             recipients.iter().map(|target| target.identity()),
             async {
                 let snapshot = config.snapshot();
-                let stats = load(&self, config.data(), &notification(&snapshot)["delivery"]).await;
+                let stats = match self.result {
+                    Report::TreeChopping => None,
+                    _ => load(&self, config.data(), &notification(&snapshot)["delivery"]).await,
+                };
                 let current = config.snapshot();
                 let settings = &current.value["settings"];
                 let delivery = &notification(&current)["delivery"];
@@ -909,6 +937,22 @@ mod tests {
         let plan = summary.plan(&config).unwrap();
         summary.send(&config, plan).await;
         expect_delivery(heading, None);
+
+        for running in [false, true] {
+            let tree = Summary::tree_progress(&run, 30, Some(maapetit_maa::TreeCount::Points(47)));
+            let plan = tree.plan(&config).unwrap();
+            tree.send_using(
+                &config,
+                plan,
+                || running,
+                async |_, _, _| panic!("unexpected ledger read"),
+            )
+            .await;
+        }
+        expect_delivery(
+            "Auto tree chopping progress",
+            Some("Task still running · Timer: 30 min\nChopping points completed: 47"),
+        );
 
         config.commit(revision, settings(true)).unwrap();
         let alive = std::cell::Cell::new(true);
