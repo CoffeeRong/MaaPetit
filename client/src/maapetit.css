@@ -131,9 +131,16 @@ body {
   font-feature-settings: 'tnum';
 }
 
-/* Noto Sans SC gives English closing quotes and apostrophes a full em. */
+/* Load only the Latin subset for proportional English punctuation. */
+@font-face {
+  font-family: 'Noto Sans Variable';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/noto-sans/files/noto-sans-latin-wght-normal.woff2') format('woff2');
+}
+
 html:lang(en) body {
-  font-family: system-ui, 'Noto Sans SC Variable', sans-serif;
+  font-family: 'Noto Sans Variable', 'Noto Sans SC Variable', system-ui, sans-serif;
 }
 
 button, input, select, textarea { font-family: inherit; }
