@@ -51,6 +51,7 @@
   --mp-chip-blue-text: #1d4ed8;
   --mp-chip-gold-border: #f3d796;
   --mp-chip-gold-text: #925c0b;
+  --mp-chip-radiant-text: #86198f;
   --mp-chip-purple-bg: #f5effe;
   --mp-chip-purple-border: #decdf9;
   --mp-chip-purple-text: #6d31c8;
@@ -105,6 +106,7 @@ html.dark {
   --mp-chip-blue-text: #93c5fd;
   --mp-chip-gold-border: rgb(245 177 74 / 0.34);
   --mp-chip-gold-text: #f6c473;
+  --mp-chip-radiant-text: #f0abfc;
   --mp-chip-purple-bg: rgb(168 122 255 / 0.14);
   --mp-chip-purple-border: rgb(168 122 255 / 0.34);
   --mp-chip-purple-text: #c9abff;
@@ -1126,6 +1128,9 @@ html.dark .mp-pill-danger, html.dark .mp-pill.danger {
   background: rgb(239 68 68 / 0.16);
   color: #fca5a5;
 }
+.mp-rarity-gold { color: var(--mp-chip-gold-text); }
+.mp-rarity-purple { color: var(--mp-chip-purple-text); }
+.mp-rarity-radiant { color: var(--mp-chip-radiant-text); }
 .mp-pill-gold, .mp-pill.gold {
   background: var(--mp-chip-gold-bg);
   color: var(--mp-chip-gold-text);
@@ -1136,11 +1141,10 @@ html.dark .mp-pill-danger, html.dark .mp-pill.danger {
 }
 .mp-pill-radiant {
   background: #fae8ff;
-  color: #86198f;
+  color: var(--mp-chip-radiant-text);
 }
 html.dark .mp-pill-radiant {
   background: rgb(217 70 239 / 0.18);
-  color: #f0abfc;
 }
 
 /* Chapter 8 (.dex-prog-pill & .dex-crumb) */

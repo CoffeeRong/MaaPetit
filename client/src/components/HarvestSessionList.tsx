@@ -86,17 +86,17 @@ export function HarvestSessionList({
                     {sess.catches} {meta.unit}
                   </span>
                   {(sess.gold_rarity_catches ?? 0) > 0 && (
-                    <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                    <span className="font-semibold mp-rarity-gold">
                       {t('stats.harvest.common.goldShort', { n: sess.gold_rarity_catches })}
                     </span>
                   )}
                   {(sess.purple_catches ?? 0) > 0 && (
-                    <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                    <span className="font-semibold mp-rarity-purple">
                       {t('stats.harvest.common.purpleShort', { n: sess.purple_catches })}
                     </span>
                   )}
                   {(sess.radiant_catches ?? 0) > 0 && (
-                    <span className="inline-flex items-center gap-0.5 font-semibold text-[#c026d3] dark:text-fuchsia-300">
+                    <span className="inline-flex items-center gap-0.5 font-semibold mp-rarity-radiant">
                       <Sparkles className="h-3 w-3" />
                       {t('stats.harvest.common.radiantCount', { n: sess.radiant_catches })}
                     </span>

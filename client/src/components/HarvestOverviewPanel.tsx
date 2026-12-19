@@ -206,15 +206,15 @@ export function HarvestOverviewPanel({
             <span className="text-reading font-medium text-text-secondary">{meta.unit}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
-            <span className="font-semibold text-[#b45309] dark:text-amber-300">
+            <span className="font-semibold mp-rarity-gold">
               {t('stats.harvest.common.goldCount', { n: fmt(overview.goldCount) })}
             </span>
             <span>·</span>
-            <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+            <span className="font-semibold mp-rarity-purple">
               {t('stats.harvest.common.purpleCount', { n: fmt(overview.purpleCount) })}
             </span>
             <span>·</span>
-            <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
+            <span className="font-semibold mp-rarity-radiant">
               {t('stats.harvest.common.radiantCount', { n: fmt(overview.radiant) })}
             </span>
             {overview.newCatches > 0 && (
@@ -269,11 +269,11 @@ export function HarvestOverviewPanel({
             <span className="text-reading font-medium text-text-secondary">{t('stats.harvest.common.speciesUnit')}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
-            <span className="font-semibold text-[#b45309] dark:text-amber-300">
+            <span className="font-semibold mp-rarity-gold">
               {t('stats.harvest.overview.goldSpecies', { n: overview.goldSpecies })}
             </span>
             <span>·</span>
-            <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+            <span className="font-semibold mp-rarity-purple">
               {t('stats.harvest.overview.purpleSpecies', { n: overview.purpleSpecies })}
             </span>
             <span>·</span>

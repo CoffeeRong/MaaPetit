@@ -988,15 +988,15 @@ export function FishingReportPanel({
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-text-muted tabular-nums">
-              <span className="font-semibold text-[#b45309] dark:text-amber-300">
+              <span className="font-semibold mp-rarity-gold">
                 {T('cards.gold', { n: num(scopeSnapshot.goldQuality) })}
               </span>
               <span>·</span>
-              <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+              <span className="font-semibold mp-rarity-purple">
                 {T('cards.purple', { n: num(scopeSnapshot.purpleQuality) })}
               </span>
               <span>·</span>
-              <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
+              <span className="font-semibold mp-rarity-radiant">
                 {T('cards.radiant', { n: num(scopeSnapshot.radiant) })}
               </span>
               {scopeSnapshot.goldEdge > 0 && (
@@ -1290,12 +1290,12 @@ export function FishingReportPanel({
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                       <span>{T('units.fishCount', { n: num(activeHoverCatches) })}</span>
                       {activeHoverRarity.gold > 0 && (
-                        <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                        <span className="font-semibold mp-rarity-gold">
                           {T('cards.gold', { n: activeHoverRarity.gold })}
                         </span>
                       )}
                       {activeHoverRarity.purple > 0 && (
-                        <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                        <span className="font-semibold mp-rarity-purple">
                           {T('cards.purple', { n: activeHoverRarity.purple })}
                         </span>
                       )}
@@ -1692,17 +1692,17 @@ export function FishingReportPanel({
                               </span>
                             )}
                             {sessionGoldQuality > 0 && (
-                              <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                              <span className="font-semibold mp-rarity-gold">
                                 {T('counts.gold', { n: sessionGoldQuality })}
                               </span>
                             )}
                             {sessionPurpleQuality > 0 && (
-                              <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                              <span className="font-semibold mp-rarity-purple">
                                 {T('counts.purple', { n: sessionPurpleQuality })}
                               </span>
                             )}
                             {(session.radiant_catches ?? 0) > 0 && (
-                              <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
+                              <span className="font-semibold mp-rarity-radiant">
                                 {T('counts.radiant', { n: session.radiant_catches })}
                               </span>
                             )}

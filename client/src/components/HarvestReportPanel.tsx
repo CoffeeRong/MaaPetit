@@ -336,15 +336,15 @@ export function HarvestReportPanel({
             <span className="text-reading font-medium text-text-secondary">{meta.unit}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
-            <span className="font-semibold text-[#b45309] dark:text-amber-300">
+            <span className="font-semibold mp-rarity-gold">
               {t('stats.harvest.common.goldCount', { n: dayRarity.gold })}
             </span>
             <span>·</span>
-            <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+            <span className="font-semibold mp-rarity-purple">
               {t('stats.harvest.common.purpleCount', { n: dayRarity.purple })}
             </span>
             <span>·</span>
-            <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
+            <span className="font-semibold mp-rarity-radiant">
               {t('stats.harvest.common.radiantCount', { n: dayRadiant })}
             </span>
             {dayNew > 0 && (
@@ -463,9 +463,9 @@ export function HarvestReportPanel({
                       : `${row.displayName} × ${row.count}`;
                   const pillTone =
                     row.rarity === 'gold'
-                      ? 'border-amber-500/40 bg-amber-500/10 text-[#b45309] dark:text-amber-300'
+                      ? 'mp-chip-gold'
                       : row.rarity === 'purple'
-                        ? 'border-purple-500/40 bg-purple-500/10 text-[#7c3aed] dark:text-purple-300'
+                        ? 'mp-chip-purple'
                         : 'border-border bg-bg-canvas text-text-primary';
                   return (
                     <span

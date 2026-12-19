@@ -232,11 +232,11 @@ export function HarvestProfitCard({
                   )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-caption tabular-nums text-text-muted">
-                  <span className="font-semibold text-[#b45309] dark:text-amber-300">{t('stats.harvest.profit.shareGoldShort', { pct: goldShare })}</span>
-                  <span className="font-semibold text-[#7c3aed] dark:text-purple-300">{t('stats.harvest.profit.sharePurpleShort', { pct: purpleShare })}</span>
+                  <span className="font-semibold mp-rarity-gold">{t('stats.harvest.profit.shareGoldShort', { pct: goldShare })}</span>
+                  <span className="font-semibold mp-rarity-purple">{t('stats.harvest.profit.sharePurpleShort', { pct: purpleShare })}</span>
                   <span>{t('stats.harvest.profit.shareNormal', { pct: normalShare })}</span>
                   {estimate.radiantKeptCount > 0 && (
-                    <span className="text-[#c026d3] dark:text-fuchsia-300">
+                    <span className="mp-rarity-radiant">
                       {t('stats.harvest.profit.radiantKept', { n: estimate.radiantKeptCount, unit: meta.unit })}
                     </span>
                   )}

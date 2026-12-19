@@ -1134,15 +1134,15 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   <span className="text-reading font-medium text-text-secondary">{t('stats.page.kpi.catches.unit')}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
-                  <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                  <span className="font-semibold mp-rarity-gold">
                     {t('stats.page.rarity.goldCount', { value: raritySummary.goldCount.toLocaleString(lang) })}
                   </span>
                   <span>·</span>
-                  <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                  <span className="font-semibold mp-rarity-purple">
                     {t('stats.page.rarity.purpleCount', { value: raritySummary.purpleCount.toLocaleString(lang) })}
                   </span>
                   <span>·</span>
-                  <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
+                  <span className="font-semibold mp-rarity-radiant">
                     {t('stats.page.rarity.radiantCount', { value: totalRadiant.toLocaleString(lang) })}
                   </span>
                   {totalGold > 0 && (
@@ -1211,11 +1211,11 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   <span className="text-reading font-medium text-text-secondary">{t('stats.page.kpi.species.unit')}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-text-muted tabular-nums">
-                  <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                  <span className="font-semibold mp-rarity-gold">
                     {t('stats.page.kpi.species.gold', { value: raritySummary.goldSpecies })}
                   </span>
                   <span>·</span>
-                  <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                  <span className="font-semibold mp-rarity-purple">
                     {t('stats.page.kpi.species.purple', { value: raritySummary.purpleSpecies })}
                   </span>
                   <span>·</span>
@@ -1482,17 +1482,17 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                               {caughtParts[1]}
                             </span>
                             {goldQuality > 0 && (
-                              <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                              <span className="font-semibold mp-rarity-gold">
                                 {t('stats.page.rarity.goldCount', { value: goldQuality.toLocaleString(lang) })}
                               </span>
                             )}
                             {purpleQuality > 0 && (
-                              <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                              <span className="font-semibold mp-rarity-purple">
                                 {t('stats.page.rarity.purpleCount', { value: purpleQuality.toLocaleString(lang) })}
                               </span>
                             )}
                             {(record.radiant_catches ?? 0) > 0 && (
-                              <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
+                              <span className="font-semibold mp-rarity-radiant">
                                 {t('stats.page.rarity.radiantCount', { value: record.radiant_catches!.toLocaleString(lang) })}
                               </span>
                             )}

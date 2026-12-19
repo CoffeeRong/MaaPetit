@@ -369,7 +369,7 @@ export function FishingProfitCard({
                 </div>
                 <div className="space-y-1 text-xs tabular-nums">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                    <span className="font-semibold mp-rarity-gold">
                       {T(settings.soupScope === 'all_eligible' ? 'goldEstimate' : 'goldDirect', {
                         n: estimate.byRarity.gold.count,
                       })}
@@ -379,7 +379,7 @@ export function FishingProfitCard({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                    <span className="font-semibold mp-rarity-purple">
                       {T(settings.soupScope === 'all_eligible' ? 'purpleEstimate' : 'purpleDirect', {
                         n: estimate.byRarity.purple.count,
                       })}
