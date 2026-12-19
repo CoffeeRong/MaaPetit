@@ -79,6 +79,10 @@ Standard 8-bit window capture blows out highlights and shifts UI template colors
 
 `hdrCaptureMode` (`auto` by default, `force`, or `off`) is desktop-only (`isTauri()`); switching between `off` and `auto`/`force` requires reconnecting, whereas `hdrBrightness` (`50%` to `150%`, step `5%`) updates an atomic multiplier live without reconnecting. On the Python side, `coastal_samples.py`, `telemetry.py`, and `fishing_vision.py` recognize `custom+hwnd` controller metadata and exempt Windows Graphics Capture border pixels properly.
 
+### Notification delivery
+
+The host records the run outcome independently of delivery. The [notification system](notification-architecture.md) selects recipients for each event, rechecks authorization before sending, and records a result for each channel.
+
 ### Axum Web Server (`crates/maapetit-web`)
 
 - **Port and binding** — The default is `127.0.0.1:12701`. The desktop can try the next port when busy and binds `0.0.0.0` only after the user confirms `allowLanHttp` and restarts. The daemon requires an available port and a separate `--allow-lan` flag for LAN access. Both serve unencrypted HTTP.

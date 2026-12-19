@@ -1,0 +1,119 @@
+# 通知系统架构
+
+Rust 宿主按事件确定自动通知的接收方，在发送前复核授权，并为每个渠道记录投递结果。一次任务可以产生多条通知。渠道失败不会改变任务结果。
+
+修改提醒的触发条件时，先找到事件来源。接入渠道时，从接收方授权和回执判定入手。命令参数、字段和错误码见[外部通知投递 IPC v2](notification-delivery-ipc.md)。
+
+## 哪些入口会发送通知
+
+```text
+整轮结果、钓鱼事件、砍树进度、桌面订阅、星订单
+  └─ 捕获自动通知计划 → 复核接收方和事件 → 渠道投递 → 逐渠道回执与历史
+单渠道测试
+  └─ 指定目标和固定样例 → 渠道投递 → 逐渠道回执与历史
+
+队列动作 → 系统通知或 Webhook GET
+Bot 指令 → 回复发起私聊的会话
+```
+
+「设置 → 通知与互联 → 消息通知」管理自动通知和渠道测试。总开关 `settings.externalNotification.delivery.enable` 默认关闭。自动通知启用后，同一事件向所有符合条件的渠道提供相同的业务信息。QQ 可以使用 Markdown，微信使用纯文本，自定义 Webhook 按配置模板构造 POST 请求。
+
+| 入口 | 触发条件 | 历史中的 `source` |
+| --- | --- | --- |
+| 整轮报告 | `sendWhenComplete` 和 `sendWhenError` 默认开启，`sendWhenStopped` 默认关闭。定时或启动时执行被拒绝时使用错误开关 | `completed`、`failed`、`startFailed`、`stopped` |
+| 钓鱼进度 | `fishing_coastal`、`fishing_inland_lake`、`fishing_bazaar_bridge` 分别配置，默认关闭。开启后缺省为 30 分钟，范围为 1 至 9999 分钟 | `fishingProgress` |
+| 自动砍树进度 | `tree_chopping` 的 `TreeChopping_IntervalNotify` 默认关闭。`TreeChopping_IntervalMinutes` 默认 30 分钟，可设 1 至 9999 分钟 | `treeChoppingProgress` |
+| 渔获特殊通知 | `sendOnRadiantCatch` 默认开启。接收 `coastal` 和 `inland_lake` 的 `fishing.radiant_catch` 事件 | `radiantCatch` |
+| 连续无渔获提醒 | 三种钓鱼任务分别读取 `SharedFishing_NoCatchNotify`，默认关闭。连续 5 分钟没有渔获时检查，暂停时间不计，自动恢复期间暂缓 | `fishingNoCatch` |
+| 购物和菜价 | 运行中的桌面客户端检查订阅，向宿主提交本次提醒 | `shopping`、`vegetablePrice` |
+| 星订单 | Windows 桌面端开启常驻辅助和 `AssistStarOrder` 后按整点检查。外发还要求自动通知开启且存在可用目标 | `starOrder` |
+| 渠道测试 | 用户指定一个可用目标。自动开关关闭时也可以测试，使用固定样例 | `test` |
+
+> [!NOTE]
+> `EXPLORATION_INSTANCE_ID` 对应的常驻辅助保留运行历史，跳过常规整轮报告、任务进度和渔获提醒。星订单由独立的桌面时钟触发，静音只影响本地提示音。
+
+以下两类入口保持独立。
+
+- 队列中的 `系统通知` 和 `Webhook` 由 `maapetit-maa/src/mxu_actions.rs` 在指定位置执行。前者调用 `notify_rust`，后者请求配置的 GET 地址。两者沿用队列动作的结果语义。
+- 「设置 → 通知与互联 → 远程与外部接入」中的 Bot 指令由 `maapetit-app/src/bot/` 处理。查询优先读取 `botCommands`，兼容旧键 `qqCommands`，远程启停还要求 `botControl`。缺省均关闭。私聊回复只回到原会话。启用自动推送不会授予控制权限。
+
+## 任务进度和整轮报告
+
+### 跟踪一条钓鱼进度通知
+
+以下 Rust 模块位于 `client/src-tauri/crates/`，前端模块位于 `client/src/`。以一次到期的进度报告为例，可以沿下列顺序跟踪。
+
+1. **确定任务。** `maapetit-app/src/runner.rs` 中的 `Runner::progress_due` 读取当前实例的运行状态和任务选项。`ProgressTimer` 用单调时钟比较截止时间。任务键、原生任务 ID、模式或周期改变时重新计时。跨过多个周期只处理一次。已有进度请求在途时跳过本次发送。
+2. **固定接收方。** `automatic_targets.rs` 的 `Plan::capture` 记录总开关、适用的事件偏好及其修订号，保存合格渠道的身份和版本。没有接收方时不创建计划。进度使用任务自己的间隔选项，不受整轮完成开关控制。
+3. **读取本场数据。** `delivery.rs` 的 `Summary::send_using` 在 `delivery_history::track` 内异步读取统计。`maapetit_account::fishing_report_stats` 按运行 ID、原生任务和模式核对场次。街市绕桥进度必须先取得原生任务 ID。`includeFishingStats` 关闭或统计证据不足时仍保留主报告，不把未知数量填成零。
+4. **复核后发送。** `Plan::resolve` 重新检查授权。`maapetit-maa/src/commands/run.rs` 中的 `TaskGroup::progress_guard` 检查停止信号和运行状态，有原生任务 ID 时还要核对任务状态与入口。任务已结束或目标全部失效时取消尚未发出的进度。
+5. **生成正文并收集回执。** `report.rs` 的 `RunReport::render_delivery` 根据当前语言、详略和统计偏好生成标题、正文及可选 QQ Markdown。`delivery::dispatch` 调用 `maapetit-notification` 并发投递。`track` 将结果写回原请求。
+
+### 自动砍树如何复用进度计时
+
+`notifications/taskInterval.ts` 供任务编辑器和通知设置页读取同一份间隔选项。宿主的 `Runner::progress_due` 按实际运行状态计时。运行中取消队列勾选不会重置计时。对 `tree_chopping`，还须确认只有一个任务在运行，且原生 ID 对应本轮提交的砍树任务。
+
+- **计时。** `ProgressKind::Tree` 携带间隔配置的修订号。修改周期或关闭再开启提醒后从头计时，任务累计数量保留。发送前再次核对修订号、当前间隔及 `TaskGroup::tree_progress_guard`。若本轮已结束、映射已变或任务已停止，丢弃待发进度。
+- **计数。** Agent 的 `report_tree_count` 上报带原生任务 ID 的累计快照。`maapetit-maa/src/tree_count.rs` 只保留本次启动的最新快照，读取时按 ID 匹配。重复收到同一快照时不能累加。
+- **展示。** `Summary::tree_progress` 报告连续计时，含任务运行中的等待时间。白线和低俯角倒走用 `points` 表示完成点位，盲砍用 `actions` 表示已执行动作的点位，地图选树用 `confirmed` 表示已确认的树木棵数。没有匹配的快照时省略数量。这些数值不能换算为木材收益。
+
+### 整轮报告如何确定任务名称
+
+整轮结束时，`history::Run::finish` 固定执行结果。`Summary::final_run` 通过 `maapetit-maa/src/submitted.rs` 的 `SubmittedJobs` 查找提交时的任务顺序和内置名称。两档报告最多列出 5 项失败和 10 项成功，失败在前，余项显示数量。无法确认名称时只显示序号，不能从当前队列猜测。`final_fishing` 按本轮提交的钓鱼任务收集统计依据。
+
+`Runner::report` 先保存运行记录，再决定是否发送整轮报告。`Skipped` 不生成报告。任务要求退出程序或运行入口已经关闭时，保存了运行记录也可能没有投递记录。
+
+## 运行中修改设置
+
+| 接收方 | 捕获时保存什么 | 发送前检查什么 |
+| --- | --- | --- |
+| QQ 和自定义 Webhook | `settings.externalNotification.configs` 中唯一的渠道 ID、类型和修订号。无 ID 的旧配置按原下标兼容，重复 ID 排除 | `maapetit-config/src/notification_revisions.rs` 比较开关和渠道版本。打开凭据后再次复核，锁定或已停用的目标退出本批 |
+| 微信 ClawBot | `weixin::automatic_recipient` 提供的活动绑定和自动接收授权代次 | `weixin::prepare` 校验当前绑定与授权。手动测试仍须匹配有效绑定。首次绑定和换绑默认关闭自动接收 |
+
+例如，进度到期时只有 QQ 和微信可用。读取统计期间，用户把 QQ 关闭再开启，将微信从 A 换成 B，并新增 Webhook。两个原目标的授权已变化，新目标没有进入本次计划，本次不会发给这三个目标。下一次事件重新捕获。只改渠道显示名称或等值重加密时应保留原修订号。
+
+> [!IMPORTANT]
+> 发送前复核只能阻止尚未发出的请求。请求已经发出但响应丢失时，先核对原请求和接收端，避免重发。
+
+## 各类提醒如何防止重复
+
+- **渔获特殊通知。** `src/maapetit/agent/client_events.py` 发送事件。`delivery.rs` 的 `Catches` 按实例 ID 和事件 ID 保存最近 128 个组合。同名鱼可以来自不同收竿，鱼名不能作为去重键。特殊通知、间隔计时和本地动效彼此独立。 `components/RadiantCatchAurora.tsx` 读取 `delivery.radiantWhale` 选择本地样式。自动投递读取 `delivery.sendOnRadiantCatch`，不能用动效是否播放来判断送达。
+- **连续无渔获。** `no_catch.rs` 的 `Episodes` 按原生任务和周期去重。确认收鱼后才开始新周期。外发前再次检查实例、任务选项和当前状态，停止条件优先。
+- **购物和菜价。** `components/app/subscriptionNotifications/` 在查询前申请一次性计划。`subscriptionNotification.ts` 按渠道 ID 和类型匹配回执。任一渠道受理时整批为 `accepted`。否则只要有 `partial` 或 `unknown` 就返回 `unconfirmed`，防止同一提醒被自动重发。其余情况返回 `notAccepted`，由相应订阅逻辑决定后续检查。
+- **星订单。** `client/src-tauri/src/commands/overlay/star_order/mod.rs` 记录已处理的小时，跨整点后只在首分钟发出 `star-order-hour`。`utils/useStarOrderReminder.ts` 在申请计划前后检查时间与开关。超过窗口不补发。该事件复用订阅投递接口，无需读取游戏画面。
+
+## 新增事件或渠道
+
+### 新增事件
+
+1. 先定义哪一处能确认事件发生、用什么标识识别同一次执行，以及停止、重启和迟到事件如何处理。已有宿主状态足够时直接使用。需要 Agent 数据时验证来源与归属，避免解析日志计数。
+2. 每项偏好只设一个修改入口。任务周期放在任务选项中。全局偏好同时检查 `notification_revisions.rs` 中的 `SWITCHES` 和 `preference`。当前函数对未识别的偏好缺省返回真，新增默认关闭的选项需要明确处理。
+3. 复用 `Plan`、`track` 和 `dispatch`。把事件去重、异步等待及取消检查留在产生事件的模块。更新 `delivery_history.rs` 的 `Source`、`types/notificationDelivery.ts` 的 `HistorySource`、本地化文本和报告样例。
+
+### 新增渠道
+
+1. 先确定接收方身份和撤销条件。普通配置核对 `notifications/channel.ts`、`NotificationConfig` 与 `valid_automatic_destination`。活动会话还需要在准备请求时验证授权版本。不要让未知类型落入 Webhook 分支。
+2. 凭据字段同时覆盖 `maapetit-config/src/config_secrets.rs`、`redact.rs` 和 `web.rs`。验证锁定时保留原密文，分享、备份、Web 查询、日志和历史不泄露密钥。界面展示配置状态，不依赖协议实现。
+3. 在 `maapetit-notification/src/lib.rs` 处理格式、截止时间、分段和平台受理证据。同步更新 `ChannelKind`、`HistoryChannel`、错误码和单渠道测试权限。新渠道的受理结果会影响购物与菜价的整批判断。
+4. 在 `components/settings/NotificationSection.tsx` 核对自动接收列表、测试和历史。预览使用 `notifications/reportExamples.json` 和 `reportPreview.ts`。将可复用的格式和配置判断放在不依赖界面或全局状态的模块，避免 `notifications` 和 `utils` 互相导入。
+
+## 冲突与回归验证
+
+| 同时修改的部分 | 容易出现的错误 | 验证方法 |
+| --- | --- | --- |
+| 任务执行与统计读取 | 读数返回时已进入下一任务 | 用可控时钟触发到期，挂起读取，停止后释放，确认旧进度未发送 |
+| 砍树计时与累计数量 | 重复累加或把上一任务的数量带到下一条 | 重放同一快照，修改周期后核对累计量，再切换同名任务并延迟旧快照 |
+| 配置迁移与渠道授权 | 旧消息改投新目标 | 覆盖关闭再开启、换绑再换回、改名、重加密和单渠道凭据锁定 |
+| 正文和示例 | 失败名称丢失，转义改变内容 | 比较纯文本、QQ Markdown 和默认 Webhook 解码后的任务、时间、数量及缺失值 |
+| 订阅与历史 | 未知结果重复推送，晚回执覆盖新请求 | 让两个请求逆序完成，再测混合受理、仅未知、仅明确失败 |
+| 常驻辅助与星订单 | 关闭常规报告时一并禁用整点提醒 | 分别检查辅助运行结束、整点、整点后超过一分钟恢复和本地静音 |
+
+在仓库根目录按改动范围运行以下检查。网络测试使用本机模拟端点。等待具体回执或任务状态，避免按固定秒数推测异步操作已经完成。
+
+```bash
+cargo test --manifest-path client/src-tauri/Cargo.toml --locked -p maapetit-app -p maapetit-notification --lib
+pnpm --dir client test
+uv run --frozen pytest tests/test_docs_and_mcp.py -v
+```
+
+定位漏发时，先核对[投递历史与回执](notification-delivery-ipc.md)，再查对应事件的生成条件。构建和提交前检查见[测试、CI 与发布](testing-and-ci.md)。

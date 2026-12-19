@@ -50,3 +50,4 @@ MaaPetit/
 6. [Protocol Overview](../protocol/README.md): Look up exact keys in `interface.json`, `resource/pipeline/*.json`, and `src/maapetit/mcp.py`.
 7. [Testing, CI & Release](testing-and-ci.md): Run `pytest` and `scripts/release.py check`, inspect GitHub Actions workflows, and review incremental patch generation and mirror speed-testing.
 8. [Contributing & PR Guide](contributing.md), [Permanent Non-Goals Statement](non-goals.md), and [Documentation Guidelines](documentation-guidelines.md): Check permanent project boundaries first, then follow branch scope rules, three-file client version sync, in-game verification requirements, and bilingual doc parity rules.
+9. Read [Notification Architecture](notification-architecture.md) before adding an event or channel. See [External Notification Delivery IPC v2](notification-delivery-ipc.md) for commands, segment results, and delivery history.

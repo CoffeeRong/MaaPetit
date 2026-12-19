@@ -78,7 +78,7 @@ flowchart TD
 - **准入**　`maapetit-maa/src/commands/run.rs` 中的 `Reservation` 负责互斥。手动启动的提交与准备阶段清理在同一把实例锁下争用唯一的发送端。提交成功后，准备阶段的清理请求失效。
 - **执行**　`TaskGroup::submit` 消耗预约。任务组持有预约和原生任务，直到最后一次结果收集。原生动作通过绑定到本实例的回调请求停止，事件模块只负责传递消息。
 - **回收**　`agent.rs` 管理客户端与子进程的释放顺序。截图订阅归实例所有，最后一个订阅者离开会停止截图任务。
-- **结算**　`maapetit-app` 根据任务结果记录历史。`delivery` 解码已启用的渠道并生成通知，无需回调调度器。遥测的日志编码与分块由 `maapetit-telemetry/src/telemetry/logs.rs` 负责。
+- **结算**　`maapetit-app` 根据任务结果记录历史。[通知系统](notification-architecture.md)按事件筛选接收方，在投递前复核授权，独立记录各渠道的回执。投递失败不会改变任务结果。遥测的日志编码与分块由 `maapetit-telemetry/src/telemetry/logs.rs` 负责。
 
 ### 哪些模块可以修改状态
 
