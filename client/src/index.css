@@ -270,6 +270,7 @@ body {
 /* Custom theme utilities */
 /* Tailwind resolves text-* here before the shared fill/border palette. */
 @theme inline {
+  --text-color-choice: var(--mp-choice-text);
   --text-color-accent: var(--color-accent-text);
   --text-color-accent-hover: var(--color-accent-hover-text);
   --text-color-success: var(--color-success-text);
