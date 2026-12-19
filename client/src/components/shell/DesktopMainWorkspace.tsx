@@ -84,9 +84,18 @@ const LOGS_HEIGHT_STORAGE_KEY = 'maapetit-logs-height-v2';
 const DEFAULT_QUEUE_WIDTH = 320;
 const MIN_QUEUE_WIDTH = 260;
 const MAX_QUEUE_WIDTH = 440;
+const MIN_DETAIL_WIDTH = 280;
+const SPLIT_BREAKPOINT = 680;
 const DEFAULT_LOGS_HEIGHT = 256;
 const MIN_LOGS_HEIGHT = 160;
 const MAX_LOGS_HEIGHT = 480;
+
+// Below the breakpoint only one pane is shown. Above the upper bound even
+// the widest queue fits, so resizing no longer changes the split layout.
+function splitLayoutWidth(width: number) {
+  const widestSplit = MAX_QUEUE_WIDTH + MIN_DETAIL_WIDTH;
+  return Math.max(SPLIT_BREAKPOINT - 1, Math.min(Math.round(width), widestSplit));
+}
 
 function readStoredPx(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -404,14 +413,14 @@ export function DesktopMainWorkspace() {
     readStoredPx(LOGS_HEIGHT_STORAGE_KEY, DEFAULT_LOGS_HEIGHT, MIN_LOGS_HEIGHT, MAX_LOGS_HEIGHT),
   );
   const [containerWidth, setContainerWidth] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1280,
+    splitLayoutWidth(typeof window !== 'undefined' ? window.innerWidth : 1280),
   );
   const [narrowPane, setNarrowPane] = useState<'queue' | 'detail'>('queue');
 
-  const isNarrowSplit = isMobile || containerWidth < 680;
+  const isNarrowSplit = isMobile || containerWidth < SPLIT_BREAKPOINT;
   const maxAllowedQueueWidth = Math.max(
     MIN_QUEUE_WIDTH,
-    Math.min(MAX_QUEUE_WIDTH, containerWidth - 280),
+    Math.min(MAX_QUEUE_WIDTH, containerWidth - MIN_DETAIL_WIDTH),
   );
   const effectiveQueueWidth = Math.max(
     MIN_QUEUE_WIDTH,
@@ -424,7 +433,7 @@ export function DesktopMainWorkspace() {
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width;
-      if (width && Number.isFinite(width)) setContainerWidth(Math.round(width));
+      if (width && Number.isFinite(width)) setContainerWidth(splitLayoutWidth(width));
     });
     ro.observe(el);
     return () => ro.disconnect();
