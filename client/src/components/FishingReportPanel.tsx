@@ -1210,12 +1210,13 @@ export function FishingReportPanel({
                           <button
                             key={day}
                             type="button"
+                            aria-pressed={isSelected}
                             onMouseEnter={() => setHoverDay(day)}
                             onClick={() => setSelectedDay(day)}
                             className={clsx(
                               'relative flex h-[52px] flex-col justify-between rounded-xl border p-1.5 text-left transition-[border-color,background-color,transform] duration-150 overflow-hidden',
                               isSelected
-                                ? 'border-accent bg-[var(--mp-accent-soft)] ring-1 ring-accent'
+                                ? 'mp-btn-selected'
                                 : hasActivity
                                   ? 'border-border bg-bg-canvas hover:border-accent/55 hover:-translate-y-[1px]'
                                   : 'border-border/50 bg-bg-canvas/40 text-text-muted hover:bg-bg-hover/40',
@@ -1524,23 +1525,18 @@ export function FishingReportPanel({
                           key={name}
                           type="button"
                           data-mp-tooltip={chipTitle ? `${chipTitle}\n${chipHint}` : chipHint}
+                          aria-pressed={active}
                           onClick={(event) => handleSpeciesChipClick(name, active, event)}
                           onDoubleClick={() => handleSpeciesChipDoubleClick(name, active)}
                           className={clsx(
                             'mp-fish-chip inline-flex h-9 items-center gap-1.5 rounded-xl border pl-1.5 pr-2.5 text-xs font-medium tabular-nums transition-[border-color,background-color,transform] duration-150',
-                            rarity === 'gold'
-                              ? clsx(
-                                  'border-amber-400/70 bg-[#fef3c7]/80 text-[#92400e] dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200',
-                                  active && 'ring-2 ring-accent ring-offset-1 ring-offset-bg-elevated font-semibold',
-                                )
-                              : rarity === 'purple'
-                                ? clsx(
-                                    'border-purple-400/65 bg-[#f3e8ff]/80 text-[#6b21a8] dark:border-purple-400/40 dark:bg-purple-500/18 dark:text-purple-200',
-                                    active && 'ring-2 ring-accent ring-offset-1 ring-offset-bg-elevated font-semibold',
-                                  )
-                                : active
-                                  ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold'
-                                  : 'border-border bg-bg-canvas/85 text-text-primary hover:border-accent/55',
+                            active
+                              ? 'mp-btn-selected'
+                              : rarity === 'gold'
+                                ? 'mp-chip-gold'
+                                : rarity === 'purple'
+                                  ? 'mp-chip-purple'
+                                  : 'border-border bg-bg-canvas/85 text-text-primary hover:bg-bg-hover',
                           )}
                         >
                           <FishAvatar name={name} rarity={rarity} size={24} rounded />
@@ -1749,9 +1745,9 @@ export function FishingReportPanel({
                                     className={clsx(
                                       'mp-fish-chip inline-flex h-7 items-center gap-1.5 rounded-lg border pl-1 pr-2 text-xs font-medium tabular-nums transition-[border-color,background-color,transform] duration-150',
                                       rarity === 'gold'
-                                        ? 'border-amber-400/70 bg-[#fef3c7]/80 text-[#92400e] dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200'
+                                        ? 'mp-chip-gold'
                                         : rarity === 'purple'
-                                          ? 'border-purple-400/65 bg-[#f3e8ff]/80 text-[#6b21a8] dark:border-purple-400/40 dark:bg-purple-500/18 dark:text-purple-200'
+                                          ? 'mp-chip-purple'
                                           : 'border-border bg-bg-elevated text-text-secondary hover:border-accent/50 hover:text-text-primary',
                                     )}
                                   >

@@ -107,12 +107,13 @@ export function HarvestCalendarCard({
             <button
               key={day}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelectedDayChange(day)}
               className={clsx(
                 'relative h-11 rounded-md border flex flex-col items-center justify-center transition-colors tabular-nums',
-                heatClass,
+                !isSelected && heatClass,
                 isSelected
-                  ? 'border-accent ring-1 ring-accent/50'
+                  ? 'mp-btn-selected'
                   : isToday
                     ? 'border-border-strong'
                     : 'border-transparent hover:border-border-strong',
