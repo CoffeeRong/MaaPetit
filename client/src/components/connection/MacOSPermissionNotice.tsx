@@ -169,7 +169,7 @@ export function MacOSPermissionNotice({ disabled, onReady }: {
           </button>
         ))}
         <button disabled={busy || disabled || permanentError} onClick={() => void request()}
-          className="flex items-center gap-1 rounded bg-accent px-2 py-1 text-on-accent disabled:opacity-50">
+          className="mp-btn mp-btn-xs mp-btn-primary">
           {busy && <Loader2 className="h-3 w-3 animate-spin" />}
           {t('controller.macosGrantPermissions')}
         </button>

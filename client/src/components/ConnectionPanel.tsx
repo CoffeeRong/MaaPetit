@@ -1909,10 +1909,11 @@ export function ConnectionPanel({
                           }
                         }}
                         disabled={isConnecting || isSearching || isRunning}
+                        aria-pressed={currentControllerName === controller.name}
                         className={clsx(
                           'px-2 py-0.5 text-xs rounded-lg transition-colors',
                           currentControllerName === controller.name
-                            ? 'bg-accent text-on-accent'
+                            ? 'mp-btn-selected'
                             : 'bg-bg-tertiary text-text-secondary hover:bg-bg-hover',
                           (isConnecting || isSearching || isRunning) &&
                             'opacity-50 cursor-not-allowed',
@@ -1985,7 +1986,7 @@ export function ConnectionPanel({
                       ? 'bg-success/20 border-success/50 cursor-not-allowed'
                       : isConnecting || !canConnect() || isRunning
                         ? 'bg-bg-tertiary border-border opacity-50 cursor-not-allowed'
-                        : 'bg-accent border-accent text-on-accent hover:bg-accent-hover hover:text-on-accent-hover',
+                        : 'mp-btn-primary',
                   )}
                   data-mp-tooltip={t('controller.connect')}
                 >

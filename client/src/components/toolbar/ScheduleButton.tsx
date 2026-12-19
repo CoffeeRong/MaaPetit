@@ -77,7 +77,7 @@ export function ScheduleButton({
                   scheduleExecution
                     ? 'bg-success text-on-success'
                     : showPanel
-                      ? 'bg-accent text-on-accent'
+                      ? 'mp-btn-selected'
                       : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                 ),
           )}

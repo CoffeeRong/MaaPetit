@@ -178,7 +178,7 @@ export function FishingSpeciesRankingCard({
                       className={clsx(
                         'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-[border-color,background-color,color] duration-150',
                         active
-                          ? 'border-accent bg-accent text-on-accent'
+                          ? 'mp-btn-selected'
                           : 'border-transparent text-text-muted hover:border-border hover:bg-bg-hover hover:text-text-primary',
                       )}
                     >

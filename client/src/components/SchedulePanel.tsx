@@ -598,14 +598,15 @@ function PolicyCard({
             </label>
             <div className="flex flex-wrap gap-1">
               <button
+                aria-pressed={policy.weekdays.length === 7}
                 onClick={() =>
                   onUpdate({ weekdays: policy.weekdays.length === 7 ? [] : [0, 1, 2, 3, 4, 5, 6] })
                 }
                 className={clsx(
                   'px-2 py-1 text-xs rounded-lg border',
                   policy.weekdays.length === 7
-                    ? 'bg-accent text-on-accent border-accent'
-                    : 'bg-bg-primary text-text-secondary border-border',
+                    ? 'mp-btn-selected'
+                    : 'bg-bg-primary text-text-secondary border-border hover:bg-bg-hover',
                 )}
               >
                 {t('schedule.everyday')}
@@ -613,12 +614,13 @@ function PolicyCard({
               {[1, 2, 3, 4, 5, 6, 0].map((day) => (
                 <button
                   key={day}
+                  aria-pressed={policy.weekdays.includes(day)}
                   onClick={() => handleToggleWeekday(day)}
                   className={clsx(
                     'px-2 py-1 text-xs rounded-lg border',
                     policy.weekdays.includes(day)
-                      ? 'bg-accent text-on-accent border-accent'
-                      : 'bg-bg-primary text-text-secondary border-border',
+                      ? 'mp-btn-selected'
+                      : 'bg-bg-primary text-text-secondary border-border hover:bg-bg-hover',
                   )}
                 >
                   {weekdayLabels[day]}

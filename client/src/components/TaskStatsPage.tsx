@@ -676,7 +676,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
         <div
           role="tablist"
           aria-label={t('stats.page.reportKinds.label')}
-          className="inline-flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-md border border-border bg-bg-canvas p-0.5 shadow-[var(--mp-shadow-ctrl)]"
+          className="mp-segmented max-w-full overflow-x-auto overflow-y-hidden overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {(
             [
@@ -693,12 +693,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setReportKind(id)}
-                className={clsx(
-                  'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap',
-                  active
-                    ? 'bg-bg-elevated text-text-primary font-semibold shadow-sm border border-border'
-                    : 'text-text-secondary hover:text-text-primary border border-transparent',
-                )}
+                className={clsx('mp-seg-item shrink-0', active && 'active')}
               >
                 <Icon className={clsx('h-3.5 w-3.5 shrink-0', active ? 'text-accent' : 'text-text-muted')} />
                 <span>{label}</span>

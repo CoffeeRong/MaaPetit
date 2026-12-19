@@ -1559,7 +1559,7 @@ export function DesktopMainWorkspace() {
                           <button
                             type="button"
                             onClick={handleSaveRename}
-                            className="h-8 px-2.5 rounded-sm bg-accent text-on-accent text-xs font-semibold shrink-0"
+                            className="mp-btn mp-btn-sm mp-btn-primary shrink-0"
                           >
                             {t('common.save', '保存')}
                           </button>

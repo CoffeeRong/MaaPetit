@@ -2808,7 +2808,7 @@ export function FlowerWorkbenchModal({
                             type="button"
                             onClick={saveParentCounts}
                             disabled={!pending}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent transition-colors enabled:hover:bg-accent-hover enabled:hover:text-on-accent-hover disabled:cursor-not-allowed disabled:bg-bg-tertiary disabled:text-text-secondary"
+                            className="mp-btn mp-btn-sm mp-btn-primary"
                           >
                             <Save className="h-3.5 w-3.5" />
                             {t('flowerWorkbench.saveInventory')}
