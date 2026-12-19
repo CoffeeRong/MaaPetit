@@ -8,8 +8,8 @@
   --mp-titlebar-height: 0px;
 
   /* Derived accent interaction surfaces (full 8-accent & custom accent compatibility) */
-  /* Use the readable accent so very pale or dark custom fills still stand out. */
-  --mp-selected-bg: color-mix(in srgb, var(--color-accent-text) 15%, var(--color-bg-hover));
+  --mp-selection-fill: var(--color-accent-light);
+  --mp-selected-bg: var(--mp-selection-fill);
   --mp-accent-soft: color-mix(in srgb, var(--color-accent) 10%, transparent);
   --mp-selected-border: color-mix(in srgb, var(--color-accent) 34%, transparent);
   --mp-hero-bg: linear-gradient(
@@ -65,6 +65,7 @@
 }
 
 html.dark {
+  --mp-selection-fill: color-mix(in srgb, var(--color-accent) 12%, var(--color-accent-light));
   --mp-accent-soft: color-mix(in srgb, var(--color-accent) 14%, transparent);
   --mp-selected-border: color-mix(in srgb, var(--color-accent) 38%, transparent);
   --mp-hero-bg: linear-gradient(
