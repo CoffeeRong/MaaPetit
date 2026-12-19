@@ -3193,6 +3193,8 @@ export default {
       resetHoursMinutes: '{{hours}} giờ {{minutes}} phút',
       resetHours: '{{hours}} giờ',
       resetMinutes: '{{minutes}} phút',
+      localClock: 'Máy {{time}}',
+      nextMarket: 'Chợ làm mới',
       resetSchedule: 'Làm mới hằng ngày lúc {{time}}',
       assistSummary: 'Hỗ trợ {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'Bật',

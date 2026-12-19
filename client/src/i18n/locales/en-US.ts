@@ -3216,6 +3216,8 @@ export default {
       resetHoursMinutes: '{{hours}}h {{minutes}}m',
       resetHours: '{{hours}}h',
       resetMinutes: '{{minutes}}m',
+      localClock: 'Local {{time}}',
+      nextMarket: 'Next market refresh',
       resetSchedule: 'Resets daily at {{time}}',
       assistSummary: 'Assist {{key}} · {{state}} ({{count}}/{{total}})',
       on: 'On',

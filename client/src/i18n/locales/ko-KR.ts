@@ -3166,6 +3166,8 @@ export default {
       resetHoursMinutes: '{{hours}}시간 {{minutes}}분',
       resetHours: '{{hours}}시간',
       resetMinutes: '{{minutes}}분',
+      localClock: '현지 {{time}}',
+      nextMarket: '다음 시장 갱신',
       resetSchedule: '매일 {{time}} 초기화',
       assistSummary: '상주 보조 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '켜짐',

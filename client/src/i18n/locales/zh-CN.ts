@@ -3150,6 +3150,8 @@ export default {
       resetHoursMinutes: '{{hours}} 小时 {{minutes}} 分',
       resetHours: '{{hours}} 小时',
       resetMinutes: '{{minutes}} 分钟',
+      localClock: '本地 {{time}}',
+      nextMarket: '菜市下次刷新',
       resetSchedule: '每日 {{time}} 重置',
       assistSummary: '常驻辅助 {{key}} · {{state}} ({{count}}/{{total}})',
       on: '开',

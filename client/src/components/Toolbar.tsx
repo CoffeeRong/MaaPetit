@@ -1971,7 +1971,7 @@ export function Toolbar({
         <div ref={scheduleAnchorRef} className="relative">
           <ScheduleButton
             desktopHeaderMode
-            compactIconOnly
+            compactIconOnly={!nextScheduleLabel || !!(instance && scheduleExecutions[instance.id])}
             nextScheduleLabel={nextScheduleLabel}
             enabledCount={enabledPolicies.length}
             scheduleExecution={instance ? scheduleExecutions[instance.id] : null}

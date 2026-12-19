@@ -34,7 +34,7 @@ export function ScheduleButton({
   const titleText = scheduleExecution
     ? t('schedule.executingPolicy', { name: scheduleExecution.policyName })
     : nextScheduleLabel
-      ? `${t('schedule.title')} · ${nextScheduleLabel}`
+      ? `${t('schedule.title')} · ${nextScheduleLabel} (${t('schedule.timeZoneHint')})`
       : t('schedule.title');
 
   const compactAriaLabel = [
@@ -65,7 +65,9 @@ export function ScheduleButton({
                       '!border-accent !bg-[var(--mp-accent-soft)] !text-accent',
                   )
                 : clsx(
-                    'mp-btn mp-btn-sm mp-header-action relative',
+                    nextScheduleLabel
+                      ? 'mp-header-action relative inline-flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] text-text-secondary hover:bg-bg-hover'
+                      : 'mp-btn mp-btn-sm mp-header-action relative',
                     scheduleExecution && '!bg-success !text-white !border-transparent',
                     !scheduleExecution &&
                       showPanel &&

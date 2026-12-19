@@ -160,7 +160,7 @@ export function ScheduleQuickPopover({
   );
 
   const footerBar = (
-    <div className="flex flex-wrap items-center justify-between gap-1 px-4 py-2.5 border-t border-border bg-bg-panel/40">
+    <div className="flex items-center px-5 py-3">
       <button
         type="button"
         onClick={onAddPolicy}
@@ -169,7 +169,6 @@ export function ScheduleQuickPopover({
         <Plus className="w-3.5 h-3.5" />
         <span>{t('schedule.addPolicyBtn')}</span>
       </button>
-      <ScheduleReset />
     </div>
   );
 
@@ -189,6 +188,7 @@ export function ScheduleQuickPopover({
         }
         maxHeight="75dvh"
       >
+        <ScheduleReset />
         {policiesList}
         {footerBar}
       </MobileSheet>
@@ -202,24 +202,23 @@ export function ScheduleQuickPopover({
         role="dialog"
         aria-label={t('schedule.title')}
         style={positionStyle}
-        className="mxu-overlay-surface fixed z-[145] w-[320px] max-w-[calc(100vw-24px)] rounded-[12px] border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)] overflow-hidden"
+        className="mxu-overlay-surface fixed z-[145] w-[376px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-80px)] rounded-[16px] bg-bg-elevated shadow-[var(--mp-shadow-popover)] overflow-y-auto"
       >
-      {/* Master header toggle */}
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
-        <span className="text-[14px] font-semibold text-text-primary">{t('schedule.title')}</span>
-        <SwitchButton
-          value={anyEnabled}
-          ariaLabel={t('schedule.title')}
-          disabled={policies.length === 0}
-          onChange={handleToggleAll}
-        />
-      </div>
+        <ScheduleReset />
+        <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+          <span className="text-[14px] font-semibold text-text-primary">{t('schedule.title')}</span>
+          <SwitchButton
+            value={anyEnabled}
+            ariaLabel={t('schedule.title')}
+            disabled={policies.length === 0}
+            onChange={handleToggleAll}
+          />
+        </div>
 
-      {/* Policies list */}
-      {policiesList}
+        {policies.length > 0 && policiesList}
 
-      {/* Bottom add policy footer */}
-      {footerBar}
+        {/* Bottom add policy footer */}
+        {footerBar}
       </div>
     </ModalPortal>
   );
