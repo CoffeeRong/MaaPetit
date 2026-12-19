@@ -139,13 +139,13 @@ function TaskButton({
       >
         {/* 不兼容警告标记 */}
         {disabled && incompatibleReason && (
-          <span className="absolute -top-1.5 -right-1.5 flex items-center justify-center w-4 h-4 rounded-full bg-warning text-white">
+          <span className="absolute -top-1.5 -right-1.5 flex items-center justify-center w-4 h-4 rounded-full bg-warning text-on-warning">
             <AlertCircle className="w-3 h-3" />
           </span>
         )}
         {/* 新增任务标记 - 仅在非禁用时显示 */}
         {isNew && !disabled && (
-          <span className="absolute -top-2 -right-2 flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold uppercase rounded-full bg-accent text-on-accent animate-pulse-glow-accent">
+          <span className="absolute -top-2 -right-2 flex items-center gap-0.5 px-1.5 py-0.5 text-micro font-bold uppercase rounded-full bg-accent text-on-accent animate-pulse-glow-accent">
             <Sparkles className="w-3 h-3" />
             new
           </span>
@@ -714,7 +714,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
         <span className="text-xs font-medium text-text-secondary group-hover:text-text-primary transition-colors">
           {label}
         </span>
-        {count !== undefined && <span className="text-[10px] text-text-muted">({count})</span>}
+        {count !== undefined && <span className="text-micro text-text-muted">({count})</span>}
         <div className="flex-1 h-px bg-border/30 ml-2" />
       </button>
     );
@@ -871,33 +871,33 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
       <div
         key={key}
         className={clsx(
-          'group min-h-[44px] px-3 py-1.5 rounded-[8px] flex items-center justify-between gap-3 transition-colors',
+          'group min-h-[44px] px-3 py-1.5 rounded-md flex items-center justify-between gap-3 transition-colors',
           disabled ? 'opacity-55 cursor-not-allowed' : 'hover:bg-bg-hover',
         )}
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <TaskMedallion taskName={taskName} size="sm" dimmed={disabled} />
           <span
-            className="text-[14px] font-medium text-text-primary min-w-0 truncate"
+            className="text-reading font-medium text-text-primary min-w-0 truncate"
           >
             {label}
           </span>
           {isNew && !disabled && (
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded-full bg-accent text-on-accent shrink-0">
+            <span className="px-1.5 py-0.5 text-micro font-semibold uppercase rounded-full bg-accent text-on-accent shrink-0">
               new
             </span>
           )}
           {count > 0 && (
-            <span className="px-1.5 py-0.5 text-[11px] font-medium rounded-full bg-[var(--mp-accent-soft)] text-accent tabular-nums shrink-0">
+            <span className="px-1.5 py-0.5 text-caption font-medium rounded-full bg-[var(--mp-accent-soft)] text-accent tabular-nums shrink-0">
               ×{count}
             </span>
           )}
           {disabled && incompatibleReason ? (
-            <span className="text-[12px] text-warning flex-1 min-w-0 truncate">
+            <span className="text-body text-warning flex-1 min-w-0 truncate">
               {incompatibleReason}
             </span>
           ) : desc ? (
-            <span className="text-[12px] text-text-muted flex-1 min-w-0 truncate">
+            <span className="text-body text-text-muted flex-1 min-w-0 truncate">
               {desc}
             </span>
           ) : null}
@@ -966,7 +966,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
         className="flex-1 min-h-0 flex flex-col px-5 py-5 lg:px-8 lg:py-6 gap-4 bg-bg-canvas overflow-hidden"
       >
         <div className="flex items-center justify-between gap-3 shrink-0">
-          <h2 className="text-[18px] font-semibold text-text-primary shrink-0">
+          <h2 className="text-title font-semibold text-text-primary shrink-0">
             {t('taskList.addTask')}
           </h2>
           <div className="relative flex-1 max-w-[420px]">
@@ -998,7 +998,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
                 const groupLabel = resolveI18nText(group.label, langKey) || group.name;
                 return (
                   <div key={group.name}>
-                    <div className="text-[12px] font-semibold text-text-muted px-3 pt-2 pb-1">
+                    <div className="text-body font-semibold text-text-muted px-3 pt-2 pb-1">
                       {groupLabel}
                     </div>
                     {renderDesktopTaskItems(tasks, groupPre)}
@@ -1007,7 +1007,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
               })}
               {ungroupedTasks.length > 0 && (
                 <div>
-                  <div className="text-[12px] font-semibold text-text-muted px-3 pt-2 pb-1">
+                  <div className="text-body font-semibold text-text-muted px-3 pt-2 pb-1">
                     {t('addTaskPanel.ungroupedTasks')}
                   </div>
                   {renderDesktopTaskItems(ungroupedTasks)}
@@ -1020,7 +1020,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
 
           {instance && ungroupedPretasks.length > 0 && (
             <div>
-              <div className="text-[12px] font-semibold text-text-muted px-3 pt-2 pb-1">
+              <div className="text-body font-semibold text-text-muted px-3 pt-2 pb-1">
                 {t('addTaskPanel.pretasks')}
               </div>
               {renderDesktopTaskItems([], ungroupedPretasks)}
@@ -1029,7 +1029,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
 
           {instance && (
             <div>
-              <div className="text-[12px] font-semibold text-text-muted px-3 pt-2 pb-1">
+              <div className="text-body font-semibold text-text-muted px-3 pt-2 pb-1">
                 {t('addTaskPanel.specialTasks')}
               </div>
               {projectSpecialTasks.length > 0 && renderDesktopTaskItems(projectSpecialTasks)}

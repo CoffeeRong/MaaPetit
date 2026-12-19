@@ -271,13 +271,13 @@ export function ChangelogModal({ onClose, initialTab = 'current' }: ChangelogMod
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="font-mono text-xs truncate">v{entry.version}</span>
                             {isCurrent && (
-                              <span className="px-1.5 py-0.5 rounded bg-accent/20 text-accent text-[10px] font-medium shrink-0">
+                              <span className="px-1.5 py-0.5 rounded bg-accent/20 text-accent text-micro font-medium shrink-0">
                                 {t('changelog.currentBadge')}
                               </span>
                             )}
                           </div>
                           {entry.date && (
-                            <span className="text-[11px] text-text-muted tabular-nums">
+                            <span className="text-caption text-text-muted tabular-nums">
                               {entry.date}
                             </span>
                           )}
@@ -304,7 +304,7 @@ export function ChangelogModal({ onClose, initialTab = 'current' }: ChangelogMod
                       </span>
                       {Boolean(normalizedCurrent)
                         && selection.displayEntry.version.toLowerCase() === normalizedCurrent.toLowerCase() && (
-                        <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent text-[11px] font-medium">
+                        <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent text-caption font-medium">
                           {t('changelog.currentBadge')}
                         </span>
                       )}
@@ -333,7 +333,7 @@ export function ChangelogModal({ onClose, initialTab = 'current' }: ChangelogMod
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-accent text-on-accent hover:bg-accent-hover text-sm font-medium transition-colors"
+              className="px-4 py-2 rounded-lg bg-accent text-on-accent hover:bg-accent-hover hover:text-on-accent-hover text-sm font-medium transition-colors"
             >
               {t('common.close')}
             </button>

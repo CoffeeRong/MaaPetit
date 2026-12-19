@@ -58,16 +58,16 @@ export function ScheduleButton({
               ? compactIconOnly
                 ? clsx(
                     'mp-ghost-icon relative',
-                    scheduleExecution && '!bg-success !text-white !border-transparent',
+                    scheduleExecution && '!bg-success !text-on-success !border-transparent',
                     !scheduleExecution &&
                       showPanel &&
                       '!border-accent !bg-[var(--mp-accent-soft)] !text-accent',
                   )
                 : clsx(
                     nextScheduleLabel
-                      ? 'mp-header-action relative inline-flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] text-text-secondary hover:bg-bg-hover'
+                      ? 'mp-header-action relative inline-flex h-8 items-center gap-2 rounded-lg px-2.5 text-reading text-text-secondary hover:bg-bg-hover'
                       : 'mp-btn mp-btn-sm mp-header-action relative',
-                    scheduleExecution && '!bg-success !text-white !border-transparent',
+                    scheduleExecution && '!bg-success !text-on-success !border-transparent',
                     !scheduleExecution &&
                       showPanel &&
                       '!border-accent !bg-[var(--mp-accent-soft)] !text-accent',
@@ -75,7 +75,7 @@ export function ScheduleButton({
               : clsx(
                   'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm transition-colors relative',
                   scheduleExecution
-                    ? 'bg-success text-white'
+                    ? 'bg-success text-on-success'
                     : showPanel
                       ? 'bg-accent text-on-accent'
                       : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -95,7 +95,7 @@ export function ScheduleButton({
           {enabledCount > 0 && !showPanel && !scheduleExecution && (
             <span
               aria-hidden={compactIconOnly ? true : undefined}
-              className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 flex items-center justify-center bg-accent text-on-accent text-[10px] font-semibold rounded-full tabular-nums"
+              className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 flex items-center justify-center bg-accent text-on-accent text-micro font-semibold rounded-full tabular-nums"
             >
               {enabledCount}
             </span>
@@ -110,7 +110,7 @@ export function ScheduleButton({
             'absolute left-1/2 -translate-x-1/2 z-30',
             desktopHeaderMode ? 'top-full mt-2' : 'bottom-full mb-2',
             'px-3 py-2 rounded-lg shadow-lg',
-            'bg-success text-white text-xs whitespace-nowrap',
+            'bg-success text-on-success text-xs whitespace-nowrap',
             'animate-fade-in',
           )}
         >

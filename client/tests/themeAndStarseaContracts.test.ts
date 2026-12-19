@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isValidHexColor,
   onAccentColor,
+  readableText,
   resolveCtaColors,
   sanitizeHexColor,
   type AccentTheme,
@@ -111,14 +112,22 @@ describe('Light 3-tier and Dark Preset D theme token contracts', () => {
 
     for (const accent of allAccents) {
       for (const isDark of [false, true]) {
+        const mode = isDark ? dark : light;
+        for (const key of ['default', 'hover'] as const) {
+          const fill = (isDark && accent.dark?.[key]) || accent[key];
+          if (isValidHexColor(fill)) expect(contrastRatio(fill, onAccentColor(fill))).toBeGreaterThanOrEqual(4.5);
+          const text = readableText(fill, mode);
+          for (const bg of [mode.bg.chrome!, mode.bg.primary, mode.bg.secondary, mode.bg.tertiary, mode.bg.elevated!]) {
+            expect(contrastRatio(text, bg)).toBeGreaterThanOrEqual(4.5);
+          }
+        }
         const cta = resolveCtaColors(accent, isDark);
         expect(isValidHexColor(cta.bg)).toBe(true);
         expect(isValidHexColor(cta.hover)).toBe(true);
         expect(cta.text).toBe(onAccentColor(cta.bg));
         expect(cta.hoverText).toBe(onAccentColor(cta.hover));
-        const minContrast = accent.name === 'quece' || accent.name.startsWith('custom-') ? 4.5 : 3.5;
-        expect(contrastRatio(cta.text, cta.bg), `${accent.name} dark=${isDark} bg`).toBeGreaterThanOrEqual(minContrast);
-        expect(contrastRatio(cta.hoverText, cta.hover), `${accent.name} dark=${isDark} hover`).toBeGreaterThanOrEqual(minContrast);
+        expect(contrastRatio(cta.text, cta.bg), `${accent.name} dark=${isDark} bg`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(cta.hoverText, cta.hover), `${accent.name} dark=${isDark} hover`).toBeGreaterThanOrEqual(4.5);
       }
     }
 

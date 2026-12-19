@@ -1929,13 +1929,13 @@ export function Toolbar({
               !isMobile && 'mp-header-action',
               isMobile && 'max-w-[116px] overflow-hidden',
             )
-          : 'flex items-center gap-1.5 px-3.5 h-9 rounded-[8px] text-sm font-semibold whitespace-nowrap shrink-0 transition-all',
+          : 'flex items-center gap-1.5 px-3.5 h-9 rounded-md text-sm font-semibold whitespace-nowrap shrink-0 transition-all',
         isStopping
-          ? '!bg-warning !text-white !border-transparent'
+          ? '!bg-warning !text-on-warning !border-transparent'
           : isStartStopRunning
             ? 'mp-btn-danger'
             : isStarting
-              ? '!bg-success !text-white !border-transparent'
+              ? '!bg-success !text-on-success !border-transparent'
               : isDisabled
                 ? desktopHeaderMode
                   ? 'opacity-50 cursor-not-allowed'

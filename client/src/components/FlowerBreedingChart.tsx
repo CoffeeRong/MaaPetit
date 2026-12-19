@@ -346,7 +346,7 @@ export function FlowerBreedingChart({
   return (
     <div className={clsx('relative w-full space-y-2', className)}>
       <div
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-text-secondary"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-text-secondary"
         aria-label={t('flowerWorkbench.breedingChartRarityLegend')}
       >
         {QUALITY_ORDER.map((q) => (
@@ -419,7 +419,7 @@ export function FlowerBreedingChart({
                 {isProduct && active && !(isMultiRecipe && canToggle) && (
                   <span
                     aria-hidden="true"
-                    className="absolute -right-1.5 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-accent text-white shadow-xs"
+                    className="absolute -right-1.5 -top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-accent text-on-accent shadow-xs"
                   >
                     <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
                   </span>

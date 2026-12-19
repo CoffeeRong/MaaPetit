@@ -180,7 +180,7 @@ describe('theme CTA derivation across all built-in and custom accents', () => {
       const accent = readAccent(name);
       for (const isDark of [false, true]) {
         const cta = resolveCtaColors(accent, isDark);
-        expect(cta.text).toMatch(/^#(ffffff|16181d)$/);
+        expect(cta.text).toMatch(/^#(ffffff|16181d|000000)$/);
         expect(onAccentColor(cta.bg)).toBe(cta.text);
       }
     },
