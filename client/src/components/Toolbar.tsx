@@ -1885,8 +1885,8 @@ export function Toolbar({
     return t('taskList.startTasks');
   };
 
-  // 获取按钮的 title 提示
-  const getButtonTitle = () => {
+  // Only explain errors here. Collapsed labels are handled by the shared tooltip.
+  const getButtonHint = () => {
     if (autoConnectError) {
       return autoConnectError;
     }
@@ -1942,7 +1942,7 @@ export function Toolbar({
                   : 'bg-bg-active text-text-tertiary cursor-not-allowed'
                 : 'mp-btn-primary',
       )}
-      title={getButtonTitle() ?? startStopLabel}
+      data-mp-tooltip={getButtonHint()}
     >
       {isStopping ? (
         <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
@@ -2028,7 +2028,7 @@ export function Toolbar({
               ? 'text-text-muted cursor-not-allowed'
               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
           )}
-          title={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
+          data-mp-tooltip={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
         >
           {allEnabled ? <CheckSquare className="w-4 h-4 shrink-0" /> : <Square className="w-4 h-4 shrink-0" />}
           <span className="hidden @[360px]:inline">
@@ -2047,7 +2047,7 @@ export function Toolbar({
                 ? 'text-text-muted cursor-not-allowed'
                 : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
             )}
-            title={anyExpanded ? t('taskList.collapseAll') : t('taskList.expandAll')}
+            data-mp-tooltip={anyExpanded ? t('taskList.collapseAll') : t('taskList.expandAll')}
           >
             {anyExpanded ? (
               <ChevronsDownUp className="w-4 h-4 shrink-0" />
@@ -2070,7 +2070,7 @@ export function Toolbar({
               ? 'bg-accent/10 text-accent'
               : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
           )}
-          title={t('taskList.addTask')}
+          data-mp-tooltip={t('taskList.addTask')}
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span className="hidden @[360px]:inline">{t('taskList.addTask')}</span>

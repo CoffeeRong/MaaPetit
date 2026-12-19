@@ -488,7 +488,7 @@ export function TabRail<T extends string>({
                       )}
                       <span
                         className={clsx('truncate', hasCloseLayout && 'mp-rail-tab-label')}
-                        title={editable?.renameHint ?? item.title}
+                        data-mp-tooltip={editable?.renameHint ?? item.title}
                       >
                         {item.content}
                       </span>
@@ -500,7 +500,7 @@ export function TabRail<T extends string>({
                             editable?.onClose?.(item.id);
                           }}
                           aria-label={editable?.closeLabel}
-                          title={editable?.closeLabel}
+                          data-mp-tooltip={editable?.closeLabel}
                           className="mp-rail-tab-close w-4 h-4 rounded text-text-muted"
                         >
                           <X className="w-3.5 h-3.5" strokeWidth={2} />
@@ -524,7 +524,7 @@ export function TabRail<T extends string>({
                 aria-label={item.ariaLabel}
                 disabled={item.disabled}
                 tabIndex={item.id === focusableItemId ? 0 : -1}
-                title={item.title}
+                data-mp-tooltip={item.title}
                 data-selection-key={item.id}
                 data-mp-tab-id={item.id}
                 className={clsx(

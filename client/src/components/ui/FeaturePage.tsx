@@ -17,7 +17,7 @@ export function FeaturePage({ icon: Icon, title, onBack, actions, children }: {
   const { t } = useTranslation();
   return <div className="flex min-h-0 flex-1 flex-col bg-bg-primary text-text-primary">
     <div className="flex items-center gap-3 border-b border-border bg-bg-secondary px-5 py-2.5">
-      <button onClick={onBack} title={t('common.backToTasks')} aria-label={t('common.backToTasks')} className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
+      <button onClick={onBack} data-mp-tooltip={t('common.backToTasks')} aria-label={t('common.backToTasks')} className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
       <Icon className="h-5 w-5 text-accent-secondary" />
       <h1 className="mr-auto text-lg font-semibold">{title}</h1>
       {actions}

@@ -509,7 +509,6 @@ export function SelectDropdown({
               aria-selected={isSelected}
               aria-disabled={opt.disabled || undefined}
               disabled={opt.disabled}
-              title={compactTrigger ? undefined : opt.disabled && opt.disabledReason ? opt.disabledReason : opt.label}
               onMouseDown={(event) => {
                 // Keep DOM focus on the trigger button so ModalFocusTrap never loses focus
                 // and a dialog opened inside `onChange` is never fought over focus.
@@ -566,7 +565,7 @@ export function SelectDropdown({
           aria-controls={open ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
           disabled={isDisabled}
-          title={title ?? (selectedOption?.disabled && selectedOption.disabledReason ? selectedOption.disabledReason : undefined)}
+          data-mp-tooltip={title ?? (selectedOption?.disabled && selectedOption.disabledReason ? selectedOption.disabledReason : undefined)}
           onClick={() => {
             if (isDisabled) return;
             if (open) closeMenu();

@@ -724,7 +724,7 @@ describe('SelectDropdown helpers', () => {
       }),
     );
     expect(incompatibleSelected).toContain('国际服');
-    expect(incompatibleSelected).toContain('title="与当前控制器不兼容"');
+    expect(incompatibleSelected).toContain('data-mp-tooltip="与当前控制器不兼容"');
   });
 });
 

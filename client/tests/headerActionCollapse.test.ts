@@ -54,9 +54,9 @@ describe('narrow desktop header action collapse', () => {
   });
 
   it('keeps tooltips for the icon-only header controls', () => {
-    expect(minimap).toContain('title={toggleTitle}');
-    expect(schedule).toContain('<Tooltip content={compactIconOnly ? titleText : undefined}>');
-    expect(toolbar).toContain('title={getButtonTitle() ?? startStopLabel}');
+    expect(minimap).toContain('data-mp-tooltip={toggleTitle}');
+    expect(schedule).toContain('<Tooltip content={titleText}>');
+    expect(toolbar).toContain('data-mp-tooltip={getButtonHint()}');
   });
 
   it('defines a 32px square rule for collapsed header actions and icon-only actions', () => {

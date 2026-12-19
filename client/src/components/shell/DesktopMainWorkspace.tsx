@@ -201,7 +201,7 @@ export function FlowQuickPickMenu({
                   onCloseInstance(inst);
                 }}
                 aria-label={`${closeLabel} ${inst.name}`}
-                title={closeLabel}
+                data-mp-tooltip={closeLabel}
                 className="w-6 h-6 rounded-[4px] inline-flex items-center justify-center text-text-muted hover:text-error hover:bg-error/10 transition-colors shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
@@ -1040,7 +1040,7 @@ export function DesktopMainWorkspace() {
                     onClick={handleOpenQuickPick}
                     aria-expanded={quickPickOpen}
                     aria-label={t('redesign.nav.instances', '切换自动流')}
-                    title={t('redesign.nav.instances', '切换自动流')}
+                    data-mp-tooltip={t('redesign.nav.instances', '切换自动流')}
                     className="w-6 h-7 rounded-[4px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors shrink-0"
                   >
                     <ChevronDown className="w-3.5 h-3.5" />
@@ -1079,7 +1079,7 @@ export function DesktopMainWorkspace() {
                 onClick={() => setShowRecentlyClosed((v) => !v)}
                 aria-expanded={showRecentlyClosed}
                 aria-label={t('recentlyClosed.title', '最近关闭')}
-                title={t('recentlyClosed.title', '最近关闭')}
+                data-mp-tooltip={t('recentlyClosed.title', '最近关闭')}
                 className={clsx(
                   'mp-icon-btn relative',
                   showRecentlyClosed && '!border-accent !bg-[var(--mp-accent-soft)] !text-accent',
@@ -1267,7 +1267,7 @@ export function DesktopMainWorkspace() {
                     aria-checked={allEnabled || (someEnabled ? 'mixed' : false)}
                     aria-label={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
                     className="mp-ghost-icon -ml-2 disabled:cursor-not-allowed"
-                    title={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
+                    data-mp-tooltip={allEnabled ? t('taskList.deselectAll') : t('taskList.selectAll')}
                   >
                     <span
                       className={clsx(
@@ -1322,7 +1322,7 @@ export function DesktopMainWorkspace() {
             role="separator"
             aria-orientation="vertical"
             aria-label={t('taskList.title', '调整队列宽度')}
-            title={t('preset.resizeQueueHint')}
+            data-mp-tooltip={t('preset.resizeQueueHint')}
             onPointerDown={handleQueueResizePointerDown}
             onDoubleClick={handleResetQueueWidth}
             className="mp-resize-v"

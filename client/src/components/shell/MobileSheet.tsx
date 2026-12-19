@@ -225,7 +225,7 @@ export function MobileSheet({
                         ? t('redesign.mobile.restoreSheet', '还原半屏')
                         : t('redesign.mobile.expandSheet', '展开全屏')
                     }
-                    title={
+                    data-mp-tooltip={
                       expanded
                         ? t('redesign.mobile.restoreSheet', '还原半屏')
                         : t('redesign.mobile.expandSheet', '展开全屏')
@@ -251,7 +251,7 @@ export function MobileSheet({
                   type="button"
                   onClick={onClose}
                   aria-label={t('common.close')}
-                  title={t('common.close')}
+                  data-mp-tooltip={t('common.close')}
                   className="w-8 h-8 rounded-[8px] inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors"
                 >
                   <X className="w-4 h-4" />

@@ -31,7 +31,7 @@ export function TriStateCheckbox({
       role="checkbox"
       aria-checked={state === 'on' ? true : state === 'once' ? 'mixed' : false}
       disabled={disabled}
-      title={title}
+      data-mp-tooltip={title}
       onClick={(e) => {
         e.stopPropagation();
         if (!disabled) onClick();

@@ -44,7 +44,7 @@ export function Segmented<T extends string>({
             role="tab"
             aria-selected={active}
             disabled={option.disabled}
-            title={option.title}
+            data-mp-tooltip={option.title}
             onClick={() => {
               if (!option.disabled && !active) onChange(option.value);
             }}

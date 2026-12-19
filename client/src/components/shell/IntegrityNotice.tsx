@@ -269,7 +269,7 @@ export function IntegrityBadge() {
           type="button"
           data-testid="sidebar-integrity"
           aria-label={label}
-          title={label}
+          data-mp-tooltip={label}
           onClick={() => setOpen(true)}
           className="inline-flex size-8 items-center justify-center rounded-[8px] text-warning hover:bg-warning/10"
         >

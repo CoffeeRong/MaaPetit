@@ -283,7 +283,7 @@ export function MinimapToolbarButtons({
               ? 'text-red-500 hover:bg-red-500/10'
               : !desktopHeaderMode && 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
         )}
-        title={toggleTitle}
+        data-mp-tooltip={toggleTitle}
       >
         <MapIcon className="w-4 h-4" />
         <span className={desktopHeaderMode ? 'mp-header-action-label' : 'hidden md:inline'}>
@@ -302,7 +302,7 @@ export function MinimapToolbarButtons({
             ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
             : !desktopHeaderMode && 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
         )}
-        title={visible ? editTitle : t('minimap.requiresVisible')}
+        data-mp-tooltip={visible ? editTitle : t('minimap.requiresVisible')}
       >
         {editing ? <Lock className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
       </button>
@@ -318,7 +318,7 @@ export function MinimapToolbarButtons({
             ? 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
             : !desktopHeaderMode && 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
         )}
-        title={visible ? modeTitle : t('minimap.requiresVisible')}
+        data-mp-tooltip={visible ? modeTitle : t('minimap.requiresVisible')}
       >
         {isWindowed ? <Layers className="w-3.5 h-3.5" /> : <AppWindow className="w-3.5 h-3.5" />}
       </button>

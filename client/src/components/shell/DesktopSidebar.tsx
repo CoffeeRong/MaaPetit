@@ -245,7 +245,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
             onClick={() => navigateRootPage('main')}
             aria-current={currentPage === 'main' ? 'page' : undefined}
             data-selection-key="main"
-            title={collapsed ? t('redesign.nav.instances', '自动流') : undefined}
+            data-mp-tooltip={collapsed ? t('redesign.nav.instances', '自动流') : undefined}
             className={clsx(
               'mp-nav-row mp-nav-row-primary relative w-full rounded-[8px] flex items-center text-[14px] text-left focus-visible:outline-2 focus-visible:outline-accent',
               currentPage === 'main'
@@ -269,7 +269,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
                 />
                 <span
                   className="mp-nav-fade mp-nav-fade-badge shrink-0"
-                  title={t('redesign.nav.running')}
+                  data-mp-tooltip={t('redesign.nav.running')}
                   aria-hidden="true"
                 >
                   <span className="inline-flex items-center gap-1 px-1.5 h-5 rounded-full bg-[var(--mp-accent-soft)] border border-[var(--mp-selected-border)] text-accent text-[12px] font-semibold tabular-nums">
@@ -356,7 +356,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           onClick={() => navigateRootPage('settings')}
           aria-current={currentPage === 'settings' ? 'page' : undefined}
           data-selection-key="settings"
-          title={collapsed ? t('settings.title', '设置') : undefined}
+          data-mp-tooltip={collapsed ? t('settings.title', '设置') : undefined}
           className={clsx(
             'w-full rounded-[8px] flex items-center text-[13px] select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
             RAIL_ROW,
@@ -411,7 +411,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           }
           aria-expanded={!collapsed}
           aria-controls="desktop-sidebar"
-          title={
+          data-mp-tooltip={
             !collapsed
               ? t('redesign.nav.collapseSidebar', '收起侧边栏')
               : t('redesign.nav.expandSidebar', '展开侧边栏')

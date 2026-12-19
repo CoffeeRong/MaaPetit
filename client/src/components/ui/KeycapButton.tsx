@@ -40,7 +40,7 @@ export function KeycapButton({
           type="button"
           onClick={onReset}
           disabled={disabled}
-          title={resetTitle}
+          data-mp-tooltip={resetTitle}
           aria-label={resetTitle}
           className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed"
         >

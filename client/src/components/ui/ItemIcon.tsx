@@ -51,7 +51,7 @@ export function ItemIcon({
       src={icon.url}
       alt={decorative ? '' : (title ?? name)}
       aria-hidden={decorative ? true : undefined}
-      title={title}
+      data-mp-tooltip={title}
       width={size}
       height={size}
       loading="lazy"

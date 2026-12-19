@@ -3,7 +3,7 @@ import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/d
 export const tooltipSurface = 'z-[9999] rounded-lg border border-border bg-bg-tertiary shadow-lg px-3 py-2 text-xs text-text-primary break-words whitespace-normal animate-in fade-in-0 zoom-in-95';
 
 const clippedSelector = '.truncate, .text-ellipsis, [class*="line-clamp-"], .mp-header-action-label';
-const triggerSelector = `[data-mp-tooltip], ${clippedSelector}, .mp-header-action`;
+const triggerSelector = `${clippedSelector}, .mp-header-action`;
 
 export function clippedText(el: HTMLElement): string {
   if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) return '';
@@ -14,9 +14,9 @@ export function clippedText(el: HTMLElement): string {
 // collapse to an icon at another. An explicit Radix tooltip owns its whole subtree.
 export function tooltipText(el: HTMLElement): string {
   const hint = el.dataset.mpTooltip === '' ? el.getAttribute('aria-label') : el.dataset.mpTooltip;
-  const label = el.querySelector<HTMLElement>('.mp-header-action-label');
-  const clipped = el.matches(clippedSelector) ? clippedText(el) : label && clippedText(label);
-  if (!hint) return clipped || '';
+  const label = el.matches(clippedSelector) ? el : el.querySelector<HTMLElement>(clippedSelector);
+  const clipped = label && clippedText(label);
+  if (!hint) return clipped ?? '';
   const visible = (el.innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
   return !clipped && visible === hint.trim() ? '' : hint;
 }
@@ -28,6 +28,7 @@ export function installTextTooltip(): () => void {
   let cleanup: (() => void) | undefined;
 
   function hide() {
+    if (!anchor) return;
     window.clearTimeout(timer);
     cleanup?.();
     cleanup = undefined;
@@ -48,8 +49,9 @@ export function installTextTooltip(): () => void {
     const description = target.getAttribute('aria-describedby');
     target.setAttribute('aria-describedby', description ? `${description} ${tip.id}` : tip.id);
 
+    // Re-evaluate on resize so a label that now fits no longer has a tooltip.
     const stop = autoUpdate(target, tip, () => {
-      if (!target.isConnected) return hide();
+      if (!target.isConnected || tooltipText(target) !== text) return hide();
       void computePosition(target, tip, {
         strategy: 'fixed',
         placement: 'top',
@@ -69,17 +71,20 @@ export function installTextTooltip(): () => void {
   function enter(event: PointerEvent | FocusEvent) {
     if ('pointerType' in event && event.pointerType === 'touch') return;
     const el = event.target;
-    if (!(el instanceof Element) || el.closest('[data-mp-tooltip-trigger]')) return;
+    if (!(el instanceof Element)) return;
+    if (el.closest('[data-mp-tooltip-trigger]')) return hide();
     if (event.type === 'focusin' && !el.matches(':focus-visible')) return;
     const target = el.closest<HTMLElement>('[data-mp-tooltip]') ?? el.closest<HTMLElement>(triggerSelector);
-    if (!target || anchor === target) return;
+    if (anchor === target) return;
+    if (!target) return hide();
     hide();
     anchor = target;
     timer = window.setTimeout(() => show(target), event.type === 'focusin' ? 0 : 300);
   }
 
   function leave(event: PointerEvent | FocusEvent) {
-    if (anchor && !(event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget))) hide();
+    if (event.relatedTarget instanceof Node && anchor?.contains(event.relatedTarget)) return;
+    hide();
   }
 
   const controller = new AbortController();
