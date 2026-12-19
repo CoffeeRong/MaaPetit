@@ -365,12 +365,24 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 @supports (backdrop-filter: blur(1px)) {
   @media not (prefers-reduced-transparency: reduce) {
     .mp-page-header::before {
-      background: color-mix(in srgb, var(--color-bg-canvas) 72%, transparent);
+      background: color-mix(in srgb, var(--color-bg-canvas) 56%, transparent);
       backdrop-filter: blur(16px) saturate(130%);
     }
     html.dark .mp-page-header::before {
-      background: color-mix(in srgb, var(--color-bg-canvas) 60%, transparent);
-      backdrop-filter: blur(16px) saturate(145%);
+      background: color-mix(in srgb, var(--color-bg-canvas) 48%, transparent);
+    }
+    /* Feather the glass past the sticky edge, without filtering the header controls. */
+    .mp-page > .mp-page-header::before {
+      bottom: -16px;
+      mask-image: linear-gradient(black calc(100% - 26px), transparent);
+    }
+    .mp-page:not(.mp-page-split):not([data-scrolled]) > .mp-page-header::before {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      html:not([data-mp-motion="off"]) .mp-page-header::before {
+        transition: opacity 150ms ease-out;
+      }
     }
     .mp-page-header :is(.mp-rail:not(.mp-workflow-tabs), .mp-segmented) {
       background: color-mix(in srgb, var(--color-bg-panel) 42%, transparent);

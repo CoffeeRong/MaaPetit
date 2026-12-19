@@ -874,8 +874,16 @@ html.dark .has-background-image .mp-nav-shell {
 .has-background-image .mp-queue-toolbar + .mp-pane-scroll {
   --mp-pane-inset: 0px;
 }
+/* A quiet tint separates navigation without interrupting the picture. */
+.has-background-image .mp-nav-shell > .mp-nav-rail {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--color-bg-chrome) 42%, transparent),
+    color-mix(in srgb, var(--color-bg-chrome) 32%, transparent)
+  );
+  box-shadow: inset -1px 0 color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
 .has-background-image .mp-page:not([data-scrolled]) > .mp-page-header::before {
-  content: none;
+  opacity: 0;
 }
 
 .has-background-image .mp-card {
