@@ -921,6 +921,7 @@ export function DesktopMainWorkspace() {
 
   const presets = projectInterface?.preset ?? [];
   const hasFlows = instances.length > 0;
+  const emptyFlow = hasFlows && !tasks.length && !activeInstance?.preActions?.length;
   const flowTabLayoutKey = useMemo(
     () =>
       instances
@@ -1102,7 +1103,7 @@ export function DesktopMainWorkspace() {
                 </div>
               )}
 
-              {hasFlows && isNarrowSplit && (
+              {hasFlows && !emptyFlow && isNarrowSplit && (
                 <div className="mp-segmented shrink-0">
                   <button
                     type="button"
@@ -1132,7 +1133,7 @@ export function DesktopMainWorkspace() {
       </header>
 
       {/* Mobile unified Queue / Detail subbar (Q4: single-pane switch across entire 375–767px range) */}
-      {isMobile && hasFlows && (
+      {isMobile && hasFlows && !emptyFlow && (
         <div className="h-10 shrink-0 px-3 border-b border-border bg-bg-canvas flex items-center justify-between gap-2">
           <div className="mp-segmented shrink-0">
             <button
@@ -1231,7 +1232,7 @@ export function DesktopMainWorkspace() {
         <>
           {/* Split Workspace: Resizable Queue column (default 320px, 260–440px) + Fluid Detail/AddTask Pane */}
           <div ref={setSplitContainerEl} className="flex-1 min-h-0 flex overflow-hidden relative">
-        {(!isNarrowSplit || narrowPane === 'queue') && (
+        {!emptyFlow && (!isNarrowSplit || narrowPane === 'queue') && (
           <section
             id="task-queue-area"
             aria-label={t('taskList.title', 'Task Queue')}
@@ -1316,7 +1317,7 @@ export function DesktopMainWorkspace() {
         )}
 
         {/* Draggable vertical queue resize handle (Chapter 8: 8px hit-area, 2px blue hover guide, double-click reset) */}
-        {!isNarrowSplit && (
+        {!emptyFlow && !isNarrowSplit && (
           <div
             role="separator"
             aria-orientation="vertical"
@@ -1328,7 +1329,7 @@ export function DesktopMainWorkspace() {
           />
         )}
 
-        {(!isNarrowSplit || narrowPane === 'detail') && (
+        {(emptyFlow || !isNarrowSplit || narrowPane === 'detail') && (
           <section
             aria-label={
               showAddTaskPanel
