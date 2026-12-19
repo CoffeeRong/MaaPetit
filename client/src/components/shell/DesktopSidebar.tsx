@@ -189,7 +189,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
       ? [label, t(assistEnabled ? 'redesign.status.on' : 'redesign.status.off'), dialogueHotkey].join(' · ')
       : label;
     return (
-      <Tooltip key={item.page} side="right" content={collapsed || assist ? description : undefined}>
+      <Tooltip key={item.page} side="right" content={collapsed ? label : undefined}>
         <button
           type="button"
           onClick={() => navigateRootPage(item.page)}
