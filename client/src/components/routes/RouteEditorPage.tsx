@@ -119,9 +119,9 @@ function PointInspector({ point, index, known, map, readOnly, onChange, onRemove
     <div>
       <span className="mb-1.5 block text-xs text-text-secondary">到这里后</span>
       <div className="flex flex-wrap gap-1.5">
-        {ACTIONS.map((item) => <button key={item.id} type="button" data-mp-tooltip={item.hint} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
+        {ACTIONS.map((item) => <button key={item.id} type="button" aria-pressed={action === item.id} data-mp-tooltip={item.hint} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
           className={clsx('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors',
-            action === item.id ? 'border-accent bg-accent/10 font-medium text-accent' : 'border-border text-text-secondary hover:bg-bg-hover')}>
+            action === item.id ? 'mp-btn-selected' : 'border-border text-text-secondary hover:bg-bg-hover')}>
           {item.color && <span className="h-2 w-2 rounded-full" style={{ background: item.color }} />}{item.label}
         </button>)}
       </div>
@@ -449,7 +449,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
           {!routes.user.length && <p className="px-2 py-6 text-center text-xs leading-5 text-text-muted">还没有路线。<br />录制一段，或新建后在地图上点出来。</p>}
-          {routes.user.map((item) => <div key={item.id} className={clsx('group mb-1 flex items-center rounded-lg', route?.id === item.id ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}>
+          {routes.user.map((item) => <div key={item.id} className={clsx('group mb-1 flex items-center rounded-lg', route?.id === item.id ? 'mp-btn-selected' : 'hover:bg-bg-hover')}>
             <button onClick={() => void open(item)} className="min-w-0 flex-1 px-2.5 py-2 text-left">
               <span className="block truncate text-xs font-medium">{item.title || item.id}</span>
               <span className="block text-caption text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {item.points} 点</span>
@@ -461,7 +461,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
             内置路线（参考）<span className="tabular-nums text-text-muted">{routes.builtin.length}</span>
           </button>
           {showBuiltin && routes.builtin.map((item) => <button key={item.id} onClick={() => void open(item)}
-            className={clsx('mb-0.5 block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs', route?.id === item.id ? 'bg-accent/10 text-accent' : 'text-text-secondary hover:bg-bg-hover')}>{item.title || item.id}</button>)}
+            className={clsx('mb-0.5 block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs', route?.id === item.id ? 'mp-btn-selected' : 'text-text-secondary hover:bg-bg-hover')}>{item.title || item.id}</button>)}
         </div>
       </aside>
 
@@ -490,15 +490,15 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
           }} />
 
         <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-xl border border-border bg-bg-secondary/95 p-1 shadow-sm">
-          <button onClick={() => setTool('select')} data-mp-tooltip="" aria-label="选择和拖动" aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
-          <button onClick={() => setTool('add')} disabled={!route || readOnly} data-mp-tooltip="" aria-label="添加点（A）：点地图追加，点线段插入" aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
+          <button onClick={() => setTool('select')} data-mp-tooltip="" aria-label="选择和拖动" aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'mp-btn-selected' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
+          <button onClick={() => setTool('add')} disabled={!route || readOnly} data-mp-tooltip="" aria-label="添加点（A）：点地图追加，点线段插入" aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'mp-btn-selected' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
           <button onClick={() => canvas.current?.zoom(1.4)} data-mp-tooltip="" aria-label="放大" className="rounded-lg p-2 hover:bg-bg-hover"><Plus className="h-4 w-4" /></button>
           <button onClick={() => canvas.current?.zoom(1/1.4)} data-mp-tooltip="" aria-label="缩小" className="rounded-lg p-2 hover:bg-bg-hover"><Minus className="h-4 w-4" /></button>
           <button onClick={() => canvas.current?.fit()} data-mp-tooltip="" aria-label="显示整条路线" className="rounded-lg p-2 hover:bg-bg-hover"><Maximize className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
           <button onClick={() => setShowChests((prev) => !prev)} data-mp-tooltip="" aria-label="显示设计图与大喵宝箱点位（添加点模式下可点击吸附）" aria-pressed={showChests}
-            className={clsx('rounded-lg p-2', showChests ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Gift className="h-4 w-4" /></button>
+            className={clsx('rounded-lg p-2', showChests ? 'mp-btn-selected' : 'hover:bg-bg-hover')}><Gift className="h-4 w-4" /></button>
         </div>
 
         {readOnly && <p className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-border bg-bg-secondary/95 px-3 py-1 text-xs text-text-secondary shadow-sm">内置路线只能查看，另存后可以修改</p>}
@@ -593,7 +593,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
             <Segmented label="点位筛选" value={filter} onChange={setFilter} options={[['all', '全部'], ['actions', '有动作']]} />
           </div>
           <ol className="min-h-0 flex-1 overflow-auto px-2 pb-2">
-            {rows.map(({ item, index }) => <li key={index} className={clsx('group flex items-center rounded-lg text-xs', selected === index ? 'bg-accent/10' : 'hover:bg-bg-hover')}>
+            {rows.map(({ item, index }) => <li key={index} className={clsx('group flex items-center rounded-lg text-xs', selected === index ? 'mp-btn-selected' : 'hover:bg-bg-hover')}>
               <button onClick={() => {
                 setSelected(index);
                 canvas.current?.focus(item.x, item.y);

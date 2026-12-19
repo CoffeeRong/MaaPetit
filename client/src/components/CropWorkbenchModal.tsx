@@ -474,7 +474,7 @@ export function CropWorkbenchModal({
                     className={clsx(
                       'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-all',
                       active
-                        ? clsx(handbookSelected, 'shadow-xs')
+                        ? handbookSelected
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                     )}
                   >
@@ -485,7 +485,7 @@ export function CropWorkbenchModal({
                         className={clsx(
                           'rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums',
                           active
-                            ? 'bg-accent/10 text-text-primary'
+                            ? 'bg-[var(--mp-selected-bg)] text-text-primary'
                             : 'bg-bg-primary text-text-secondary',
                         )}
                       >
@@ -787,7 +787,7 @@ export function CropWorkbenchModal({
                         className={clsx(
                           'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all',
                           active
-                            ? clsx(handbookSelected, 'shadow-xs')
+                            ? handbookSelected
                             : 'border-border bg-bg-secondary text-text-primary hover:border-accent/45 hover:bg-bg-hover',
                         )}
                       >
@@ -797,7 +797,7 @@ export function CropWorkbenchModal({
                           className={clsx(
                             'rounded px-1 py-0.5 text-micro font-medium',
                             active
-                              ? 'bg-accent/10 text-text-primary'
+                              ? 'bg-[var(--mp-selected-bg)] text-text-primary'
                               : crop.singleDay
                                 ? 'bg-success/15 text-text-primary'
                                 : 'bg-bg-tertiary text-text-secondary',
@@ -849,7 +849,7 @@ export function CropWorkbenchModal({
                             className={clsx(
                               'rounded-xl border px-2 py-2 text-center transition-all',
                               active
-                                ? clsx(handbookSelected, 'shadow-xs')
+                                ? handbookSelected
                                 : 'border-border bg-bg-secondary text-text-secondary hover:border-accent/45 hover:text-text-primary',
                             )}
                           >
@@ -887,7 +887,7 @@ export function CropWorkbenchModal({
                             className={clsx(
                               'cursor-pointer rounded-xl border p-3.5 space-y-2.5 transition-all',
                               isSelected
-                                ? 'border-accent bg-accent/10 ring-1 ring-accent/35'
+                                ? handbookSelected
                                 : 'border-border bg-bg-secondary/75 hover:border-accent/45',
                             )}
                           >
@@ -914,7 +914,7 @@ export function CropWorkbenchModal({
                                   e.stopPropagation();
                                   applyOptimalSurroundingForMutant(idx);
                                 }}
-                                className="shrink-0 rounded-lg border border-accent/40 bg-accent/12 px-2 py-1 text-caption font-semibold text-text-primary hover:bg-accent/20"
+                                className="mp-btn mp-btn-xs shrink-0"
                               >
                                 {t('cropWorkbench.simulateInduce')}
                               </button>
@@ -1099,7 +1099,7 @@ export function CropWorkbenchModal({
                                       key={`${link.family}-${link.color}`}
                                       type="button"
                                       onClick={() => onJumpToFlower?.(link.family, link.color)}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-accent/35 bg-accent/10 px-2 py-1 text-xs font-medium text-text-primary hover:bg-accent/20 transition-colors"
+                                      className="mp-btn mp-btn-xs"
                                     >
                                       <span>{getFlowerDisplayName(link.family, link.color)}</span>
                                       <ArrowUpRight className="h-3 w-3" />
@@ -1656,7 +1656,7 @@ export function CropWorkbenchModal({
                             <button
                               type="button"
                               onClick={() => setBlendInputs(combo.items)}
-                              className="shrink-0 rounded-lg border border-accent/45 bg-accent/12 px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-accent/20"
+                              className="mp-btn mp-btn-xs shrink-0"
                             >
                               {t('cropWorkbench.applyCombo')}
                             </button>
@@ -2029,7 +2029,7 @@ export function CropWorkbenchModal({
                         className={clsx(
                           'rounded-xl border p-3 text-left transition-all space-y-1.5',
                           isCurrent
-                            ? 'border-accent bg-accent/12 ring-1 ring-accent/35'
+                            ? handbookSelected
                             : reached
                               ? 'border-success/35 bg-success/8'
                               : 'border-border bg-bg-secondary/65 hover:border-accent/40',

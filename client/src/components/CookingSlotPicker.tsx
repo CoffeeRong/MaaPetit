@@ -264,7 +264,7 @@ export function CookingSlotPicker({
                 'flex w-full items-center justify-between gap-2 rounded-lg text-left text-xs transition-colors',
                 isMobile ? 'px-3 py-2.5' : 'px-2.5 py-1.5',
                 isSelected
-                  ? 'bg-accent/15 font-semibold text-accent'
+                  ? 'mp-btn-selected'
                   : isActive
                     ? 'bg-bg-hover text-text-primary'
                     : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -325,7 +325,7 @@ export function CookingSlotPicker({
           missing
             ? 'border-warning/55 bg-warning/15 text-warning font-semibold'
             : selected
-              ? 'border-accent/55 bg-accent/12 text-text-primary hover:border-accent'
+              ? 'mp-btn-selected'
               : slot.quality === 'gold'
                 ? 'border-amber-500/40 bg-amber-500/10 text-text-primary hover:border-accent/50'
                 : slot.quality === 'purple'

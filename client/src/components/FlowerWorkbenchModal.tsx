@@ -589,7 +589,7 @@ function BreedingTreeView({
             <button
               type="button"
               onClick={() => onSimulateRecipe(recipe)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-accent/45 bg-accent/12 px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/20 transition-colors"
+              className="mp-btn mp-btn-sm"
             >
               <Wand2 className="h-3.5 w-3.5" />
               {t('flowerWorkbench.oneClickLayout')}
@@ -1158,7 +1158,7 @@ export function FlowerWorkbenchModal({
                     className={clsx(
                       'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-all',
                       active
-                        ? clsx(handbookSelected, 'shadow-xs')
+                        ? handbookSelected
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                     )}
                   >
@@ -1169,7 +1169,7 @@ export function FlowerWorkbenchModal({
                         className={clsx(
                           'rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums',
                           active
-                            ? 'bg-accent/10 text-text-primary'
+                            ? 'bg-[var(--mp-selected-bg)] text-text-primary'
                             : 'bg-bg-primary text-text-secondary',
                         )}
                       >
@@ -1429,7 +1429,7 @@ export function FlowerWorkbenchModal({
                             className={clsx(
                               'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all',
                               isTarget
-                                ? 'border-accent ring-2 ring-accent/30 bg-accent/10'
+                                ? handbookSelected
                                 : 'border-border bg-bg-secondary hover:border-accent/40 hover:bg-bg-hover',
                             )}
                           >
@@ -1468,7 +1468,7 @@ export function FlowerWorkbenchModal({
                           <button
                             type="button"
                             onClick={() => handleSimulateRecipe(recipe)}
-                            className="shrink-0 rounded-lg border border-accent/35 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-accent/20 transition-colors"
+                            className="mp-btn mp-btn-xs shrink-0"
                           >
                             {t('flowerWorkbench.layoutShort')}
                           </button>
@@ -1590,7 +1590,7 @@ export function FlowerWorkbenchModal({
                           className={clsx(
                             'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
                             spaceMode === 'unbounded'
-                              ? clsx(handbookSelected, 'shadow-xs')
+                              ? handbookSelected
                               : 'text-text-secondary hover:text-text-primary',
                           )}
                         >
@@ -1603,7 +1603,7 @@ export function FlowerWorkbenchModal({
                           className={clsx(
                             'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
                             spaceMode === 'custom'
-                              ? clsx(handbookSelected, 'shadow-xs')
+                              ? handbookSelected
                               : 'text-text-secondary hover:text-text-primary',
                           )}
                         >
@@ -1619,7 +1619,7 @@ export function FlowerWorkbenchModal({
                         onClick={handleEnterCustomFromSolved}
                         disabled={computing || tooLargeToEdit || insufficient}
                         data-mp-tooltip={tooLargeToEdit ? t('flowerWorkbench.customSizeExceeded', { size: CUSTOM_GARDEN_MAX_SIZE }) : undefined}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/20 disabled:opacity-50 transition-colors"
+                        className="mp-btn mp-btn-sm"
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5" />
                         {t('flowerWorkbench.toCustomEdit')}
@@ -1630,7 +1630,7 @@ export function FlowerWorkbenchModal({
                           <button
                             type="button"
                             onClick={() => reSolve()}
-                            className="inline-flex items-center gap-1 rounded-lg border border-accent/45 bg-accent/12 px-2.5 py-1 text-xs font-semibold text-text-primary hover:bg-accent/20 transition-colors"
+                            className="mp-btn mp-btn-xs"
                           >
                             <Wand2 className="h-3.5 w-3.5" />
                             {t('flowerWorkbench.reSolveBtn')}
@@ -1904,7 +1904,7 @@ export function FlowerWorkbenchModal({
                           type="button"
                           onClick={optimizing ? cancel : optimize}
                           disabled={insufficient || unavailable || (computing && !optimizing)}
-                          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 font-semibold text-text-primary transition-colors enabled:hover:bg-accent/20 disabled:opacity-50"
+                          className="mp-btn mp-btn-sm shrink-0"
                         >
                           {optimizing ? <X className="size-3.5" /> : <Sparkles className="size-3.5 text-accent" />}
                           {t(optimizing ? 'flowerWorkbench.cancelOptimization' : 'flowerWorkbench.optimizeLayout')}
@@ -2913,7 +2913,7 @@ export function FlowerWorkbenchModal({
                           className={clsx(
                             'rounded-full border-2 p-0.5 transition-all',
                             customTool === 'plant' && brushColor === color
-                              ? 'border-accent ring-2 ring-accent/35 scale-[1.03]'
+                              ? 'border-transparent bg-[var(--mp-selected-bg)] scale-110'
                               : 'border-transparent hover:border-border',
                           )}
                         >
@@ -3013,7 +3013,7 @@ export function FlowerWorkbenchModal({
                         <button
                           type="button"
                           onClick={() => handleSimulateRecipe(recipe)}
-                          className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-accent/15 px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/25 transition-colors"
+                          className="mp-btn mp-btn-sm shrink-0"
                         >
                           <Wand2 className="h-3.5 w-3.5" />
                           {t('flowerWorkbench.goLayout')}
@@ -3039,7 +3039,7 @@ export function FlowerWorkbenchModal({
                       className={clsx(
                         'rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors border',
                         collectionCategory === cat.id
-                          ? clsx(handbookSelected, 'font-semibold')
+                          ? handbookSelected
                           : 'bg-bg-primary text-text-secondary border-border hover:bg-bg-hover hover:text-text-primary',
                       )}
                     >

@@ -412,8 +412,8 @@ export function FlowerBreedingChart({
                   className={clsx(
                     'transition-colors',
                     isStub && !active && 'border-dashed opacity-80',
-                    active && 'border-accent bg-accent/15 ring-2 ring-accent/60',
-                    isProduct && !active && 'hover:border-accent/55 hover:bg-accent/10',
+                    active && 'border-transparent! bg-[var(--mp-selected-bg)]!',
+                    isProduct && !active && 'hover:border-border-strong hover:bg-bg-hover',
                   )}
                 />
                 {isProduct && active && !(isMultiRecipe && canToggle) && (

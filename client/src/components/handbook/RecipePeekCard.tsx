@@ -126,13 +126,13 @@ export function RecipePeekCard({ recipeId, onClose, onOpenWorkbench }: Props) {
 
           {onOpenWorkbench && (
             <div className="flex justify-end gap-2 border-t border-border/60 pt-3">
-              <button type="button" onClick={onClose} className="rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-sm hover:border-accent/60">
+              <button type="button" onClick={onClose} className="mp-btn mp-btn-sm mp-btn-ghost">
                 {t('handbook.close')}
               </button>
               <button
                 type="button"
                 onClick={() => onOpenWorkbench(recipe.id)}
-                className="rounded-lg border border-accent/50 bg-accent/15 px-3 py-1.5 text-sm font-medium hover:bg-accent/25"
+                className="mp-btn mp-btn-sm"
               >
                 {t('handbook.recipePeekOpen')}
               </button>

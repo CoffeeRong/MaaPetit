@@ -696,7 +696,7 @@ export function CookingWorkbenchModal({
                     className={clsx(
                       'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-all',
                       active
-                        ? clsx(handbookSelected, 'shadow-xs')
+                        ? handbookSelected
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                     )}
                   >
@@ -707,7 +707,7 @@ export function CookingWorkbenchModal({
                         className={clsx(
                           'rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums',
                           active
-                            ? 'bg-accent/10 text-text-primary'
+                            ? 'bg-[var(--mp-selected-bg)] text-text-primary'
                             : 'bg-bg-primary text-text-secondary',
                         )}
                       >
@@ -1027,7 +1027,7 @@ export function CookingWorkbenchModal({
                   <button
                     type="button"
                     onClick={resetCatalogFilters}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-accent bg-accent/15 px-3.5 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/25 transition-colors"
+                    className="mp-btn mp-btn-sm"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     {t('cookingWorkbench.clearFilters')}
@@ -1073,7 +1073,7 @@ export function CookingWorkbenchModal({
                       type="button"
                       onClick={() => applyPantryPreset(preset.id)}
                       data-mp-tooltip={getPantryPresetDescription(preset)}
-                      className="rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/20 transition-colors"
+                      className="mp-btn mp-btn-sm"
                     >
                       {getPantryPresetLabel(preset)}
                     </button>
@@ -1100,7 +1100,7 @@ export function CookingWorkbenchModal({
                         className={clsx(
                           'rounded-lg px-2.5 py-1 text-xs font-medium border transition-colors',
                           pantryQualityMode === m.id
-                            ? clsx(handbookSelected, 'font-semibold')
+                            ? handbookSelected
                             : 'bg-bg-secondary text-text-secondary border-border/60 hover:bg-bg-hover hover:text-text-primary',
                         )}
                       >
@@ -1117,7 +1117,7 @@ export function CookingWorkbenchModal({
                         className={clsx(
                           'rounded-lg px-2 py-1 text-xs font-medium border transition-colors',
                           pantryAppliance === 'all'
-                            ? clsx(handbookSelected, 'font-semibold')
+                            ? handbookSelected
                             : 'bg-bg-secondary text-text-secondary border-border/60 hover:bg-bg-hover',
                         )}
                       >
@@ -1131,7 +1131,7 @@ export function CookingWorkbenchModal({
                           className={clsx(
                             'rounded-lg px-2 py-1 text-xs font-medium border transition-colors',
                             pantryAppliance === app.id
-                              ? clsx(handbookSelected, 'font-semibold')
+                              ? handbookSelected
                               : 'bg-bg-secondary text-text-secondary border-border/60 hover:bg-bg-hover',
                           )}
                         >
@@ -1155,7 +1155,7 @@ export function CookingWorkbenchModal({
                           className={clsx(
                             'rounded-md px-2 py-1 text-xs font-medium transition-colors',
                             pantrySort === s.id
-                              ? clsx(handbookSelected, 'font-semibold')
+                              ? handbookSelected
                               : 'text-text-secondary hover:text-text-primary',
                           )}
                         >
@@ -1189,7 +1189,7 @@ export function CookingWorkbenchModal({
                                 className={clsx(
                                   'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
                                   active
-                                    ? clsx(handbookSelected, 'font-semibold')
+                                    ? handbookSelected
                                     : opt.isCategory
                                       ? 'border-dashed border-border bg-bg-secondary text-text-primary hover:border-accent/45 hover:bg-bg-hover'
                                       : 'border-border/70 bg-bg-secondary text-text-secondary hover:border-accent/45 hover:bg-bg-hover hover:text-text-primary',
@@ -1342,7 +1342,7 @@ export function CookingWorkbenchModal({
                     <button
                       type="button"
                       onClick={markZeroRareOwned}
-                      className="rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-text-primary hover:bg-accent/20 transition-colors"
+                      className="mp-btn mp-btn-sm"
                     >
                       {t('cookingWorkbench.selectZeroRare')}
                     </button>
@@ -1402,7 +1402,7 @@ export function CookingWorkbenchModal({
                     className={clsx(
                       'rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors border',
                       collectionCategory === 'all'
-                        ? clsx(handbookSelected, 'font-semibold')
+                        ? handbookSelected
                         : 'bg-bg-primary text-text-secondary border-border hover:bg-bg-hover hover:text-text-primary',
                     )}
                   >
@@ -1416,7 +1416,7 @@ export function CookingWorkbenchModal({
                       className={clsx(
                         'rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors border',
                         collectionCategory === cat.id
-                          ? clsx(handbookSelected, 'font-semibold')
+                          ? handbookSelected
                           : 'bg-bg-primary text-text-secondary border-border hover:bg-bg-hover hover:text-text-primary',
                       )}
                     >
@@ -1431,7 +1431,7 @@ export function CookingWorkbenchModal({
                   className={clsx(
                     'rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
                     collectionUnownedOnly
-                      ? clsx(handbookSelected, 'font-semibold')
+                      ? handbookSelected
                       : 'border-border bg-bg-primary text-text-secondary hover:bg-bg-hover hover:text-text-primary',
                   )}
                 >
