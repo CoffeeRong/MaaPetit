@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, ArrowUp, Check, ImagePlus, Trash2 } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, ImagePlus, Pipette, Trash2 } from 'lucide-react';
 import { WallpaperContext } from '@/components/BackgroundOverlay';
 import { MAX_BACKGROUND_BLUR } from '@/utils/wallpaper';
 import { useAppStore } from '@/stores/appStore';
@@ -23,6 +23,7 @@ export function WallpaperPad({ accents, hasImage, onChoose, onRemove }: Wallpape
   const { t } = useTranslation();
   const [matchName, setMatchName] = useState<string>();
   const match = accents.find(accent => accent.name === matchName);
+  const matched = match && accent === match.name;
   const pointer = useRef<number | null>(null);
   const [bounds, setBounds] = useState<DOMRect | null>(null);
   const preview = wallpaper?.preview;
@@ -139,15 +140,25 @@ export function WallpaperPad({ accents, hasImage, onChoose, onRemove }: Wallpape
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {choose}
           {match && (
-            <button type="button" className="mp-btn mp-btn-sm" aria-pressed={accent === match.name}
-              onClick={() => setAccent(match.name)}>
-              {t('settings.matchWallpaper')}
-              <span className="ml-1 inline-flex size-4 items-center justify-center rounded-full text-white"
-                style={{ background: match.color }} aria-hidden="true">
-                {accent === match.name && <Check size={12} strokeWidth={3} />}
+            <div className="inline-grid" data-mp-tooltip={match.label}>
+              <button
+                type="button"
+                className="mp-btn mp-btn-sm col-start-1 row-start-1"
+                style={{ visibility: matched ? 'hidden' : 'visible' }}
+                onClick={() => setAccent(match.name)}
+              >
+                <Pipette size={15} aria-hidden="true" />
+                {t('settings.matchWallpaper')}
+              </button>
+              <span
+                role="status"
+                className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 text-body font-medium text-accent"
+                style={{ visibility: matched ? 'visible' : 'hidden' }}
+              >
+                <Check size={15} aria-hidden="true" />
+                {t('settings.wallpaperMatched')}
               </span>
-              <span className="text-text-secondary">{match.label}</span>
-            </button>
+            </div>
           )}
           {remove}
         </div>

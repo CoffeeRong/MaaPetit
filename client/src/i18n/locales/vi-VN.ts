@@ -861,6 +861,7 @@ export default {
     changeBackgroundImage: 'Đổi ảnh',
     backgroundBlur: 'Làm mờ',
     matchWallpaper: 'Khớp hình nền',
+    wallpaperMatched: 'Đã khớp hình nền',
     selectBackgroundImage: 'Chọn ảnh nền',
     removeBackgroundImage: 'Xóa ảnh nền',
     languageSystem: 'Theo hệ thống',

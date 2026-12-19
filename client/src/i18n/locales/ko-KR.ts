@@ -890,6 +890,7 @@ export default {
     changeBackgroundImage: '이미지 변경',
     backgroundBlur: '흐림',
     matchWallpaper: '배경에 맞추기',
+    wallpaperMatched: '배경에 맞춤',
     selectBackgroundImage: '배경 선택',
     removeBackgroundImage: '배경 제거',
     languageSystem: '시스템',

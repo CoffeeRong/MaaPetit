@@ -890,6 +890,7 @@ export default {
     changeBackgroundImage: '画像を変更',
     backgroundBlur: 'ぼかし',
     matchWallpaper: '壁紙に合わせる',
+    wallpaperMatched: '壁紙に合わせました',
     selectBackgroundImage: '背景を選択',
     removeBackgroundImage: '背景を削除',
     languageSystem: 'システム',

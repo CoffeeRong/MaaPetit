@@ -890,6 +890,7 @@ export default {
     changeBackgroundImage: '更換圖片',
     backgroundBlur: '磨砂',
     matchWallpaper: '配合桌布',
+    wallpaperMatched: '已配合桌布',
     selectBackgroundImage: '選擇背景圖片',
     removeBackgroundImage: '移除背景',
     languageSystem: '系統',

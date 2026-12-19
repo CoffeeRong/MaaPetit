@@ -890,6 +890,7 @@ export default {
     changeBackgroundImage: 'Change image',
     backgroundBlur: 'Blur',
     matchWallpaper: 'Match wallpaper',
+    wallpaperMatched: 'Wallpaper matched',
     selectBackgroundImage: 'Select Background',
     removeBackgroundImage: 'Remove Background',
     languageSystem: 'System',
