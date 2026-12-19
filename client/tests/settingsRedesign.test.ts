@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import manifest from '../../interface.json';
+import { GameEngineSection } from '@/components/settings/game/GameEngineSection';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { it, expect, vi } from 'vitest';
@@ -8,8 +11,20 @@ import { TaskSettingsSection } from '@/components/settings/game/TaskSettingsSect
 import { RuntimeHotkeysSection } from '@/components/settings/game/RuntimeHotkeysSection';
 import dialogue from '../../options/GameKeys.json';
 import pickup from '../../tasks/Exploration.json';
-import runtime from '../../options/Runtime.json';
-import macos from '../../options/MacOSHost.json';
+
+interface SettingsSource {
+  setting?: { name: string; option: string[] }[];
+  option?: Record<string, unknown>;
+  global_option?: string[];
+}
+
+const sources: SettingsSource[] = manifest.import.map((file) =>
+  JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')),
+);
+const project = {
+  setting: sources.flatMap((source) => source.setting ?? []),
+  option: Object.assign({}, ...sources.map((source) => source.option)),
+};
 
 vi.mock('@/utils/paths', async (original) => ({
   ...await original<typeof import('@/utils/paths')>(),
@@ -18,7 +33,7 @@ vi.mock('@/utils/paths', async (original) => ({
 const platform = vi.hoisted(() => ({ desktop: false, backendOS: 'windows', controllerName: 'petit_windows' }));
 vi.mock('@/components/OptionEditor', () => ({
   OptionEditor: ({ optionKey, globalScope }: { optionKey: string; globalScope: boolean }) =>
-    globalScope ? optionKey : null,
+    globalScope ? createElement('span', { 'data-option': optionKey }) : null,
 }));
 const delivery = vi.hoisted(() => ({ enable: false, botCommands: false, botControl: false }));
 vi.mock('@/stores/appStore', () => ({
@@ -28,10 +43,7 @@ vi.mock('@/stores/appStore', () => ({
     instances: [{ id: 'current', controllerName: platform.controllerName }],
     backendOS: platform.backendOS,
     interfaceTranslations: {},
-    projectInterface: {
-      setting: [...runtime.setting, ...macos.setting, ...dialogue.setting, ...pickup.setting],
-      option: { ...runtime.option, ...macos.option, ...dialogue.option, ...pickup.option },
-    },
+    projectInterface: project,
   }),
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -144,4 +156,22 @@ it('only offers WeChat setup on the desktop', () => {
   expect(render()).not.toContain('notification.botRemoteBindLink');
   platform.desktop = true;
   expect(render()).toContain('notification.botRemoteBindLink');
+});
+
+it('places every imported settings group and global option exactly once on each supported platform', () => {
+  const declared = sources.flatMap((source) => source.global_option ?? []);
+  const grouped = project.setting.flatMap((section) => section.option);
+  expect(grouped.sort()).toEqual([...new Set(declared)].sort());
+  for (const backendOS of ['windows', 'macos', 'linux']) {
+    Object.assign(platform, { backendOS, controllerName: `petit_${backendOS}` });
+    const html = [GameEngineSection, RuntimeHotkeysSection]
+      .map((page) => renderToStaticMarkup(createElement(page)))
+      .join('');
+    const expected = project.setting
+      .filter((section) => section.name !== 'macos_host' || backendOS === 'macos')
+      .flatMap((section) => section.option)
+      .filter((key) => key !== 'TaskKeepAwake' || backendOS === 'windows');
+    const rendered = Array.from(html.matchAll(/data-option="([^"]+)"/g), (match) => match[1]);
+    expect(rendered.sort(), backendOS).toEqual(expected.sort());
+  }
 });

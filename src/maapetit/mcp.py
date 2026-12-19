@@ -362,7 +362,7 @@ def get_setup_status(_):
         "first_run_notice_confirmed": False, "pages": [],
         "requirements": ["游戏画面为 16:9 窗口模式（推荐 1920×1080 或 1280×720）、16:10 全屏或 21:9 超宽屏；画面配置会按窗口分辨率自动识别",
                          "若游戏以管理员权限运行，请同样以管理员权限启动 MaaPetit",
-                         "核对「设置 → 任务设置 → 游戏键位与对话辅助」符合当前操作习惯",
+                         "核对「设置 → 运行与快捷键 → 游戏键位与对话辅助」符合当前操作习惯",
                          "所选任务涉及的界面或地图功能（如星空街市、足迹手册）已在游戏内解锁"],
     }
     if config:
@@ -599,7 +599,7 @@ def read_manual(args):
 
 def writable_config():
     if not ALLOW_WRITE:
-        raise ToolError("当前是只读模式。请让用户在「设置 → AI 助手」开启写入，并用新命令重新添加 MCP。")
+        raise ToolError("当前是只读模式。请让用户在「设置 → 远程与外部接入 → AI 助手」开启写入，并用新命令重新添加 MCP。")
     if running():
         raise ToolError("MaaPetit 正在运行，它保存时会覆盖修改。请让用户先关闭软件，然后重试。")
     config = load_config()

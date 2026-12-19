@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { isWindowsOS } from '@/utils/paths';
 import { getInterfaceLangKey } from '@/i18n';
@@ -25,10 +26,10 @@ function TaskOptionCard({ optionKey, instanceId }: { optionKey: string; instance
 
 interface TaskSettingsProps {
   sectionNames: readonly string[];
-  only?: readonly string[];
+  includeOption?: (key: string) => boolean;
   embedded?: boolean;
 }
-export function TaskSettingsSection({ sectionNames, only, embedded }: TaskSettingsProps) {
+export function TaskSettingsSection({ sectionNames, includeOption, embedded }: TaskSettingsProps) {
   const project = useAppStore((state) => state.projectInterface);
   const backendOS = useAppStore((state) => state.backendOS);
   const translations =
@@ -46,18 +47,25 @@ export function TaskSettingsSection({ sectionNames, only, embedded }: TaskSettin
         const keys = (section.option ?? []).filter(
           (key) =>
             project.option?.[key] &&
-            (!only || only.includes(key)) &&
+            (!includeOption || includeOption(key)) &&
             (key !== 'TaskKeepAwake' || isWindowsOS(backendOS)),
         );
         if (!keys.length) return null;
         const rows = keys.map((key) => (
           <TaskOptionCard key={key} optionKey={key} instanceId={instanceId ?? undefined} />
         ));
-        if (embedded) return <div key={section.name}>{rows}</div>;
+        if (embedded) {
+          return (
+            <div key={section.name} className="border-b border-border last:border-b-0">
+              {rows}
+            </div>
+          );
+        }
         const description = resolveSettingsText(section.description, undefined, translations);
         return (
-          <details key={section.name} open={section.default_expand ?? true} className="mp-card">
-            <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-text-primary">
+          <details key={section.name} open={section.default_expand ?? true} className="mp-card group">
+            <summary className="flex cursor-pointer list-none items-center gap-1 px-4 py-3 text-sm font-semibold text-text-primary [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="size-4 group-open:rotate-90" aria-hidden="true" />
               {resolveSettingsText(section.label, section.name, translations)}{' '}
               {description && <HelpTip alwaysVisible content={description} />}
             </summary>

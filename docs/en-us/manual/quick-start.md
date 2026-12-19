@@ -24,7 +24,7 @@ Follow these steps to extract the portable package, verify display and permissio
 
 1. Launch `MaaPetit.exe`. If Windows prompts that the Visual C++ runtime is missing or outdated, finish the guided installation and restart if asked.
 2. Read the **Free & Open-Source Statement** and usage notice on the first-run wizard, then click through to open the main window.
-3. To switch the client interface to English, open **Settings** (top-right gear icon) -> **Appearance** -> **Language** -> **English**.
+3. To switch the client interface to English, open **Settings** (top-right gear icon) -> **Appearance & UI** -> **Language** -> **English**.
 4. Open **Settings → Display & Engine** and verify **Game Display Profile** matches your game (`16:9 Windowed (default)`, `16:10 Fullscreen`, or `21:9 Ultrawide`). The option is also detected and synced when you connect the game window and at each automated flow start.
 5. Check the dialogue advance key in **Settings → Runtime & Hotkeys → Game Keybinds & Dialogue Assist**. Check other custom keys in tasks that expose them.
 6. Enter an interactive screen inside *Petit Planet* (not minimized to the taskbar), pick a preset tab such as **Daily Claims**, check the tasks you want, and click **Start Tasks** (or press `F10`).

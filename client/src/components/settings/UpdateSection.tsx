@@ -118,6 +118,9 @@ export function UpdateSection() {
   const [credentialError, setCredentialError] = useState<string | null>(null);
   const [proxyInput, setProxyInput] = useState(proxySettings?.url || '');
   const [proxyError, setProxyError] = useState(false);
+  const [mirrorsOpen, setMirrorsOpen] = useState(
+    () => !!mirrorChyanSettings.customMirrorsOnly || !!mirrorChyanSettings.customMirrors?.length,
+  );
   const [mirrorsInput, setMirrorsInput] = useState(
     (mirrorChyanSettings.customMirrors || []).join('\n'),
   );
@@ -1101,7 +1104,7 @@ export function UpdateSection() {
 
             {/* 自定义 GitHub 镜像加速 */}
             {isDesktop && !isProxyDisabled && (
-              <details open={(mirrorChyanSettings.customMirrors?.length ?? 0) > 0}>
+              <details open={mirrorsOpen} onToggle={(event) => setMirrorsOpen(event.currentTarget.open)}>
                 <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
                   {t('extraSettings.customMirrorsTitle')}{' '}
                   <HelpTip alwaysVisible content={t('extraSettings.customMirrorsHint')} />

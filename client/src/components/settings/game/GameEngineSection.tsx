@@ -41,7 +41,7 @@ export function GameEngineSection() {
         </div>
         <TaskSettingsSection
           sectionNames={['game_engine']}
-          only={['GameDisplayProfile']}
+          includeOption={(key) => key === 'GameDisplayProfile'}
           embedded
         />
         {/* HDR 截取与色调映射只在 Windows WGC 采集链路上存在，
@@ -143,7 +143,7 @@ export function GameEngineSection() {
         </div>
         <TaskSettingsSection
           sectionNames={['game_engine']}
-          only={['DirectMLAcceleration', 'PlayerPositionCalibration']}
+          includeOption={(key) => key !== 'GameDisplayProfile'}
           embedded
         />
         <div className="mp-set-row">

@@ -76,7 +76,7 @@ export function InteractionCard() {
         </div>
       </div>
 
-      <div className="mp-set-row border-t border-border">
+      <div className="mp-set-row">
         <div className="mp-set-row-left">
           <div className="mp-set-row-label">
             <span>{t('settings.showOptionPreview')}</span>

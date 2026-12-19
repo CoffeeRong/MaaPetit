@@ -102,7 +102,11 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
       <button
         type="button"
         data-testid="ai-assistant-docs-link"
-        onClick={() => void openDocsPage('manual/ai-assistant/', language)}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void openDocsPage('manual/ai-assistant/', language);
+        }}
         title={t('docs.openTutorialHint', '在文档中心查看对应教程')}
         className="mp-btn mp-btn-sm shrink-0"
       >
@@ -126,7 +130,7 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
         </div>
       </div>
 
-      <div className="p-4 border-t border-border space-y-4">
+      <div className="p-4 space-y-4">
         <CopyBlock
           title="Claude Code"
           text={`claude mcp add maapetit -- "${python}" -m maapetit.mcp${flag}`}
@@ -144,8 +148,8 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
   if (embedded)
     return (
       <details id="card-ai-assistant" className="mp-card group">
-        <summary className="list-none cursor-pointer px-4 py-3">{header}</summary>
-        {content}
+        <summary className="list-none cursor-pointer px-4 py-3 [&::-webkit-details-marker]:hidden">{header}</summary>
+        <div className="border-t border-border">{content}</div>
       </details>
     );
   return (
