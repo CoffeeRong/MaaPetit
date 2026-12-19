@@ -162,7 +162,7 @@ export function PhotoAlbumToolbar({
             role="checkbox"
             aria-checked={incremental}
             onClick={onToggleIncremental}
-            title={t('photoAlbum.incrementalHint')}
+            data-mp-tooltip={t('photoAlbum.incrementalHint')}
             className={clsx(
               'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] border text-[12px] font-medium transition-colors',
               incremental
@@ -213,7 +213,7 @@ export function PhotoAlbumToolbar({
               type="button"
               className="mp-btn mp-btn-sm max-w-[200px]"
               onClick={onPickExportDir}
-              title={exportDir || t('photoAlbum.chooseExportDir')}
+              data-mp-tooltip={exportDir || t('photoAlbum.chooseExportDir')}
             >
               <FolderOpen className="h-3.5 w-3.5 shrink-0 text-text-muted" />
               <span className="truncate text-[12px]">
@@ -227,7 +227,7 @@ export function PhotoAlbumToolbar({
                 type="button"
                 className="mp-icon-btn"
                 onClick={() => void openExportDirectory(exportDir, true)}
-                title={t('photoAlbum.openExportDir')}
+                data-mp-tooltip={t('photoAlbum.openExportDir')}
                 aria-label={t('photoAlbum.openExportDir')}
               >
                 <FolderOpen className="h-3.5 w-3.5" />

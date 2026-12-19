@@ -325,7 +325,7 @@ export function AggregatorTabRail({
               aria-expanded={menuOpen}
               aria-controls={menuOpen ? menuId : undefined}
               aria-label={activeInOverflow && activeTab ? `${activeTab.label} · ${moreLabel}` : moreLabel}
-              title={moreLabel}
+              data-mp-tooltip={moreLabel}
               className={clsx(
                 'mp-rail-tab !px-2.5 shrink-0',
                 activeInOverflow ? 'is-active gap-1.5' : 'gap-1',

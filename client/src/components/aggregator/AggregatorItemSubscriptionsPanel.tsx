@@ -166,7 +166,7 @@ export function AggregatorItemSubscriptionsPanel({
                   </p>
                 </div>
               </div>
-              <button type="button" className={`${buttonClass} shrink-0 !px-2`} aria-label={t('aggregator.subscriptions.remove')} title={t('aggregator.subscriptions.remove')} onClick={() => remove(subscription.id)}><Trash2 className="w-3.5 h-3.5" /></button>
+              <button type="button" className={`${buttonClass} shrink-0 !px-2`} aria-label={t('aggregator.subscriptions.remove')} data-mp-tooltip={t('aggregator.subscriptions.remove')} onClick={() => remove(subscription.id)}><Trash2 className="w-3.5 h-3.5" /></button>
             </article>
           ))}
         </div>

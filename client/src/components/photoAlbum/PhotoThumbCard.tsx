@@ -123,7 +123,7 @@ export function PhotoThumbCard({
           type="button"
           tabIndex={-1}
           aria-label={t('photoAlbum.previewPhoto')}
-          title={t('photoAlbum.previewPhoto')}
+          data-mp-tooltip={t('photoAlbum.previewPhoto')}
           onClick={(event) => {
             event.stopPropagation();
             onOpenPreview(entry);
@@ -137,7 +137,7 @@ export function PhotoThumbCard({
       <div className="flex items-center justify-between gap-1.5 px-2.5 py-2">
         <span
           className="truncate text-[12px] font-medium tabular-nums text-text-primary"
-          title={fullTime || entry.id}
+          data-mp-tooltip={fullTime || entry.id}
         >
           {shortTime}
         </span>
@@ -148,7 +148,7 @@ export function PhotoThumbCard({
               ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent'
               : 'border-border bg-bg-panel text-text-muted',
           )}
-          title={
+          data-mp-tooltip={
             entry.cacheFile ? t('photoAlbum.badgeOriginalHint') : t('photoAlbum.badgeCompressedHint')
           }
         >

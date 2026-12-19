@@ -56,7 +56,7 @@ export function AggregatorItemVisual({
   return (
     <div
       data-item-visual={variant}
-      title={title}
+      data-mp-tooltip={title}
       className={`shrink-0 ${size} border border-border bg-bg-canvas overflow-hidden`}
     >
       {shown.map((icon, index) => (
@@ -64,7 +64,7 @@ export function AggregatorItemVisual({
           key={icon.url}
           src={icon.url}
           alt={icon.label}
-          title={icon.label}
+          data-mp-tooltip={icon.label}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
@@ -107,7 +107,7 @@ export function AggregatorItemVisual({
               ? 'w-[19px] h-[19px] @[1120px]:w-5 @[1120px]:h-5 @[1400px]:w-[22px] @[1400px]:h-[22px] text-[10px] @[1400px]:text-[11px]'
               : 'w-7 h-7 text-[11px]'
           }`}
-          title={title}
+          data-mp-tooltip={title}
         >
           +{remaining}
         </span>

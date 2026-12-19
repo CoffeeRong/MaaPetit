@@ -68,7 +68,7 @@ export function PhotoAlbumHeader({
         <h1 data-tauri-drag-region className="mp-page-title truncate">{t('photoAlbum.title')}</h1>
         <span
           className="hidden xl:inline-flex items-center gap-1 rounded-full border border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] px-2 h-5 text-[11px] font-medium text-accent shrink-0"
-          title={t('photoAlbum.readOnlyTooltip')}
+          data-mp-tooltip={t('photoAlbum.readOnlyTooltip')}
         >
           <ShieldCheck className="h-3 w-3 shrink-0" />
           <span>{t('photoAlbum.readOnlyBadge')}</span>
@@ -103,7 +103,7 @@ export function PhotoAlbumHeader({
               type="button"
               className="mp-icon-btn"
               onClick={onToggleRevealUid}
-              title={revealUid ? t('photoAlbum.hideUid') : t('photoAlbum.showUid')}
+              data-mp-tooltip={revealUid ? t('photoAlbum.hideUid') : t('photoAlbum.showUid')}
               aria-label={revealUid ? t('photoAlbum.hideUid') : t('photoAlbum.showUid')}
             >
               {revealUid ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -127,7 +127,7 @@ export function PhotoAlbumHeader({
           type="button"
           className="mp-btn mp-btn-sm mp-header-action"
           onClick={onPickGameDir}
-          title={displayGameDir || t('photoAlbum.selectGameDir')}
+          data-mp-tooltip={displayGameDir || t('photoAlbum.selectGameDir')}
         >
           <FolderSearch className="h-3.5 w-3.5" />
           <span className="mp-header-action-label">{t('photoAlbum.selectGameDir')}</span>

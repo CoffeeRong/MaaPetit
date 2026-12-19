@@ -109,7 +109,7 @@ export function AggregatorVegetablePriceSubscriptionsPanel({
                   <p className="text-xs text-text-muted mt-0.5">{subscription.crop ? t('aggregator.priceSubscriptions.cropScope') : t('aggregator.priceSubscriptions.allScope')}</p>
                 </div>
               </div>
-              <button type="button" className={`${buttonClass} shrink-0`} aria-label={t('aggregator.priceSubscriptions.remove')} title={t('aggregator.priceSubscriptions.remove')} onClick={() => remove(subscription.id)}>
+              <button type="button" className={`${buttonClass} shrink-0`} aria-label={t('aggregator.priceSubscriptions.remove')} onClick={() => remove(subscription.id)}>
                 <Trash2 className="w-3.5 h-3.5" />{t('aggregator.priceSubscriptions.remove')}
               </button>
             </li>

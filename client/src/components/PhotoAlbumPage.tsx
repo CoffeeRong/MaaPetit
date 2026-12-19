@@ -178,7 +178,7 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-text-muted">
-              <span className="truncate" title={album.displayGameDir}>
+              <span className="truncate" data-mp-tooltip={album.displayGameDir}>
                 {t('photoAlbum.sourcePathHint', { path: album.displayGameDir })}
               </span>
               <span className="shrink-0">{t('photoAlbum.selectionGestureHint')}</span>

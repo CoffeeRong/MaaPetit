@@ -218,7 +218,7 @@ export function IdentityDialog({ onClose }: { onClose: () => void }) {
                   type="button"
                   className={`${buttonClass} !px-2 !py-1 !min-h-8 text-xs hover:text-error hover:border-error/40`}
                   aria-label={t('aggregator.removeIdentity')}
-                  title={t('aggregator.removeIdentity')}
+                  data-mp-tooltip={t('aggregator.removeIdentity')}
                   onClick={() => removeProfile(profile.id)}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
