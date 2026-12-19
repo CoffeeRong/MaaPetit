@@ -225,14 +225,13 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain('<Gamepad2');
     expect(sidebar).not.toContain('>{connectionPill.label}</span>');
     expect(sidebar).toContain('aria-label={connectionPill.label}');
-    expect(sidebar).toContain('shrink-0 px-3 py-1 flex flex-col gap-1');
   });
 
   it('removes the docs shortcut and footer divider while keeping standard nav spacing', () => {
     expect(sidebar).not.toContain('data-testid="sidebar-docs-entry"');
     expect(sidebar).not.toContain('openDocsPage');
     expect(sidebar).not.toContain('border-t border-border-chrome');
-    expect(sidebar).toContain('px-3 py-1 flex flex-col gap-1');
+    expect(sidebar).toContain('px-3 pt-1 pb-3 flex flex-col gap-1');
   });
 
   it('uses the current connection state as the connection tooltip text', () => {
@@ -244,8 +243,7 @@ describe('desktop navigation collapse', () => {
   });
 
   it('lets the selection highlight sweep over the connection row without hiding its contents', () => {
-    expect(sidebar).toContain('<div className="shrink-0 px-3 py-1 flex flex-col gap-1">');
-    expect(sidebar).not.toContain('relative z-[1] shrink-0 px-3 py-1 flex flex-col gap-1');
+    expect(sidebar).toContain('<div className="shrink-0 px-3 pt-1 pb-3 flex flex-col gap-1">');
     expect(sidebar).toContain('relative z-[1] grid justify-items-center');
     // The selectable settings row stays above the indicator, just like the nav items.
     const settingsButton = sidebar.slice(sidebar.indexOf('data-selection-key="settings"'));

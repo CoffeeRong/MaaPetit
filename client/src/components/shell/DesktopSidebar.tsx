@@ -236,7 +236,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
 
   const sidebarBody = () => (
     <>
-      <nav className="relative z-[1] flex-1 min-h-0 overflow-y-auto px-3 pt-3 flex flex-col gap-4">
+      <nav className="relative z-[1] flex-1 min-h-0 overflow-y-auto pl-3 pt-3 flex flex-col gap-4">
         {/* Pinned primary entry: 自动流 */}
         <div>
           <button
@@ -310,7 +310,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
 
       {/* Keep the footer out of its own stacking context so the selection highlight can sweep
           over the connection surface; its contents lift themselves above the indicator. */}
-      <div className="shrink-0 px-3 py-1 flex flex-col gap-1">
+      <div className="shrink-0 px-3 pt-1 pb-3 flex flex-col gap-1">
         <div className="relative z-[1] flex flex-wrap items-center gap-1 empty:hidden">
           {tauriRuntime && <TopBarUpdateIndicator placement="sidebar" />}
           <IntegrityBadge />

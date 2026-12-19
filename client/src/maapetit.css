@@ -1200,6 +1200,13 @@ html.dark .mp-conn-pill-connecting {
 .mp-nav-rail {
   transition: width var(--mp-rail-duration) var(--mp-ease);
 }
+.mp-sidebar-content {
+  container-type: inline-size;
+}
+/* 导航与底部工具共用两侧留白，滚动条出现时不挤窄导航按钮。 */
+.mp-sidebar-content > nav > div {
+  width: calc(100cqw - 1.5rem);
+}
 
 /* 导航入口行：两种状态共用同一左侧内边距与行高，收起时只把右侧内边距与图标间距收到 0。
    7px 让 18px 图标在 56px 图标栏（12px 内边距 + 行内边距）里恰好居中，而左内边距全程不变，
