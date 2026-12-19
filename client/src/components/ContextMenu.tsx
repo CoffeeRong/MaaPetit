@@ -159,26 +159,27 @@ export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
     if (!menuRef.current) return;
 
     const menu = menuRef.current;
-    const rect = menu.getBoundingClientRect();
+    // The opening scale animation must not shrink the measured menu bounds.
+    const { offsetWidth: width, offsetHeight: height } = menu;
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
 
     let { x, y } = position;
 
     // 确保菜单不超出右边界
-    if (x + rect.width > viewportWidth) {
-      x = viewportWidth - rect.width - 8;
+    if (x + width > viewportWidth) {
+      x = viewportWidth - width - 8;
     }
 
     // 确保菜单不超出下边界
-    if (y + rect.height > viewportHeight) {
-      y = viewportHeight - rect.height - 8;
+    if (y + height > viewportHeight) {
+      y = viewportHeight - height - 8;
     }
 
     // 确保不小于 0
     x = Math.max(8, x);
     y = Math.max(8, y);
-    setSubmenuDirection(x + rect.width + 188 > viewportWidth ? 'left' : 'right');
+    setSubmenuDirection(x + width + 188 > viewportWidth ? 'left' : 'right');
 
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
