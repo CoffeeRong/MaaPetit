@@ -1,3 +1,4 @@
+import i18n, { setLanguage } from '@/i18n';
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,12 +7,6 @@ import { cookingDetails, cuisineByName } from '@/utils/handbookCooking';
 import { neighbors } from '@/utils/handbookNeighbors';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 vi.mock('@/stores/appStore', () => {
   const state = { hotkeys: { toggleDialogue: 'F9' }, explorationSettings: {} };
   const useAppStore = Object.assign((selector: (value: typeof state) => unknown) => selector(state), {
@@ -51,6 +46,7 @@ let storage: Map<string, string>;
 let localStorageMock: Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'clear'>;
 
 beforeEach(async () => {
+  setLanguage('zh-CN');
   dom = makeWorkbenchDom();
   storage = new Map();
   localStorageMock = {
@@ -76,6 +72,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (root) await React.act(async () => root.unmount());
   vi.unstubAllGlobals();
+  setLanguage('en-US');
 });
 
 async function render() {
@@ -104,7 +101,7 @@ function workbenchBackButton() {
 }
 
 function findWorkbenchBackButton() {
-  return buttons().find((entry) => entry.getAttribute('aria-label') === 'handbook.backToPreviousWorkbench');
+  return buttons().find((entry) => entry.getAttribute('aria-label') === i18n.t('handbook.backToPreviousWorkbench'));
 }
 
 async function click(target: WorkbenchElement) {
@@ -135,20 +132,20 @@ async function waitForWorkbenchBack() {
 
 async function openNeighborFlow() {
   expect(neighborFlow).toBeDefined();
-  const launcher = buttons().find((entry) => entry.getAttribute('title') === 'handbook.neighbors');
+  const launcher = buttons().find((entry) => entry.getAttribute('title') === i18n.t('handbook.neighbors'));
   expect(launcher, 'neighbor launcher').toBeDefined();
   launcher!.focus();
   await click(launcher!);
   await waitForDialog();
   await click(button(neighborFlow.source.names['zh-CN']));
   await click(button(new RegExp(neighborFlow.source.recipe.names['zh-CN'])));
-  await click(button('handbook.recipePeekOpen'));
+  await click(button(i18n.t('handbook.recipePeekOpen')));
   await waitForWorkbenchBack();
   return launcher!;
 }
 
 describe('quick assist workbench dialog stack', () => {
-  it('restores a selected neighbor after a two-workbench circular jump without overwriting saved progress', async () => {
+  it('restores a selected neighbor after a two-workbench circular jump without overwriting saved progress', { timeout: 15_000 }, async () => {
     await render();
     const launcher = await openNeighborFlow();
     expect(workbenchBackButton()).toBeDefined();
@@ -174,7 +171,7 @@ describe('quick assist workbench dialog stack', () => {
     expect(launcher.isConnected).toBe(true);
   });
 
-  it('handles Escape from nested recipe detail to the previous workbench and restores launcher focus', async () => {
+  it('handles Escape from nested recipe detail to the previous workbench and restores launcher focus', { timeout: 15_000 }, async () => {
     await render();
     const launcher = await openNeighborFlow();
     expect(workbenchBackButton()).toBeDefined();

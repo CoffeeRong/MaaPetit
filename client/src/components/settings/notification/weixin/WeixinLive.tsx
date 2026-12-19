@@ -2,6 +2,7 @@ import { DeliveryReceipt } from '../DeliveryReceipt';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, ChevronDown, ChevronUp, LoaderCircle, QrCode, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { ChannelAutomatic } from '../ChannelAutomatic';
 import { invoke } from '@tauri-apps/api/core';
 import { handleWeixinStartError, confirmWeixin, currentWeixin, restoreWeixinSession, saveWeixinAutomatic, unlinkWeixin, useWeixinSession } from '@/utils/weixinSession';
@@ -94,7 +95,7 @@ export function WeixinLive({ onClose }: { onClose: () => void }) {
         <div className="flex flex-wrap items-center gap-2">
           {id && <>
             <ChannelAutomatic channel={t('notification.wxName')} value={automatic} disabled={disabled} onChange={saveWeixinAutomatic} />
-            <button type="button" className={button} disabled={disabled} onClick={() => void testWeixinNotification(id, i18n.resolvedLanguage)}>
+            <button type="button" className={button} disabled={disabled} onClick={() => void testWeixinNotification(id, uiLanguage(i18n.resolvedLanguage))}>
               {testing ? <LoaderCircle className="animate-spin" size={14} /> : <Send size={14} />}
               <span>{testing ? t('notification.testSending') : t('notification.sendTest')}</span>
             </button>

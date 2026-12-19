@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { Check, Copy, LogOut, Monitor, MonitorSmartphone, Plus, Smartphone } from 'lucide-react';
 import clsx from 'clsx';
@@ -363,7 +364,7 @@ export function WebDevices(props: Mode) {
     }
   }
 
-  const date = new Intl.DateTimeFormat(i18n.language, {
+  const date = new Intl.DateTimeFormat(uiLanguage(i18n.language), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

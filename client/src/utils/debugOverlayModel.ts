@@ -1,6 +1,11 @@
 /**
  * 独立调试悬浮窗（Debug HUD Overlay）纯数据模型与格式化工具
  */
+import i18n from '@/i18n';
+
+function hudLabel(key: string, options?: Record<string, unknown>): string {
+  return options ? i18n.t(key, options) : i18n.t(key);
+}
 
 export interface DebugTimerPayload {
   label?: string;
@@ -117,35 +122,36 @@ export interface ReelLineBadgeView {
 }
 
 const FISHING_MODE_LABELS: Record<string, string> = {
-  coastal: '海岸巡逻',
-  bazaar_bridge: '街市桥钓',
-  inland_lake: '鱼塘钓鱼',
-  assist: '常驻钓鱼',
+  coastal: 'chrome.debugHud.modeCoastal',
+  bazaar_bridge: 'chrome.debugHud.modeBridge',
+  inland_lake: 'chrome.debugHud.modeLake',
+  assist: 'chrome.debugHud.modeAssist',
+  spot: 'chrome.debugHud.modeSpot',
 };
 
 const FISH_SHADOW_STATE_LABELS: Record<string, string> = {
-  searching: '寻找鱼影中',
-  cooldown: '鱼影冷却',
-  spotted: '发现鱼影',
-  verifying: '多视角复核',
-  aiming: '闭环瞄准中',
-  locked: '鱼影已捕获',
-  lost: '鱼影丢失',
-  retreating: '丢失回退中',
+  searching: 'chrome.debugHud.shadowSearching',
+  cooldown: 'chrome.debugHud.shadowCooldown',
+  spotted: 'chrome.debugHud.shadowSpotted',
+  verifying: 'chrome.debugHud.shadowVerifying',
+  aiming: 'chrome.debugHud.shadowAiming',
+  locked: 'chrome.debugHud.shadowLocked',
+  lost: 'chrome.debugHud.shadowLost',
+  retreating: 'chrome.debugHud.shadowRetreating',
 };
 
 const OUTCOME_LABELS: Record<string, string> = {
-  completed: '已完成',
-  finished: '已结束',
-  stopped: '已停止',
-  failed: '失败',
-  exception: '异常终止',
-  caught: '已上鱼',
-  new_catch: '新图鉴/气泡',
-  timeout: '超时',
-  focus_lost: '失焦/不可捕获',
-  network_recovered: '网络重连恢复',
-  network_failed: '网络断线失败',
+  completed: 'chrome.debugHud.outcomeCompleted',
+  finished: 'chrome.debugHud.outcomeFinished',
+  stopped: 'chrome.debugHud.outcomeStopped',
+  failed: 'chrome.debugHud.outcomeFailed',
+  exception: 'chrome.debugHud.outcomeException',
+  caught: 'chrome.debugHud.outcomeCaught',
+  new_catch: 'chrome.debugHud.outcomeNewCatch',
+  timeout: 'chrome.debugHud.outcomeTimeout',
+  focus_lost: 'chrome.debugHud.outcomeFocus',
+  network_recovered: 'chrome.debugHud.outcomeNetOk',
+  network_failed: 'chrome.debugHud.outcomeNetFail',
 };
 
 /** 始终提取 HH:MM:SS.mmm（与时区无关，优先保留源字符串本地时刻片段） */
@@ -162,18 +168,21 @@ export function formatDebugTimeLabel(iso?: string): string {
 }
 
 export function formatFishingModeLabel(mode?: string | null): string {
-  if (!mode) return '通用任务';
-  return FISHING_MODE_LABELS[mode] ?? mode;
+  if (!mode) return hudLabel('chrome.debugHud.modeGeneric');
+  const key = FISHING_MODE_LABELS[mode];
+  return key ? hudLabel(key) : mode;
 }
 
 export function formatFishShadowState(state?: string | null): string {
-  if (!state) return '空闲';
-  return FISH_SHADOW_STATE_LABELS[state] ?? state;
+  if (!state) return hudLabel('chrome.debugHud.shadowIdle');
+  const key = FISH_SHADOW_STATE_LABELS[state];
+  return key ? hudLabel(key) : state;
 }
 
 export function formatOutcomeLabel(outcome?: string | null): string {
   if (!outcome) return '';
-  return OUTCOME_LABELS[outcome] ?? outcome;
+  const key = OUTCOME_LABELS[outcome];
+  return key ? hudLabel(key) : outcome;
 }
 
 export function buildTimeoutProgress(timer?: DebugTimerPayload | null): TimeoutProgressView | null {
@@ -189,7 +198,7 @@ export function buildTimeoutProgress(timer?: DebugTimerPayload | null): TimeoutP
   const tone: TimeoutProgressView['tone'] =
     pct >= 85 ? 'danger' : pct >= 65 ? 'warn' : 'normal';
   return {
-    label: timer.label?.trim() || '阶段超时',
+    label: timer.label?.trim() || hudLabel('chrome.debugHud.phaseTimeout'),
     elapsedText: `${elapsed.toFixed(1)}s`,
     timeoutText: timeout ? `${timeout.toFixed(0)}s` : '--',
     pct,
@@ -202,49 +211,53 @@ export function classifyReelLineBadge(reel?: DebugReelPayload | null): ReelLineB
   switch (st) {
     case 'red_danger':
       return {
-        label: reel?.lmb_down ? '红线预警 · 脉冲拉线' : '红线预警 · 松手泄压',
+        label: reel?.lmb_down
+          ? hudLabel('chrome.debugHud.reelRedPulse')
+          : hudLabel('chrome.debugHud.reelRedRelease'),
         tone: 'danger',
         pulse: true,
       };
     case 'red_clearing':
       return {
-        label: '红线消退确认中',
+        label: hudLabel('chrome.debugHud.reelRedClearing'),
         tone: 'warn',
         pulse: false,
       };
     case 'hdr_heartbeat':
       return {
-        label: 'HDR 防断线心跳松手',
+        label: hudLabel('chrome.debugHud.reelHdr'),
         tone: 'warn',
         pulse: false,
       };
     case 'initial_lift':
       return {
-        label: '初提竿保护期',
+        label: hudLabel('chrome.debugHud.reelLiftGuard'),
         tone: 'safe',
         pulse: false,
       };
     case 'safe_pull':
       return {
-        label: '白/黄线安全拉线',
+        label: hudLabel('chrome.debugHud.reelSafePull'),
         tone: 'safe',
         pulse: false,
       };
     case 'tab_confirm':
       return {
-        label: '空闲界面复核收竿',
+        label: hudLabel('chrome.debugHud.reelTabConfirm'),
         tone: 'safe',
         pulse: false,
       };
     case 'done':
       return {
-        label: reel?.outcome ? `收线结束 · ${formatOutcomeLabel(reel.outcome)}` : '收线结束',
+        label: reel?.outcome
+          ? hudLabel('chrome.debugHud.reelDoneOutcome', { outcome: formatOutcomeLabel(reel.outcome) })
+          : hudLabel('chrome.debugHud.reelDone'),
         tone: reel?.outcome === 'timeout' || reel?.outcome === 'focus_lost' ? 'danger' : 'muted',
         pulse: false,
       };
     default:
       return {
-        label: '待机',
+        label: hudLabel('chrome.debugHud.reelIdle'),
         tone: 'muted',
         pulse: false,
       };

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { Coins, PieChart, RotateCcw, SlidersHorizontal, Soup } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import {
   DEFAULT_FISHING_PROFIT_SETTINGS,
   DEFAULT_STAR_WEIGHTS,
@@ -40,7 +41,7 @@ export function FishingProfitCard({
   className,
 }: FishingProfitCardProps) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage(i18n.language);
   const num = (val: number) => val.toLocaleString(lang);
   const T = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.profitCard.${key}`, vars);
   const [settingsOpen, setSettingsOpen] = useState(false);

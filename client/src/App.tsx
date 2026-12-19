@@ -66,7 +66,7 @@ import { getAllLogsFromBackend, type LogEntryDto } from '@/utils/logStdout';
 import { cleanupExpiredLogs, cleanupOrphanCache, trimLogBudgets } from '@/utils/logRetention';
 import { useMaaCallbackLogger, useMaaAgentLogger } from '@/utils/useMaaCallbackLogger';
 import { subscribeBackendEvent } from '@/utils/backendEvent';
-import i18n, { getInterfaceLangKey } from '@/i18n';
+import i18n, { getInterfaceLangKey, uiLanguage } from '@/i18n';
 import { applyTheme, resolveThemeMode, registerCustomAccent, clearCustomAccents } from '@/themes';
 import { isWeixinLab, restoreWeixinSession } from '@/utils/weixinSession';
 import { Toaster, toast } from 'sonner';
@@ -1755,7 +1755,7 @@ function App() {
 
   // 同步悬浮小地图几何/外观/autoShow/语言到 Rust 权威态（解决独立 WebView2 存储隔离与重启几何丢失）
   const minimapSettings = useAppStore((state) => state.minimapSettings);
-  const resolvedMinimapLang = i18n.resolvedLanguage || i18n.language || language;
+  const resolvedMinimapLang = uiLanguage(i18n.resolvedLanguage || i18n.language || language);
   const minimapLangSyncedRef = useRef<string | undefined>(undefined);
   const minimapFromChildRef = useRef(false);
   useEffect(() => {

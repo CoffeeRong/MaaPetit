@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FishingStatsAccount } from '@/components/FishingReportPanel';
 import {
   buildFishingStatsApiPath,
@@ -11,14 +11,11 @@ import {
   resolveRemovableUidTarget,
   sortFishingAccounts,
 } from '@/utils/fishingAccounts';
-import { setLocaleLanguage } from './stubs/localeI18n';
+import { setLanguage } from '@/i18n';
 
-vi.mock('@/i18n', async () => (await import('./stubs/localeI18n')).localeI18nModule('zh-CN'));
-vi.mock('react-i18next', async () => (await import('./stubs/localeI18n')).localeReactI18nextModule());
-
+beforeEach(() => setLanguage('zh-CN'));
 afterEach(() => {
   rememberSelectedFishingAccountKey(null);
-  setLocaleLanguage('zh-CN');
 });
 
 describe('fishingAccounts helpers', () => {
@@ -79,14 +76,14 @@ describe('fishingAccounts helpers', () => {
   });
 
   it('localizes account option labels and the backend default ledger label', () => {
-    setLocaleLanguage('vi-VN');
+    setLanguage('vi-VN');
     expect(formatFishingAccountOption(accounts[1])).toBe('UID 100000001 (2 ngày)');
     expect(formatFishingAccountOption(accounts[0])).toBe('Bản ghi mặc định (5 ngày)');
     expect(resolveClearAccountTarget({ selected_key: 'default', accounts }, 'default')?.label).toBe(
       'Bản ghi mặc định',
     );
 
-    setLocaleLanguage('en-US');
+    setLanguage('en-US');
     expect(formatFishingAccountOption(accounts[1])).toBe('UID 100000001 (2 d)');
     expect(
       formatFishingAccountOption({ key: 'default', uid: null, label: '默认记录', days_count: 0 }),

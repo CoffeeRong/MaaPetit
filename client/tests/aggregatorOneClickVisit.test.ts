@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,14 +43,6 @@ vi.mock('react', async importOriginal => {
     },
   };
 });
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, params?: Record<string, unknown>) =>
-      params && typeof params === 'object' ? `${key}:${JSON.stringify(params)}` : key,
-    i18n: { language: 'zh-CN' },
-  }),
-}));
 
 vi.mock('../src/utils/paths', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/utils/paths')>();
@@ -147,7 +140,7 @@ describe('AggregatorPage one-click star visit button and status', () => {
 
     const shopHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(shopHtml).toContain('data-aggregator-visit-btn="AB12CD34"');
-    expect(shopHtml).toContain('aggregator.copyIdentity');
+    expect(shopHtml).toContain(i18n.t('aggregator.copyIdentity'));
     expect(shopHtml).toContain('UID 123456789');
     expect(shopHtml).not.toContain('data-aggregator-visit-btn="12345678"');
     expect(shopHtml).not.toContain('data-aggregator-visit-btn="EF56GH78"');
@@ -177,23 +170,23 @@ describe('AggregatorPage one-click star visit button and status', () => {
     fixture.isTauri = false;
     const webHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(webHtml).toContain('data-aggregator-visit-btn="AB12CD34" disabled=""');
-    expect(webHtml).toContain('aggregator.starVisit.unavailableDesktopOnly');
+    expect(webHtml).toContain(i18n.t('aggregator.starVisit.unavailableDesktopOnly'));
 
     fixture.isTauri = true;
     useAppStore.setState({ backendOS: 'linux' });
     const linuxHtml = renderToStaticMarkup(createElement(AggregatorPage));
-    expect(linuxHtml).toContain('aggregator.starVisit.unavailablePlatform');
+    expect(linuxHtml).toContain(i18n.t('aggregator.starVisit.unavailablePlatform'));
 
     useAppStore.setState({ backendOS: 'macos' });
     const macHtml = renderToStaticMarkup(createElement(AggregatorPage));
-    expect(macHtml).toContain('aggregator.starVisit.unavailablePlatform');
+    expect(macHtml).toContain(i18n.t('aggregator.starVisit.unavailablePlatform'));
 
     useAppStore.setState({
       backendOS: 'windows',
       instances: [{ id: 'inst-1', name: '钓鱼', isRunning: true, controllerName: 'petit_windows', selectedTasks: [] } as never],
     });
     const busyHtml = renderToStaticMarkup(createElement(AggregatorPage));
-    expect(busyHtml).toContain('aggregator.starVisit.unavailableTaskRunning');
+    expect(busyHtml).toContain(i18n.t('aggregator.starVisit.unavailableTaskRunning'));
   });
 
   it('renders live visiting status banner, active cancel button, disabled sibling buttons, and error alerts', () => {
@@ -212,7 +205,7 @@ describe('AggregatorPage one-click star visit button and status', () => {
     const visitingHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(visitingHtml).toContain('data-testid="star-visit-status"');
     expect(visitingHtml).toContain('星空码拜访：请求已发出，等待对方回应。');
-    expect(visitingHtml).toContain('aggregator.starVisit.waitingShort');
+    expect(visitingHtml).toContain(i18n.t('aggregator.starVisit.waitingShort'));
     expect(visitingHtml).toContain('data-aggregator-visit-btn="CD56EF78" disabled=""');
 
     useStarVisitStore.setState({
@@ -239,7 +232,7 @@ describe('AggregatorPage one-click star visit button and status', () => {
     });
     const favStatusHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(favStatusHtml).toContain('data-testid="star-visit-status"');
-    expect(favStatusHtml).toContain('aggregator.starVisit.cancelAction');
+    expect(favStatusHtml).toContain(i18n.t('aggregator.starVisit.cancelAction'));
 
     useStarVisitStore.setState({
       phase: 'idle',
@@ -270,8 +263,8 @@ describe('AggregatorPage one-click star visit button and status', () => {
       }),
     );
     expect(waitingHtml).toContain('data-aggregator-visit-btn="AB12CD34"');
-    expect(waitingHtml).toContain('aggregator.starVisit.waitingShort');
-    expect(waitingHtml).toContain('title="aggregator.starVisit.cancelAction"');
+    expect(waitingHtml).toContain(i18n.t('aggregator.starVisit.waitingShort'));
+    expect(waitingHtml).toContain(`title="${i18n.t('aggregator.starVisit.cancelAction')}"`);
     expect(waitingHtml).not.toContain('disabled=""');
 
     const stoppingHtml = renderToStaticMarkup(
@@ -289,8 +282,8 @@ describe('AggregatorPage one-click star visit button and status', () => {
         stopPropagation: true,
       }),
     );
-    expect(stoppingHtml).toContain('aggregator.starVisit.stoppingShort');
-    expect(stoppingHtml).toContain('title="aggregator.starVisit.statusStopping"');
+    expect(stoppingHtml).toContain(i18n.t('aggregator.starVisit.stoppingShort'));
+    expect(stoppingHtml).toContain(`title="${i18n.t('aggregator.starVisit.statusStopping')}"`);
     expect(stoppingHtml).toContain('disabled=""');
   });
 });

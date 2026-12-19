@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import i18n from '@/i18n';
+import { setLanguage } from '@/i18n';
 import details from '@/data/handbook/flowerDetails.json';
 import { KNOWN_FLOWER_KEYS, mergeFlowerScan } from '@/utils/flowerBoard';
 import { exceedsPlacementLimit, placementCells } from '@/utils/flowerPlan';
@@ -38,13 +38,8 @@ describe('flower placement', () => {
   });
 
   it.each([['zh-CN', '白百合'], ['en-US', 'White Lily']])('localizes over-limit counts for %s', (language, name) => {
-    const original = i18n.language;
-    try {
-      i18n.language = language;
-      expect(mergeFlowerScan({}, { 白百合: 112 }))
-        .toEqual({ next: { 'lily:white': 99 }, matched: 1, capped: [`${name} ×112`] });
-    } finally {
-      i18n.language = original;
-    }
+    setLanguage(language);
+    expect(mergeFlowerScan({}, { 白百合: 112 }))
+      .toEqual({ next: { 'lily:white': 99 }, matched: 1, capped: [`${name} ×112`] });
   });
 });

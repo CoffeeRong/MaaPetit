@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FeedbackScreenshots } from '@/components/settings/FeedbackScreenshots';
@@ -5,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { feedbackArchive, maxShotBytes, readShot, reportImage, uidMask, wrapReport } from '@/utils/feedbackImages';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/utils/useExportLogs', () => ({ exportDiagnosticLogs: vi.fn() }));
 vi.mock('@/utils/paths', () => ({ isTauri: () => false }));
 
@@ -14,8 +14,8 @@ describe('feedback screenshots', () => {
     const html = renderToStaticMarkup(createElement(FeedbackScreenshots, {
       report: 'report', logs: [], onCopyText: vi.fn(), onPacking: vi.fn(),
     }));
-    for (const key of ['saveImage', 'copy', 'zip', 'copyImage']) {
-      expect(html).toContain('feedback.' + key + '</button>');
+    for (const key of ['saveImage', 'copy', 'zip', 'copyImage'] as const) {
+      expect(html).toContain(`${i18n.t(`feedback.${key}`)}</button>`);
     }
   });
 

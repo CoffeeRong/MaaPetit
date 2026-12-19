@@ -187,8 +187,10 @@ def _edge_preview(mask, grid: Grid, left: int, top: int) -> bool:
     west, east = cols[:5].max(), cols[-5:].max()
     north, south = rows[:5].max(), rows[-5:].max()
     if over_load_meter(grid.center):
-        # The load meter can mask the top or one side, never the bottom.
-        # All four edges must remain visible, with at most one weak edge.
+        # The label can cover an upper corner on small tiles. Require strong
+        # support along the bottom and opposite side before accepting that case.
+        if south >= .75 and max(west, east) >= .75 and min(west, east) >= .42 and north >= .22:
+            return True
         weak, middle, _ = sorted((west, east, north))
         return bool(south >= .60 and middle >= .50 and weak >= .25)
     # Shading at the bottom or a yellow ground marking anywhere can
@@ -258,6 +260,7 @@ class Stack:
     bud: bool
     count: int | None
     center: Point
+    card_size: tuple[int, int] = (80, 80)
 
 
 def _features(tiles):
@@ -398,7 +401,7 @@ class FlowerVision:
             if match is not None:
                 x, y, w, h = box
                 result.append(Stack(self.names[match//2], match % 2 == 0,
-                                    self._count(tile), (x+w//2, y+h//2)))
+                                    self._count(tile), (x+w//2, y+h//2), (w, h)))
         return result
 
     def _identify(self, tile):
@@ -406,7 +409,7 @@ class FlowerVision:
         crops = [cv2.resize(tile[y:y+69, x:x+69], (32, 32), interpolation=cv2.INTER_AREA)
                  for y in range(2, 10) for x in range(1, 11)]
         candidates = _features(np.stack(crops))
-        dot = cv2.gemm(candidates, self.icons, 2, np.empty((0, 0), np.float32), 0, flags=cv2.GEMM_2_T)
+        dot = 2 * (candidates @ self.icons.T)
         score = (dot / (np.square(candidates).sum(1)[:, None] + self.energy)).max(axis=0)
         second, best = np.argsort(score)[-2:]
         if score[best] >= .90 and score[best] - score[second] >= .012:

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import clsx from 'clsx';
 import { Search } from 'lucide-react';
 import {
@@ -75,7 +76,7 @@ export function HarvestOverviewPanel({
   onNavigateAssist,
 }: HarvestOverviewPanelProps) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language;
+  const lang = uiLanguage(i18n.language);
   const meta = HARVEST_KIND_META[kind];
   const kt = (key: string, options?: Record<string, unknown>) => t(`stats.harvest.kinds.${kind}.${key}`, options);
   const fmt = (value: number) => value.toLocaleString(lang);

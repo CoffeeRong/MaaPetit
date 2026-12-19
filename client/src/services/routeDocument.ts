@@ -1,5 +1,7 @@
 /** Route documents for the editor: the same declarative JSON the navigator reads. */
 
+import i18n from '@/i18n';
+
 export interface Checkpoint { name: string; province: string; region: string; x: number; y: number }
 
 export interface RoutePoint {
@@ -64,8 +66,50 @@ const TASK_ACTIONS: Record<string, string> = {
 };
 
 export function actionMeta(id = '') {
-  return ACTIONS.find((action) => action.id === id)
-    ?? { id, label: TASK_ACTIONS[id] ?? id, color: '#8a7f73', hint: '这个动作只在内置任务里使用。' };
+  const found = ACTIONS.find((action) => action.id === id);
+  return {
+    id: found?.id ?? id,
+    label: actionLabel(id),
+    color: found?.color ?? '#8a7f73',
+    hint: actionHint(id),
+  };
+}
+
+const ACTION_KEYS: Record<string, string> = {
+  '': 'pass',
+  teleport: 'teleport',
+  wait: 'wait',
+  collect: 'collect',
+  insect: 'insect',
+  fishing: 'fishing',
+  bottle: 'bottle',
+  macro: 'macro',
+  key: 'key',
+};
+
+/** Display name for an action id. Stored ids stay unchanged. */
+export function actionLabel(id = ''): string {
+  const key = ACTION_KEYS[id];
+  if (key) return i18n.t(`routeEditor.action.${key}`);
+  if (TASK_ACTIONS[id]) return i18n.t(`routeEditor.taskAction.${id}`);
+  return id;
+}
+
+export function actionHint(id = ''): string {
+  const key = ACTION_KEYS[id];
+  if (key) return i18n.t(`routeEditor.actionHint.${key}`);
+  return i18n.t('routeEditor.taskActionHint');
+}
+
+export function routeKeyLabel(id: string): string {
+  const ability = /^ability_(\d+)$/.exec(id);
+  if (ability) return i18n.t('routeEditor.keyName.ability', { n: ability[1] });
+  if (!id) return '';
+  return i18n.t(`routeEditor.keyName.${id}`, { defaultValue: id });
+}
+
+export function macroLabel(id: string): string {
+  return i18n.t(`routeEditor.macroName.${id}`, { defaultValue: id });
 }
 
 const DEFAULT_PARAMS: Record<string, Record<string, unknown>> = {
@@ -202,23 +246,23 @@ const LONG_LEG = 120;
 /** What would stop the route, in terms the user can fix from the editor. */
 export function routeIssues(route: RouteDocument, bounds?: { width: number; height: number }): RouteIssue[] {
   const issues: RouteIssue[] = [];
-  if (!route.points.length) return [{ level: 'error', text: '还没有点位。录制一段，或在地图上添加。' }];
-  if (route.points.length > 1000) issues.push({ level: 'error', text: '点位不能超过 1000 个，可以调高简化强度。' });
-  if (!route.teleport) issues.push({ level: 'warn', text: '没有起始传送点，运行前要先站到第 1 点附近。' });
+  if (!route.points.length) return [{ level: 'error', text: i18n.t('routeEditor.issueEmpty') }];
+  if (route.points.length > 1000) issues.push({ level: 'error', text: i18n.t('routeEditor.issueTooMany') });
+  if (!route.teleport) issues.push({ level: 'warn', text: i18n.t('routeEditor.issueNoStart') });
   route.points.forEach((point, index) => {
     if (bounds && (point.x < 0 || point.y < 0 || point.x > bounds.width || point.y > bounds.height)) {
-      issues.push({ level: 'error', index, text: `第 ${index+1} 点超出了地图范围。` });
+      issues.push({ level: 'error', index, text: i18n.t('routeEditor.issueOutside', { index: index + 1 }) });
     }
     const action = point.action ?? '';
     if (!SUPPORTED_ACTIONS.has(action)) {
-      issues.push({ level: 'error', index, text: `第 ${index+1} 点的动作「${actionMeta(action).label}」只能在内置任务里使用。` });
+      issues.push({ level: 'error', index, text: i18n.t('routeEditor.issueBuiltin', { index: index + 1, action: actionLabel(action) }) });
     }
     if (action === 'teleport' && !point.params?.checkpoint) {
-      issues.push({ level: 'error', index, text: `第 ${index+1} 点是传送，请选择传送点。` });
+      issues.push({ level: 'error', index, text: i18n.t('routeEditor.issuePickTeleport', { index: index + 1 }) });
     }
     const previous = route.points[index-1];
     if (previous && action !== 'teleport' && Math.hypot(point.x-previous.x, point.y-previous.y) > LONG_LEG) {
-      issues.push({ level: 'warn', index, text: `第 ${index} 到第 ${index+1} 点相距很远，是不是少了一次传送？` });
+      issues.push({ level: 'warn', index, text: i18n.t('routeEditor.issueFar', { from: index, to: index + 1 }) });
     }
   });
   return issues;
@@ -227,11 +271,11 @@ export function routeIssues(route: RouteDocument, bounds?: { width: number; heig
 /** Checks an imported file before it enters the editor. */
 export function parseRouteFile(text: string): RouteDocument {
   const value = JSON.parse(text.replace(/^﻿/, ''));
-  if (!value || !Array.isArray(value.points) || typeof value.map !== 'string') throw new Error('这不是路线文件。');
+  if (!value || !Array.isArray(value.points) || typeof value.map !== 'string') throw new Error(i18n.t('routeEditor.notRouteFile'));
   const points = value.points.map((point: RoutePoint) => {
-    if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) throw new Error('路线里有无效的点位。');
+    if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) throw new Error(i18n.t('routeEditor.invalidPoint'));
     return { ...point, radius: Number.isFinite(point.radius) ? point.radius : 1, jump: point.jump === true };
   });
   return { schema_version: 3, start_radius: 6, timeout: 900, ...value, id: newRouteId(),
-    title: typeof value.title === 'string' && value.title ? value.title : '导入的路线', points };
+    title: typeof value.title === 'string' && value.title ? value.title : i18n.t('routeEditor.importedTitle'), points };
 }

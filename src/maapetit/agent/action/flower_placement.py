@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from math import ceil, dist, remainder
 import sys
@@ -92,6 +93,9 @@ def parse_targets(params, names) -> list[Target]:
 
 
 MAX_PLACEMENT_SIDE = 15
+MAX_PREVIEW_RETRIES = 2
+DRAG_CLEARANCE_PX = 100
+DRAG_SIDE = 60
 DRAG_TOP = 50
 DRAG_BOTTOM = 670
 SCREEN_CENTER = (640, 360)  # The inventory and toolbar disappear while dragging.
@@ -101,7 +105,12 @@ MAP_CENTER = (640, 256)  # Between the construction toolbar and inventory, in 12
 def drag_margin(client_height: int, viewport: GameViewport = REFERENCE_VIEWPORT) -> int:
     # At 1080p the old 50 px margin only clears 75 client pixels. Both edges pan.
     height = round(client_height * viewport.height / viewport.frame_size[1])
-    return max(DRAG_TOP, ceil(100 * 720 / (height or 1080)))
+    return max(DRAG_TOP, ceil(DRAG_CLEARANCE_PX * 720 / (height or 1080)))
+
+
+def pickup_side_margin(client_width: int, viewport: GameViewport = REFERENCE_VIEWPORT) -> int:
+    width = round(client_width * viewport.content_size[0] / viewport.frame_size[0])
+    return max(DRAG_SIDE, ceil(DRAG_CLEARANCE_PX * 1280 / (width or 1280)))
 
 
 def drag_top_limit(client_height: int, viewport: GameViewport = REFERENCE_VIEWPORT) -> int:
@@ -124,7 +133,7 @@ def drag_point(point: Point, drag_top: int = DRAG_TOP, drag_bottom: int = DRAG_B
             x = 895
     elif y < HEADER_BOTTOM and 240 <= x < 248:
         x = 248  # Allow 5 px of grid fit error at the name boundary (245).
-    return max(60, min(1220, x)), y
+    return max(DRAG_SIDE, min(1280-DRAG_SIDE, x)), y
 
 
 def same_tile(center: Point, point: Point, grid: Grid) -> bool:
@@ -232,10 +241,13 @@ class FlowerPlacement:
         self.placed = 0
         self.skipped: list[Target] = []
         self.preview_grid: Grid | None = None
+        self._unreadable_preview = None
+        self.pickup_side = DRAG_SIDE
         self.drag_top = DRAG_TOP
         self.drag_bottom = DRAG_BOTTOM
         self.occupied: Point | None = None
         self.map_frame = None
+        self.stack_positions: dict[tuple[str, bool], float] = {}
 
     def log(self, message):
         self.rt.log(f"【自动摆阵】{message}")
@@ -257,7 +269,10 @@ class FlowerPlacement:
     def park(self, *, clear_grid=False):
         # The transparent area above the cards can still show grid lines. Hover below
         # the cards for an unobstructed comparison frame during map checks.
-        self.move((640, 704) if clear_grid else (650, 580), .3)
+        point = (640, 704) if clear_grid else (650, 580)
+        # The previous drop already parked here. Always take a fresh frame.
+        if not clear_grid or self.rt.cursor_position() != point:
+            self.move(point, .3)
         return self.capture()
 
     def grid(self, frame, cursor) -> Grid | None:
@@ -441,33 +456,69 @@ class FlowerPlacement:
                 return grid
         raise PlacementError("拖花时未识别到俯视粗网格，请检查镜头和物品栏。")
 
-    def lift(self, source: Stack):
-        # Start vertically even if the destination is on the inventory row.
-        x, y = drag_point(source.center)
-        self.move((x, y-24), .06)
-        self.move((x, y-120), .3)
+    def drag_flower(self, source: Stack, preview: Callable[[], bool]) -> bool:
+        x, y = source.center
+        w, h = source.card_size
+        # A scrolled card can lie entirely inside the camera pan zone. Keep
+        # the press inside the card, with a 10% inset from its rounded edges.
+        safe_x = max(self.pickup_side, min(1280-self.pickup_side, x))
+        reach = 2*w//5
+        start_x = max(x-reach, min(x+reach, safe_x))
+        start_y = max(y-2*h//5, min(y, self.drag_bottom))
 
-    def preview_tile(self, point: Point) -> TilePreview | None:
+        def lift_and_preview():
+            # Clear the pan zone before the first wait. Scale the inward move
+            # by the card aspect so the lift stays steeper than a page swipe.
+            rise = 24 + ceil(abs(safe_x-start_x) * h / w)
+            lift_y = min(start_y-rise, self.drag_bottom)
+            self.move((safe_x, lift_y), .06)
+            hold_x = safe_x
+            if x != safe_x:
+                hold_x += w//2 if x < safe_x else -(w//2)
+            self.move((hold_x, lift_y-96), .3)
+            return preview()
+
+        return self.rt.drag_with_preview((start_x, start_y), lift_and_preview,
+                                         cancel_key="stow_tool", confirm_cancel=self.confirm_cancel)
+
+    def preview_tile(self, point: Point, *, extra_frames: int = 0) -> TilePreview | None:
         assert self.preview_grid is not None
+        self._unreadable_preview = None
         cursor = drag_point(point, self.drag_top, self.drag_bottom)
         if not can_preview(point, self.preview_grid, self.drag_top, self.drag_bottom):
             return None
         self.move(cursor, .2)
-        # Give the shaded bottom row one more frame, still holding the same flower.
-        for attempt in range(3 if point[1] >= BOTTOM_SHADE_Y else 2):
+        # Allow more time for a late outline on retries and in the bottom shade.
+        frames = 3 if point[1] >= BOTTOM_SHADE_Y else 2
+        for attempt in range(frames + extra_frames):
             if attempt:
                 self.rt.sleep(.15)
             frame, pointer = self.held_frame(cursor)
-            grid = self.preview_grid
-            if attempt:
-                # A partly covered corner can have a different local pitch.
-                grid = self.grid(frame, point) or grid
+            local = self.grid(frame, point) if attempt else None
+            grid = local or self.preview_grid
+            # A projected center can be just outside the color mask's search
+            # tolerance. Only recheck at a measured center inside the same tile.
+            recheck = (local is not None and grid.center != point
+                       and abs(grid.pitch-self.preview_grid.pitch) <= .10*self.preview_grid.pitch
+                       and same_tile(grid.center, point, self.preview_grid))
             for blocked in (True, False):
                 center = preview_center(frame, point, grid, blocked=blocked)
+                if center is None and recheck:
+                    candidate = preview_center(frame, grid.center, grid, blocked=blocked)
+                    if (candidate and dist(candidate, grid.center) <= 2
+                            and same_tile(candidate, point, self.preview_grid)):
+                        center = candidate
                 if center and reachable(center, pointer, self.preview_grid):
                     if blocked:
                         self.occupied = cursor
                     return TilePreview(center, blocked)
+            # Keep the held frame until recall finishes. The inventory hides
+            # the outline in later screenshots. Never write while dragging.
+            if attempt == frames + extra_frames - 1:
+                self._unreadable_preview = frame, {
+                    "target": point, "cursor": pointer, "pitch": grid.pitch,
+                    "local_center": local.center if local else None,
+                }
         return None
 
     def measure_covered_corner(self, point: Point) -> Point | None:
@@ -511,13 +562,14 @@ class FlowerPlacement:
             return
         raise PlacementError("未确认拖花预览已取消，花株可能已落位，请核对地图和库存。")
 
-    def check_recall(self, source: Stack):
+    def check_recall(self, source: Stack) -> Stack:
         frame = self.park(clear_grid=True)
         self.check_bar(frame)
         self.check_camera(frame)
-        if not any((s.name, s.bud, s.count) == (source.name, source.bud, source.count)
-                   for s in self.vision.stacks(frame)):
-            raise PlacementError("未确认预览花卉已收回，请核对仓库和地图。")
+        for stack in self.vision.stacks(frame):
+            if (stack.name, stack.bud, stack.count) == (source.name, source.bud, source.count):
+                return stack
+        raise PlacementError("未确认预览花卉已收回，请核对仓库和地图。")
 
     def find_site(self, rows, cols, obstacles, *, preferred_names=()) -> list[Point | None]:
         base = self.park(clear_grid=True)
@@ -537,7 +589,6 @@ class FlowerPlacement:
 
         def inspect_corners():
             nonlocal unreadable
-            self.lift(source)
             self.preview_grid = self.locate_grid()
             site.extend(layout_points(self.preview_grid, rows, cols, self.drag_top, self.drag_bottom))
             if not site:
@@ -561,8 +612,7 @@ class FlowerPlacement:
                 self.log(f"第 {row+1} 行第 {col+1} 列已用两帧粗网格定位，放花前仍需确认绿框。")
             return False  # Always recall the preview before planting.
 
-        self.rt.drag_with_preview(drag_point(source.center), inspect_corners,
-                                  cancel_key="stow_tool", confirm_cancel=self.confirm_cancel)
+        self.drag_flower(source, inspect_corners)
         self.check_recall(source)
         if not site:
             raise PlacementError(f"拖花后，避开屏幕边缘的区域放不下 {rows}×{cols} 阵型，请调整视角或缩小阵型。尚未摆放。")
@@ -647,12 +697,39 @@ class FlowerPlacement:
                 return page
         raise PlacementError("花卉栏翻页后未检测到进度变化，请检查游戏画面。")
 
-    def pages(self, frame):
-        # Start at the visible page, rewind, then sweep with overlap for clipped cards.
+    def page_stacks(self, frame) -> list[Stack]:
+        stacks = self.vision.stacks(frame)
+        progress = self.vision.page_progress(frame)
+        if progress:
+            # Project visible cards onto the scroll track. Store only a search
+            # hint, never a drag coordinate or a previously read quantity.
+            left, right = progress
+            scale = (right-left) / (1280 - 70*self.vision.sx)
+            for stack in stacks:
+                if stack.count:
+                    self.stack_positions[stack.name, stack.bud] = (left+right)/2 + (stack.center[0]-640)*scale
+        return stacks
+
+    def search_direction(self, frame, wanted: Collection[str]) -> int:
+        progress = self.vision.page_progress(frame)
+        if progress:
+            center = sum(progress)/2
+            offsets = (pos-center for (name, _), pos in self.stack_positions.items() if name in wanted)
+            nearest = min(offsets, key=abs, default=0)
+            if nearest > 0:
+                return 1
+        return -1
+
+    def pages(self, frame, *, wanted: Collection[str] = ()):
+        # Inventory scans cover both ends. Placement stops at the first usable
+        # page and can still search the other way if a stack has moved.
         frame = self._wait_for_unhighlighted_cards(frame)
         yield frame
-        for direction in (-1, 1):
+        first = self.search_direction(frame, wanted) if wanted else -1
+        for direction in (first, -first):
             for _ in range(22):
+                if self.rt.stopped:
+                    raise TaskStopped("已停止扫描。")
                 page = self.turn_page(frame, direction)
                 if page is None:
                     break
@@ -664,10 +741,13 @@ class FlowerPlacement:
                     raise PlacementError("未能确认花卉栏已翻到边界，已停止扫描。")
 
     def read_inventory(self, frame, required: Counter[str] | None = None):
+        self.stack_positions.clear()
+        read = self.page_stacks if required is not None else self.vision.stacks
+
         def stacks():
             found = False
             for page in self.pages(frame):
-                for stack in self.vision.stacks(page):
+                for stack in read(page):
                     found = True
                     yield stack
             if self.rt.stopped:
@@ -687,32 +767,64 @@ class FlowerPlacement:
         write_json(data_directory(app_root()) / "config" / "flower_scan.json", {"id": scan_id, "counts": stock})
         self.log(f"已识别 {len(stock)} 种花色，共 {sum(stock.values())} 株。")
 
-    def find_stack(self, target, frame) -> Stack:
-        for page in self.pages(frame):
-            for stack in self.vision.stacks(page):
-                if stack.name == target.name and stack.count:
-                    return stack
+    def find_stack(self, pending: Collection[Target], frame) -> Stack:
+        wanted = dict.fromkeys(t.name for t in pending)
+        for page in self.pages(frame, wanted=wanted):
+            available = {}
+            for stack in self.page_stacks(page):
+                if stack.count:
+                    available.setdefault(stack.name, stack)
+            for name in wanted:
+                if name in available:
+                    return available[name]
+        target = next(iter(pending))
         raise PlacementError(f"摆到{target.label}时未找到可用的{target.name}，请检查仓库数量。")
 
-    def place(self, target: Target, pos: Point) -> bool:
-        """Return False only for a confirmed obstacle after recalling the flower."""
+    def place_next(self, pending: dict[Target, Point]) -> bool:
         base = self.park(clear_grid=True)
         self.check_camera(base)
         self.map_frame = base
-        source = self.find_stack(target, base)
+        source = self.find_stack(pending, base)
+        # Keep each calibrated point bound to its original target, even when
+        # the inventory changes the order in which we visit those targets.
+        target = next(t for t in pending if t.name == source.name)
+        placed = self.place(target, pending[target], source)
+        if not placed:
+            self.skip(target)
+        del pending[target]
+        return placed
+
+    def skip(self, target: Target):
+        self.skipped.append(target)
+        self.log(f"{target.label}有障碍物，跳过{target.name}。")
+
+    def place(self, target: Target, pos: Point, source: Stack) -> bool:
+        """Return False only for a confirmed obstacle after recalling the flower."""
+        base = self.map_frame
         preview: TilePreview | None = None
 
         def confirm():
             nonlocal preview
-            self.lift(source)
-            preview = self.preview_tile(pos)
+            preview = self.preview_tile(pos, extra_frames=retry)
             return preview is not None and not preview.blocked
 
-        dropped = self.rt.drag_with_preview(drag_point(source.center), confirm,
-                                            cancel_key="stow_tool", confirm_cancel=self.confirm_cancel)
-        if preview is None:
-            self.check_recall(source)
-            raise PlacementError(f"{target.label}无法确认红框或绿框，已取消拖动{target.name}。")
+        # Retry only a recalled, unreadable preview. Never retry an uncertain drop.
+        for retry in range(MAX_PREVIEW_RETRIES + 1):
+            if self.rt.stopped:
+                raise TaskStopped("已停止摆阵。")
+            if retry:
+                self.log(f"{target.label}未识别到红框或绿框，已收回{target.name}，"
+                         f"正在原格重试（{retry}/{MAX_PREVIEW_RETRIES}）。")
+            dropped = self.drag_flower(source, confirm)
+            if preview is not None:
+                break
+            source = self.check_recall(source)
+        else:
+            reason = f"{target.label}重试 {MAX_PREVIEW_RETRIES} 次后仍无法确认红框或绿框，已收回{target.name}。"
+            if self._unreadable_preview is not None:
+                frame, details = self._unreadable_preview
+                self.rt.diagnostic("flower_preview", reason, image=frame, details=details)
+            raise PlacementError(reason)
         if preview.blocked:
             self.check_recall(source)
             return False
@@ -737,6 +849,8 @@ class FlowerPlacement:
             # case the live green outline and a one-unit decrease must agree.
             visible = covered or drop_visible(base, after, center)
             if visible and source.count and count == source.count-1:
+                if count == 0:
+                    self.stack_positions.pop((source.name, source.bud), None)
                 self.occupied = drag_point(center, self.drag_top, self.drag_bottom)
                 self.placed += 1
                 self.log(f"已摆放 {self.placed} 株，{target.label}放入{target.name}。")
@@ -777,8 +891,10 @@ class FlowerPlacement:
         self.log(f"正在核对整阵所需的 {len(required)} 种花色，共 {len(targets)} 株。")
         self.read_inventory(flowers, required)
         self.log("整阵库存充足。")
-        self.drag_top = drag_top_limit(self.rt.controller.resolution[1], self.rt.viewport)
-        self.drag_bottom = 720 - drag_margin(self.rt.controller.resolution[1], self.rt.viewport)
+        width, height = self.rt.controller.resolution
+        self.pickup_side = pickup_side_margin(width, self.rt.viewport)
+        self.drag_top = drag_top_limit(height, self.rt.viewport)
+        self.drag_bottom = 720 - drag_margin(height, self.rt.viewport)
         self.prepare_camera(params["rows"], params["cols"])
         sites = self.find_site(params["rows"], params["cols"], params.get("obstacles", []),
                                preferred_names=required.keys())
@@ -789,12 +905,16 @@ class FlowerPlacement:
             pos = sites[target.row * params["cols"] + target.col]
             if pos is not None and not can_preview(pos, self.preview_grid, self.drag_top, self.drag_bottom):
                 raise PlacementError(f"{target.label}校准后无法安全拖入，请调整视角。尚未摆放。")
-        self.log("定位完成，开始逐株摆放。请保持镜头不动。")
+        self.log("定位完成，优先摆放当前页的花，再就近翻页。请保持镜头不动。")
+        pending: dict[Target, Point] = {}
         for target in targets:
             pos = sites[target.row * params["cols"] + target.col]
-            if pos is None or not self.place(target, pos):
-                self.skipped.append(target)
-                self.log(f"{target.label}有障碍物，跳过{target.name}。")
+            if pos is None:
+                self.skip(target)
+            else:
+                pending[target] = pos
+        while pending:
+            self.place_next(pending)
         self.log(f"完成，{self.progress()}")
 
 

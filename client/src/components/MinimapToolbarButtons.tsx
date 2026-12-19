@@ -1,6 +1,7 @@
 /** 工具栏紧凑悬浮小地图开关与编辑/锁定切换按钮（仅 Tauri 桌面端显示）。 */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { AppWindow, Layers, Lock, Map as MapIcon, Pencil } from 'lucide-react';
@@ -100,7 +101,7 @@ export function MinimapToolbarButtons({ placement = 'toolbar' }: { placement?: '
         opacity: minimap.opacity,
         viewMode: minimap.viewMode,
         zoom: minimap.zoom,
-        language: i18n.resolvedLanguage || i18n.language,
+        language: uiLanguage(i18n.resolvedLanguage || i18n.language),
         windowMode: minimap.windowMode ?? 'overlay',
         allowCapture: minimap.allowCapture ?? false,
       },

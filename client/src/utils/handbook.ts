@@ -5,8 +5,9 @@ import koLocale from '@/data/handbook/locales/ko.json';
 import koDescriptions from '@/data/handbook/locales/koDescriptions.json';
 import zhTwLocale from '@/data/handbook/locales/zh-TW.json';
 import viDescriptions from '@/data/handbook/viDescriptions.json';
+import albumSetNames from '@/data/handbook/albumSetNames.json';
 import viNames from '@/data/handbook/viNames.json';
-import i18n from '@/i18n';
+import i18n, { uiLanguage } from '@/i18n';
 import { matchesPinyinQuery } from './pinyinSearch';
 
 export interface HandbookNames {
@@ -28,12 +29,16 @@ interface HandbookDescriptionPack {
   recipes: Readonly<Record<string, string>>;
 }
 
+function withAlbumSetNames(locale: 'ja' | 'ko' | 'vi', pack: HandbookLocalePack): HandbookLocalePack {
+  return { ...pack, names: { ...albumSetNames[locale], ...pack.names } };
+}
+
 const LOCALE_PACKS: Readonly<Record<HandbookPackLocale, HandbookLocalePack>> = {
   en: enLocale,
   'zh-TW': zhTwLocale,
-  ja: jaLocale,
-  ko: koLocale,
-  vi: viNames,
+  ja: withAlbumSetNames('ja', jaLocale),
+  ko: withAlbumSetNames('ko', koLocale),
+  vi: withAlbumSetNames('vi', viNames),
 };
 
 const DESCRIPTION_PACKS: Readonly<Partial<Record<HandbookPackLocale, HandbookDescriptionPack>>> = {
@@ -47,7 +52,7 @@ const VI_NAMES: Readonly<Record<string, string>> = viNames.names;
 export const VI_FLOWER_FAMILY_NAMES: Readonly<Record<string, string>> = viNames.flowerFamilies;
 
 export function isVietnameseLanguage(language: string): boolean {
-  return language.toLowerCase().startsWith('vi');
+  return uiLanguage(language).toLowerCase().startsWith('vi');
 }
 
 export function resolveHandbookPackLocale(language: string): HandbookPackLocale | null {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import clsx from 'clsx';
 import { Check } from 'lucide-react';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
@@ -264,7 +265,7 @@ export function NeighborWorkbenchModal({
   onJumpToStarsea,
 }: Props) {
   const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
+  const language = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
   const isPage = variant === 'page';
   const [id, setId] = useState(initialNeighborId);
   const [query, setQuery] = useState('');

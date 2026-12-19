@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertCircle, ArrowDown, ArrowLeft, ArrowUp, Check, CirclePlay, Copy, FileInput, FileOutput, FolderOpen, Footprints, Gift, ListPlus, Loader2, Maximize, Minus, MousePointer2, Plus, Redo2, Route, Square, Trash2, Undo2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { toast } from 'sonner';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
+import i18n from '@/i18n';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -12,8 +14,8 @@ import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { SwitchTrack } from '@/components/ui/SwitchTrack';
 import { SKETCH_CHESTS } from '@/services/scoring/wardrobeBrowserData';
 import {
-  ACTIONS, MACROS, ROUTE_KEYS, actionMeta, newRoute, newRouteId, parseRouteFile, pointsFromRecording,
-  routeIssues, routeLength, withAction, type Checkpoint, type RouteDocument, type RoutePoint,
+  ACTIONS, MACROS, ROUTE_KEYS, actionHint, actionLabel, actionMeta, macroLabel, newRoute, newRouteId, parseRouteFile, pointsFromRecording,
+  routeIssues, routeKeyLabel, routeLength, withAction, type Checkpoint, type RouteDocument, type RoutePoint,
 } from '@/services/routeDocument';
 import {
   deleteUserRoute, discardRecording, listRoutes, readLocalFile, readRoute, runRoute, saveUserRoute, startRecording,
@@ -26,19 +28,30 @@ const HISTORY_LIMIT = 100;
 
 /** Key points name their key, so a recorded run of attacks or bell presses reads at a glance. */
 function pointLabel(point: RoutePoint) {
-  const label = actionMeta(point.action).label;
+  const label = actionLabel(point.action);
   if (point.action !== 'key') return label;
-  const key = ROUTE_KEYS.find(([id]) => id === point.params?.key)?.[1] ?? String(point.params?.key ?? '');
+  const key = routeKeyLabel(String(point.params?.key ?? ''));
   const hold = Number(point.params?.hold);
   const times = Number(point.params?.times);
-  return `${label} · ${key}${hold >= 0.5 ? ` 长按 ${hold} 秒` : ''}${times > 1 ? ` ×${times}` : ''}`;
+  const held = hold >= 0.5 ? ` ${i18n.t('routeEditor.holdLabel', { seconds: hold })}` : '';
+  return `${label} · ${key}${held}${times > 1 ? ` ×${times}` : ''}`;
 }
 
-const HOTKEY_LEGEND = [['F6', '关键点'], ['F7', '采集'], ['F8', '等待'], ['F9', '钓鱼'], ['F10', '下落攻击']] as const;
-const STATE_TEXT: Record<string, string> = {
-  starting: '正在准备定位…', recording: '正在录制', paused: '已暂停：菜单或加载中', lost: '小地图定位不上',
-  waiting_focus: '已暂停：切回游戏继续', finished: '录制结束', failed: '录制失败',
+const HOTKEY_LEGEND = [
+  ['F6', 'hotkeyMark'],
+  ['F7', 'hotkeyCollect'],
+  ['F8', 'hotkeyWait'],
+  ['F9', 'hotkeyFish'],
+  ['F10', 'hotkeyFall'],
+] as const;
+const STATE_KEYS: Record<string, string> = {
+  starting: 'stateStarting', recording: 'stateRecording', paused: 'statePaused', lost: 'stateLost',
+  waiting_focus: 'stateWaitingFocus', finished: 'stateFinished', failed: 'stateFailed',
 };
+function stateText(state: string) {
+  const key = STATE_KEYS[state];
+  return key ? i18n.t(`routeEditor.${key}`) : state;
+}
 
 /** Unexplored map areas are pure black in the reference image; let the page show through. */
 function withoutVoid(image: HTMLImageElement) {
@@ -72,11 +85,12 @@ function NumberField({ label, value, min, max, step = 1, onChange }: {
 function CheckpointEditor({ value, known, map, fallback, disabled = false, onChange }: {
   value?: Checkpoint; known: Checkpoint[]; map: string; fallback: { x: number; y: number }; disabled?: boolean; onChange: (value?: Checkpoint) => void;
 }) {
+  const { t } = useTranslation();
   const custom = value && !known.some((item) => item.name === value.name);
   return <div className="space-y-2">
     <SelectDropdown
       align="start"
-      ariaLabel="传送点"
+      ariaLabel={t('routeEditor.checkpointAria')}
       disabled={disabled}
       value={custom ? '__custom' : value?.name ?? ''}
       onChange={(name) => {
@@ -87,17 +101,17 @@ function CheckpointEditor({ value, known, map, fallback, disabled = false, onCha
       triggerClassName="!h-8 text-xs"
       minMenuWidth={180}
       options={[
-        { value: '', label: '不传送' },
+        { value: '', label: t('routeEditor.noTeleport') },
         ...known.map((item) => ({ value: item.name, label: item.name })),
-        { value: '__custom', label: '其他传送点…' },
+        { value: '__custom', label: t('routeEditor.otherCheckpoint') },
       ]}
     />
     {custom && <div className="grid grid-cols-2 gap-2 rounded-lg bg-bg-tertiary p-2">
-      <div className="col-span-2"><Field label="传送点名称（与游戏一致）"><input className={field} value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })} /></Field></div>
-      <Field label="大区"><input className={field} value={value.province} placeholder={map === 'home' ? '家园' : '如 奇迹大陆'} onChange={(event) => onChange({ ...value, province: event.target.value })} /></Field>
-      <Field label="区域"><input className={field} value={value.region} placeholder="地图左上角的区域名" onChange={(event) => onChange({ ...value, region: event.target.value })} /></Field>
-      <NumberField label="地图 X" value={value.x} min={0} max={20000} step={0.1} onChange={(x) => onChange({ ...value, x })} />
-      <NumberField label="地图 Y" value={value.y} min={0} max={20000} step={0.1} onChange={(y) => onChange({ ...value, y })} />
+      <div className="col-span-2"><Field label={t('routeEditor.checkpointName')}><input className={field} value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })} /></Field></div>
+      <Field label={t('routeEditor.province')}><input className={field} value={value.province} placeholder={map === 'home' ? t('routeEditor.homePlaceholder') : t('routeEditor.provincePlaceholder')} onChange={(event) => onChange({ ...value, province: event.target.value })} /></Field>
+      <Field label={t('routeEditor.region')}><input className={field} value={value.region} placeholder={t('routeEditor.regionPlaceholder')} onChange={(event) => onChange({ ...value, region: event.target.value })} /></Field>
+      <NumberField label={t('routeEditor.mapX')} value={value.x} min={0} max={20000} step={0.1} onChange={(x) => onChange({ ...value, x })} />
+      <NumberField label={t('routeEditor.mapY')} value={value.y} min={0} max={20000} step={0.1} onChange={(y) => onChange({ ...value, y })} />
     </div>}
   </div>;
 }
@@ -106,46 +120,47 @@ function PointInspector({ point, index, known, map, readOnly, onChange, onRemove
   point: RoutePoint; index: number; known: Checkpoint[]; map: string; readOnly: boolean;
   onChange: (point: RoutePoint) => void; onRemove: () => void; onRun: () => void;
 }) {
+  const { t } = useTranslation();
   const params = point.params ?? {};
   const set = (key: string, value: unknown) => onChange({ ...point, params: { ...params, [key]: value } });
   const action = point.action ?? '';
   return <fieldset disabled={readOnly} className="space-y-3 p-3">
     <div className="flex items-center gap-2">
-      <h3 className="mr-auto text-sm font-semibold">第 {index+1} 点</h3>
-      <button type="button" onClick={onRun} title="从这个点开始试跑" className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover"><CirclePlay className="h-4 w-4" /></button>
-      <button type="button" onClick={onRemove} title="删除这个点（Delete）" className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error"><Trash2 className="h-4 w-4" /></button>
+      <h3 className="mr-auto text-sm font-semibold">{t('routeEditor.pointTitle', { index: index + 1 })}</h3>
+      <button type="button" onClick={onRun} title={t('routeEditor.trialFromHere')} className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover"><CirclePlay className="h-4 w-4" /></button>
+      <button type="button" onClick={onRemove} title={t('routeEditor.deletePoint')} className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error"><Trash2 className="h-4 w-4" /></button>
     </div>
     <div>
-      <span className="mb-1.5 block text-xs text-text-secondary">到这里后</span>
+      <span className="mb-1.5 block text-xs text-text-secondary">{t('routeEditor.afterArrival')}</span>
       <div className="flex flex-wrap gap-1.5">
-        {ACTIONS.map((item) => <button key={item.id} type="button" title={item.hint} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
+        {ACTIONS.map((item) => <button key={item.id || 'pass'} type="button" title={actionHint(item.id)} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
           className={clsx('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors',
             action === item.id ? 'border-accent bg-accent/10 font-medium text-accent' : 'border-border text-text-secondary hover:bg-bg-hover')}>
-          {item.color && <span className="h-2 w-2 rounded-full" style={{ background: item.color }} />}{item.label}
+          {item.color && <span className="h-2 w-2 rounded-full" style={{ background: item.color }} />}{actionLabel(item.id)}
         </button>)}
       </div>
-      <p className="mt-1.5 text-xs leading-5 text-text-muted">{actionMeta(action).hint}</p>
+      <p className="mt-1.5 text-xs leading-5 text-text-muted">{actionHint(action)}</p>
     </div>
-    {action === 'wait' && <NumberField label="等待秒数" value={Number(params.seconds ?? 3)} min={0} max={60} step={0.5} onChange={(value) => set('seconds', value)} />}
-    {action === 'insect' && <NumberField label="捕虫只数" value={Number(params.count ?? 1)} min={1} max={20} onChange={(value) => set('count', value)} />}
+    {action === 'wait' && <NumberField label={t('routeEditor.waitSeconds')} value={Number(params.seconds ?? 3)} min={0} max={60} step={0.5} onChange={(value) => set('seconds', value)} />}
+    {action === 'insect' && <NumberField label={t('routeEditor.insectCount')} value={Number(params.count ?? 1)} min={1} max={20} onChange={(value) => set('count', value)} />}
     {action === 'fishing' && <div className="grid grid-cols-2 gap-2">
-      <NumberField label="最多抛竿" value={Number(params.cast_count ?? 3)} min={1} max={20} onChange={(value) => set('cast_count', value)} />
-      <NumberField label="水面朝向（°）" value={Number(params.facing_heading ?? 0)} min={0} max={359} onChange={(value) => set('facing_heading', value)} />
+      <NumberField label={t('routeEditor.maxCasts')} value={Number(params.cast_count ?? 3)} min={1} max={20} onChange={(value) => set('cast_count', value)} />
+      <NumberField label={t('routeEditor.waterHeading')} value={Number(params.facing_heading ?? 0)} min={0} max={359} onChange={(value) => set('facing_heading', value)} />
     </div>}
-    {action === 'macro' && <Field label="连招"><SelectDropdown align="start" ariaLabel="连招" disabled={readOnly} value={String(params.id ?? '')} onChange={(val) => set('id', val)} triggerClassName="!h-8 text-xs" minMenuWidth={160} options={MACROS.map(([id, label]) => ({ value: id, label }))} /></Field>}
+    {action === 'macro' && <Field label={t('routeEditor.macro')}><SelectDropdown align="start" ariaLabel={t('routeEditor.macro')} disabled={readOnly} value={String(params.id ?? '')} onChange={(val) => set('id', val)} triggerClassName="!h-8 text-xs" minMenuWidth={160} options={MACROS.map(([id]) => ({ value: id, label: macroLabel(id) }))} /></Field>}
     {action === 'key' && <div className="grid grid-cols-2 gap-2">
-      <div className="col-span-2"><Field label="按键"><SelectDropdown align="start" ariaLabel="按键" disabled={readOnly} value={String(params.key ?? '')} onChange={(val) => set('key', val)} triggerClassName="!h-8 text-xs" minMenuWidth={160} options={ROUTE_KEYS.map(([id, label]) => ({ value: id, label }))} /></Field></div>
-      <NumberField label="按住秒数" value={Number(params.hold ?? 0.1)} min={0} max={10} step={0.1} onChange={(value) => set('hold', value)} />
-      <NumberField label="次数" value={Number(params.times ?? 1)} min={1} max={50} onChange={(value) => set('times', Math.round(value))} />
+      <div className="col-span-2"><Field label={t('routeEditor.key')}><SelectDropdown align="start" ariaLabel={t('routeEditor.key')} disabled={readOnly} value={String(params.key ?? '')} onChange={(val) => set('key', val)} triggerClassName="!h-8 text-xs" minMenuWidth={160} options={ROUTE_KEYS.map(([id]) => ({ value: id, label: routeKeyLabel(id) }))} /></Field></div>
+      <NumberField label={t('routeEditor.holdSeconds')} value={Number(params.hold ?? 0.1)} min={0} max={10} step={0.1} onChange={(value) => set('hold', value)} />
+      <NumberField label={t('routeEditor.times')} value={Number(params.times ?? 1)} min={1} max={50} onChange={(value) => set('times', Math.round(value))} />
     </div>}
-    {action === 'teleport' && <Field label="传送到">
+    {action === 'teleport' && <Field label={t('routeEditor.teleportTo')}>
       <CheckpointEditor value={params.checkpoint as Checkpoint | undefined} known={known} map={map} fallback={point} disabled={readOnly}
         onChange={(value) => set('checkpoint', value)} />
     </Field>}
     <div className="grid grid-cols-2 gap-2">
-      <NumberField label="到达范围" value={point.radius} min={0.2} max={10} step={0.1} onChange={(radius) => onChange({ ...point, radius })} />
+      <NumberField label={t('routeEditor.arrivalRadius')} value={point.radius} min={0.2} max={10} step={0.1} onChange={(radius) => onChange({ ...point, radius })} />
       <button type="button" role="switch" aria-checked={point.jump} onClick={() => onChange({ ...point, jump: !point.jump })}
-        className="flex items-center justify-between self-end rounded-lg border border-border px-2.5 py-1.5 text-xs">跳跃通过<SwitchTrack checked={point.jump} compact /></button>
+        className="flex items-center justify-between self-end rounded-lg border border-border px-2.5 py-1.5 text-xs">{t('routeEditor.jumpThrough')}<SwitchTrack checked={point.jump} compact /></button>
       <NumberField label="X" value={point.x} min={0} max={20000} step={0.1} onChange={(x) => onChange({ ...point, x })} />
       <NumberField label="Y" value={point.y} min={0} max={20000} step={0.1} onChange={(y) => onChange({ ...point, y })} />
     </div>
@@ -153,6 +168,7 @@ function PointInspector({ point, index, known, map, readOnly, onChange, onRemove
 }
 
 export function RouteEditorPage({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   const [maps, setMaps] = useState<MapInfo[]>([]);
   const [image, setImage] = useState<HTMLCanvasElement | null>(null);
   const [routes, setRoutes] = useState<{ user: RouteSummary[]; builtin: RouteSummary[] }>({ user: [], builtin: [] });
@@ -234,9 +250,9 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
       setHistory({ past: [], future: [] });
       setTimeout(() => canvas.current?.fit(), 60);
     } catch (error) {
-      toast.error(`无法打开路线：${String(error)}`);
+      toast.error(t('routeEditor.openFailed', { error: String(error) }));
     }
-  }, []);
+  }, [t]);
 
   const undo = useCallback(() => {
     setHistory((value) => {
@@ -302,7 +318,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
 
   const createRoute = (mapId = map?.id ?? recordMap) => {
     const title = maps.find((item) => item.id === mapId)?.title ?? '';
-    const next = newRoute(mapId, `${title}路线 ${routes.user.length+1}`);
+    const next = newRoute(mapId, t('routeEditor.defaultTitle', { map: title, n: routes.user.length + 1 }));
     setRoute(next);
     setReadOnly(false);
     setSelected(null);
@@ -313,7 +329,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
   };
   const saveAsCopy = () => {
     if (!route) return;
-    setRoute({ ...route, id: newRouteId(), title: `${route.title} 副本` });
+    setRoute({ ...route, id: newRouteId(), title: `${route.title}${t('routeEditor.copySuffix')}` });
     setReadOnly(false);
     setSaved(false);
   };
@@ -328,38 +344,41 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
     if (!file) return;
     try {
       const next = parseRouteFile(await file.text());
-      if (!maps.some((item) => item.id === next.map)) throw new Error('路线的地图不受支持。');
+      if (!maps.some((item) => item.id === next.map)) throw new Error(t('routeEditor.unsupportedMap'));
       setRoute(next);
       setReadOnly(false);
       setSelected(null);
       setSaved(false);
       setHistory({ past: [], future: [] });
       setTimeout(() => canvas.current?.fit(), 60);
-      toast.success('已导入，将保存到我的路线');
+      toast.success(t('routeEditor.imported'));
     } catch (error) {
-      toast.error(`导入失败：${error instanceof Error ? error.message : String(error)}`);
+      toast.error(t('routeEditor.importFailed', { error: error instanceof Error ? error.message : String(error) }));
     }
   };
   const exportRoute = async () => {
     if (!route) return;
     try {
       const { save } = await import('@tauri-apps/plugin-dialog');
-      const path = await save({ defaultPath: `${route.title || route.id}.json`, filters: [{ name: '路线文件', extensions: ['json'] }] });
+      const path = await save({ defaultPath: `${route.title || route.id}.json`, filters: [{ name: t('routeEditor.exportFilter'), extensions: ['json'] }] });
       if (!path) return;
       const { writeTextFile } = await import('@tauri-apps/plugin-fs');
       await writeTextFile(path, JSON.stringify(route, null, 2));
-      toast.success('路线已导出');
+      toast.success(t('routeEditor.exported'));
     } catch (error) {
-      toast.error(`导出失败：${String(error)}`);
+      toast.error(t('routeEditor.exportFailed', { error: String(error) }));
     }
   };
   const copyRoute = async () => {
     if (!route) return;
     await navigator.clipboard.writeText(JSON.stringify(route, null, 2));
-    toast.success('路线已复制，可以直接发给别人');
+    toast.success(t('routeEditor.copied'));
   };
 
-  const issues = useMemo(() => route ? routeIssues(route, map ?? undefined) : [], [route, map]);
+  const issues = useMemo(
+    () => (route ? routeIssues(route, map ?? undefined) : []),
+    [route, map, i18n.language],
+  );
   const errors = issues.filter((issue) => issue.level === 'error');
   const preview = useMemo(() => finished ? pointsFromRecording(finished, tolerance) : null, [finished, tolerance]);
 
@@ -371,7 +390,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
   const keepRecording = () => {
     if (!finished || !preview) return;
     const base = route && !readOnly && route.map === finished.map ? route : null;
-    const target = base ?? newRoute(finished.map, `${maps.find((item) => item.id === finished.map)?.title ?? ''}路线 ${routes.user.length+1}`);
+    const target = base ?? newRoute(finished.map, t('routeEditor.defaultTitle', { map: maps.find((item) => item.id === finished.map)?.title ?? '', n: routes.user.length + 1 }));
     if (!base) {
       setHistory({ past: [], future: [] });
       setReadOnly(false);
@@ -391,7 +410,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
     }
     try {
       const path = readOnly ? routes.builtin.find((item) => item.id === route.id)?.path : await saveUserRoute(route);
-      if (!path) throw new Error('找不到路线文件。');
+      if (!path) throw new Error(t('routeEditor.missingFile'));
       setSaved(true);
       await runRoute(path, mode, start);
     } catch (error) {
@@ -411,7 +430,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
       state.setTaskOptionValue(instanceId, task.id, 'CustomRouteFile', { type: 'input', values: { file: path } });
       state.renameTask(instanceId, task.id, route.title);
     }
-    toast.success('已加入当前任务列表');
+    toast.success(t('routeEditor.addedToTasks'));
   };
 
   const point = route && selected !== null ? route.points[selected] : null;
@@ -420,20 +439,20 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
 
   return <div className="flex min-h-0 flex-1 flex-col bg-bg-primary text-text-primary">
     <header className="flex items-center gap-2 border-b border-border bg-bg-secondary px-4 py-2">
-      <button onClick={onClose} title="返回任务列表" aria-label="返回任务列表" className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
+      <button onClick={onClose} title={t('chrome.shell.backToTasks')} aria-label={t('chrome.shell.backToTasks')} className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
       <Route className="h-5 w-5 text-accent-secondary" />
-      {route ? <input aria-label="路线名称" value={route.title ?? ''} disabled={readOnly} onChange={(event) => commit({ ...route, title: event.target.value })}
+      {route ? <input aria-label={t('routeEditor.nameAria')} value={route.title ?? ''} disabled={readOnly} onChange={(event) => commit({ ...route, title: event.target.value })}
         className="min-w-0 max-w-sm flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-base font-semibold outline-none hover:border-border focus:border-accent disabled:hover:border-transparent" />
-        : <h1 className="text-lg font-semibold">路线编辑器</h1>}
-      {route && !readOnly && <span className="flex items-center gap-1 text-xs text-text-muted">{saved ? <><Check className="h-3 w-3" />已保存</> : <><Loader2 className="h-3 w-3 animate-spin" />保存中</>}</span>}
+        : <h1 className="text-lg font-semibold">{t('routeEditor.title')}</h1>}
+      {route && !readOnly && <span className="flex items-center gap-1 text-xs text-text-muted">{saved ? <><Check className="h-3 w-3" />{t('routeEditor.saved')}</> : <><Loader2 className="h-3 w-3 animate-spin" />{t('routeEditor.saving')}</>}</span>}
       <span className="ml-auto flex items-center gap-1.5">
         {route && <>
-          <button onClick={undo} disabled={!history.past.length} title="撤销（Ctrl+Z）" className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
-          <button onClick={redo} disabled={!history.future.length} title="重做（Ctrl+Y）" className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
-          <button onClick={() => void copyRoute()} title="复制路线内容，用来分享" className="rounded-lg p-2 hover:bg-bg-hover"><Copy className="h-4 w-4" /></button>
-          {readOnly ? <button onClick={saveAsCopy} className={primaryButton}><Plus className="h-3.5 w-3.5" />另存为我的路线</button> : <button onClick={() => void addToTasks()} disabled={Boolean(errors.length)} className={secondaryButton}><ListPlus className="h-3.5 w-3.5" />加入任务</button>}
-          <button onClick={() => void trial('movement')} disabled={busy} title="只走路，不执行动作" className={secondaryButton}><Footprints className="h-3.5 w-3.5" />试走</button>
-          <button onClick={() => void trial('full')} disabled={busy} className={primaryButton}><CirclePlay className="h-3.5 w-3.5" />试跑</button>
+          <button onClick={undo} disabled={!history.past.length} title={t('routeEditor.undo')} className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
+          <button onClick={redo} disabled={!history.future.length} title={t('routeEditor.redo')} className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
+          <button onClick={() => void copyRoute()} title={t('routeEditor.copyShare')} className="rounded-lg p-2 hover:bg-bg-hover"><Copy className="h-4 w-4" /></button>
+          {readOnly ? <button onClick={saveAsCopy} className={primaryButton}><Plus className="h-3.5 w-3.5" />{t('routeEditor.saveAsMine')}</button> : <button onClick={() => void addToTasks()} disabled={Boolean(errors.length)} className={secondaryButton}><ListPlus className="h-3.5 w-3.5" />{t('routeEditor.addToTasks')}</button>}
+          <button onClick={() => void trial('movement')} disabled={busy} title={t('routeEditor.trialWalkTitle')} className={secondaryButton}><Footprints className="h-3.5 w-3.5" />{t('routeEditor.trialWalk')}</button>
+          <button onClick={() => void trial('full')} disabled={busy} className={primaryButton}><CirclePlay className="h-3.5 w-3.5" />{t('routeEditor.trialRun')}</button>
         </>}
       </span>
     </header>
@@ -441,23 +460,23 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
     <div className="flex min-h-0 flex-1">
       <aside className="flex w-56 shrink-0 flex-col border-r border-border bg-bg-secondary">
         <div className="grid grid-cols-2 gap-1.5 p-2.5">
-          <button onClick={() => createRoute()} className={clsx(primaryButton, 'col-span-2 justify-center')}><Plus className="h-3.5 w-3.5" />新建路线</button>
-          <button onClick={() => fileInput.current?.click()} title="从路线文件导入" className={clsx(secondaryButton, 'justify-center')}><FileInput className="h-3.5 w-3.5" />导入</button>
-          <button onClick={() => void exportRoute()} disabled={!route} title={route ? '把当前路线保存为文件' : '先打开一条路线'} className={clsx(secondaryButton, 'justify-center')}><FileOutput className="h-3.5 w-3.5" />导出</button>
+          <button onClick={() => createRoute()} className={clsx(primaryButton, 'col-span-2 justify-center')}><Plus className="h-3.5 w-3.5" />{t('routeEditor.newRoute')}</button>
+          <button onClick={() => fileInput.current?.click()} title={t('routeEditor.importTitle')} className={clsx(secondaryButton, 'justify-center')}><FileInput className="h-3.5 w-3.5" />{t('routeEditor.import')}</button>
+          <button onClick={() => void exportRoute()} disabled={!route} title={route ? t('routeEditor.exportTitle') : t('routeEditor.exportNeedRoute')} className={clsx(secondaryButton, 'justify-center')}><FileOutput className="h-3.5 w-3.5" />{t('routeEditor.export')}</button>
           <input ref={fileInput} type="file" accept=".json" className="hidden" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ''; }} />
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
-          {!routes.user.length && <p className="px-2 py-6 text-center text-xs leading-5 text-text-muted">还没有路线。<br />录制一段，或新建后在地图上点出来。</p>}
+          {!routes.user.length && <p className="px-2 py-6 text-center text-xs leading-5 text-text-muted">{t('routeEditor.emptyRoutes')}<br />{t('routeEditor.emptyRoutesHint')}</p>}
           {routes.user.map((item) => <div key={item.id} className={clsx('group mb-1 flex items-center rounded-lg', route?.id === item.id ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}>
             <button onClick={() => void open(item)} className="min-w-0 flex-1 px-2.5 py-2 text-left">
               <span className="block truncate text-xs font-medium">{item.title || item.id}</span>
-              <span className="block text-[11px] text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {item.points} 点</span>
+              <span className="block text-[11px] text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {t('routeEditor.pointCountShort', { count: item.points })}</span>
             </button>
-            <button onClick={() => void revealItemInDir(item.path)} title="打开所在文件夹" className="hidden p-1.5 text-text-muted hover:text-text-primary group-hover:block [@media(any-hover:none)]:block"><FolderOpen className="h-3.5 w-3.5" /></button>
-            <button onClick={() => setPendingDelete(item)} title="删除" className="hidden p-1.5 pr-2 text-text-muted hover:text-error group-hover:block [@media(any-hover:none)]:block"><Trash2 className="h-3.5 w-3.5" /></button>
+            <button onClick={() => void revealItemInDir(item.path)} title={t('routeEditor.openFolder')} className="hidden p-1.5 text-text-muted hover:text-text-primary group-hover:block [@media(any-hover:none)]:block"><FolderOpen className="h-3.5 w-3.5" /></button>
+            <button onClick={() => setPendingDelete(item)} title={t('routeEditor.delete')} className="hidden p-1.5 pr-2 text-text-muted hover:text-error group-hover:block [@media(any-hover:none)]:block"><Trash2 className="h-3.5 w-3.5" /></button>
           </div>)}
           <button onClick={() => setShowBuiltin(!showBuiltin)} className="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-text-secondary hover:bg-bg-hover">
-            内置路线（参考）<span className="tabular-nums text-text-muted">{routes.builtin.length}</span>
+            {t('routeEditor.builtinHeader')}<span className="tabular-nums text-text-muted">{routes.builtin.length}</span>
           </button>
           {showBuiltin && routes.builtin.map((item) => <button key={item.id} onClick={() => void open(item)}
             className={clsx('mb-0.5 block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs', route?.id === item.id ? 'bg-accent/10 text-accent' : 'text-text-secondary hover:bg-bg-hover')}>{item.title || item.id}</button>)}
@@ -489,50 +508,50 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
           }} />
 
         <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-xl border border-border bg-bg-secondary/95 p-1 shadow-sm">
-          <button onClick={() => setTool('select')} title="选择和拖动" aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
-          <button onClick={() => setTool('add')} disabled={!route || readOnly} title="添加点（A）：点地图追加，点线段插入" aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
+          <button onClick={() => setTool('select')} title={t('routeEditor.selectDrag')} aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
+          <button onClick={() => setTool('add')} disabled={!route || readOnly} title={t('routeEditor.addPointTitle')} aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
-          <button onClick={() => canvas.current?.zoom(1.4)} title="放大" className="rounded-lg p-2 hover:bg-bg-hover"><Plus className="h-4 w-4" /></button>
-          <button onClick={() => canvas.current?.zoom(1/1.4)} title="缩小" className="rounded-lg p-2 hover:bg-bg-hover"><Minus className="h-4 w-4" /></button>
-          <button onClick={() => canvas.current?.fit()} title="显示整条路线" className="rounded-lg p-2 hover:bg-bg-hover"><Maximize className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.zoom(1.4)} title={t('routeEditor.zoomIn')} className="rounded-lg p-2 hover:bg-bg-hover"><Plus className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.zoom(1/1.4)} title={t('routeEditor.zoomOut')} className="rounded-lg p-2 hover:bg-bg-hover"><Minus className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.fit()} title={t('routeEditor.fitRoute')} className="rounded-lg p-2 hover:bg-bg-hover"><Maximize className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
-          <button onClick={() => setShowChests((prev) => !prev)} title="显示设计图与大喵宝箱点位（添加点模式下可点击吸附）" aria-pressed={showChests}
+          <button onClick={() => setShowChests((prev) => !prev)} title={t('routeEditor.showChests')} aria-pressed={showChests}
             className={clsx('rounded-lg p-2', showChests ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Gift className="h-4 w-4" /></button>
         </div>
 
-        {readOnly && <p className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-border bg-bg-secondary/95 px-3 py-1 text-xs text-text-secondary shadow-sm">内置路线只能查看，另存后可以修改</p>}
+        {readOnly && <p className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-border bg-bg-secondary/95 px-3 py-1 text-xs text-text-secondary shadow-sm">{t('routeEditor.builtinReadonly')}</p>}
 
         <div className="absolute bottom-4 left-1/2 w-max max-w-[calc(100%-2rem)] -translate-x-1/2">
           {status === 'recording' || status === 'starting' && recording ? <div className="rounded-2xl border border-border bg-bg-secondary/95 px-4 py-3 shadow-lg">
             <div className="flex items-center gap-3">
               <span className={clsx('h-2.5 w-2.5 rounded-full', recording?.state === 'recording' ? 'animate-pulse bg-error' : 'bg-warning')} />
               <div className="min-w-40">
-                <p className="text-sm font-medium" role="status">{STATE_TEXT[recording?.state ?? 'starting']}</p>
-                <p className="text-xs tabular-nums text-text-muted">{recording?.message || `${recording?.samples.length ?? 0} 个采样 · ${recording?.events.length ?? 0} 个标记`}</p>
+                <p className="text-sm font-medium" role="status">{stateText(recording?.state ?? 'starting')}</p>
+                <p className="text-xs tabular-nums text-text-muted">{recording?.message || t('routeEditor.samplesMarks', { samples: recording?.samples.length ?? 0, events: recording?.events.length ?? 0 })}</p>
               </div>
-              <button onClick={stopRouteSession} className={primaryButton}><Square className="h-3.5 w-3.5" />结束录制</button>
+              <button onClick={stopRouteSession} className={primaryButton}><Square className="h-3.5 w-3.5" />{t('routeEditor.endRecording')}</button>
             </div>
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2 text-xs text-text-secondary">
-              <span className="text-text-muted">跳跃、交互、攻击、摇铃和能力键自动记录</span>
-              {HOTKEY_LEGEND.map(([key, label]) => <span key={key}><kbd className="rounded border border-border bg-bg-primary px-1 text-[11px]">{key}</kbd> {label}</span>)}
+              <span className="text-text-muted">{t('routeEditor.autoRecordHint')}</span>
+              {HOTKEY_LEGEND.map(([key, label]) => <span key={key}><kbd className="rounded border border-border bg-bg-primary px-1 text-[11px]">{key}</kbd> {t(`routeEditor.${label}`)}</span>)}
             </p>
           </div> : status === 'running' || status === 'starting' || status === 'stopping' ? <div className="flex items-center gap-3 rounded-2xl border border-border bg-bg-secondary/95 px-4 py-2.5 shadow-lg">
             <Loader2 className="h-4 w-4 animate-spin text-accent" />
-            <p className="text-sm" role="status">{status === 'running' ? '路线运行中，切出游戏会暂停' : status === 'stopping' ? '正在停止…' : '正在准备…'}</p>
-            <button onClick={stopRouteSession} disabled={status === 'stopping'} className={secondaryButton}><Square className="h-3.5 w-3.5" />停止</button>
+            <p className="text-sm" role="status">{status === 'running' ? t('routeEditor.runPaused') : status === 'stopping' ? t('routeEditor.stopping') : t('routeEditor.preparing')}</p>
+            <button onClick={stopRouteSession} disabled={status === 'stopping'} className={secondaryButton}><Square className="h-3.5 w-3.5" />{t('routeEditor.stop')}</button>
           </div> : finished ? <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-bg-secondary/95 px-4 py-3 shadow-lg">
             <div>
-              <p className="text-sm font-medium">录到 {finished.samples.length} 个采样，生成 {preview?.length ?? 0} 个点</p>
+              <p className="text-sm font-medium">{t('routeEditor.recordedSummary', { samples: finished.samples.length, points: preview?.length ?? 0 })}</p>
               {finished.message && <p className="text-xs text-warning">{finished.message}</p>}
             </div>
-            <label className="flex items-center gap-2 text-xs text-text-secondary">点位更密
-              <input type="range" min={0.2} max={4} step={0.1} value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))} className="w-28 accent-[var(--color-accent)]" aria-label="简化强度" />更简洁</label>
-            <button onClick={discardRecording} className={secondaryButton}><X className="h-3.5 w-3.5" />放弃</button>
-            <button onClick={keepRecording} className={primaryButton}><Check className="h-3.5 w-3.5" />{route && !readOnly && route.map === finished.map && route.points.length ? '接到路线后面' : '保存为路线'}</button>
+            <label className="flex items-center gap-2 text-xs text-text-secondary">{t('routeEditor.denser')}
+              <input type="range" min={0.2} max={4} step={0.1} value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))} className="w-28 accent-[var(--color-accent)]" aria-label={t('routeEditor.simplifyAria')} />{t('routeEditor.simpler')}</label>
+            <button onClick={discardRecording} className={secondaryButton}><X className="h-3.5 w-3.5" />{t('routeEditor.discard')}</button>
+            <button onClick={keepRecording} className={primaryButton}><Check className="h-3.5 w-3.5" />{route && !readOnly && route.map === finished.map && route.points.length ? t('routeEditor.appendRoute') : t('routeEditor.saveAsRoute')}</button>
           </div> : <div className="flex items-center gap-2 rounded-2xl border border-border bg-bg-secondary/95 px-3 py-2 shadow-lg">
             <SelectDropdown
               align="start"
-              ariaLabel="录制地图"
+              ariaLabel={t('routeEditor.recordMapAria')}
               value={route?.map ?? recordMap}
               disabled={Boolean(route?.points.length)}
               onChange={(val) => {
@@ -545,7 +564,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               options={maps.map((item) => ({ value: item.id, label: item.title }))}
             />
             <button onClick={() => void startRecording(route?.map ?? recordMap)} className="inline-flex items-center gap-2 rounded-lg bg-error px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90">
-              <span className="h-2 w-2 rounded-full bg-current" />开始录制
+              <span className="h-2 w-2 rounded-full bg-current" />{t('routeEditor.startRecording')}
             </button>
           </div>}
         </div>
@@ -555,11 +574,11 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
         {route ? <>
           <div className="space-y-2 border-b border-border p-3">
             <div className="flex items-baseline gap-4 text-xs text-text-secondary">
-              <span><strong className="text-base font-semibold tabular-nums text-text-primary">{route.points.length}</strong> 个点</span>
-              <span><strong className="text-base font-semibold tabular-nums text-text-primary">{route.points.filter((item) => item.action).length}</strong> 个动作</span>
-              <span><strong className="text-base font-semibold tabular-nums text-text-primary">{Math.round(length)}</strong> 距离</span>
+              <span><strong className="text-base font-semibold tabular-nums text-text-primary">{route.points.length}</strong> {t('routeEditor.statPoints')}</span>
+              <span><strong className="text-base font-semibold tabular-nums text-text-primary">{route.points.filter((item) => item.action).length}</strong> {t('routeEditor.statActions')}</span>
+              <span><strong className="text-base font-semibold tabular-nums text-text-primary">{Math.round(length)}</strong> {t('routeEditor.statDistance')}</span>
             </div>
-            <Field label="起始传送点">
+            <Field label={t('routeEditor.startCheckpoint')}>
               <fieldset disabled={readOnly}>
                 <CheckpointEditor value={route.teleport} known={knownCheckpoints} map={route.map} fallback={route.points[0] ?? { x: 0, y: 0 }}
                   onChange={(teleport) => {
@@ -588,8 +607,8 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               onRemove={() => removePoint(selected)} onRun={() => void trial('full', selected)} />
           </div>}
           <div className="flex items-center justify-between px-3 pb-1 pt-2.5">
-            <h3 className="text-xs font-semibold text-text-secondary">点位</h3>
-            <Segmented label="点位筛选" value={filter} onChange={setFilter} options={[['all', '全部'], ['actions', '有动作']]} />
+            <h3 className="text-xs font-semibold text-text-secondary">{t('routeEditor.points')}</h3>
+            <Segmented label={t('routeEditor.points')} value={filter} onChange={setFilter} options={[['all', t('routeEditor.filterAll')], ['actions', t('routeEditor.filterActions')]]} />
           </div>
           <ol className="min-h-0 flex-1 overflow-auto px-2 pb-2">
             {rows.map(({ item, index }) => <li key={index} className={clsx('group flex items-center rounded-lg text-xs', selected === index ? 'bg-accent/10' : 'hover:bg-bg-hover')}>
@@ -599,25 +618,25 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               }} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left">
                 <span className="w-7 shrink-0 text-right tabular-nums text-text-muted">{index+1}</span>
                 <span className="h-2 w-2 shrink-0 rounded-full border border-border" style={item.action ? { background: actionMeta(item.action).color, borderColor: 'transparent' } : undefined} />
-                <span className={clsx('truncate', !item.action && 'text-text-secondary')}>{pointLabel(item)}{item.jump && <span className="ml-1 text-warning">· 跳跃</span>}</span>
+                <span className={clsx('truncate', !item.action && 'text-text-secondary')}>{pointLabel(item)}{item.jump && <span className="ml-1 text-warning">{t('routeEditor.jumpMark')}</span>}</span>
               </button>
               {!readOnly && <span className="hidden pr-1 group-hover:flex [@media(any-hover:none)]:flex">
-                <button onClick={() => movePoint(index, -1)} title="上移" className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowUp className="h-3 w-3" /></button>
-                <button onClick={() => movePoint(index, 1)} title="下移" className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowDown className="h-3 w-3" /></button>
+                <button onClick={() => movePoint(index, -1)} title={t('routeEditor.moveUp')} className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowUp className="h-3 w-3" /></button>
+                <button onClick={() => movePoint(index, 1)} title={t('routeEditor.moveDown')} className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowDown className="h-3 w-3" /></button>
               </span>}
             </li>)}
           </ol>
         </> : <div className="flex flex-1 flex-col justify-center gap-4 p-6 text-sm leading-6 text-text-secondary">
-          <h2 className="text-base font-semibold text-text-primary">三步做一条路线</h2>
-          <p><strong className="text-text-primary">1. 录制</strong><br />选好地图，点开始录制，然后在游戏里正常走一遍。跳跃、交互、攻击、摇铃和能力键会自动记下来，长按也会记住时长。</p>
-          <p><strong className="text-text-primary">2. 调整</strong><br />在地图上拖动点位，点选后设置要做的动作，随时撤销。</p>
-          <p><strong className="text-text-primary">3. 试跑</strong><br />可以从任意一点开始试跑，满意后加入任务列表。</p>
+          <h2 className="text-base font-semibold text-text-primary">{t('routeEditor.guideTitle')}</h2>
+          <p><strong className="text-text-primary">{t('routeEditor.guide1Title')}</strong><br />{t('routeEditor.guide1Body')}</p>
+          <p><strong className="text-text-primary">{t('routeEditor.guide2Title')}</strong><br />{t('routeEditor.guide2Body')}</p>
+          <p><strong className="text-text-primary">{t('routeEditor.guide3Title')}</strong><br />{t('routeEditor.guide3Body')}</p>
         </div>}
       </aside>
     </div>
-    <ConfirmDialog open={pendingDelete !== null} title="删除路线"
-      message={`确定删除「${pendingDelete?.title || pendingDelete?.id}」吗？删除后无法恢复。`}
-      cancelText="取消" confirmText="删除" destructive
+    <ConfirmDialog open={pendingDelete !== null} title={t('routeEditor.deleteTitle')}
+      message={t('routeEditor.deleteMessage', { name: pendingDelete?.title || pendingDelete?.id })}
+      cancelText={t('common.cancel')} confirmText={t('common.delete')} destructive
       onCancel={() => setPendingDelete(null)}
       onConfirm={() => { if (pendingDelete) void remove(pendingDelete); }} />
   </div>;

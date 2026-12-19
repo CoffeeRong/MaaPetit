@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { isTauri } from '@/utils/paths';
 import { hasLockedSecrets, isChannelLocked } from '@/utils/lockedSecrets';
@@ -500,7 +501,7 @@ export function NotificationSection() {
                 {configured && (
                   <button
                     type="button"
-                    onClick={() => void testExternalNotification(config, i18n.resolvedLanguage)}
+                    onClick={() => void testExternalNotification(config, uiLanguage(i18n.resolvedLanguage))}
                     disabled={testing || channelLocked}
                     className="mp-btn mp-btn-sm disabled:opacity-60"
                   >

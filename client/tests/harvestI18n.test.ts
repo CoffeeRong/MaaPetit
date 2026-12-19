@@ -1,15 +1,13 @@
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setLocaleLanguage } from './stubs/localeI18n';
+import { setLanguage } from '@/i18n';
 import { HarvestOverviewPanel } from '@/components/HarvestOverviewPanel';
 import { HarvestReportPanel } from '@/components/HarvestReportPanel';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
 import { DEFAULT_FISHING_PROFIT_SETTINGS } from '@/utils/fishingProfit';
 import { HARVEST_KIND_META, type HarvestKind, type HarvestKindLedger } from '@/utils/harvestStats';
 
-vi.mock('@/i18n', async () => (await import('./stubs/localeI18n')).localeI18nModule('zh-CN'));
-vi.mock('react-i18next', async () => (await import('./stubs/localeI18n')).localeReactI18nextModule());
 // Render the dropdown options inline so their labels are part of the markup.
 vi.mock('@/components/ui/SelectDropdown', () => ({
   SelectDropdown: (props: SelectDropdownProps) =>
@@ -78,11 +76,11 @@ function cjkSnippets(html: string): string[] {
   ).filter((text) => CJK.test(text));
 }
 
-afterEach(() => setLocaleLanguage('zh-CN'));
+afterEach(() => setLanguage('zh-CN'));
 
 describe.each(['shore', 'insect'] as const)('harvest %s panels', (kind) => {
   it.each(['vi-VN', 'en-US'])('render without Chinese in %s', (language) => {
-    setLocaleLanguage(language);
+    setLanguage(language);
     const html = renderPanels(kind);
     expect(cjkSnippets(html)).toEqual([]);
     const localized = LOCALIZED[kind][language];
@@ -91,7 +89,7 @@ describe.each(['shore', 'insect'] as const)('harvest %s panels', (kind) => {
   });
 
   it('keeps the original Chinese copy in zh-CN', () => {
-    setLocaleLanguage('zh-CN');
+    setLanguage('zh-CN');
     const html = renderPanels(kind);
     const short = kind === 'shore' ? '赶海' : '捕虫';
     expect(html).toContain(`累计${short}收获`);
@@ -108,14 +106,14 @@ describe.each(['shore', 'insect'] as const)('harvest %s panels', (kind) => {
 
 describe('HARVEST_KIND_META', () => {
   it('reads labels from the active language', () => {
-    setLocaleLanguage('zh-CN');
+    setLanguage('zh-CN');
     expect(HARVEST_KIND_META.shore.shortLabel).toBe('赶海');
     expect(HARVEST_KIND_META.insect.clearLabel).toBe('捕虫统计');
     expect(HARVEST_KIND_META.shore.reportLabel).toBe('赶海报告');
-    setLocaleLanguage('vi-VN');
+    setLanguage('vi-VN');
     expect(HARVEST_KIND_META.shore.shortLabel).toBe('Sinh vật bờ biển');
     expect(HARVEST_KIND_META.insect.shortLabel).toBe('Bắt côn trùng');
-    setLocaleLanguage('en-US');
+    setLanguage('en-US');
     expect(HARVEST_KIND_META.shore.clearLabel).toBe('clamming stats');
     expect(HARVEST_KIND_META.insect.reportLabel).toBe('Bug Catching Report');
   });

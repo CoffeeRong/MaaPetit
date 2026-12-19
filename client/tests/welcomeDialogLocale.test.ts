@@ -3,8 +3,8 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectInterface } from '@/types/interface';
+import { setLanguage as setLocaleLanguage } from '@/i18n';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
-import { setLocaleLanguage } from './stubs/localeI18n';
 
 const INTERFACE_KEYS: Record<string, string> = {
   'zh-CN': 'zh_cn',
@@ -15,15 +15,6 @@ const INTERFACE_KEYS: Record<string, string> = {
   'vi-VN': 'vi_vn',
 };
 
-vi.mock('@/i18n', async () => {
-  const mod = await import('./stubs/localeI18n');
-  const base = mod.localeI18nModule('zh-CN');
-  return {
-    ...base,
-    getInterfaceLangKey: (lang?: string) => INTERFACE_KEYS[lang ?? mod.localeI18n.language] ?? 'en_us',
-  };
-});
-vi.mock('react-i18next', async () => (await import('./stubs/localeI18n')).localeReactI18nextModule());
 vi.mock('sonner', () => ({
   toast: {
     info: vi.fn(),

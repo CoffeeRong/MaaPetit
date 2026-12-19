@@ -1,6 +1,8 @@
 import { useId, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { Fish, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
+import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 
 import type { IslandLiveActivityView } from '@/utils/fishingIslandTelemetry';
 
@@ -30,6 +32,7 @@ export function IslandDotOrb({
   onMouseLeave: () => void;
   onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
 }) {
+  const { t } = useTranslation();
   const baseGradId = useId();
   const sheenGradId = useId();
   const glowGradId = useId();
@@ -62,7 +65,7 @@ export function IslandDotOrb({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onPointerDown={onPointerDown}
-      title="悬停自动展示灵动岛 · 点击展开 · 按住拖动"
+      title={t('fishingIsland.islandHoverTitle')}
       className="pointer-events-auto relative flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center"
     >
       <svg
@@ -139,6 +142,7 @@ export function IslandRareCatchToast({
   isLight: boolean;
   onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div
       ref={headerRef}
@@ -157,10 +161,10 @@ export function IslandRareCatchToast({
           )}
         />
         <span className="truncate">
-          钓获{' '}
+          {t('fishingIsland.caughtWord')}{' '}
           {toastInfo.radiant && (
             <span className="mr-1 rounded bg-fuchsia-500/25 px-1 py-0.5 text-[9.5px] text-fuchsia-200">
-              焕彩
+              {t('fishingIsland.radiant')}
             </span>
           )}
           <span
@@ -189,7 +193,7 @@ export function IslandRareCatchToast({
             isLight ? 'text-amber-700' : 'text-amber-300',
           )}
         >
-          +≈{toastInfo.rev.toLocaleString('zh-CN')}
+          +≈{toastInfo.rev.toLocaleString(uiLanguage())}
         </span>
       )}
     </div>

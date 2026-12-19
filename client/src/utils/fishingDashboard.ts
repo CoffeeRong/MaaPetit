@@ -1,3 +1,4 @@
+import { uiLanguage } from '@/i18n';
 import {
   calcCatchesPerHour,
   calculateCatchRatePct,
@@ -539,7 +540,7 @@ export function buildFishRanking(
       const ra = raritySortRank(a.rarity);
       const rb = raritySortRank(b.rarity);
       if (ra !== rb) return ra - rb;
-      return a.name.localeCompare(b.name, 'zh-CN');
+      return a.name.localeCompare(b.name, uiLanguage());
     });
 }
 

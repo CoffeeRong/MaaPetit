@@ -1,16 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
 import { TextInput } from '@/components/FormControls';
 import { MaskedOptionInput } from '@/components/OptionEditor';
-
-vi.mock('@/i18n', () => ({
-  default: {
-    t: (key: string, opts?: { label?: string }) => (opts?.label ? `${key}:${opts.label}` : key),
-  },
-  getInterfaceLangKey: () => 'zh_cn',
-}));
-
 describe('MaskedOptionInput & sensitive TextInput', () => {
   it('keeps autocomplete off and spellcheck disabled for sensitive inputs even when revealed', () => {
     const maskedMarkup = renderToStaticMarkup(
@@ -49,8 +42,9 @@ describe('MaskedOptionInput & sensitive TextInput', () => {
     expect(markup).toContain('autoComplete="off"');
     expect(markup).toContain('spellCheck="false"');
     expect(markup).toContain('aria-pressed="false"');
-    expect(markup).toContain('aria-label="taskRuntime.showInput:目标星空码"');
-    expect(markup).toContain('title="taskRuntime.showInput:目标星空码"');
+    const showLabel = i18n.t('taskRuntime.showInput', { label: '目标星空码' });
+    expect(markup).toContain(`aria-label="${showLabel}"`);
+    expect(markup).toContain(`title="${showLabel}"`);
     expect(markup).not.toContain('disabled=""');
   });
 

@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,13 +17,6 @@ vi.mock('react', async importOriginal => {
   };
 });
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultOrParams?: string | Record<string, unknown>) =>
-      typeof defaultOrParams === 'string' ? defaultOrParams : key,
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name, size }: { name: string; size?: number }) =>
@@ -60,9 +54,9 @@ describe('StarseaWorkbenchModal Artideck UI sizing', () => {
     );
 
     expect(html).toContain('data-starsea-list-stage="true"');
-    expect(html).toContain('handbook.starsea');
-    expect(html).toContain('handbook.specialties');
-    expect(html).toContain('handbook.starseaColStatus');
+    expect(html).toContain(i18n.t('handbook.starsea'));
+    expect(html).toContain(i18n.t('handbook.specialties'));
+    expect(html).toContain(i18n.t('handbook.starseaColStatus'));
     expect(html).toContain('data-starsea-l2-specs=');
   });
 });

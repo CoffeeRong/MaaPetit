@@ -1,14 +1,7 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, opts?: Record<string, string>) =>
-      opts ? key + ':' + Object.values(opts).join(',') : key,
-    i18n: { language: 'zh-CN' },
-  }),
-}));
 
 import { FlowerBreedingChart, buildFamilyTree } from '../src/components/FlowerBreedingChart';
 import {
@@ -65,7 +58,7 @@ describe('FlowerBreedingChart multi-recipe UI', () => {
         onSelectRecipe: () => undefined,
       }),
     );
-    expect(html).toContain('handbook.pendingFormula');
+    expect(html).toContain(i18n.t('handbook.pendingFormula'));
   });
 
   it('keeps single-select body click and exposes multi toggle affordance', () => {
@@ -97,10 +90,10 @@ describe('FlowerBreedingChart multi-recipe UI', () => {
       }),
     );
 
-    expect(html).toContain('flowerWorkbench.multiRecipeAddTitle');
-    expect(html).toContain('flowerWorkbench.breedingChartRarityLegend');
-    expect(html).toContain('handbook.labels.common');
-    expect(html).toContain('handbook.labels.gold');
+    expect(html).toContain(i18n.t('flowerWorkbench.multiRecipeAddTitle'));
+    expect(html).toContain(i18n.t('flowerWorkbench.breedingChartRarityLegend'));
+    expect(html).toContain(i18n.t('handbook.labels.common'));
+    expect(html).toContain(i18n.t('handbook.labels.gold'));
     expect(canToggleMultiRecipe([primary!], candidate!)).toBe(true);
     expect(canToggleMultiRecipe([primary!, candidate!], candidate!)).toBe(true);
 
@@ -124,7 +117,8 @@ describe('FlowerBreedingChart multi-recipe UI', () => {
         onToggleMultiRecipe: (_recipe: FlowerRecipe) => undefined,
       }),
     );
-    expect(multiActiveHtml).toContain('flowerWorkbench.multiRecipeRemoveTitle');
-    expect(multiActiveHtml).toMatch(/aria-label="flowerWorkbench\.multiRecipeRemoveTitle"[^>]*bg-bg-primary/);
+    const removeTitle = i18n.t('flowerWorkbench.multiRecipeRemoveTitle').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(multiActiveHtml).toContain(i18n.t('flowerWorkbench.multiRecipeRemoveTitle'));
+    expect(multiActiveHtml).toMatch(new RegExp(`aria-label="${removeTitle}"[^>]*bg-bg-primary`));
   });
 });

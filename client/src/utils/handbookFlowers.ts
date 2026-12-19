@@ -1,5 +1,6 @@
 import data from '@/data/handbook/flowerDetails.json';
 import { FLOWER_FAMILIES, flowerKey, getFamilyColorTiers, getFlowerIconName, type FlowerColorId, type FlowerFamilyId } from './flowerHybrid';
+import { uiLanguage } from '@/i18n';
 import { handbookName } from './handbook';
 import { isletById } from './handbookStarsea';
 
@@ -44,7 +45,7 @@ const FLOWER_TEXT_KEYS: Readonly<Record<string, string>> = {
 
 /** The handbook data is written in Chinese, so free-form notes are only shown to Chinese UIs. */
 export function readsFlowerDataText(language: string): boolean {
-  return language.toLowerCase().startsWith('zh');
+  return uiLanguage(language).toLowerCase().startsWith('zh');
 }
 
 /**

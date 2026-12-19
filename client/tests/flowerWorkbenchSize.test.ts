@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,16 +18,6 @@ vi.mock('react', async importOriginal => {
   };
 });
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultOrParams?: string | Record<string, unknown>) => {
-      if (typeof defaultOrParams === 'string') return defaultOrParams;
-      if (defaultOrParams && 'price' in defaultOrParams) return `${key}:${defaultOrParams.price}`;
-      return key;
-    },
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name, size }: { name: string; size?: number }) =>
@@ -64,13 +55,13 @@ describe('FlowerWorkbenchModal Artideck UI sizing', () => {
     );
 
     expect(roseHtml).toContain('data-flower-list-stage="true"');
-    expect(roseHtml).toContain('flowerWorkbench.listColFlower');
-    expect(roseHtml).toContain('flowerWorkbench.listColFormulaSource');
-    expect(roseHtml).toContain('flowerWorkbench.listColPrice');
-    expect(roseHtml).toContain('flowerWorkbench.listColAction');
+    expect(roseHtml).toContain(i18n.t('flowerWorkbench.listColFlower'));
+    expect(roseHtml).toContain(i18n.t('flowerWorkbench.listColFormulaSource'));
+    expect(roseHtml).toContain(i18n.t('flowerWorkbench.listColPrice'));
+    expect(roseHtml).toContain(i18n.t('flowerWorkbench.listColAction'));
     // L2 narrow card retains price and bordered parent chips
     expect(roseHtml).toContain('data-flower-l2-price=');
-    expect(roseHtml).toContain('flowerWorkbench.priceCoins:');
+    expect(roseHtml).toContain(i18n.t('flowerWorkbench.priceCoins', { price: 0 }).replace('0', '').trim());
     expect(roseHtml).toContain('data-flower-l2-footer=');
 
     // Petunia has gen-1 hybrids without breeding formulas; L2 footer must fall back to pendingFormula, not baseParent
@@ -85,7 +76,7 @@ describe('FlowerWorkbenchModal Artideck UI sizing', () => {
     fixture.family = 'moon_rose';
     expect(petuniaHtml).toContain('data-flower-list-row="light_purple"');
     const l2FooterMatch = petuniaHtml.match(/data-flower-l2-footer="light_purple"[^>]*>([\s\S]*?)<\/div>/);
-    expect(l2FooterMatch?.[1]).toContain('handbook.pendingFormula');
-    expect(l2FooterMatch?.[1]).not.toContain('flowerWorkbench.baseParent');
+    expect(l2FooterMatch?.[1]).toContain(i18n.t('handbook.pendingFormula'));
+    expect(l2FooterMatch?.[1]).not.toContain(i18n.t('flowerWorkbench.baseParent'));
   });
 });

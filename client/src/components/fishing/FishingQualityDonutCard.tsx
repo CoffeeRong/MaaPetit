@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { Sparkles, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import {
   buildQualityDonutSegments,
   buildStarEstimateDonutSegments,
@@ -34,7 +35,7 @@ export function FishingQualityDonutCard({
   className,
 }: FishingQualityDonutCardProps) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage(i18n.language);
   const num = (val: number) => val.toLocaleString(lang);
   const T = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.dashboard.donut.${key}`, vars);
 

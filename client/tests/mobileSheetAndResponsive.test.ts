@@ -12,12 +12,6 @@ import ja from '@/i18n/locales/ja-JP';
 import ko from '@/i18n/locales/ko-KR';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, fallback?: string) => (typeof fallback === 'string' ? fallback : key),
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;

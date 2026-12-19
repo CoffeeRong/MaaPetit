@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -21,9 +22,6 @@ import {
 import { buildAggregatorPageView } from '../src/components/aggregator/aggregatorUtils';
 import { AggregatorShopFilterBar } from '../src/components/aggregator/AggregatorShopFilterBar';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }),
-}));
 
 const FIXTURE_ITEMS: AggregatorItem[] = [
   {
@@ -238,7 +236,7 @@ describe('Issue #695 aggregator shop multi-condition item filtering', () => {
       colors: ['蓝色'],
     });
     expect(accFacets.showItemTypes).toBe(true);
-    expect(accFacets.itemTypes).toEqual(['帽子', '头饰']);
+    expect(accFacets.itemTypes).toEqual(['头饰', '帽子']);
     expect(accFacets.colors).toContain('蓝色');
     expect(accFacets.colors).toContain('粉色');
   });
@@ -414,7 +412,7 @@ describe('Issue #695 aggregator shop multi-condition item filtering', () => {
     }));
 
     expect(html).toContain('data-testid="aggregator-shop-filter-bar"');
-    expect(html).toContain('aggregator.catalogCategory.furniture');
+    expect(html).toContain(i18n.t('aggregator.catalogCategory.furniture'));
     expect(html).toContain('data-shop-filter-row="subcategories"');
     expect(html).toContain('data-shop-filter-row="itemTypes"');
     expect(html).toContain('data-shop-filter-row="colors"');
@@ -424,6 +422,6 @@ describe('Issue #695 aggregator shop multi-condition item filtering', () => {
     expect(html).toContain('data-shop-active-chip="categories:家具"');
     expect(html).toContain('data-shop-active-chip="colors:橙色"');
     expect(html).toContain('data-testid="shop-filter-clear-all"');
-    expect(html).toContain('aggregator.itemFilter.scopeHint');
+    expect(html).toContain(i18n.t('aggregator.itemFilter.scopeHint', { scanned: 300, total: 5000 }));
   });
 });

@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -52,11 +53,6 @@ vi.mock('@/services/explorationService', () => ({
   suspendExplorationForUpdate: fixture.suspend,
   resumeExplorationAfterUpdate: fixture.resume,
 }));
-vi.mock('@/i18n', () => ({
-  default: { t: (key: string) => key },
-  getInterfaceLangKey: () => 'zh-CN',
-}));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('sonner', () => ({ toast: { warning: fixture.warning, error: fixture.error, info: vi.fn() } }));
 vi.mock('@/utils/logger', () => ({
   loggers: { app: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
@@ -203,7 +199,7 @@ describe('FQ-89-01 consistent update attention across surfaces', () => {
         githubError: { code: 'rate_limited', message: 'fixture raw rate limit' },
       },
       attention: true,
-      reason: 'mirrorChyan.githubRateLimited',
+      reason: i18n.t('mirrorChyan.githubRateLimited'),
     },
     {
       name: 'invalid GitHub credentials',
@@ -214,7 +210,7 @@ describe('FQ-89-01 consistent update attention across surfaces', () => {
         githubError: { code: 'unauthorized', message: 'fixture raw authentication failure' },
       },
       attention: true,
-      reason: 'mirrorChyan.githubTokenInvalid',
+      reason: i18n.t('mirrorChyan.githubTokenInvalid'),
     },
     {
       name: 'an available update without a download URL and unreachable GitHub fallback',
@@ -225,7 +221,7 @@ describe('FQ-89-01 consistent update attention across surfaces', () => {
         githubError: { code: 'network', message: 'fixture GitHub network failure' },
       },
       attention: true,
-      reason: 'mirrorChyan.noDownloadUrl',
+      reason: i18n.t('mirrorChyan.noDownloadUrl'),
     },
   ];
 
@@ -257,16 +253,16 @@ describe('FQ-89-01 consistent update attention across surfaces', () => {
     if (attention) {
       expect(indicator).toContain('data-update-state="attention"');
       for (const html of [panel, settings]) {
-        expect(html).toContain('silentUpdate.attention');
+        expect(html).toContain(i18n.t('silentUpdate.attention'));
         expect(html).toContain(reason);
-        expect(html).not.toContain('mirrorChyan.upToDate');
+        expect(html).not.toContain(i18n.t('mirrorChyan.upToDate'));
       }
     } else {
       expect(indicator).toBe('');
       expect(panel).toBe('');
-      expect(settings).toContain('silentUpdate.listening');
-      expect(settings).toContain('mirrorChyan.upToDate');
-      expect(settings).not.toContain('silentUpdate.attention');
+      expect(settings).toContain(i18n.t('silentUpdate.listening'));
+      expect(settings).toContain(i18n.t('mirrorChyan.upToDate', { version: info.versionName }));
+      expect(settings).not.toContain(i18n.t('silentUpdate.attention'));
     }
     expect(panel).not.toContain(info.githubError!.message);
     expect(settings).not.toContain(info.githubError!.message);
@@ -626,9 +622,9 @@ describe('persistent installation recovery state', () => {
     for (const html of [alert, panel]) {
       expect(html).toContain(props.error);
       expect(html).toContain(fallbackDir);
-      expect(html).toContain('silentUpdate.openDirectory');
-      expect(html).toContain('silentUpdate.copyPath');
-      expect(html).toContain('silentUpdate.redownload');
+      expect(html).toContain(i18n.t('silentUpdate.openDirectory'));
+      expect(html).toContain(i18n.t('silentUpdate.copyPath'));
+      expect(html).toContain(i18n.t('silentUpdate.redownload'));
     }
   });
 
@@ -640,14 +636,14 @@ describe('persistent installation recovery state', () => {
       onRedownload: vi.fn(),
     }));
 
-    expect(alert).not.toContain('silentUpdate.openDirectory');
-    expect(alert).toContain('silentUpdate.copyPath');
+    expect(alert).not.toContain(i18n.t('silentUpdate.openDirectory'));
+    expect(alert).toContain(i18n.t('silentUpdate.copyPath'));
   });
 
   it.each([
-    [-7, 'mirrorChyan.errors.negative'],
-    [9999, 'mirrorChyan.errors.unknown'],
-  ])('maps update error code %s to a localized reason', (errorCode, expectedKey) => {
+    [-7, 'mirrorChyan.errors.negative', {}],
+    [9999, 'mirrorChyan.errors.unknown', { code: 9999, message: 'fixture detail' }],
+  ])('maps update error code %s to a localized reason', (errorCode, key, params) => {
     fixture.state.updateInfo = {
       hasUpdate: false,
       versionName: '',
@@ -662,7 +658,7 @@ describe('persistent installation recovery state', () => {
       onClose: vi.fn(),
     }));
 
-    expect(panel).toContain(expectedKey);
+    expect(panel).toContain(i18n.t(key, params));
   });
 
   it('shows one download error and keeps the settings shortcut in a non-attention panel', () => {
@@ -676,7 +672,7 @@ describe('persistent installation recovery state', () => {
     }));
 
     expect(panel.split(downloadError)).toHaveLength(2);
-    expect(panel).toContain('silentUpdate.settings');
+    expect(panel).toContain(i18n.t('silentUpdate.settings'));
   });
 
   it('shows the shared install alert from both recovery surfaces', async () => {
@@ -749,9 +745,9 @@ describe('persistent installation recovery state', () => {
     fixture.state.interfaceTranslations = { 'zh-CN': {} };
 
     const settings = renderToStaticMarkup(createElement(UpdateSection));
-    expect(settings).toContain('mirrorChyan.channelStable');
-    expect(settings).toContain('mirrorChyan.channelBeta');
-    expect(settings).not.toContain('aria-label="silentUpdate.autoUpdate"');
+    expect(settings).toContain(i18n.t('mirrorChyan.channelStable'));
+    expect(settings).toContain(i18n.t('mirrorChyan.channelBeta'));
+    expect(settings).not.toContain(`aria-label="${i18n.t('silentUpdate.autoUpdate')}"`);
   });
 });
 
@@ -864,9 +860,9 @@ it('keeps Mac failure actions consistent and prevents concurrent checks and inst
   const panel = renderToStaticMarkup(createElement(UpdatePanel, { anchorRef: { current: null }, onClose: vi.fn() }));
   for (const html of [settings, panel]) {
     expect(html).toContain('Mac failure');
-    expect(html).not.toContain('silentUpdate.redownload');
+    expect(html).not.toContain(i18n.t('silentUpdate.redownload'));
   }
-  expect(settings).toContain('mirrorChyan.macInstall');
+  expect(settings).toContain(i18n.t('mirrorChyan.macInstall'));
   clearMacInstallFailure();
   expect(fixture.state.installError).toBeNull();
   expect(fixture.state.installStatus).toBe('idle');
@@ -878,8 +874,8 @@ it('keeps Mac failure actions consistent and prevents concurrent checks and inst
   fixture.state.downloadProgress = { progress: 46 };
   const downloading = renderToStaticMarkup(createElement(UpdateSection));
   expect(downloading).toContain('46%');
-  expect(downloading).toContain('common.cancel');
+  expect(downloading).toContain(i18n.t('common.cancel'));
   fixture.state.downloadProgress = { progress: 100 };
-  expect(renderToStaticMarkup(createElement(UpdateSection))).not.toContain('common.cancel');
+  expect(renderToStaticMarkup(createElement(UpdateSection))).not.toContain(i18n.t('common.cancel'));
   expect(fixture.invoke).not.toHaveBeenCalled();
 });

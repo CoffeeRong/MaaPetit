@@ -8,7 +8,7 @@
  * - 手头食材反查（支持父类隐含匹配与普通/特优/顶级品质模式）
  */
 
-import i18n from '@/i18n';
+import { uiLanguage } from '@/i18n';
 import recipeData from '@resource-data/cuisine_recipes.json';
 import { isVietnameseLanguage, localizedPackName, matchesHandbookQuery, vietnameseName } from './handbook';
 import { EXTRA_COOKING_LOCALES, resolveExtraCookingLocale, type CookingLocaleTables } from './cuisineRecipesLocales';
@@ -355,21 +355,21 @@ const SEARCH_SYNONYM_MAP: Readonly<Record<string, string>> = {
 export const CUISINE_RECIPES: ReadonlyArray<CuisineRecipe> = recipeData as ReadonlyArray<CuisineRecipe>;
 
 function isZhLocale(): boolean {
-  return (i18n.language || '').toLowerCase().startsWith('zh');
+  return uiLanguage().toLowerCase().startsWith('zh');
 }
 
 function isViLocale(): boolean {
-  return isVietnameseLanguage(i18n.language || '');
+  return isVietnameseLanguage(uiLanguage());
 }
 
 function extraCooking(): CookingLocaleTables | null {
-  const loc = resolveExtraCookingLocale(i18n.language || 'zh-CN');
+  const loc = resolveExtraCookingLocale(uiLanguage());
   return loc ? EXTRA_COOKING_LOCALES[loc] : null;
 }
 
 /** Official localized game name for a Chinese item/recipe name in the active UI language. */
 function localizedGameName(zhName: string): string | undefined {
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage();
   if (isViLocale()) return vietnameseName(zhName);
   return localizedPackName(zhName, lang);
 }

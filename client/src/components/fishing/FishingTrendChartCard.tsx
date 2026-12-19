@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { BarChart3, Clock3, TrendingUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import {
   computeNiceAxisMax,
   formatAxisTick,
@@ -62,7 +63,7 @@ export function FishingTrendChart({
   onHourlyMetricChange,
 }: FishingTrendChartProps) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage(i18n.language);
   const num = (val: number) => val.toLocaleString(lang);
   const TPanel = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.panel.${key}`, vars);
   const TDash = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.dashboard.chart.${key}`, vars);

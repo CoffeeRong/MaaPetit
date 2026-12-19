@@ -12,7 +12,7 @@
  * - 焕彩个体：默认「保留不计变现」，可选按 3 星价直卖（均不入锅）。
  */
 
-import i18n from '@/i18n';
+import i18n, { uiLanguage } from '@/i18n';
 import { getFishRarity, normalizeFishLookupName, type FishRarity } from './fishRarity';
 import { MATERIAL_PRICES, type MaterialPriceEntry } from './materialPrices';
 
@@ -280,7 +280,7 @@ export function calcCoinsPerHour(coins: number, durationSecs: number): number {
 }
 
 export function formatDough(amount: number): string {
-  return Math.round(amount).toLocaleString(i18n.language || 'zh-CN');
+  return Math.round(amount).toLocaleString(uiLanguage());
 }
 
 export function formatUnitDough(amount: number): string {
@@ -433,7 +433,7 @@ export function estimateFishingProfit(
   const soupStrategyMax = directMax + cookedBaseMax * (soupMultiplier - 1);
   const directSoldFishCount = Math.max(0, pricedCount - cookedFishCount);
 
-  rows.sort((a, b) => b.directWeighted - a.directWeighted || b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
+  rows.sort((a, b) => b.directWeighted - a.directWeighted || b.count - a.count || a.name.localeCompare(b.name, uiLanguage()));
 
   const durationSecs = input.durationSecs ?? 0;
 

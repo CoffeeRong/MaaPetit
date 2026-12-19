@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -122,7 +123,7 @@ describe('idle release keeps the run results', () => {
     expect(state.instanceResourceLoaded[ID]).toBe(true);
     expect(state.instanceTaskStatus[ID]).toBe('Succeeded');
     expect(state.instanceTaskRunStatus[ID]).toEqual({ 'task-1': 'succeeded' });
-    expect(logMessages()).toEqual(['任务完成', 'controller.idleReleased']);
+    expect(logMessages()).toEqual(['任务完成', i18n.t('controller.idleReleased')]);
   });
 
   it('stays connected when the backend says a task is running or starting', async () => {
@@ -171,9 +172,9 @@ describe('idle release keeps the run results', () => {
     expect(useAppStore.getState().instanceConnectionStatus[ID]).toBe('Disconnected');
     expect(logMessages()).toEqual([
       '任务完成',
-      'controller.idleReleased',
+      i18n.t('controller.idleReleased'),
       '第二轮完成',
-      'controller.idleReleased',
+      i18n.t('controller.idleReleased'),
     ]);
   });
 

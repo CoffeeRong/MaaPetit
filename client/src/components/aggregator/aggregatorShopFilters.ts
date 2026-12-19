@@ -1,3 +1,4 @@
+import { uiLanguage } from '@/i18n';
 import type { AggregatorItem } from '@/market/contract';
 
 export type ShopFilterGroupKey =
@@ -178,7 +179,7 @@ function sortTags(group: ShopFilterGroupKey, values: Iterable<string>): string[]
     if (ra !== undefined && rb !== undefined) return ra - rb;
     if (ra !== undefined) return -1;
     if (rb !== undefined) return 1;
-    return a.localeCompare(b, 'zh-CN');
+    return a.localeCompare(b, uiLanguage());
   });
 }
 

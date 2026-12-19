@@ -6,7 +6,8 @@ import { HandbookBack, HandbookChoice, HandbookLayoutToggle, HandbookProgressPil
   WorkbenchNavigationBack, handbookControl, handbookSelected, type HandbookLayout, type ProgressFilter } from './handbook/HandbookUI';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { cropDetails } from '@/utils/handbookCrops';
-import { isVietnameseLanguage, localizedItemName, matchesHandbookQuery, matchesProgress, readKnownProgress } from '@/utils/handbook';
+import { uiLanguage } from '@/i18n';
+import { localizedItemName, matchesHandbookQuery, matchesProgress, readKnownProgress } from '@/utils/handbook';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -37,10 +38,8 @@ import {
 } from 'lucide-react';
 import { cropMarketWindowInfo } from '@/stores/accountStateStore';
 import {
-  EXTRA_FERTILIZER_COMBOS,
   EXTRA_FERTILIZER_MATERIALS,
   EXTRA_FERTILIZER_TYPES,
-  EXTRA_PLANTING_LEVELS,
   resolveExtraCropLocale,
 } from '@/utils/cropPlantingLocales';
 import {
@@ -137,11 +136,11 @@ export function CropWorkbenchModal({
   onJumpToRecipe,
 }: CropWorkbenchModalProps) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage(i18n.language);
   const isZh = lang.toLowerCase().startsWith('zh');
-  const isVi = isVietnameseLanguage(lang);
   const extraCropLocale = resolveExtraCropLocale(lang);
-  const pickLoc = <T,>(zh: T, en: T, vi: T): T => (isVi ? vi : isZh ? zh : en);
+  const itemSeparator = t('residentAssist.itemSeparator');
+  const pickLoc = <T,>(zh: T, en: T, vi: T): T => (lang === 'vi-VN' ? vi : isZh ? zh : en);
   const fertName = (ft: (typeof FERTILIZER_TYPES)[number]) =>
     extraCropLocale ? EXTRA_FERTILIZER_TYPES[extraCropLocale][ft.id].name : pickLoc(ft.zhName, ft.enName, ft.viName);
   const fertCond = (ft: (typeof FERTILIZER_TYPES)[number]) =>
@@ -155,13 +154,13 @@ export function CropWorkbenchModal({
   const matExamples = (mat: (typeof FERTILIZER_MATERIALS)[number]) =>
     extraCropLocale ? (EXTRA_FERTILIZER_MATERIALS[extraCropLocale][mat.id]?.examples ?? mat.examplesEn) : pickLoc(mat.examplesZh, mat.examplesEn, mat.examplesVi);
   const comboTitle = (combo: (typeof recommendedCombos)[number]) =>
-    extraCropLocale ? (EXTRA_FERTILIZER_COMBOS[extraCropLocale][combo.id]?.title ?? combo.titleEn) : pickLoc(combo.titleZh, combo.titleEn, combo.titleVi);
+    t(`chrome.crop.combo.${combo.titleKey}`);
   const comboNote = (combo: (typeof recommendedCombos)[number]) =>
-    extraCropLocale ? (EXTRA_FERTILIZER_COMBOS[extraCropLocale][combo.id]?.note ?? combo.noteEn) : pickLoc(combo.noteZh, combo.noteEn, combo.noteVi);
-  const levelReqs = (lv: (typeof PLANTING_LEVELS)[number]) =>
-    extraCropLocale ? (EXTRA_PLANTING_LEVELS[extraCropLocale][lv.level]?.requirements ?? lv.enRequirements) : pickLoc(lv.requirements, lv.enRequirements, lv.viRequirements);
-  const levelUnlocks = (lv: (typeof PLANTING_LEVELS)[number]) =>
-    extraCropLocale ? (EXTRA_PLANTING_LEVELS[extraCropLocale][lv.level]?.unlocks ?? lv.enUnlocks) : pickLoc(lv.unlocks, lv.enUnlocks, lv.viUnlocks);
+    t(`chrome.crop.combo.${combo.noteKey}`);
+  const cycleTextFor = (crop: { singleDay: boolean; rounds: number }) =>
+    crop.singleDay
+      ? t('cropWorkbench.singleDayCrop')
+      : t('cropWorkbench.multiDayCrop', { rounds: crop.rounds });
   const cropName = (crop: { seedId: number; name: string }) => localizedItemName(crop.name, cropDetails[crop.seedId]?.enName, lang);
   const isPage = variant === 'page';
 
@@ -532,7 +531,7 @@ export function CropWorkbenchModal({
                   <HandbookSearch
                     value={query}
                     onChange={setQuery}
-                    placeholder={isZh ? (extraCropLocale === 'zh-TW' ? '搜尋作物名稱或拼音' : '搜索作物名称或拼音') : t('handbook.search')}
+                    placeholder={t('chrome.crop.searchPlaceholder')}
                   />
                   <HandbookChoice
                     value={progressFilter}
@@ -575,12 +574,8 @@ export function CropWorkbenchModal({
                         const detail = cropDetails[crop.seedId];
                         const fruitId = detail?.fruits.normal;
                         const planted = fruitId !== undefined && ownedFruits.has(fruitId);
-                        const name = localizedItemName(crop.name, detail?.enName, i18n.language || 'zh-CN');
-                        const cycleText = isZh
-                          ? `${crop.stages} 天熟 · ${crop.rounds} 茬`
-                          : crop.singleDay
-                            ? t('cropWorkbench.singleDayCrop')
-                            : t('cropWorkbench.multiDayCrop', { rounds: crop.rounds });
+                        const name = localizedItemName(crop.name, detail?.enName, lang);
+                        const cycleText = cycleTextFor(crop);
                         const formsOwned = crop.fruits.filter((f) => ownedFruits.has(f.id)).length;
                         const checkBtnClass = clsx(
                           'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
@@ -689,12 +684,8 @@ export function CropWorkbenchModal({
                       const detail = cropDetails[crop.seedId];
                       const fruitId = detail?.fruits.normal;
                       const planted = fruitId !== undefined && ownedFruits.has(fruitId);
-                      const name = localizedItemName(crop.name, detail?.enName, i18n.language || 'zh-CN');
-                      const cycleText = isZh
-                        ? `${crop.stages} 天熟 · ${crop.rounds} 茬`
-                        : crop.singleDay
-                          ? t('cropWorkbench.singleDayCrop')
-                          : t('cropWorkbench.multiDayCrop', { rounds: crop.rounds });
+                      const name = localizedItemName(crop.name, detail?.enName, lang);
+                      const cycleText = cycleTextFor(crop);
                       const formsOwned = crop.fruits.filter((f) => ownedFruits.has(f.id)).length;
 
                       return (
@@ -924,7 +915,7 @@ export function CropWorkbenchModal({
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-sm font-bold text-text-primary">
-                                    {localizedItemName(entry.mutant.name, undefined, i18n.language || 'zh-CN')}
+                                    {localizedItemName(entry.mutant.name, undefined, lang)}
                                   </span>
                                   {entry.mutant.isMaterial && (
                                     <span className="rounded bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-text-primary">
@@ -1143,7 +1134,7 @@ export function CropWorkbenchModal({
                                 <span className="font-semibold text-text-primary">
                                   {t('cropWorkbench.tagTreesLabel')}：
                                 </span>
-                                {info.treesAndBushes.slice(0, 6).map((item) => localizeCropPlantName(item, lang)).join(isZh ? '、' : ', ')}
+                                {info.treesAndBushes.slice(0, 6).map((item) => localizeCropPlantName(item, lang)).join(itemSeparator)}
                               </p>
                             )}
 
@@ -1152,7 +1143,7 @@ export function CropWorkbenchModal({
                                 <span className="font-semibold text-text-primary">
                                   {t('cropWorkbench.tagCropsLabel')}：
                                 </span>
-                                {info.crops.slice(0, 6).map((item) => localizeCropPlantName(item, lang)).join(isZh ? '、' : ', ')}
+                                {info.crops.slice(0, 6).map((item) => localizeCropPlantName(item, lang)).join(itemSeparator)}
                               </p>
                             )}
 
@@ -1946,7 +1937,7 @@ export function CropWorkbenchModal({
                         {t('cropWorkbench.totalRevenueLabel')}
                       </p>
                       <p className="mt-1 text-2xl font-bold text-text-primary tabular-nums">
-                        {marketPlan.totalRevenue.toLocaleString()}{' '}
+                        {marketPlan.totalRevenue.toLocaleString(lang)}{' '}
                         <span className="text-xs font-medium text-text-secondary">
                           {t('cropWorkbench.coinUnit')}
                         </span>
@@ -1957,7 +1948,7 @@ export function CropWorkbenchModal({
                         {t('cropWorkbench.friendGainLabel')}
                       </p>
                       <p className="mt-1 text-2xl font-bold text-text-primary tabular-nums">
-                        +{marketPlan.friendExtraGain.toLocaleString()}
+                        +{marketPlan.friendExtraGain.toLocaleString(lang)}
                       </p>
                     </div>
                     <div className="rounded-2xl border border-border bg-bg-primary p-4">
@@ -1986,7 +1977,7 @@ export function CropWorkbenchModal({
                       <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
                       <span>
                         {t('cropWorkbench.nonCurrentLossWarn', {
-                          loss: marketPlan.nonCurrentLoss.toLocaleString(),
+                          loss: marketPlan.nonCurrentLoss.toLocaleString(lang),
                         })}
                       </span>
                     </div>
@@ -2071,11 +2062,10 @@ export function CropWorkbenchModal({
                           </span>
                         </div>
                         <p className="text-[11px] text-text-primary font-medium">
-                          {t('cropWorkbench.reqPrefix')}：
-                          {levelReqs(lv).join(' + ')}
+                          {t('cropWorkbench.reqPrefix')}: {t(`cropWorkbench.levelRequirements.${lv.level}`)}
                         </p>
                         <p className="text-[11px] text-text-secondary leading-relaxed">
-                          {levelUnlocks(lv).join(' · ')}
+                          {t(`cropWorkbench.levelUnlocks.${lv.level}`)}
                         </p>
                       </button>
                     );

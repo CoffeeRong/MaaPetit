@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import marketNames from '@/data/aggregatorViNames.json';
 import handbookNames from '@/data/handbook/viNames.json';
+import { uiLanguage } from '@/i18n';
 import { isVietnameseLanguage, vietnameseName, VI_FLOWER_FAMILY_NAMES } from '@/utils/handbook';
 import type { ShopFilterGroupKey } from './aggregatorShopFilters';
 
@@ -151,7 +152,7 @@ function replaceKnownNames(text: string): string {
 
 /** Official Vietnamese name for a Chinese market item name; free text gets known names replaced inline. */
 export function marketItemName(name: string, language: string): string {
-  if (!isVietnameseLanguage(language)) return name;
+  if (!isVietnameseLanguage(uiLanguage(language))) return name;
   const key = name.trim();
   return exactVietnamese(key) || replaceKnownNames(name);
 }

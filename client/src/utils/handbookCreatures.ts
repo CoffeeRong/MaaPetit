@@ -1,3 +1,4 @@
+import { uiLanguage } from '@/i18n';
 import data from '@/data/handbook/creatures.json';
 import { handbookName, matchesHandbookQuery, matchesProgress, type HandbookNames } from './handbook';
 import { normalizeFishLookupName } from './fishRarity';
@@ -38,9 +39,10 @@ const creatureByZhName = new Map(creatures.map((item) => [item.names['zh-CN'], i
  * English fallback). Unknown names are returned unchanged.
  */
 export function localizedCreatureName(zhName: string, language: string): string {
-  if (language.toLowerCase().startsWith('zh')) return zhName;
+  const lang = uiLanguage(language);
+  if (lang.toLowerCase().startsWith('zh')) return zhName;
   const creature = creatureByZhName.get(zhName.trim()) ?? creatureByZhName.get(normalizeFishLookupName(zhName));
-  return creature ? handbookName(creature.names, language) : zhName;
+  return creature ? handbookName(creature.names, lang) : zhName;
 }
 export const creatureSets = new Map(data.sets.map((set) => [set.id, set]));
 export const creatureKinds: readonly CreatureKind[] = ['fish', 'shore', 'insect'];

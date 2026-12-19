@@ -31,7 +31,7 @@ import {
 } from '@/services/updateService';
 import { createProxySettings } from '@/services/proxyService';
 import { resolveI18nText } from '@/services/contentResolver';
-import { getInterfaceLangKey } from '@/i18n';
+import { getInterfaceLangKey, uiLanguage } from '@/i18n';
 import { detectPlatform, isTauri } from '@/utils/paths';
 import { InstallErrorAlert, ReleaseNotes, DownloadProgressBar } from '../UpdateInfoCard';
 import {
@@ -129,7 +129,7 @@ export function UpdateSection() {
   const [, setDebugLog] = useState<string[]>([]);
 
   const addDebugLog = useCallback((msg: string) => {
-    setDebugLog((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
+    setDebugLog((prev) => [...prev, `[${new Date().toLocaleTimeString(uiLanguage())}] ${msg}`]);
   }, []);
 
   const langKey = getInterfaceLangKey(language);
@@ -677,7 +677,7 @@ export function UpdateSection() {
                   <span>{t('mirrorChyan.channel')}</span>
                   <HelpTip
                     alwaysVisible
-                    content="正式版注重稳定；公测版可提前体验新图鉴、新算法与实验性修复"
+                    content={t('chrome.settings.channelHint')}
                   />
                 </div>
               </div>
@@ -985,7 +985,7 @@ export function UpdateSection() {
                       <button
                         type="button"
                         onClick={() => setShowCdk(!showCdk)}
-                        aria-label={showCdk ? '隐藏' : '显示'}
+                        aria-label={showCdk ? t('chrome.settings.hide') : t('chrome.settings.show')}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text-secondary"
                       >
                         {showCdk ? (
@@ -1066,7 +1066,7 @@ export function UpdateSection() {
                     <button
                       type="button"
                       onClick={() => setShowGithubPat(!showGithubPat)}
-                      aria-label={showGithubPat ? '隐藏' : '显示'}
+                      aria-label={showGithubPat ? t('chrome.settings.hide') : t('chrome.settings.show')}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text-secondary"
                     >
                       {showGithubPat ? (

@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,13 +17,6 @@ vi.mock('react', async importOriginal => {
   };
 });
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultOrParams?: string | Record<string, unknown>) =>
-      typeof defaultOrParams === 'string' ? defaultOrParams : key,
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name, size }: { name: string; size?: number }) =>
@@ -60,10 +54,10 @@ describe('NeighborWorkbenchModal Artideck UI sizing', () => {
     );
 
     expect(html).toContain('data-neighbor-list-stage="true"');
-    expect(html).toContain('handbook.neighborColNeighbor');
-    expect(html).toContain('handbook.neighborColHobbies');
-    expect(html).toContain('handbook.signatureRecipe');
-    expect(html).toContain('handbook.neighborColBirthday');
+    expect(html).toContain(i18n.t('handbook.neighborColNeighbor'));
+    expect(html).toContain(i18n.t('handbook.neighborColHobbies'));
+    expect(html).toContain(i18n.t('handbook.signatureRecipe'));
+    expect(html).toContain(i18n.t('handbook.neighborColBirthday'));
     expect(html).toContain('hidden @[940px]:flex items-center justify-center relative z-10');
     expect(html).toContain('data-neighbor-l2-countdown=');
   });

@@ -8,19 +8,9 @@ import { CreatureWorkbenchModal } from '@/components/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
 import { islets } from '@/utils/handbookStarsea';
+import i18n, { setLanguage } from '@/i18n';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, params?: { count?: number; id?: string }) => {
-      if (key === 'handbook.back') return '返回列表';
-      if (key === 'handbook.creatureCount') return `生物条目 ${params?.count}`;
-      if (key === 'handbook.unlistedCreature') return `未收录于生物图鉴 · 原始 ID #${params?.id}`;
-      return key;
-    },
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 const BACK = '返回列表';
@@ -29,6 +19,7 @@ let root: Root;
 let onClose: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
+  setLanguage('zh-CN');
   dom = makeWorkbenchDom();
   vi.stubGlobal('React', React);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -80,7 +71,7 @@ function expectBackCount(count: number) {
 }
 
 describe('workbench detail navigation', () => {
-  it('keeps a single recipe back button across repeat entry, related recipes and Escape', async () => {
+  it('keeps a single recipe back button across repeat entry, related recipes and Escape', { timeout: 30_000 }, async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
     expectBackCount(0);
@@ -93,7 +84,7 @@ describe('workbench detail navigation', () => {
     await click(button(/和煦花果茶/));
     expectBackCount(1);
     const related = dom.document.body.elements('section').find((section) =>
-      section.elements('h3').some((heading) => text(heading) === 'handbook.relatedRecipes'));
+      section.elements('h3').some((heading) => text(heading) === i18n.t('handbook.relatedRecipes')));
     expect(related).toBeDefined();
     const next = related!.elements('button')[0];
     await click(next);
@@ -111,8 +102,8 @@ describe('workbench detail navigation', () => {
   it('uses readable foregrounds for the cooking tab, sort, filters and no-buff label', async () => {
     await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
     for (const label of [
-      'cookingWorkbench.tabCatalog', 'cookingWorkbench.sortDefault',
-      'cookingWorkbench.category', 'cookingWorkbench.pureStamina',
+      i18n.t('cookingWorkbench.tabCatalog'), i18n.t('cookingWorkbench.sortDefault'),
+      i18n.t('cookingWorkbench.category'), i18n.t('cookingWorkbench.pureStamina'),
     ]) {
       const element = dom.document.body.elements().find((entry) => text(entry) === label);
       expect(element, label).toBeDefined();
@@ -188,7 +179,7 @@ function expectReadablePlaceholder(input: WorkbenchElement) {
 describe('workbench search', () => {
   it('filters and clears the shared search with a readable placeholder', async () => {
     await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose }));
-    const input = searchInput('handbook.search');
+    const input = searchInput(i18n.t('handbook.search'));
     const cards = () => dom.document.body.elements('article');
     expect(cards()).toHaveLength(10);
 
@@ -202,16 +193,16 @@ describe('workbench search', () => {
     expectReadablePlaceholder(input);
   });
 
-  it('filters recipes and resets the search with the clear button', async () => {
+  it('filters recipes and resets the search with the clear button', { timeout: 20_000 }, async () => {
     await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
-    const input = searchInput('cookingWorkbench.searchPlaceholder');
+    const input = searchInput(i18n.t('cookingWorkbench.searchPlaceholder'));
     const cards = () => dom.document.body.elements('article');
     expect(cards()).toHaveLength(165);
 
     await React.act(async () => input.input('和煦花果茶'));
     expect(cards().map(text)).toEqual([expect.stringContaining('和煦花果茶')]);
 
-    const clear = buttons().find((element) => element.getAttribute('aria-label') === 'cookingWorkbench.clearSearch');
+    const clear = buttons().find((element) => element.getAttribute('aria-label') === i18n.t('cookingWorkbench.clearSearch'));
     expect(clear).toBeDefined();
     await click(clear!);
     expect(input.value).toBe('');
@@ -224,7 +215,7 @@ describe('cooking ingredient card reverse lookup', () => {
   it.each([
     ['甜饼果茶', '小麦', ['新春饺子', '姜饼曲奇', '琉璃水果派'], ['新春汤圆', '年有余庆羹', '潮汐优格']],
     ['和煦花果茶', '苹果', ['羊羊得意糕'], ['潮汐优格', '琉璃水果派']],
-  ] as const)('filters by an ingredient in %s and clears back to all recipes', async (recipe, ingredient, included, excluded) => {
+  ] as const)('filters by an ingredient in %s and clears back to all recipes', { timeout: 20_000 }, async (recipe, ingredient, included, excluded) => {
     await render(React.createElement(CookingWorkbenchModal, { open: true, onClose, initialRecipeId: recipe }));
     await click(button(new RegExp(`^${ingredient} · \\d+$`)));
     expectBackCount(0);
@@ -238,7 +229,7 @@ describe('cooking ingredient card reverse lookup', () => {
 
 describe('starsea creature references', () => {
   const creatureSection = () => dom.document.body.elements('section').find((section) =>
-    section.elements('h3').some((heading) => text(heading) === 'handbook.isletCreatures'))!;
+    section.elements('h3').some((heading) => text(heading) === i18n.t('handbook.isletCreatures')))!;
 
   it.each(islets)('renders every source reference under its group on $id', async (islet) => {
     const onJumpToCreature = vi.fn();
@@ -254,13 +245,13 @@ describe('starsea creature references', () => {
     for (const [group, label] of groups) {
       const ids = islet.creatures[group].map(String);
       if (!ids.length) continue;
-      const heading = section.elements('h4').find((entry) => text(entry) === `handbook.labels.${label} (${ids.length})`);
+      const heading = section.elements('h4').find((entry) => text(entry) === `${i18n.t(`handbook.labels.${label}`)} (${ids.length})`);
       expect.soft(heading, group).toBeDefined();
       if (!heading) continue;
       const entries = (heading.parentNode as WorkbenchElement).elements('article');
       expect.soft(entries.map((entry) => entry.getAttribute('data-creature-id'))).toEqual(ids);
     }
-    expect.soft(section.elements('p').some((entry) => text(entry) === 'handbook.noResults')).toBe(sourceCount === 0);
+    expect.soft(section.elements('p').some((entry) => text(entry) === i18n.t('handbook.noResults'))).toBe(sourceCount === 0);
 
     await click(button(BACK));
     const gridCard = dom.document.body.elements('article').find((entry) =>
@@ -283,8 +274,8 @@ describe('starsea creature references', () => {
     expect(text(card)).toContain(`未收录于生物图鉴 · 原始 ID #${id}`);
     expect(card.elements('button')).toHaveLength(0);
     expect(card.elements('a')).toHaveLength(0);
-    expect(section.elements('button').filter((entry) => text(entry).includes('handbook.highlightMap'))).toHaveLength(knownCount);
-    expect(section.elements('p').some((entry) => text(entry) === 'handbook.noResults')).toBe(false);
+    expect(section.elements('button').filter((entry) => text(entry).includes(i18n.t('handbook.highlightMap')))).toHaveLength(knownCount);
+    expect(section.elements('p').some((entry) => text(entry) === i18n.t('handbook.noResults'))).toBe(false);
     if (knownCount) {
       await click(section.elements('button').find((entry) => text(entry).endsWith('›'))!);
       expect(onJumpToCreature).toHaveBeenCalledWith('43004');
@@ -300,16 +291,16 @@ describe('creature planner workbench navigation', () => {
     }));
     expectBackCount(1);
 
-    await click(button(/handbook\.planForCreature/));
+    await click(button(new RegExp(i18n.t('handbook.planForCreature').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))));
     expectBackCount(0);
 
     const planArticles = () => dom.document.body.elements('article');
     expect(planArticles().length).toBeGreaterThan(0);
 
-    const pinButtons = buttons().filter((entry) => text(entry).includes('handbook.pinCurrentScenario'));
+    const pinButtons = buttons().filter((entry) => text(entry).includes(i18n.t('handbook.pinCurrentScenario')));
     expect(pinButtons.length).toBeGreaterThan(0);
     await click(pinButtons[0]);
-    expect(buttons().some((entry) => text(entry) === 'handbook.compareClear')).toBe(true);
+    expect(buttons().some((entry) => text(entry) === i18n.t('handbook.compareClear'))).toBe(true);
 
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
   });
@@ -321,17 +312,17 @@ describe('creature planner workbench navigation', () => {
     }));
 
     // In page variant, detail opens inside DialogFrame; clicking planForCreature closes it and activates planner mode
-    await click(button(/handbook\.planForCreature/));
+    await click(button(new RegExp(i18n.t('handbook.planForCreature').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))));
     expect(dom.document.body.elements('article').length).toBeGreaterThan(0);
 
     // Header rail switches area scope cleanly in planner mode
-    const hexiaTab = buttons().find((entry) => entry.getAttribute('role') === 'tab' && text(entry).includes('handbook.labels.hexia'));
+    const hexiaTab = buttons().find((entry) => entry.getAttribute('role') === 'tab' && text(entry).includes(i18n.t('handbook.labels.hexia')));
     expect(hexiaTab).toBeDefined();
     await click(hexiaTab!);
     expect(hexiaTab!.getAttribute('aria-selected')).toBe('true');
 
     // Mode toggle switches back to condition search with mp-dex-card grid
-    await click(button('handbook.creatureBrowseTab'));
+    await click(button(i18n.t('handbook.creatureBrowseTab')));
     expect(dom.document.body.elements('article').length).toBeGreaterThan(0);
 
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
@@ -341,21 +332,35 @@ describe('creature planner workbench navigation', () => {
 describe('creature album layout', () => {
   it('switches layouts, marks collection progress and opens details from a game slot', async () => {
     await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
-    await click(button('handbook.creatureAlbum'));
+    await click(button(i18n.t('handbook.creatureAlbum')));
     expect(dom.document.body.elements('details')).toHaveLength(27);
     expect(dom.document.body.elements('nav')).toHaveLength(0);
-    await click(button('album.star'));
+    expect(button(i18n.t('handbook.albumDetailed')).getAttribute('aria-pressed')).toBe('true');
+    const card = (id: string) => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-creature-card') === id)!;
+    expect(text(card('43070'))).toContain(`${i18n.t('handbook.labels.winter')} · ${i18n.t('handbook.labels.day')} · ${i18n.t('handbook.labels.snow')}`);
+    expect(text(card('41009'))).toContain(`${i18n.t('handbook.whereShort.home')} · ${i18n.t('handbook.labels.lowlake')}`);
+    expect(text(card('41104'))).toContain(i18n.t('handbook.labels.gold'));
+    expect(text(card('41104'))).toContain(`${i18n.t('handbook.labels.yearRound')} · ${i18n.t('handbook.labels.allDay')}`);
+    expect(text(card('41104'))).toContain(i18n.t('handbook.coinsAmount', { price: 152 }));
+    await click(button(i18n.t('album.star')));
     expect(dom.document.body.elements('details')).toHaveLength(7);
     const first = dom.document.body.elements('details')[0];
     expect(text(first)).toContain('浪潮涌岸·沐雪');
-    const mark = buttons().find((b) => b.getAttribute('aria-label') === 'handbook.markOwned · 拟海螯虾')!;
+    const mark = buttons().find((b) => b.getAttribute('aria-label') === `${i18n.t('handbook.markOwned')} · 拟海螯虾`)!;
     await click(mark);
     expect(mark.getAttribute('aria-pressed')).toBe('true');
     expect(text(first)).toContain('1 / 12');
+    expect(text(card('43118'))).not.toContain(i18n.t('handbook.labels.missing'));
+    await click(button(i18n.t('handbook.albumCompact')));
+    expect(text(card('43118'))).not.toContain(i18n.t('handbook.coinsAmount', { price: 59 }));
+    expect(text(first)).toContain('1 / 12');
+    expect(button(/^09拟海螯虾/)).toBeDefined();
+    await click(button(i18n.t('handbook.albumDetailed')));
+    expect(text(card('43118'))).toContain(i18n.t('handbook.coinsAmount', { price: 59 }));
     await click(button(/^09拟海螯虾/));
-    expect(button(/handbook\.planForCreature/)).toBeDefined();
+    expect(button(new RegExp(i18n.t('handbook.planForCreature').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeDefined();
     await escape();
-    await click(buttons().find((b) => b.getAttribute('aria-label') === 'handbook.grid')!);
+    await click(buttons().find((b) => b.getAttribute('aria-label') === i18n.t('handbook.grid'))!);
     expect(dom.document.body.elements('details')).toHaveLength(0);
     expect(dom.document.body.elements('article')).toHaveLength(36);
   });

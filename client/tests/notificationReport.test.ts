@@ -3,20 +3,6 @@ import i18n from '@/i18n';
 import { buildNotificationPreview, buildNotificationReport } from '@/utils/notificationReport';
 import { renderPlain, renderQqMarkdown } from '@/utils/notificationRenderers';
 
-vi.mock('@/i18n', async () => {
-  const { createInstance } = await import('i18next');
-  const { default: en } = await import('@/i18n/locales/en-US');
-  const { default: zh } = await import('@/i18n/locales/zh-CN');
-  const instance = createInstance();
-  await instance.init({
-    lng: 'en-US',
-    fallbackLng: 'en-US',
-    resources: { 'en-US': { translation: en }, 'zh-CN': { translation: zh } },
-    interpolation: { escapeValue: false },
-  });
-  return { default: instance };
-});
-
 afterEach(async () => { await i18n.changeLanguage('en-US'); });
 
 describe('plain notification report', () => {

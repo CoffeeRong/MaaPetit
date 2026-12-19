@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import i18n from '@/i18n';
 import { ClawbotLab } from '@/components/settings/notification/weixin/ClawbotLab';
 import { advance, blocked, initial, replies, type Event } from '@/components/settings/notification/weixin/labState';
 import cases from '../../tests/fixtures/clawbot/delivery.json';
@@ -14,8 +15,9 @@ it('requires acknowledgement and never asks for a PIN or token', () => {
   const markup = renderToStaticMarkup(createElement(ClawbotLab, {
     preview: { title: 'sample', content: 'sample' }, onClose: () => {},
   }));
-  expect(markup).toContain('仅离线模拟');
-  expect(markup).toMatch(/disabled=""[^>]*>开始模拟绑定/);
+  expect(markup).toContain(i18n.t('chrome.clawbot.offlineOnly'));
+  const start = i18n.t('chrome.clawbot.start').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  expect(markup).toMatch(new RegExp(`disabled=""[^>]*>${start}`));
   expect(markup).not.toMatch(/<img|type="password"|type="text"/);
 });
 
@@ -25,7 +27,7 @@ it('only explicit synthetic proof activates a confirmed session', () => {
   for (const state of [initial, scan, pin]) expect(advance(state, 'ownerFixture')).toBe(state);
   for (const event of ['group', 'stranger', 'unverified'] as const) {
     expect(advance(context, event).stage).toBe('context');
-    expect(advance(context, event).note).toContain('拦截');
+    expect(advance(context, event).note).toBe('chrome.clawbot.noteBlocked');
   }
   expect(advance(ready, 'expiredContext').stage).toBe('context');
 });

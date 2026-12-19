@@ -9,15 +9,15 @@ const fromRoot = (relativePath: string): string =>
  * Frontend unit tests run in a plain Node environment.
  *
  * appStore.ts pulls in UI modules that touch `window`/`localStorage` at import
- * time (e.g. `@/i18n`), so those modules are redirected to the small stubs in
- * tests/stubs. `@/services/configService` and `@/services/credentialService`
+ * time, so those modules are redirected to the small stubs in tests/stubs.
+ * `@/i18n` is the real module (synchronous init, no localStorage required).
+ * `@/services/configService` and `@/services/credentialService`
  * are mocked per-test with `vi.mock` instead, because the sanitize test needs
  * the real configService implementation.
  */
 export default defineConfig({
   resolve: {
     alias: [
-      { find: /^@\/i18n$/, replacement: fromRoot('./tests/stubs/i18n.ts') },
       { find: /^@\/themes$/, replacement: fromRoot('./tests/stubs/themes.ts') },
       { find: /^@\/services\/maaService$/, replacement: fromRoot('./tests/stubs/maaService.ts') },
       {
@@ -44,6 +44,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    setupFiles: ['./tests/setup.ts'],
     restoreMocks: true,
   },
 });

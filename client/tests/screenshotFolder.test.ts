@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { readFileSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 import { createElement } from 'react';
@@ -15,7 +16,6 @@ vi.mock('@tauri-apps/api/path', () => ({
 vi.mock('@tauri-apps/plugin-fs', () => ({ mkdir: mock.mkdir }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 vi.mock('@/utils/paths', () => ({ openDirectory: mock.open }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 beforeEach(() => {
   mock.desktop = true;
@@ -67,11 +67,11 @@ it('keeps Browse, exposing Open only for desktop screenshot directories', () => 
   const render = (directory: boolean) => renderToStaticMarkup(createElement(FileInput, {
     value: '', onChange: vi.fn(), directory, defaultDirectory: 'config/test',
   }));
-  expect(render(true)).toContain('silentUpdate.openDirectory');
-  expect(render(true)).toContain('action.browse');
-  expect(render(false)).not.toContain('silentUpdate.openDirectory');
+  expect(render(true)).toContain(i18n.t('silentUpdate.openDirectory'));
+  expect(render(true)).toContain(i18n.t('action.browse'));
+  expect(render(false)).not.toContain(i18n.t('silentUpdate.openDirectory'));
   mock.desktop = false;
-  expect(render(true)).not.toContain('silentUpdate.openDirectory');
+  expect(render(true)).not.toContain(i18n.t('silentUpdate.openDirectory'));
 });
 
 it('keeps Open available while editing and browsing are disabled', () => {
@@ -80,8 +80,8 @@ it('keeps Open available while editing and browsing are disabled', () => {
   }));
   const buttons = html.match(/<button[^>]*>/g) ?? [];
   expect(html).toMatch(/<input[^>]* disabled=/);
-  expect(buttons.find(tag => tag.includes('aria-label="action.browse"'))).toContain(' disabled=');
-  const open = buttons.find(tag => tag.includes('aria-label="silentUpdate.openDirectory"'));
+  expect(buttons.find(tag => tag.includes(`aria-label="${i18n.t('action.browse')}"`))).toContain(' disabled=');
+  const open = buttons.find(tag => tag.includes(`aria-label="${i18n.t('silentUpdate.openDirectory')}"`));
   expect(open).toBeDefined();
   expect(open).not.toContain(' disabled=');
 });

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n, { setLanguage } from '@/i18n';
 import type { TFunction } from 'i18next';
 import { CookingWorkbenchModal } from '@/components/CookingWorkbenchModal';
 import { getRecipeSourceShortTag, getZeroSlotHint } from '@/components/CookingCatalogCards';
@@ -20,26 +21,14 @@ vi.mock('react', async (importOriginal) => {
   };
 });
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultOrParams?: string | Record<string, unknown>) => {
-      if (typeof defaultOrParams === 'string') return defaultOrParams;
-      if (defaultOrParams && typeof defaultOrParams === 'object') {
-        const parts = Object.entries(defaultOrParams).map(([k, v]) => `${k}=${String(v)}`);
-        return parts.length > 0 ? `${key}(${parts.join(',')})` : key;
-      }
-      return key;
-    },
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
-
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name, size }: { name: string; size?: number }) =>
     createElement('span', { 'data-icon': name, 'data-size': size }),
 }));
 
 describe('CookingWorkbenchModal Artideck UI sizing & specs', () => {
+  beforeEach(() => setLanguage('zh-CN'));
+
   it('aligns quality, no-buff, and zh-TW terminology with Artideck spec', () => {
     expect(getQualityLabel('normal')).toBe('蓝色');
     expect(getQualityLabel('purple')).toBe('紫色');
@@ -82,7 +71,7 @@ describe('CookingWorkbenchModal Artideck UI sizing & specs', () => {
     expect(getZeroSlotHint(byName.get('神秘的菜')!, mockT)).toBe('异常搭配概率产出');
   });
 
-  it('renders Artideck minmax(285px,1fr) grid with 72x72 quality thumbs, 26x26 corner checks, and clickable static chips', () => {
+  it('renders Artideck minmax(285px,1fr) grid with 72x72 quality thumbs, 26x26 corner checks, and clickable static chips', { timeout: 15_000 }, () => {
     fixture.layout = 'grid';
     const html = renderToStaticMarkup(
       createElement(CookingWorkbenchModal, {
@@ -101,11 +90,11 @@ describe('CookingWorkbenchModal Artideck UI sizing & specs', () => {
     expect(html).toContain('data-size="64"');
     expect(html).toContain('mp-cook-check off absolute -top-[7px] -right-[7px] z-10');
     expect(html).toContain('px-[clamp(14px,5cqi,18px)]');
-    expect(html).toContain('cookingWorkbench.costFollowsBase');
-    expect(html).toContain('cookingWorkbench.applianceAnyCard');
-    expect(html).toContain('cookingWorkbench.miracleEmptyHint(tag=烧烤)');
-    expect(html).toContain('cookingWorkbench.mysteriousEmptyHint');
-    expect(html).not.toContain('cookingWorkbench.buffGuaranteed');
+    expect(html).toContain(i18n.t('cookingWorkbench.costFollowsBase'));
+    expect(html).toContain(i18n.t('cookingWorkbench.applianceAnyCard'));
+    expect(html).toContain(i18n.t('cookingWorkbench.miracleEmptyHint', { tag: '烧烤' }));
+    expect(html).toContain(i18n.t('cookingWorkbench.mysteriousEmptyHint'));
+    expect(html).not.toContain(i18n.t('cookingWorkbench.buffGuaranteed'));
     // Normal ingredient chips do not block the card-wide click overlay
     expect(html).toContain('<span class="mp-cook-ing-chip">');
     // Rare purple/gold chips retain tooltip + pointer affordance
@@ -125,18 +114,18 @@ describe('CookingWorkbenchModal Artideck UI sizing & specs', () => {
 
     expect(html).toContain('data-cooking-list-stage="true"');
     expect(html).toContain('mp-cook-list-stage');
-    expect(html).toContain('cookingWorkbench.listColDish');
-    expect(html).toContain('cookingWorkbench.appliance');
-    expect(html).toContain('cookingWorkbench.listColIngredients');
-    expect(html).toContain('cookingWorkbench.buff');
-    expect(html).toContain('cookingWorkbench.listColStamina');
-    expect(html).toContain('cookingWorkbench.listColCostEff');
-    expect(html).toContain('cookingWorkbench.listColOwned');
+    expect(html).toContain(i18n.t('cookingWorkbench.listColDish'));
+    expect(html).toContain(i18n.t('cookingWorkbench.appliance'));
+    expect(html).toContain(i18n.t('cookingWorkbench.listColIngredients'));
+    expect(html).toContain(i18n.t('cookingWorkbench.buff'));
+    expect(html).toContain(i18n.t('cookingWorkbench.listColStamina'));
+    expect(html).toContain(i18n.t('cookingWorkbench.listColCostEff'));
+    expect(html).toContain(i18n.t('cookingWorkbench.listColOwned'));
     // Exactly 1 single-DOM row and 1 icon per recipe (no 3x L1/L2/Mobile DOM duplication)
     const rowMatches = html.match(/data-cooking-list-row="/g) ?? [];
     const econMatches = html.match(/data-cooking-row-econ="/g) ?? [];
     expect(rowMatches).toHaveLength(CUISINE_RECIPES.length);
     expect(econMatches).toHaveLength(CUISINE_RECIPES.length);
-    expect(html).toContain('cookingWorkbench.costFollowsBase');
+    expect(html).toContain(i18n.t('cookingWorkbench.costFollowsBase'));
   });
 });

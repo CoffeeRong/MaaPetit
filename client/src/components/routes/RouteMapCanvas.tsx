@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { actionMeta, type RoutePoint } from '@/services/routeDocument';
+import i18n from '@/i18n';
+import { actionLabel, actionMeta, type RoutePoint } from '@/services/routeDocument';
 
 export interface MapInfo { id: string; title: string; width: number; height: number; image: string }
 export interface ChestMarker { id: string; kind: string; map: string; x: number; y: number; label: string }
@@ -154,14 +155,15 @@ export const RouteMapCanvas = forwardRef<MapCanvasHandle, {
         context.font = '600 10px system-ui, sans-serif';
         context.textAlign = 'center';
         context.textBaseline = 'middle';
-        context.fillText(actionMeta(point.action).label.slice(0, 1), px, py+0.5);
+        const glyph = Array.from(actionLabel(point.action))[0] ?? '';
+        context.fillText(glyph, px, py+0.5);
       }
       if (index === 0 && !special) {
         context.fillStyle = accent;
         context.font = '600 11px system-ui, sans-serif';
         context.textAlign = 'left';
         context.textBaseline = 'middle';
-        context.fillText('起点', px+11, py);
+        context.fillText(i18n.t('routeEditor.startMark'), px+11, py);
       }
     });
     if (pose) {
@@ -183,7 +185,7 @@ export const RouteMapCanvas = forwardRef<MapCanvasHandle, {
       context.stroke();
       context.restore();
     }
-  }, [map, image, shown, preview, samples, pose, chests, selected]);
+  }, [map, image, shown, preview, samples, pose, chests, selected, i18n.language]);
 
   const schedule = useCallback(() => {
     cancelAnimationFrame(frame.current);

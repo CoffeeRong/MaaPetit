@@ -8,7 +8,7 @@ import ko from '@/i18n/locales/ko-KR';
 import zh from '@/i18n/locales/zh-CN';
 import tw from '@/i18n/locales/zh-TW';
 import { CROP_CATALOG, localizeCropPlantName, MUTANT_COLOR_TAGS } from '@/utils/cropPlanting';
-import i18n from '@/i18n';
+import i18n, { setLanguage, type SupportedLanguage } from '@/i18n';
 import { CUISINE_RECIPES, filterRecipes, getApplianceLabel, getBuffFamilyLabel, getCategoryLabel, getQualityLabel, getRecipeBuffLabel, getRecipeDetailNote, getRecipeName, getRecipeNote, getRecipeTagLabel, getSlotLabel } from '@/utils/cuisineRecipes';
 import { FLOWER_FAMILIES, FLOWER_RECIPES, getFamilyColorTiers, getFamilyRecipes, getFlowerIconName } from '@/utils/flowerHybrid';
 import { getColorName, getFamilyName, getFlowerDisplayName } from '@/utils/flowerLabels';
@@ -279,17 +279,27 @@ describe('Vietnamese handbook names', () => {
     expect(handbookName(names, 'en-US')).toBe('Wheat');
     expect(handbookName(names, 'zh-TW')).toBe('小麥');
     expect(handbookName({ 'zh-CN': '未收录', 'zh-TW': '未收錄', en: 'Unlisted' }, 'vi-VN')).toBe('Unlisted');
+    const spring = creatureSets.get('94001')!;
+    expect(handbookName(spring.names, 'vi-VN')).toBe('Cá Bơi Nước Xuân');
+    expect(handbookName(spring.names, 'ja-JP')).toBe('春の水を泳ぐ魚');
+    expect(handbookName(spring.names, 'ko-KR')).toBe('봄물에 노니는 물고기');
+    expect(handbookName(spring.names, 'en-US')).toBe('Springtide Roamers');
+    for (const set of creatureSets.values()) {
+      const vi = handbookName(set.names, 'vi-VN');
+      expect(vi, set.id).not.toBe(set.names.en);
+      expect(vi, set.id).not.toMatch(/[\u4e00-\u9fff]/);
+      expect(handbookName(set.names, 'ja-JP'), set.id).not.toBe(set.names.en);
+      expect(handbookName(set.names, 'ko-KR'), set.id).not.toBe(set.names.en);
+    }
     expect(localizedItemName('瘦小小麦', 'Stunted Wheat', 'vi-VN')).toBe('Lúa Mì Nhỏ Còm');
     expect(localizedItemName('苹果', 'Apple', 'vi-VN')).toBe('Apple');
     expect(localizedItemName('小麦', 'Wheat', 'zh-CN')).toBe('小麦');
   });
 
   describe('with the Vietnamese UI', () => {
-    // The Node harness stubs i18n (tests/stubs/i18n.ts), so set the active language directly.
-    const setLanguage = (language: string) => { (i18n as { language: string }).language = language; };
-    let previous = 'zh-CN';
+    let previous: SupportedLanguage = 'en-US';
     beforeEach(() => {
-      previous = i18n.language;
+      previous = (i18n.language || 'en-US') as SupportedLanguage;
       setLanguage('vi-VN');
     });
     afterEach(() => setLanguage(previous));

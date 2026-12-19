@@ -1,4 +1,4 @@
-import i18n from '@/i18n';
+import i18n, { uiLanguage } from '@/i18n';
 import { defaultExternalNotificationSettings, type ExternalNotificationDeliverySettings } from '@/types/config';
 import { formatFishingSummary, qqFishingLines } from '@/utils/fishingSummary';
 import type { NotificationReport } from '@/utils/notificationReport';
@@ -9,7 +9,7 @@ export interface PlainNotification {
 }
 
 function formatTime(ms: number, includeDate: boolean): string {
-  return new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+  return new Intl.DateTimeFormat(uiLanguage(), {
     ...(includeDate && { year: 'numeric', month: '2-digit', day: '2-digit', timeZoneName: 'short' }),
     hour: '2-digit',
     minute: '2-digit',

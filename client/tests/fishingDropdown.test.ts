@@ -1,7 +1,8 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { setLanguage } from '@/i18n';
 import { FishingReportPanel, type FishingStatsResponse } from '@/components/FishingReportPanel';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
 import { makeWorkbenchDom } from './stubs/workbenchDom';
@@ -14,10 +15,10 @@ vi.mock('@/components/ui/SelectDropdown', () => ({
     key: option.value, onClick: () => props.onChange(option.value),
   }, option.leading, option.label))),
 }));
+
 vi.mock('@/components/FishingProfitCard', () => ({ FishingProfitCard: () => null }));
-// The panel's copy and helpers resolve through i18n; use the real zh-CN locale so Chinese labels stay asserted.
-vi.mock('@/i18n', async () => (await import('./stubs/localeI18n')).localeI18nModule('zh-CN'));
-vi.mock('react-i18next', async () => (await import('./stubs/localeI18n')).localeReactI18nextModule());
+
+beforeEach(() => setLanguage('zh-CN'));
 
 const day = '2026-12-01';
 function panel(fish: Record<string, number>, key = 'account-a', history = false, selectedDay = day) {

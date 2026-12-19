@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { AlertTriangle, CircleHelp, Crosshair, Play, ScanSearch, Square } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
@@ -44,7 +45,7 @@ export function useFlowerScan(open: boolean, inventory: FlowerInventory, apply: 
     usePlacement.setState({ message });
     toast.success(message);
     if (capped.length) {
-      const names = new Intl.ListFormat(i18n.language, { type: 'unit' }).format(capped);
+      const names = new Intl.ListFormat(uiLanguage(i18n.language), { type: 'unit' }).format(capped);
       toast.warning(t('flowerWorkbench.placement.capped', { names }));
     }
   }, [open, inventory, apply, scan, t, i18n.language]);

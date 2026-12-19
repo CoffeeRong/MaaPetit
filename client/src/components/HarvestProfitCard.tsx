@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 import {
   DEFAULT_FISHING_PROFIT_SETTINGS,
@@ -185,7 +186,7 @@ export function HarvestProfitCard({
                 </div>
                 <div className="mt-1 text-[11px] text-text-muted tabular-nums">
                   {t('stats.harvest.profit.pricedCount', {
-                    n: estimate.pricedCount.toLocaleString(i18n.language),
+                    n: estimate.pricedCount.toLocaleString(uiLanguage(i18n.language)),
                     unit: meta.unit,
                   })}
                   {estimate.weightedPerHour !== null &&

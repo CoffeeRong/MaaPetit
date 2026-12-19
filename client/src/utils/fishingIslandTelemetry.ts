@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import {
   buildTimeoutProgress,
   classifyReelLineBadge,
@@ -7,6 +8,14 @@ import {
   type DebugTelemetryState,
 } from '@/utils/debugOverlayModel';
 import type { FishingOverlayViewModel } from '@/utils/fishingOverlayStats';
+
+function live(key: string, options?: Record<string, unknown>): string {
+  return options ? i18n.t(`fishingIsland.${key}`, options) : i18n.t(`fishingIsland.${key}`);
+}
+
+function hud(key: string, options?: Record<string, unknown>): string {
+  return options ? i18n.t(`chrome.debugHud.${key}`, options) : i18n.t(`chrome.debugHud.${key}`);
+}
 
 export type IslandPhaseKind =
   | 'reel_danger'
@@ -52,9 +61,9 @@ function buildFallbackWithoutTelemetry(
   if (preview) {
     return {
       kind: 'reel_safe',
-      badge: '安全收线',
-      detail: '预览态 · 挂机时自动实时轮显收线/瞄准/巡逻/抛竿',
-      meta: vm.totalCasts > 0 ? `第${vm.totalCasts}竿` : '预览中',
+      badge: hud('reelSafe'),
+      detail: live('livePreviewDetail'),
+      meta: vm.totalCasts > 0 ? i18n.t('fishingIsland.castOrdinal', { n: vm.totalCasts }) : live('livePreviewing'),
       accentHex: '#34d399',
       progressPct: 68,
       danger: false,
@@ -64,9 +73,9 @@ function buildFallbackWithoutTelemetry(
   if (fishingActive) {
     return {
       kind: 'patrol',
-      badge: '钓鱼运行中',
-      detail: `${vm.primaryModeLabel}挂机中 · 等待下一帧实时遥测`,
-      meta: vm.totalCasts > 0 ? `第${vm.totalCasts}竿` : '连接中',
+      badge: live('liveFishing'),
+      detail: live('liveWaitingFrame', { mode: vm.primaryModeLabel }),
+      meta: vm.totalCasts > 0 ? i18n.t('fishingIsland.castOrdinal', { n: vm.totalCasts }) : live('liveConnecting'),
       accentHex: '#38bdf8',
       progressPct: 35,
       danger: false,
@@ -75,11 +84,11 @@ function buildFallbackWithoutTelemetry(
   }
   return {
     kind: 'idle',
-    badge: '待机中',
+    badge: live('liveIdle'),
     detail: vm.lastCatch
-      ? `最近上鱼 ${vm.lastCatch.timeLabel} · ${vm.lastCatch.name}`
-      : '开始自动钓鱼后将实时展示抛竿、瞄准、收线与巡逻状态',
-    meta: `${vm.totalCatches}条`,
+      ? live('liveLastCatch', { time: vm.lastCatch.timeLabel, name: vm.lastCatch.name })
+      : live('liveIdleHint'),
+    meta: live('liveCatchCount', { count: vm.totalCatches }),
     accentHex: '#94a3b8',
     progressPct: 0,
     danger: false,
@@ -110,7 +119,9 @@ export function buildIslandLiveActivity(
   const patrol = fishing?.patrol ?? null;
   const bite = fishing?.bite ?? null;
   const timer = buildTimeoutProgress(telemetry.timer);
-  const castMeta = fishing?.cast_no ? `第${fishing.cast_no}竿` : formatFishingModeLabel(telemetry.mode);
+  const castMeta = fishing?.cast_no
+    ? i18n.t('fishingIsland.castOrdinal', { n: fishing.cast_no })
+    : formatFishingModeLabel(telemetry.mode);
   const isRunning = Boolean(telemetry.running);
 
   // 1. 收线阶段（区分进行中 vs 结束结算帧，避免收线超时/失焦误报闪烁红线预警）
@@ -118,11 +129,12 @@ export function buildIslandLiveActivity(
     if (reel?.line_state === 'done') {
       const outcome = reel.outcome || telemetry.outcome;
       const caught = outcome === 'caught';
-      const outcomeText = outcome ? formatOutcomeLabel(outcome) : '收线结束';
+      const outcomeText = outcome ? formatOutcomeLabel(outcome) : hud('reelDone');
+      const red = hud('redPauses', { count: reel.red_pauses ?? 0 });
       return {
         kind: caught ? 'reel_safe' : 'recovery',
-        badge: caught ? '已上鱼' : '收线结束',
-        detail: telemetry.detail || `${outcomeText} · 红线:${reel.red_pauses ?? 0}`,
+        badge: caught ? hud('outcomeCaught') : hud('reelDone'),
+        detail: telemetry.detail || live('liveOutcomeRed', { outcome: outcomeText, red }),
         meta: castMeta,
         accentHex: caught ? '#34d399' : '#fbbf24',
         progressPct: caught ? 100 : 0,
@@ -134,12 +146,12 @@ export function buildIslandLiveActivity(
     const reelBadge = classifyReelLineBadge(reel);
     const isDanger = reelBadge.tone === 'danger';
     const isWarn = reelBadge.tone === 'warn';
-    const lmbText = reel ? (reel.lmb_down ? '按住收线' : '松手泄压') : '';
+    const lmbText = reel ? (reel.lmb_down ? hud('reelHold') : hud('reelRelease')) : '';
     const extraParts = [
       reelBadge.label,
       lmbText,
-      `红线:${reel?.red_pauses ?? 0}`,
-      reel?.line_locked ? '线锁:已锁' : null,
+      hud('redPauses', { count: reel?.red_pauses ?? 0 }),
+      reel?.line_locked ? hud('lineLocked') : null,
       reel?.hdr_guard ? 'HDR' : null,
     ].filter(Boolean);
 
@@ -150,7 +162,7 @@ export function buildIslandLiveActivity(
 
     return {
       kind: isDanger ? 'reel_danger' : 'reel_safe',
-      badge: isDanger ? '红线预警' : isWarn ? '收线缓冲' : '安全收线',
+      badge: isDanger ? hud('reelAlert') : isWarn ? hud('reelBuffer') : hud('reelSafe'),
       detail: extraParts.join(' · '),
       meta: timer ? `${timer.elapsedText}/${timer.timeoutText}` : castMeta,
       accentHex: isDanger ? '#fb7185' : isWarn ? '#fbbf24' : '#34d399',
@@ -162,12 +174,14 @@ export function buildIslandLiveActivity(
 
   // 2. 已咬钩提竿
   if (phase === 'bite_detected') {
-    const ccText =
-      typeof bite?.cc_score === 'number' ? ` · cc=${bite.cc_score.toFixed(2)}` : '';
+    const hooked =
+      typeof bite?.cc_score === 'number'
+        ? live('liveHookLiftScore', { score: bite.cc_score.toFixed(2) })
+        : live('liveHookLift');
     return {
       kind: 'bite',
-      badge: '已咬钩!',
-      detail: telemetry.detail || `已咬钩提竿${ccText}`,
+      badge: live('liveHooked'),
+      detail: telemetry.detail || hooked,
       meta: castMeta,
       accentHex: '#34d399',
       progressPct: 100,
@@ -184,25 +198,25 @@ export function buildIslandLiveActivity(
     const pct = timeout > 0 ? Math.min(100, Math.round((elapsed / timeout) * 100)) : 45;
     const streakText =
       typeof bite?.tab_streak === 'number' && bite.tab_streak > 0
-        ? `界面中断:${bite.tab_streak}`
+        ? hud('tabStreak', { count: bite.tab_streak })
         : typeof bite?.miss_streak === 'number' && bite.miss_streak > 0
-          ? `丢失:${bite.miss_streak}/3`
+          ? hud('missStreak', { count: bite.miss_streak })
           : null;
     const detail = hit
-      ? `已咬钩提竿 · cc=${(bite?.cc_score ?? 0).toFixed(2)}`
+      ? live('liveHookLiftScore', { score: (bite?.cc_score ?? 0).toFixed(2) })
       : bite
         ? [
-            bite.fish_present === false ? '鱼影远离' : '鱼影监控中',
+            bite.fish_present === false ? hud('biteAway') : hud('biteWatch'),
             `${elapsed.toFixed(1)}s / ${timeout}s`,
             streakText,
           ]
             .filter(Boolean)
             .join(' · ')
-        : telemetry.detail || '抛竿落水中...';
+        : telemetry.detail || live('liveSplash');
 
     return {
       kind: 'bite',
-      badge: hit ? '已咬钩!' : phase === 'casting' ? '抛竿中' : '等咬钩',
+      badge: hit ? live('liveHooked') : phase === 'casting' ? live('liveCasting') : live('liveWaitingBite'),
       detail,
       meta: castMeta,
       accentHex: hit ? '#34d399' : '#22d3ee',
@@ -222,25 +236,25 @@ export function buildIslandLiveActivity(
   ) {
     const badge =
       phase === 'bite_timeout'
-        ? '咬钩超时'
+        ? live('liveBiteTimeout')
         : phase === 'stall_recovery'
-          ? '卡路脱困'
+          ? live('liveUnstuck')
           : phase === 'lost_coast'
-            ? '重寻海岸'
+            ? live('liveFindCoast')
             : phase === 'pier_bypass'
-              ? '绕过栈桥'
-              : '回收/回退';
+              ? live('liveBypassPier')
+              : live('liveRecover');
     const detail =
       phase === 'stall_recovery' && patrol?.recovery
-        ? `卡路脱困 · ${patrol.recovery}`
+        ? live('liveUnstuckDetail', { detail: patrol.recovery })
         : (phase === 'retreating' || phase === 'bite_timeout') && shadow?.retreat_reason
-          ? `鱼影回退 · ${shadow.retreat_reason}${shadow.cooldown_s ? ` (${shadow.cooldown_s}s)` : ''}`
+          ? `${live('liveRetreatDetail', { reason: shadow.retreat_reason })}${shadow.cooldown_s ? ` (${shadow.cooldown_s}s)` : ''}`
           : telemetry.detail || formatFishShadowState(shadow?.state);
     return {
       kind: 'recovery',
       badge,
       detail,
-      meta: patrol?.stall_streak ? `卡路阶:${patrol.stall_streak}` : castMeta,
+      meta: patrol?.stall_streak ? hud('stallStep', { count: patrol.stall_streak }) : castMeta,
       accentHex: '#fbbf24',
       progressPct: timer?.pct ?? 50,
       danger: false,
@@ -256,27 +270,27 @@ export function buildIslandLiveActivity(
         : '';
     const detail = [
       formatFishShadowState(shadow?.state),
-      shadow?.is_gold ? '金影' : null,
+      shadow?.is_gold ? hud('goldShadow') : null,
       posText || null,
-      shadow?.reticle_state ? `落点:${shadow.reticle_state}` : null,
+      shadow?.reticle_state ? hud('reticle', { state: shadow.reticle_state }) : null,
     ]
       .filter(Boolean)
       .join(' · ');
 
     const badge =
       shadow?.state === 'locked'
-        ? '已锁定'
+        ? live('liveLocked')
         : phase === 'fish_spotted'
-          ? '发现鱼影'
+          ? hud('shadowSpotted')
           : phase === 'verifying_fish'
-            ? '确认鱼影'
-            : '闭环瞄准';
+            ? live('liveVerify')
+            : live('liveAimLoop');
 
     return {
       kind: 'aiming',
       badge,
-      detail: detail || telemetry.detail || '瞄准鱼影中',
-      meta: shadow?.is_gold ? '金影' : castMeta,
+      detail: detail || telemetry.detail || live('liveAimingFallback'),
+      meta: shadow?.is_gold ? hud('goldShadow') : castMeta,
       accentHex: '#a78bfa',
       progressPct: shadow?.state === 'locked' ? 90 : timer?.pct ?? 58,
       danger: false,
@@ -286,27 +300,31 @@ export function buildIslandLiveActivity(
 
   // 6. 巡逻阶段（Python 实际发送 'patrolling'，同时兼容 'patrol'）
   if (phase === 'patrolling' || phase === 'patrol') {
-    let detail = telemetry.detail || '搜索鱼影中';
+    let detail = telemetry.detail || hud('shadowSearching');
     if (patrol) {
       const sideText =
         patrol.ocean_side === 'left'
-          ? '左海'
+          ? hud('oceanLeft')
           : patrol.ocean_side === 'right'
-            ? '右海'
-            : '沿岸';
-      const speedText = patrol.sprinting ? '疾跑' : '步行';
+            ? hud('oceanRight')
+            : live('liveAlongShore');
+      const speedText = patrol.sprinting ? hud('sprint') : hud('walk');
       const oceanPct =
         typeof patrol.ocean_ratio === 'number'
-          ? `海面 ${Math.round(patrol.ocean_ratio * 100)}%`
+          ? hud('ocean', { pct: Math.round(patrol.ocean_ratio * 100) })
           : null;
-      detail = [`${sideText}${speedText}`, oceanPct, `停滞:${patrol.stall_ticks ?? 0}/5`]
+      detail = [
+        live('livePatrolMove', { side: sideText, speed: speedText }),
+        oceanPct,
+        hud('stallTicks', { count: patrol.stall_ticks ?? 0 }),
+      ]
         .filter(Boolean)
         .join(' · ');
     }
 
     return {
       kind: 'patrol',
-      badge: patrol ? '沿岸巡逻' : '巡逻找鱼',
+      badge: patrol ? live('livePatrolShore') : live('livePatrolSeek'),
       detail,
       meta: formatFishingModeLabel(telemetry.mode),
       accentHex: '#38bdf8',
@@ -317,13 +335,17 @@ export function buildIslandLiveActivity(
   }
 
   // 7. 兜底：其它阶段或结束冻结帧
-  const phaseLabel = telemetry.phase_label || phase || (isRunning ? '执行中' : '已结束');
-  const outcomeSuffix =
-    !isRunning && telemetry.outcome ? ` · ${formatOutcomeLabel(telemetry.outcome)}` : '';
+  const phaseLabel = telemetry.phase_label || phase || (isRunning ? live('liveRunning') : live('liveEnded'));
+  const modeLabel = formatFishingModeLabel(telemetry.mode);
+  const detail =
+    telemetry.detail ||
+    (!isRunning && telemetry.outcome
+      ? live('liveModeOutcome', { mode: modeLabel, outcome: formatOutcomeLabel(telemetry.outcome) })
+      : modeLabel);
   return {
     kind: isRunning ? 'patrol' : 'idle',
     badge: phaseLabel,
-    detail: telemetry.detail || `${formatFishingModeLabel(telemetry.mode)}${outcomeSuffix}`,
+    detail,
     meta: castMeta,
     accentHex: isRunning ? '#38bdf8' : '#94a3b8',
     progressPct: timer?.pct ?? (isRunning ? 45 : 0),

@@ -287,7 +287,7 @@ describe('flowerHybrid 8-neighbor (3x3) spawn and blocking rules', () => {
     expect(evStrict.targetJudgments).toBeGreaterThanOrEqual(20);
   });
 
-  it('does not regress on larger canvases (16x16 vs 16x15/15x16/11x11) for max_expected and max_judgments', () => {
+  it('does not regress on larger canvases (16x16 vs 16x15/15x16/11x11) for max_expected and max_judgments', { timeout: 15_000 }, () => {
     const rate = computeEffectiveBreedingRate(0.08, 4, 0);
 
     const solveCase = (

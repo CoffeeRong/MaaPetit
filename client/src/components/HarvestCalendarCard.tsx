@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { localizedCreatureName } from '@/utils/handbookCreatures';
 import { CalendarDays } from 'lucide-react';
 import { SelectDropdown } from './ui/SelectDropdown';
@@ -7,7 +8,7 @@ import { type HarvestDayDoc, type HarvestKindMeta } from '@/utils/harvestStats';
 
 /** 周一起始的星期表头；2024-01-01 为周一。 */
 function weekdayHeaders(language: string): string[] {
-  const formatter = new Intl.DateTimeFormat(language, { weekday: 'narrow', timeZone: 'UTC' });
+  const formatter = new Intl.DateTimeFormat(uiLanguage(language), { weekday: 'narrow', timeZone: 'UTC' });
   return Array.from({ length: 7 }, (_, i) => formatter.format(new Date(Date.UTC(2024, 0, 1 + i))));
 }
 

@@ -14,6 +14,7 @@ import {
   raritySortRank,
   type FishRarity,
 } from '@/utils/fishRarity';
+import i18n from '@/i18n';
 import { calculateCatchRatePct } from '@/utils/fishingStats';
 
 /** 估算系数：参考图鉴基础/最高售价的 0.8 折算实际平均售价 */
@@ -230,27 +231,36 @@ export interface FishingOverlayViewModel {
   activeSession?: OverlaySessionMeta | null;
 }
 
-const WEEKDAY_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
-
-const MODE_SHORT_LABELS: Record<FishingMode, string> = {
-  coastal: '海岸',
-  bazaar_bridge: '街市',
-  inland_lake: '鱼塘',
-  spot: '定点',
-  assist: '常驻',
+const MODE_SHORT_KEYS: Record<FishingMode, string> = {
+  coastal: 'fishingIsland.modeShortCoastal',
+  bazaar_bridge: 'fishingIsland.modeShortBridge',
+  inland_lake: 'fishingIsland.modeShortLake',
+  spot: 'fishingIsland.modeShortSpot',
+  assist: 'fishingIsland.modeShortAssist',
 };
 
+function weekdayLabel(dayIndex: number): string {
+  const labels = i18n.t('schedule.weekdays', { returnObjects: true });
+  if (!Array.isArray(labels)) return '';
+  const label = labels[dayIndex];
+  return typeof label === 'string' ? label : '';
+}
+
 function formatDateBadge(dayKey: string): string {
+  const since = i18n.t('fishingIsland.dayStartsAt');
   const parts = dayKey.split('-').map(Number);
   if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
-    return `${dayKey} · 06:00起`;
+    return i18n.t('fishingIsland.dateBadgeRaw', { day: dayKey, since });
   }
   const [y, m, d] = parts;
   const dt = new Date(Date.UTC(y, m - 1, d));
   const mm = String(m).padStart(2, '0');
   const dd = String(d).padStart(2, '0');
-  const wk = WEEKDAY_ZH[dt.getUTCDay()] ?? '';
-  return `${mm}-${dd} ${wk} · 06:00起`;
+  return i18n.t('fishingIsland.dateBadge', {
+    date: `${mm}-${dd}`,
+    weekday: weekdayLabel(dt.getUTCDay()),
+    since,
+  });
 }
 
 function formatCompactDuration(seconds: number): string {
@@ -261,9 +271,9 @@ function formatCompactDuration(seconds: number): string {
     return `${hours}:${String(mins).padStart(2, '0')}`;
   }
   if (mins > 0) {
-    return `${mins}分`;
+    return i18n.t('fishingIsland.durationMinutes', { count: mins });
   }
-  return `${safe}秒`;
+  return i18n.t('fishingIsland.durationSeconds', { count: safe });
 }
 
 function gameDayHourOrder(hour: number): number {
@@ -695,7 +705,7 @@ export function buildFishingOverlayViewModel(
     totalCasts,
     avgCastsPerSession,
     primaryMode: primary.mode,
-    primaryModeLabel: MODE_SHORT_LABELS[primary.mode],
+    primaryModeLabel: i18n.t(MODE_SHORT_KEYS[primary.mode]),
     primaryModeCatches: primary.catches,
     primaryModeDurationLabel: formatCompactDuration(primary.durationSecs),
     primaryModeCph,
@@ -893,7 +903,7 @@ export function buildFishingOverlayViewModelForScope(
         sessionId: picked.session.session_id,
         dayKey: picked.dayKey,
         mode,
-        modeLabel: MODE_SHORT_LABELS[mode],
+        modeLabel: i18n.t(MODE_SHORT_KEYS[mode]),
         status: picked.session.status,
         isRunning: picked.session.status === 'running',
         startedAtLabel: formatSessionStartedLabel(picked.session.started_at, picked.dayKey, todayKey),
@@ -1066,14 +1076,14 @@ export function buildFishingOverlayViewModelForScope(
 
   return {
     dayKey,
-    dateBadge: `${MODE_SHORT_LABELS[mode]} · ${startedAtLabel}`,
+    dateBadge: `${i18n.t(MODE_SHORT_KEYS[mode])} · ${startedAtLabel}`,
     isLiveSession: session.status === 'running',
     sessionsCount: 1,
     totalCatches,
     totalCasts,
     avgCastsPerSession: totalCasts,
     primaryMode: mode,
-    primaryModeLabel: MODE_SHORT_LABELS[mode],
+    primaryModeLabel: i18n.t(MODE_SHORT_KEYS[mode]),
     primaryModeCatches: totalCatches,
     primaryModeDurationLabel: durationLabel,
     primaryModeCph,
@@ -1101,7 +1111,7 @@ export function buildFishingOverlayViewModelForScope(
       sessionId: session.session_id,
       dayKey,
       mode,
-      modeLabel: MODE_SHORT_LABELS[mode],
+      modeLabel: i18n.t(MODE_SHORT_KEYS[mode]),
       status: session.status,
       isRunning: session.status === 'running',
       startedAtLabel,

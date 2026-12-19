@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { Bell, BellRing, CalendarClock, Settings, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -86,7 +87,7 @@ export function AggregatorItemSubscriptionsPanel({
     }
   };
 
-  const formatReminderTime = (timestamp: number) => new Intl.DateTimeFormat(i18n.language, {
+  const formatReminderTime = (timestamp: number) => new Intl.DateTimeFormat(uiLanguage(i18n.language), {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(timestamp);

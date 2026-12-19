@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import i18n from '@/i18n';
 
 import {
   buildIslandLiveActivity,
@@ -15,6 +16,16 @@ import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 function makeEmptyVm() {
   return buildFishingOverlayViewModel(null, new Date('2026-12-16T10:30:00+08:00'));
 }
+
+describe('buildFishingOverlayViewModel display language', () => {
+  it('formats the mode, duration and game-day badge in the active language', () => {
+    const vm = makeEmptyVm();
+    expect(vm.primaryModeLabel).toBe(i18n.t('fishingIsland.modeShortCoastal'));
+    expect(vm.primaryModeDurationLabel).toBe(i18n.t('fishingIsland.durationSeconds', { count: 0 }));
+    expect(vm.dateBadge).toContain(i18n.t('fishingIsland.dayStartsAt'));
+    expect(vm.dateBadge).not.toMatch(/[周週]/);
+  });
+});
 
 describe('buildIslandLiveActivity', () => {
   it('prioritizes red-line danger state during active reeling', () => {
@@ -45,9 +56,9 @@ describe('buildIslandLiveActivity', () => {
 
     expect(view.kind).toBe('reel_danger');
     expect(view.danger).toBe(true);
-    expect(view.badge).toBe('红线预警');
-    expect(view.detail).toContain('红线:2');
-    expect(view.detail).toContain('松手泄压');
+    expect(view.badge).toBe(i18n.t('chrome.debugHud.reelAlert'));
+    expect(view.detail).toContain(i18n.t('chrome.debugHud.redPauses', { count: 2 }));
+    expect(view.detail).toContain(i18n.t('chrome.debugHud.reelRelease'));
     expect(view.progressPct).toBe(30);
   });
 
@@ -74,7 +85,7 @@ describe('buildIslandLiveActivity', () => {
     );
     expect(timeoutView.danger).toBe(false);
     expect(timeoutView.kind).toBe('recovery');
-    expect(timeoutView.badge).toBe('收线结束');
+    expect(timeoutView.badge).toBe(i18n.t('chrome.debugHud.reelDone'));
 
     const caughtView = buildIslandLiveActivity(
       {
@@ -98,7 +109,7 @@ describe('buildIslandLiveActivity', () => {
     );
     expect(caughtView.danger).toBe(false);
     expect(caughtView.kind).toBe('reel_safe');
-    expect(caughtView.badge).toBe('已上鱼');
+    expect(caughtView.badge).toBe(i18n.t('chrome.debugHud.outcomeCaught'));
     expect(caughtView.progressPct).toBe(100);
   });
 
@@ -121,7 +132,7 @@ describe('buildIslandLiveActivity', () => {
     );
 
     expect(view.kind).toBe('bite');
-    expect(view.badge).toBe('已咬钩!');
+    expect(view.badge).toBe(i18n.t('fishingIsland.liveHooked'));
     expect(view.detail).toContain('cc=0.91');
     expect(view.progressPct).toBe(100);
   });
@@ -151,9 +162,14 @@ describe('buildIslandLiveActivity', () => {
     );
 
     expect(view.kind).toBe('patrol');
-    expect(view.badge).toBe('沿岸巡逻');
-    expect(view.detail).toContain('右海疾跑');
-    expect(view.detail).toContain('海面 72%');
+    expect(view.badge).toBe(i18n.t('fishingIsland.livePatrolShore'));
+    expect(view.detail).toContain(
+      i18n.t('fishingIsland.livePatrolMove', {
+        side: i18n.t('chrome.debugHud.oceanRight'),
+        speed: i18n.t('chrome.debugHud.sprint'),
+      }),
+    );
+    expect(view.detail).toContain(i18n.t('chrome.debugHud.ocean', { pct: 72 }));
   });
 
   it('shows aiming fish shadow coordinates and gold tag', () => {
@@ -182,8 +198,8 @@ describe('buildIslandLiveActivity', () => {
     );
 
     expect(view.kind).toBe('aiming');
-    expect(view.badge).toBe('闭环瞄准');
-    expect(view.detail).toContain('金影');
+    expect(view.badge).toBe(i18n.t('fishingIsland.liveAimLoop'));
+    expect(view.detail).toContain(i18n.t('chrome.debugHud.goldShadow'));
     expect(view.detail).toContain('(840,512)');
   });
 
@@ -201,7 +217,7 @@ describe('buildIslandLiveActivity', () => {
     );
 
     expect(view.kind).toBe('idle');
-    expect(view.badge).toBe('待机中');
+    expect(view.badge).toBe(i18n.t('fishingIsland.liveIdle'));
     expect(isSameIslandLiveActivity(view, { ...view })).toBe(true);
   });
 

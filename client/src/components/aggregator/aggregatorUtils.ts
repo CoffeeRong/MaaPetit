@@ -13,6 +13,7 @@ import {
   splitShopItemNames,
   type CropPrice,
 } from '@/services/aggregatorService';
+import { uiLanguage } from '@/i18n';
 import type { AggregatorSource } from '@/types/config';
 import type {
   AggregatorChannel,
@@ -268,7 +269,7 @@ export type LocalItemOrder = 'recent' | 'oldest' | 'name' | 'likes';
 export function sortClientItems(items: AggregatorItem[], order: LocalItemOrder): AggregatorItem[] {
   return [...items].sort((a, b) => {
     if (order === 'likes') return getItemLikes(b) - getItemLikes(a);
-    if (order === 'name') return String(a.item_name ?? a.flower ?? a.title ?? '').localeCompare(String(b.item_name ?? b.flower ?? b.title ?? ''));
+    if (order === 'name') return String(a.item_name ?? a.flower ?? a.title ?? '').localeCompare(String(b.item_name ?? b.flower ?? b.title ?? ''), uiLanguage());
     const time = (item: AggregatorItem) => { const value = Date.parse(String(item.published_at ?? item.created_at ?? '')); return Number.isFinite(value) ? value : 0; };
     return order === 'oldest' ? time(a) - time(b) : time(b) - time(a);
   });

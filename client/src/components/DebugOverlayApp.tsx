@@ -333,8 +333,11 @@ export function DebugOverlayApp() {
   const shadow = fishing?.fish_shadow ?? null;
   const bite = fishing?.bite ?? null;
   const reel = fishing?.reel ?? null;
-  const timerProgress = useMemo(() => buildTimeoutProgress(telemetry?.timer), [telemetry?.timer]);
-  const reelBadge = useMemo(() => classifyReelLineBadge(reel), [reel]);
+  const timerProgress = useMemo(
+    () => buildTimeoutProgress(telemetry?.timer),
+    [telemetry?.timer, i18n.language],
+  );
+  const reelBadge = useMemo(() => classifyReelLineBadge(reel), [reel, i18n.language]);
 
   const phaseText = telemetry?.phase_label || telemetry?.phase || t('debugOverlay.idle');
   const modeText = formatFishingModeLabel(telemetry?.mode);
@@ -351,7 +354,7 @@ export function DebugOverlayApp() {
       return patrol.recovery;
     }
     if (shadow?.retreat_reason) {
-      return `回退: ${shadow.retreat_reason}`;
+      return t('chrome.debugHud.retreat', { reason: shadow.retreat_reason });
     }
     return telemetry.detail || modeText;
   }, [telemetry, reel, reelBadge.label, timerProgress, patrol?.recovery, shadow?.retreat_reason, modeText, t]);
@@ -521,7 +524,7 @@ export function DebugOverlayApp() {
               <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400 shrink-0">
                 {fishing && (
                   <span>
-                    #{fishing.cast_no ?? 0} / {fishing.catches ?? 0}条
+                    {t('chrome.debugHud.castLine', { cast: fishing.cast_no ?? 0, catches: fishing.catches ?? 0 })}
                   </span>
                 )}
                 {udpPort && <span>UDP:{udpPort}</span>}
@@ -602,11 +605,11 @@ export function DebugOverlayApp() {
                 {reelBadge.label}
               </div>
               <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] font-mono text-slate-300">
-                <span>红线:{reel?.red_pauses ?? 0}</span>
-                <span>线锁:{reel?.line_locked ? '已锁' : '全区'}</span>
+                <span>{t('chrome.debugHud.redPauses', { count: reel?.red_pauses ?? 0 })}</span>
+                <span>{reel?.line_locked ? t('chrome.debugHud.lineLocked') : t('chrome.debugHud.lineOpen')}</span>
                 {reel?.hdr_guard && <span className="text-amber-300">HDR</span>}
                 {typeof reel?.bg_ignored === 'number' && reel.bg_ignored > 0 && (
-                  <span>屏蔽:{reel.bg_ignored}</span>
+                  <span>{t('chrome.debugHud.bgIgnored', { count: reel.bg_ignored })}</span>
                 )}
               </div>
             </div>
@@ -624,7 +627,7 @@ export function DebugOverlayApp() {
               <div className="flex items-center justify-between text-[10px] text-slate-400">
                 <span>{t('debugOverlay.cardFishShadow')}</span>
                 <span className="font-mono text-slate-300">
-                  {shadow?.reticle_state ? `落点:${shadow.reticle_state}` : shadow?.is_gold ? '金影' : '--'}
+                  {shadow?.reticle_state ? t('chrome.debugHud.reticle', { state: shadow.reticle_state }) : shadow?.is_gold ? t('chrome.debugHud.goldShadow') : '--'}
                 </span>
               </div>
               <div className="text-[11px] font-semibold text-slate-100 truncate">
@@ -632,12 +635,15 @@ export function DebugOverlayApp() {
               </div>
               <div className="text-[10px] font-mono text-slate-300 truncate">
                 {shadow?.retreat_reason
-                  ? `回退:${shadow.retreat_reason}${shadow.cooldown_s ? ` (${shadow.cooldown_s}s)` : ''}`
+                  ? t('chrome.debugHud.retreatShort', {
+                      reason: shadow.retreat_reason,
+                      cooldown: shadow.cooldown_s ? ` (${shadow.cooldown_s}s)` : '',
+                    })
                   : shadow?.x !== undefined && shadow?.y !== undefined
                     ? `(${shadow.x},${shadow.y})${shadow.dist_px ? ` · ${Math.round(shadow.dist_px)}px` : ''}`
                     : shadow?.cooldown_s
-                      ? `冷却 ${shadow.cooldown_s}s`
-                      : '扫描海面中'}
+                      ? t('chrome.debugHud.cooldown', { seconds: shadow.cooldown_s })
+                      : t('chrome.debugHud.scanning')}
               </div>
             </div>
 
@@ -652,16 +658,16 @@ export function DebugOverlayApp() {
               <div className="flex items-center justify-between text-[10px] text-slate-400">
                 <span>{t('debugOverlay.cardPatrol')}</span>
                 <span className="font-mono text-slate-300">
-                  {patrol?.sprinting ? '疾跑' : patrol ? '步行' : '--'}
+                  {patrol?.sprinting ? t('chrome.debugHud.sprint') : patrol ? t('chrome.debugHud.walk') : '--'}
                 </span>
               </div>
               <div className="text-[11px] font-semibold text-slate-100 truncate">
-                {patrol?.recovery || (patrol ? `正常沿岸 (${patrol.ocean_side === 'left' ? '左海' : '右海'})` : '未巡逻')}
+                {patrol?.recovery || (patrol ? t('chrome.debugHud.patrolOk', { side: patrol.ocean_side === 'left' ? t('chrome.debugHud.oceanLeft') : t('chrome.debugHud.oceanRight') }) : t('chrome.debugHud.notPatrolling'))}
               </div>
               <div className="flex flex-wrap gap-x-2 text-[10px] font-mono text-slate-300">
-                <span>海:{patrol ? `${Math.round((patrol.ocean_ratio ?? 0) * 100)}%` : '--'}</span>
-                <span>卡路阶:{patrol?.stall_streak ?? 0}</span>
-                <span>停滞:{patrol?.stall_ticks ?? 0}/5</span>
+                <span>{patrol ? t('chrome.debugHud.ocean', { pct: Math.round((patrol.ocean_ratio ?? 0) * 100) }) : '--'}</span>
+                <span>{t('chrome.debugHud.stallStep', { count: patrol?.stall_streak ?? 0 })}</span>
+                <span>{t('chrome.debugHud.stallTicks', { count: patrol?.stall_ticks ?? 0 })}</span>
               </div>
             </div>
 
@@ -678,19 +684,19 @@ export function DebugOverlayApp() {
               <div className="flex items-center justify-between text-[10px] text-slate-400">
                 <span>{t('debugOverlay.cardBite')}</span>
                 <span className="font-mono text-slate-300">
-                  {bite?.hit ? 'HIT' : bite?.fish_present === false ? '鱼影远离' : bite ? '监控中' : '--'}
+                  {bite?.hit ? t('chrome.debugHud.biteHit') : bite?.fish_present === false ? t('chrome.debugHud.biteAway') : bite ? t('chrome.debugHud.biteWatch') : '--'}
                 </span>
               </div>
               <div className="text-[11px] font-semibold text-slate-100 truncate">
                 {bite?.hit
-                  ? `已咬钩 (cc=${(bite.cc_score ?? 0).toFixed(2)})`
+                  ? t('chrome.debugHud.biteHooked', { score: (bite.cc_score ?? 0).toFixed(2) })
                   : bite
                     ? `${(bite.elapsed_s ?? 0).toFixed(1)}s / ${bite.timeout_s ?? '--'}s`
-                    : '待抛竿'}
+                    : t('chrome.debugHud.biteWait')}
               </div>
               <div className="flex flex-wrap gap-x-2 text-[10px] font-mono text-slate-300">
-                <span>丢失:{bite?.miss_streak ?? 0}/3</span>
-                <span>Tab:{bite?.tab_streak ?? 0}/3</span>
+                <span>{t('chrome.debugHud.missStreak', { count: bite?.miss_streak ?? 0 })}</span>
+                <span>{t('chrome.debugHud.tabStreak', { count: bite?.tab_streak ?? 0 })}</span>
                 {bite?.sq_score !== undefined && <span>sq:{bite.sq_score.toFixed(2)}</span>}
               </div>
             </div>

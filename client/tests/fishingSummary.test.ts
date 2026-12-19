@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fishing from '../../tasks/Fishing.json';
 import { invoke } from '@tauri-apps/api/core';
-import i18n from '@/i18n';
+import i18n, { setLanguage } from '@/i18n';
 import { useAccountStateStore } from '@/stores/accountStateStore';
 import { loggers } from '@/utils/logger';
 import {
@@ -21,26 +21,7 @@ vi.mock('@/stores/accountStateStore', () => ({
 vi.mock('@/utils/logger', () => ({
   loggers: { app: { warn: vi.fn() } },
 }));
-// i18next 在测试环境异步初始化；用真实的 zh-CN 资源提供同步 t()，避免断言落到 key 上。
-vi.mock('@/i18n', async () => {
-  const zhCN = (await import('@/i18n/locales/zh-CN')).default as Record<string, unknown>;
-  const lookup = (key: string): unknown =>
-    key.split('.').reduce<unknown>((value, part) => {
-      if (value && typeof value === 'object' && part in value) {
-        return (value as Record<string, unknown>)[part];
-      }
-      return undefined;
-    }, zhCN);
-  const t = (key: string, vars?: Record<string, unknown>): string => {
-    const value = lookup(key);
-    if (typeof value !== 'string') return key;
-    return value.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_match, name: string) =>
-      vars && name in vars ? String(vars[name]) : '',
-    );
-  };
-  return { default: { t } };
-});
-
+beforeEach(() => setLanguage('zh-CN'));
 const mockInvoke = vi.mocked(invoke);
 const mockGetState = vi.mocked(useAccountStateStore.getState);
 const mockWarn = vi.mocked(loggers.app.warn);

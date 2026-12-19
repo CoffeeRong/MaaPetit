@@ -2,6 +2,7 @@ import { useState, type MouseEvent as ReactMouseEvent } from 'react';
 import clsx from 'clsx';
 import { ChevronDown, ChevronUp, Crown, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { FishAvatar } from '@/components/fishing/FishAvatar';
 import { RarityStarPill } from '@/components/fishing/FishingCuteDecor';
 import { RadiantBadge } from '@/components/fishing/RadiantBadge';
@@ -41,7 +42,7 @@ export function FishingSpeciesRankingCard({
   className,
 }: FishingSpeciesRankingCardProps) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage(i18n.language);
   const num = (val: number) => val.toLocaleString(lang);
   const T = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.dashboard.ranking.${key}`, vars);
   const [expanded, setExpanded] = useState(false);

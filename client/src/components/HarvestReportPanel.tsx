@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import i18n from '@/i18n';
+import i18n, { uiLanguage } from '@/i18n';
 import { petitServerDayKey } from '@/stores/accountStateStore';
 import {
   calcCatchesPerHour,
@@ -52,7 +52,7 @@ function monthDaysList(monthKey: string): string[] {
 function formatDayHeading(dayKey: string): string {
   const [y, m, d] = dayKey.split('-').map(Number);
   if (!y || !m || !d) return dayKey;
-  const weekday = new Intl.DateTimeFormat(i18n.language, { weekday: 'short', timeZone: 'UTC' }).format(
+  const weekday = new Intl.DateTimeFormat(uiLanguage(), { weekday: 'short', timeZone: 'UTC' }).format(
     new Date(Date.UTC(y, m - 1, d)),
   );
   return i18n.t('stats.harvest.report.dayHeading', { year: y, month: m, day: d, weekday });
@@ -104,7 +104,7 @@ export function HarvestReportPanel({
   onChangeProfitSettings,
 }: HarvestReportPanelProps) {
   const { t, i18n: i18nInstance } = useTranslation();
-  const lang = i18nInstance.language;
+  const lang = uiLanguage(i18nInstance.language);
   const kt = (key: string, options?: Record<string, unknown>) => t(`stats.harvest.kinds.${kind}.${key}`, options);
   const fmt = (value: number) => value.toLocaleString(lang);
   const todayKey = petitServerDayKey();

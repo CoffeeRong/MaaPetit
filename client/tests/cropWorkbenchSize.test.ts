@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,16 +17,6 @@ vi.mock('react', async importOriginal => {
   };
 });
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultOrParams?: string | Record<string, unknown>) => {
-      if (typeof defaultOrParams === 'string') return defaultOrParams;
-      if (defaultOrParams && 'price' in defaultOrParams) return `${key}:${defaultOrParams.price}`;
-      return key;
-    },
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name, size }: { name: string; size?: number }) =>
@@ -65,11 +56,11 @@ describe('CropWorkbenchModal Artideck UI sizing', () => {
     );
 
     expect(html).toContain('data-crop-list-stage="true"');
-    expect(html).toContain('handbook.crops');
-    expect(html).toContain('cropWorkbench.listColCycle');
-    expect(html).toContain('cropWorkbench.listColBasePrice');
-    expect(html).toContain('cropWorkbench.listColKingPrice');
+    expect(html).toContain(i18n.t('handbook.crops'));
+    expect(html).toContain(i18n.t('cropWorkbench.listColCycle'));
+    expect(html).toContain(i18n.t('cropWorkbench.listColBasePrice'));
+    expect(html).toContain(i18n.t('cropWorkbench.listColKingPrice'));
     expect(html).toContain('data-crop-l2-footer=');
-    expect(html).toContain('handbook.coinsAmount:');
+    expect(html).toContain(i18n.t('handbook.coinsAmount', { price: 0 }).replace('0', '').trim());
   });
 });

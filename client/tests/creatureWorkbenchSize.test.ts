@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,13 +17,6 @@ vi.mock('react', async importOriginal => {
   };
 });
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultOrParams?: string | Record<string, unknown>) =>
-      typeof defaultOrParams === 'string' ? defaultOrParams : key,
-    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
-  }),
-}));
 
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({
   HandbookItemIcon: ({ name, size }: { name: string; size?: number }) =>
@@ -60,9 +54,9 @@ describe('CreatureWorkbenchModal Artideck UI sizing', () => {
     );
 
     expect(html).toContain('data-creature-list-stage="true"');
-    expect(html).toContain('handbook.creatures');
-    expect(html).toContain('handbook.conditions');
-    expect(html).toContain('handbook.creatureColPrice');
+    expect(html).toContain(i18n.t('handbook.creatures'));
+    expect(html).toContain(i18n.t('handbook.conditions'));
+    expect(html).toContain(i18n.t('handbook.creatureColPrice'));
     expect(html).toContain('data-creature-l2-loc=');
 
     // 41080 (樱鳟): single-season (winter) + all-day -> highlight season chip, keep time chip neutral

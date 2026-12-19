@@ -7,7 +7,7 @@
  * - BFertilizerTypeCfg / BFertilizerNPKCfg / BFertilizerNumScoreCfg / BFertilizerNumScoreMapCfg / BFertilizerTimeCfg
  * - BCropTradingCfg / BCropTradingLimitCfg / BCropTradingNumCfg
  */
-import i18n from '@/i18n';
+import { uiLanguage } from '@/i18n';
 import { isVietnameseLanguage, localizedItemName, localizedPackName, resolveHandbookPackLocale } from './handbook';
 import {
   EXTRA_COLOR_TAG_LABELS,
@@ -28,15 +28,15 @@ import {
 export * from './cropPlantingData';
 
 function isZhLocale(): boolean {
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage();
   return lang.toLowerCase().startsWith('zh');
 }
 
 function isViLocale(): boolean {
-  return isVietnameseLanguage(i18n.language || '');
+  return isVietnameseLanguage(uiLanguage());
 }
 
-export function localizeCropPlantName(zhName: string, language = i18n.language || 'zh-CN'): string {
+export function localizeCropPlantName(zhName: string, language = uiLanguage()): string {
   const packLocale = resolveHandbookPackLocale(language);
   if (!packLocale) return zhName;
   const official = localizedPackName(zhName, language);
@@ -47,9 +47,9 @@ export function localizeCropPlantName(zhName: string, language = i18n.language |
 }
 
 export function getColorTagDisplay(tag: MutantColorTag): string {
-  const info = MUTANT_COLOR_TAGS.find((t) => t.tag === tag);
+  const info = MUTANT_COLOR_TAGS.find((item) => item.tag === tag);
   if (!info) return tag;
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage();
   const extra = resolveExtraCropLocale(lang);
   if (extra) return EXTRA_COLOR_TAG_LABELS[extra][tag] ?? info.enLabel;
   if (isViLocale()) return info.viLabel;
@@ -491,6 +491,8 @@ export function evaluateFertilizerBlend(
 
 export interface RecommendedFertilizerCombo {
   id: string;
+  titleKey: string;
+  noteKey: string;
   titleZh: string;
   titleEn: string;
   titleVi: string;
@@ -516,6 +518,8 @@ export function recommendFertilizerCombos(
 
   const pushCombo = (
     id: string,
+    titleKey: string,
+    noteKey: string,
     titleZh: string,
     titleEn: string,
     titleVi: string,
@@ -527,6 +531,8 @@ export function recommendFertilizerCombos(
     const clean = items.filter((it) => it.count > 0);
     combos.push({
       id,
+      titleKey,
+      noteKey,
       titleZh,
       titleEn,
       titleVi,
@@ -547,6 +553,8 @@ export function recommendFertilizerCombos(
     const normalCropsA = Math.max(0, Math.ceil(remA - rank1CropsA * 5));
     pushCombo(
       'sup-withered',
+      'supWithered',
+      rank1CropsA > 0 ? 'supWitheredNoteCapped' : 'supWitheredNote',
       '枯萎苗万能省心法',
       'Withered Seedling Combo',
       'Phối Cây héo siêu tiện',
@@ -575,6 +583,8 @@ export function recommendFertilizerCombos(
     const extraCropsB = Math.max(0, Math.ceil(remB - resinB * 3));
     pushCombo(
       'sup-crop-weed',
+      resinB > 0 ? 'supCropWeedResin' : 'supCropWeed',
+      resinB > 0 ? 'supCropWeedResinNote' : 'supCropWeedNote',
       resinB > 0 ? '普通果实 + 树胶 + 杂草零稀有料' : '普通果实 + 杂草零稀有料',
       resinB > 0 ? 'Basic Fruit + Resin + Weeds' : 'Basic Fruit + Weeds',
       resinB > 0 ? 'Nông sản thường + Nhựa cây + Cỏ dại' : 'Nông sản thường + Cỏ dại',
@@ -600,6 +610,8 @@ export function recommendFertilizerCombos(
       const remC = Math.max(0, bar - (rank1Crops * 5 + 4 * 0.5));
       pushCombo(
         'sup-rank1',
+        'supRank1',
+        'supRank1Note',
         '良品质果实少次大档法',
         'Good-Quality Bulk Combo',
         'Nông sản Tốt ủ nhanh mốc lớn',
@@ -622,6 +634,8 @@ export function recommendFertilizerCombos(
     const tailShell = Math.ceil(remA - extraFish * 3);
     pushCombo(
       'fast-fish-weed',
+      'fastFish',
+      'fastFishNote',
       '普通鱼/虫 + 杂草（钓鱼顺手产肥）',
       'Basic Fish/Bugs + Weeds',
       'Cá/Côn trùng thường + Cỏ dại',
@@ -641,6 +655,8 @@ export function recommendFertilizerCombos(
     const tailShellB = Math.ceil(remB - extraFishB * 3);
     pushCombo(
       'fast-withered-fish',
+      'fastWithered',
+      'fastWitheredNote',
       '1 枯萎苗 + 普通鱼精准卡阈法',
       '1 Withered + Basic Fish',
       '1 Cây héo + Cá thường căn ngưỡng chuẩn',
@@ -662,6 +678,8 @@ export function recommendFertilizerCombos(
     const normalShells = Math.max(0, shellScoreNeed - rank1Shells * 2);
     pushCombo(
       'fast-beach',
+      'fastBeach',
+      rank1Shells > 0 ? 'fastBeachNoteCapped' : 'fastBeachNote',
       '海边拾取贝壳 + 杂草零成本',
       'Free Beach Shells + Weeds',
       'Vỏ sò bãi biển + Cỏ dại (0 chi phí)',
@@ -687,6 +705,8 @@ export function recommendFertilizerCombos(
     const normalWood = Math.max(0, scoreNeed - rank1Wood * 2);
     pushCombo(
       'prolific-wood',
+      'prolificWood',
+      rank1Wood > 0 ? 'prolificWoodNoteCapped' : 'prolificWoodNote',
       '碎木/普通花朵纯凑分法',
       'Wood / Flowers Only (Zero K)',
       'Chỉ dùng Gỗ / Hoa (không thêm K)',
@@ -710,6 +730,8 @@ export function recommendFertilizerCombos(
       const tailWood = Math.max(0, Math.ceil(bar - resinCnt * 3));
       pushCombo(
         'prolific-resin',
+        'prolificResin',
+        'prolificResinNote',
         '普通树胶 + 碎木少件省心法',
         'Basic Resin + Wood (Low Count)',
         'Nhựa cây thường + Gỗ vụn (ít nguyên liệu)',
@@ -729,6 +751,8 @@ export function recommendFertilizerCombos(
       const weedsOnly = Math.max(2, Math.ceil(bar / 0.5));
       pushCombo(
         'prolific-weed-only',
+        'prolificWeed',
+        'prolificWeedNote',
         '纯杂草清空除草箱法',
         'Pure Weeds (Clear Weeding Box)',
         'Thuần Cỏ dại (xả thùng nhổ cỏ)',
@@ -742,6 +766,8 @@ export function recommendFertilizerCombos(
       const weedCnt = Math.max(0, Math.ceil((bar - bushCnt * 2) / 0.5));
       pushCombo(
         'prolific-weed-only',
+        'prolificBush',
+        'prolificBushNote',
         '灌木 + 杂草纯草木凑档法',
         'Bushes + Weeds (N=0, P=0)',
         'Bụi cây + Cỏ dại (N=0, P=0)',

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveDevProjectFile } from '../devProjectFiles';
 import { formatDuration } from '../src/components/FishingReportPanel';
 import { computeAnchoredPopoverStyle } from '../src/components/shell/popoverPosition';
@@ -13,10 +13,7 @@ import { starMaps } from '../src/utils/handbookStarsea';
 import { applyTheme } from '../src/themes';
 import { InstallConfirmModal } from '../src/components/InstallConfirmModal';
 import { useAppStore } from '../src/stores/appStore';
-
-// formatDuration reads the global i18n; back it with the real zh-CN locale so the Chinese units resolve.
-vi.mock('@/i18n', async () => (await import('./stubs/localeI18n')).localeI18nModule('zh-CN'));
-vi.mock('react-i18next', async () => (await import('./stubs/localeI18n')).localeReactI18nextModule());
+import { setLanguage } from '@/i18n';
 
 describe('devProjectFiles path whitelist & security boundaries', () => {
   let tmpRoot = '';
@@ -79,6 +76,8 @@ describe('devProjectFiles path whitelist & security boundaries', () => {
 });
 
 describe('formatDuration & anchored popover positioning', () => {
+  beforeEach(() => setLanguage('zh-CN'));
+
   it('formats hour boundaries cleanly without 60 分钟 or 1 小时 1 分钟 on exact hours', () => {
     expect(formatDuration(0)).toBe('0 秒');
     expect(formatDuration(59)).toBe('59 秒');
@@ -192,8 +191,8 @@ describe('Theme color-scheme, CSS contract & InstallConfirmModal', () => {
       expect(modalSrc).not.toContain('mp-welcome-prose');
       expect(modalSrc).toContain('data-mp-blocking-modal="true"');
       expect(appSrc).toContain("showInstallConfirmModal || installStatus === 'installing'");
-      expect(workspaceSrc).toContain("preset.exportShareHint");
-      expect(workspaceSrc).toContain("preset.exportShareFooter");
+      expect(workspaceSrc).toContain('preset.exportShareHint');
+      expect(workspaceSrc).toContain('preset.exportShareFooter');
       expect(workspaceSrc).not.toContain("t('preset.exportHint')");
       expect(workspaceSrc).toContain('projectInterface?.option');
       expect(InstallConfirmModal).toBeTypeOf('function');

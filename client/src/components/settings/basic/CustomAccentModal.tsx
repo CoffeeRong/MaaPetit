@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { AlertCircle } from 'lucide-react';
 
 import { isValidHexColor, onAccentColor, sanitizeHexColor, type CustomAccent } from '@/themes';
@@ -72,7 +73,7 @@ export function CustomAccentModal({
     if (!isOpen) return;
 
     if (editingAccent) {
-      const langKey = i18n.language as keyof CustomAccent['label'];
+      const langKey = uiLanguage(i18n.language);
       const resolvedName =
         editingAccent.label?.[langKey] || editingAccent.label['en-US'] || editingAccent.name;
       setAccentName(resolvedName);

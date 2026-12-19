@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import {
   Check,
   Clock3,
@@ -96,7 +97,7 @@ export function WebPairingModal({
   }, [modalState.phase]);
 
   const timeFormatter = useMemo(
-    () => new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    () => new Intl.DateTimeFormat(uiLanguage(i18n.language), { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
     [i18n.language],
   );
 

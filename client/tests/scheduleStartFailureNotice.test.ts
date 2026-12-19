@@ -1,42 +1,12 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-
-function lookupMessage(messages: Record<string, unknown>, key: string): string {
-  let current: unknown = messages;
-  for (const part of key.split('.')) {
-    if (typeof current !== 'object' || current === null) return key;
-    current = (current as Record<string, unknown>)[part];
-  }
-  return typeof current === 'string' ? current : key;
-}
-
-function interpolate(template: string, options?: Record<string, string | number>): string {
-  if (!options) return template;
-  return template.replace(/\{\{(\w+)\}\}/g, (match, name: string) =>
-    name in options ? String(options[name]) : match,
-  );
-}
-
-vi.mock('@/i18n', async () => {
-  const zhCNModule = await import('@/i18n/locales/zh-CN');
-  const messages = zhCNModule.default as unknown as Record<string, unknown>;
-  return {
-    default: {
-      language: 'zh-CN',
-      t: (key: string, options?: Record<string, string | number>) =>
-        interpolate(lookupMessage(messages, key), options),
-      changeLanguage: async () => {},
-      on: () => {},
-      off: () => {},
-    },
-    getInterfaceLangKey: () => 'zh-CN',
-    setLanguage: async () => {},
-  };
-});
-
+import { setLanguage } from '@/i18n';
 import { buildNotificationReport } from '@/utils/notificationReport';
 import { renderPlain } from '@/utils/notificationRenderers';
 
-beforeEach(() => { vi.setSystemTime(new Date(2026, 11, 12, 12)); });
+beforeEach(() => {
+  vi.setSystemTime(new Date(2026, 11, 12, 12));
+  setLanguage('zh-CN');
+});
 afterEach(() => { vi.useRealTimers(); });
 
 function renderScheduleFailure(details: { name: string; policy: string; time: string }) {

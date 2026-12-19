@@ -9,6 +9,7 @@ import {
   useLayoutEffect,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { Eraser, Copy, ChevronUp, ChevronDown, Archive } from 'lucide-react';
 import clsx from 'clsx';
 import { useAppStore, type LogType } from '@/stores/appStore';
@@ -32,10 +33,10 @@ const EMPTY_LOGS: LogEntry[] = [];
 const timeFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getTimeFormatter(locale?: string): Intl.DateTimeFormat {
-  const key = locale || '';
+  const key = uiLanguage(locale);
   let formatter = timeFormatterCache.get(key);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale || undefined, {
+    formatter = new Intl.DateTimeFormat(key, {
       hour12: false,
       hour: '2-digit',
       minute: '2-digit',
@@ -218,7 +219,7 @@ export function LogsPanel({
 
   const handleCopyAll = useCallback(() => {
     const text = visibleLogs
-      .map((log) => `[${log.timestamp.toLocaleTimeString()}] ${log.message}`)
+      .map((log) => `[${log.timestamp.toLocaleTimeString(uiLanguage())}] ${log.message}`)
       .join('\n');
     navigator.clipboard.writeText(text);
   }, [visibleLogs]);
@@ -345,7 +346,7 @@ export function LogsPanel({
             key={log.id}
             log={log}
             instanceId={activeInstanceId}
-            locale={i18n.language}
+            locale={uiLanguage(i18n.language)}
             showDivider={index < visibleLogs.length - 1}
           />
         ))}
@@ -410,7 +411,7 @@ export function LogsPanel({
             )}
             {!drawerOpen && latestLog && (
               <span className="text-xs font-mono text-text-muted truncate">
-                [{formatLogTime(latestLog.timestamp, i18n.language)}] {latestLog.message}
+                [{formatLogTime(latestLog.timestamp, uiLanguage(i18n.language))}] {latestLog.message}
               </span>
             )}
           </button>

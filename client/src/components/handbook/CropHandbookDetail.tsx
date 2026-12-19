@@ -4,6 +4,7 @@ import { WORKBENCH_PROGRESS_RELOAD_EVENT } from '@/hooks/useSaveWorkbenchProgres
 import { getRecipeName, LEGACY_RECIPE_ID_MAP } from '@/utils/cuisineRecipes';
 import { CROP_CATALOG, type CropDef } from '@/utils/cropPlanting';
 import { cropDetails, dreamcrownNotes, recipesForCrop } from '@/utils/handbookCrops';
+import { uiLanguage } from '@/i18n';
 import { isVietnameseLanguage, localizedItemName, readKnownProgress } from '@/utils/handbook';
 import { cuisineById } from '@/utils/handbookCooking';
 import { localizeFlowerText } from '@/utils/handbookFlowers';
@@ -179,7 +180,7 @@ export function CropHandbookDetail({ crop, owned, onToggle, onRadiant, onRecipe 
       window.removeEventListener('storage', onStorage);
     };
   }, []);
-  const lang = i18n.language || 'zh-CN';
+  const lang = uiLanguage(i18n.language);
   const isZh = lang.toLowerCase().startsWith('zh');
   const noteLocale = resolveNoteLocale(lang);
   const detail = cropDetails[crop.seedId];

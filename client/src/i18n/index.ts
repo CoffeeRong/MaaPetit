@@ -53,6 +53,14 @@ export const detectSystemLanguage = (): SupportedLanguage => {
   return 'en-US';
 };
 
+/** BCP-47 tag for Intl and name lookup. Empty or `system` follows the host; an unknown tag falls back to en-US. */
+export function uiLanguage(language: string | null | undefined = i18n.language): SupportedLanguage {
+  if (language && language in SUPPORTED_LANGUAGES) return language as SupportedLanguage;
+  if (!language || language === 'system') return detectSystemLanguage();
+  const prefix = language.split('-')[0];
+  return getSupportedLanguages().find((lang) => lang.startsWith(prefix)) ?? 'en-US';
+}
+
 /** 将语言偏好解析为实际使用的语言（i18n/label 等需要具体语言） */
 export const resolveLanguagePreference = (pref: LanguagePreference): SupportedLanguage => {
   return pref === 'system' ? detectSystemLanguage() : pref;
@@ -68,9 +76,24 @@ export const getInterfaceLangKey = (lang: LanguagePreference | string): string =
   return config?.interfaceKey ?? SUPPORTED_LANGUAGES['en-US'].interfaceKey;
 };
 
+/** localStorage is absent in the Node test runtime. */
+function browserStorage(): Storage | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** 从 localStorage 读取语言偏好（可能为 system） */
 export const getStoredLanguagePreference = (): LanguagePreference | null => {
-  const stored = localStorage.getItem('mxu-language');
+  let stored: string | null = null;
+  try {
+    stored = browserStorage()?.getItem('mxu-language') ?? null;
+  } catch {
+    return null;
+  }
   if (!stored) return null;
   if (stored === 'system') return 'system';
   if (stored in SUPPORTED_LANGUAGES) return stored as SupportedLanguage;
@@ -93,10 +116,13 @@ const getInitialLanguage = (): SupportedLanguage => {
   return detectSystemLanguage();
 };
 
+// Bundled resources: init synchronously so t() is ready on the first import,
+// including the Node test runtime (initImmediate defaults to a later tick).
 i18n.use(initReactI18next).init({
   resources,
   lng: getInitialLanguage(),
   fallbackLng: 'en-US',
+  initImmediate: false,
   interpolation: {
     escapeValue: false,
   },
@@ -104,8 +130,12 @@ i18n.use(initReactI18next).init({
 
 export const setLanguage = (pref: LanguagePreference) => {
   const resolved = resolveLanguagePreference(pref);
-  i18n.changeLanguage(resolved);
-  localStorage.setItem('mxu-language', pref);
+  void i18n.changeLanguage(resolved);
+  try {
+    browserStorage()?.setItem('mxu-language', pref);
+  } catch {
+    // Restricted storage must not break the in-memory switch.
+  }
 };
 
 export default i18n;

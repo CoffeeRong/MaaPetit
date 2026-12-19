@@ -12,8 +12,12 @@ vi.mock('react', async importOriginal => {
     },
   };
 });
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/components/ui/Modal', () => ({ ModalPortal: ({ children }: { children: unknown }) => children, useModalFocusTrap: vi.fn() }));
+// Called as a function, outside React, so useTranslation cannot use hooks.
+vi.mock('react-i18next', async () => {
+  const { default: i18n } = await import('@/i18n');
+  return { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) };
+});
 import type { AggregatorChannel, AggregatorIdentity } from '../src/market/contract';
 import {
   PUBLISH_DRAFT_STORAGE_KEY, buildPublishDraftIfDirty, clearPublishDraft, hasUnsavedPublishDraft,

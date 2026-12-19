@@ -11,6 +11,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { Eraser, Grid3X3, Search, Sprout } from 'lucide-react';
 
 import {
@@ -90,7 +91,7 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
   );
 
   const normalizedQuery = query.trim().toLowerCase();
-  const language = i18n.language;
+  const language = uiLanguage(i18n.language);
   const visibleFamilies = useMemo(() => {
     return FLOWER_FAMILIES.filter((family) => {
       const tiers = getFamilyColorTiers(family.id);
@@ -104,7 +105,7 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
             getFlowerDisplayName(family.id, tier.color),
           ]),
           // 越南语界面：传入中文名以映射官方越南语名，支持不带声调检索。
-          ...(isVietnameseLanguage(language || '')
+          ...(isVietnameseLanguage(language)
             ? [family.name, ...tiers.map((tier) => getFlowerZhDisplayName(family.id, tier.color))]
             : []),
         );

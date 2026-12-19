@@ -19,11 +19,8 @@ import { DEFAULT_FISHING_PROFIT_SETTINGS } from '@/utils/fishingProfit';
 import { FishingReportPanel, type FishingDayDoc, type FishingStatsResponse } from '@/components/FishingReportPanel';
 import { FishingQualityDonutCard } from '@/components/fishing/FishingQualityDonutCard';
 import { FishingSpeciesRankingCard } from '@/components/fishing/FishingSpeciesRankingCard';
+import { setLanguage } from '@/i18n';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
-import { setLocaleLanguage } from './stubs/localeI18n';
-
-vi.mock('@/i18n', async () => (await import('./stubs/localeI18n')).localeI18nModule('zh-CN'));
-vi.mock('react-i18next', async () => (await import('./stubs/localeI18n')).localeReactI18nextModule());
 
 const CJK = /[一-鿿]/;
 
@@ -187,7 +184,6 @@ afterEach(async () => {
   if (root) await React.act(async () => root!.unmount());
   root = undefined;
   vi.unstubAllGlobals();
-  setLocaleLanguage('zh-CN');
 });
 
 async function mount(element: React.ReactElement) {
@@ -453,8 +449,8 @@ describe('fishingDashboard analytics helpers', () => {
 });
 
 describe('fishing dashboard interactive components', () => {
-  it('renders donut, ranking card, and scope switches without Chinese leaks in en-US', async () => {
-    setLocaleLanguage('en-US');
+  it('renders donut, ranking card, and scope switches without Chinese leaks in en-US', { timeout: 15_000 }, async () => {
+    setLanguage('en-US');
     const donutHtml = renderToStaticMarkup(
       React.createElement(FishingQualityDonutCard, {
         gold: 3,

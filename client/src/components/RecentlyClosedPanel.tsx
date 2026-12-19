@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { RecentlyClosedInstance } from '@/types/config';
 import type { ProjectInterface } from '@/types/interface';
 import clsx from 'clsx';
-import { getInterfaceLangKey } from '@/i18n';
+import { getInterfaceLangKey, uiLanguage } from '@/i18n';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ModalPortal } from './ui/Modal';
 import { computeAnchoredPopoverStyle } from './shell/popoverPosition';
@@ -43,7 +43,7 @@ function formatRelativeTime(timestamp: number, t: (key: string) => string): stri
 // 格式化完整时间
 function formatFullTime(timestamp: number): string {
   const date = new Date(timestamp);
-  return date.toLocaleString();
+  return date.toLocaleString(uiLanguage());
 }
 
 // 获取控制器显示名称（优先 label，回退到 name）

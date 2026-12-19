@@ -1,3 +1,4 @@
+import { useStatsTab } from '@/hooks/useStatsTab';
 import {
   lazy,
   Suspense,
@@ -10,7 +11,7 @@ import {
 } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import i18n from '@/i18n';
+import i18n, { uiLanguage } from '@/i18n';
 import { localizedCreatureName } from '@/utils/handbookCreatures';
 import { SelectDropdown } from './ui/SelectDropdown';
 import {
@@ -78,7 +79,6 @@ import {
   SCOPE_ORDER,
   sumDaysCatches,
   type FishingChartMetric,
-  type FishingTimeScope,
 } from '@/utils/fishingDashboard';
 import { FishAvatar } from './fishing/FishAvatar';
 import { FishingEmptyIllustration, FishingHeaderBackdrop, RarityStarPill } from './fishing/FishingCuteDecor';
@@ -205,11 +205,6 @@ export const MODE_META: Record<
   },
 };
 
-/** Active UI language for Intl formatting (falls back to zh-CN, the original display locale). */
-function uiLanguage(): string {
-  return i18n.language || 'zh-CN';
-}
-
 function isChineseUi(): boolean {
   return uiLanguage().toLowerCase().startsWith('zh');
 }
@@ -230,7 +225,6 @@ export function formatDateTime(iso?: string | null): string {
 
 type ChartMetric = FishingChartMetric;
 type ModeFilter = 'all' | FishingMode;
-type LeftChartView = 'calendar' | 'trend' | 'hourly';
 
 /** Monday-first weekday headers in the active UI language (Chinese keeps 一…日). */
 function weekdayLabels(): string[] {
@@ -318,7 +312,7 @@ export function FishingReportPanel({
   onChangeProfitSettings?: (next: FishingProfitSettings) => void;
 }) {
   const { t, i18n: i18nCtx } = useTranslation();
-  const lang = i18nCtx.language || 'zh-CN';
+  const lang = uiLanguage(i18nCtx.language);
   const num = (val: number) => val.toLocaleString(lang);
   const fishName = (name: string) => localizedCreatureName(name, lang);
   const T = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.panel.${key}`, vars);
@@ -339,8 +333,8 @@ export function FishingReportPanel({
     if (onSelectedDayChange) onSelectedDayChange(next);
     else setInternalSelectedDay(next);
   };
-  const [timeScope, setTimeScope] = useState<FishingTimeScope>('month');
-  const [leftView, setLeftView] = useState<LeftChartView>('calendar');
+  const [timeScope, setTimeScope] = useStatsTab('scope', SCOPE_ORDER, 'month');
+  const [leftView, setLeftView] = useStatsTab('chart', ['calendar', 'trend', 'hourly'], 'calendar');
   const [metric, setMetric] = useState<ChartMetric>('catches');
   const [hourlyMetric, setHourlyMetric] = useState<'catches' | 'rate'>('catches');
   const [fishFilter, setFishFilter] = useState<string>('all');
@@ -451,9 +445,9 @@ export function FishingReportPanel({
       const ra = raritySortRank(getFishRarity(a[0], knownFishRarity[a[0]]));
       const rb = raritySortRank(getFishRarity(b[0], knownFishRarity[b[0]]));
       if (ra !== rb) return ra - rb;
-      return b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN');
+      return b[1] - a[1] || localizedCreatureName(a[0], lang).localeCompare(localizedCreatureName(b[0], lang), lang);
     });
-  }, [daysMap, knownFishRarity]);
+  }, [daysMap, knownFishRarity, lang]);
 
   useEffect(() => {
     if (!loading && fishFilter !== 'all' && !availableSpecies.some(([name]) => name === fishFilter)) {
@@ -494,9 +488,9 @@ export function FishingReportPanel({
       const ra = raritySortRank(getFishRarity(a[0], selectedDayRarityMap[a[0]]));
       const rb = raritySortRank(getFishRarity(b[0], selectedDayRarityMap[b[0]]));
       if (ra !== rb) return ra - rb;
-      return b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN');
+      return b[1] - a[1] || localizedCreatureName(a[0], lang).localeCompare(localizedCreatureName(b[0], lang), lang);
     });
-  }, [selectedDoc?.fish, selectedDayRarityMap]);
+  }, [selectedDoc?.fish, selectedDayRarityMap, lang]);
 
   const filteredSessions = useMemo(() => {
     const raw = [...(selectedDoc?.sessions ?? [])].reverse();
@@ -1606,7 +1600,7 @@ export function FishingReportPanel({
                           const ra = raritySortRank(getFishRarity(a[0], sessionRarityMap[a[0]]));
                           const rb = raritySortRank(getFishRarity(b[0], sessionRarityMap[b[0]]));
                           if (ra !== rb) return ra - rb;
-                          return b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN');
+                          return b[1] - a[1] || fishName(a[0]).localeCompare(fishName(b[0]), lang);
                         });
                       const cph = calcCatchesPerHour(session.catches, session.duration_secs);
                       const sessionProfit = estimateFishingProfit(
