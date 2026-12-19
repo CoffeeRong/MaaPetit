@@ -290,7 +290,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
             frameClassName="w-[184px] shrink-0"
             ref={settingsNavRef}
             aria-label={t('settings.title')}
-            className="mp-pane-scroll relative flex flex-col gap-0.5 bg-bg-canvas p-3"
+            className="mp-pane-scroll relative flex flex-col gap-0.5 p-3"
           >
             <SelectionIndicator
               containerRef={settingsNavRef}
