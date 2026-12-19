@@ -2350,6 +2350,7 @@ export default {
     marketNextMidday: '12:00 昼市',
     marketNextEvening: '20:00 夜市',
     marketNextCountdown: '{{next}} まで {{countdown}}',
+    marketNextCountdownShort: '{{next}} まで {{countdown}}',
     cropMarketOpenTooltip: 'クリックしてグレンの市場・出荷収益計算機を開く',
     flowerWorkbench: '花の交配ワークベンチ',
     flowerWorkbenchShort: '花ワークベンチ',

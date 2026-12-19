@@ -2349,6 +2349,7 @@ export default {
     marketNextMidday: '12:00 Midday',
     marketNextEvening: '20:00 Evening',
     marketNextCountdown: '{{next}} in {{countdown}}',
+    marketNextCountdownShort: '{{next}} in {{countdown}}',
     cropMarketOpenTooltip: "Click to open Glenn's Crop Market profit & dispatch calculator",
     flowerWorkbench: 'Flower Hybrid Workbench',
     flowerWorkbenchShort: 'Flowers',

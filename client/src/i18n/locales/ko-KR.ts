@@ -2338,6 +2338,7 @@ export default {
     marketNextMidday: '12:00 낮장',
     marketNextEvening: '20:00 저녁장',
     marketNextCountdown: '{{next}}까지 {{countdown}}',
+    marketNextCountdownShort: '{{next}}까지 {{countdown}}',
     cropMarketOpenTooltip: '클릭하여 글렌의 시장 시세 및 출하 수익 계산기 열기',
     flowerWorkbench: '꽃 교배 워크벤치',
     flowerWorkbenchShort: '꽃 워크벤치',

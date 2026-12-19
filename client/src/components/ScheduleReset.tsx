@@ -134,7 +134,7 @@ export function ScheduleReset() {
             {t('redesign.status.nextMarket')}
           </span>
           <span className="text-right tabular-nums text-text-primary">
-            {t('quickAssist.marketNextCountdown', { next: market.nextShortLabel, countdown: market.countdown })}
+            {t('quickAssist.marketNextCountdownShort', { next: market.nextShortLabel, countdown: market.countdown })}
           </span>
         </div>
       )}

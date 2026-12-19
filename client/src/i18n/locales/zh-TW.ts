@@ -2308,6 +2308,7 @@ export default {
     marketNextMidday: '12:00 午市',
     marketNextEvening: '20:00 晚市',
     marketNextCountdown: '距離 {{next}} {{countdown}}',
+    marketNextCountdownShort: '距離{{next}} {{countdown}}',
     cropMarketOpenTooltip: '點擊開啟格連菜市行情與出貨收益計算器',
     flowerWorkbench: '花朵雜交工作台',
     flowerWorkbenchShort: '花朵工作台',

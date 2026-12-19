@@ -2325,6 +2325,7 @@ export default {
     marketNextMidday: '12:00 Trưa',
     marketNextEvening: '20:00 Tối',
     marketNextCountdown: '{{next}} sau {{countdown}}',
+    marketNextCountdownShort: '{{next}} sau {{countdown}}',
     cropMarketOpenTooltip: 'Nhấp để mở công cụ tính lợi nhuận & điều phối Chợ cây trồng của Glenn',
     flowerWorkbench: 'Công cụ lai hoa',
     flowerWorkbenchShort: 'Hoa',
