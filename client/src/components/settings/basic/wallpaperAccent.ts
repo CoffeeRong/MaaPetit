@@ -1,4 +1,5 @@
 import type { AccentInfo } from '@/themes';
+import { sampleWallpaper } from '@/utils/wallpaper';
 
 // Compare hue independently of the wallpaper's brightness. Neutral pixels have no vote.
 function hue(r: number, g: number, b: number) {
@@ -6,12 +7,8 @@ function hue(r: number, g: number, b: number) {
 }
 
 export function closestWallpaperAccent(image: HTMLImageElement, accents: AccentInfo[]) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 32;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.drawImage(image, 0, 0, 32, 32);
-  const pixels = ctx.getImageData(0, 0, 32, 32).data;
+  const pixels = sampleWallpaper(image);
+  if (!pixels) return;
   const palette = accents.filter(a => !a.isCustom).map(accent => {
     const rgb = parseInt(accent.color.slice(1), 16);
     return { accent, angle: hue(rgb >> 16, (rgb >> 8) & 255, rgb & 255), score: 0 };

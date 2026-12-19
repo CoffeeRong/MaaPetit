@@ -1,5 +1,6 @@
 import { createContext, useState, type ReactNode } from 'react';
 import { useAppStore } from '@/stores/appStore';
+import { sampleWallpaper, wallpaperDarkness } from '@/utils/wallpaper';
 
 interface Effects {
   opacity: number;
@@ -17,13 +18,21 @@ export function BackgroundOverlay({ imageDataUrl, children }: { imageDataUrl?: s
   const blur = useAppStore(state => state.backgroundBlur);
   const [draft, preview] = useState<Effects | null>(null);
   const effects = draft ?? { opacity, blur };
+  const [darkness, setDarkness] = useState(0);
+  // Below this threshold the shell tint leaves too little contrast for a white selection.
+  const liftSelection = darkness * effects.opacity >= 30;
 
   return (
     <WallpaperContext.Provider value={imageDataUrl ? { image: imageDataUrl, effects, preview } : null}>
       {imageDataUrl && (
-        <div data-wallpaper-preview={draft ? true : undefined} aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div data-wallpaper-preview={draft ? true : undefined} data-lift-selection={liftSelection || undefined}
+          aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
           <img
             src={imageDataUrl}
+            onLoad={event => {
+              const pixels = sampleWallpaper(event.currentTarget);
+              setDarkness(pixels ? wallpaperDarkness(pixels) : 0);
+            }}
             alt=""
             className="h-full w-full object-cover"
             style={{

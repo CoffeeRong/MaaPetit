@@ -819,6 +819,14 @@ body {
   backdrop-filter: blur(12px);
 }
 
+/* Keep the wallpaper's hue behind the two persistent selection surfaces. */
+.has-background-image :is(.mp-selection-indicator-nav, .mp-row-selected) {
+  --mp-selected-bg: var(--color-bg-active);
+}
+html:not(.dark) .has-background-image:has([data-lift-selection]) :is(.mp-selection-indicator-nav, .mp-row-selected) {
+  --mp-selected-bg: color-mix(in srgb, var(--color-bg-secondary) 38%, transparent);
+}
+
 .has-background-image .mp-nav-row[aria-current="page"] {
   color: var(--color-text-primary);
 }
