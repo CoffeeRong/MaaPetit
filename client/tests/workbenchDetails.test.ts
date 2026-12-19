@@ -314,7 +314,7 @@ describe('creature planner workbench navigation', () => {
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
   });
 
-  it('supports top-level page variant rail switching, dialog detail, and planner jump', async () => {
+  it('keeps planner and browse areas independent after jumping from the detail dialog', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     await render(React.createElement(CreatureWorkbenchModal, {
       open: true, onClose, variant: 'page', initialCreatureId: '41009', jumpSeq: 1,
@@ -324,15 +324,17 @@ describe('creature planner workbench navigation', () => {
     await click(button(/handbook\.planForCreature/));
     expect(dom.document.body.elements('article').length).toBeGreaterThan(0);
 
-    // Header rail switches area scope cleanly in planner mode
-    const hexiaTab = buttons().find((entry) => entry.getAttribute('role') === 'tab' && text(entry).includes('handbook.labels.hexia'));
-    expect(hexiaTab).toBeDefined();
-    await click(hexiaTab!);
-    expect(hexiaTab!.getAttribute('aria-selected')).toBe('true');
+    await click(button('handbook.labels.tafa'));
+    expect(button('handbook.labels.tafa').getAttribute('aria-pressed')).toBe('true');
 
     // Mode toggle switches back to condition search with mp-dex-card grid
     await click(button('handbook.creatureBrowseTab'));
     expect(dom.document.body.elements('article').length).toBeGreaterThan(0);
+    expect(button(/^handbook\.labels\.hexia/)).toBeDefined();
+    await click(button('handbook.resetFilters'));
+    expect(button(/^handbook\.labels\.allAreas/)).toBeDefined();
+    await click(button(/^handbook\.creaturePlannerTab/));
+    expect(button('handbook.labels.tafa').getAttribute('aria-pressed')).toBe('true');
 
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
   });
