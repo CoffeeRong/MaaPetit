@@ -932,7 +932,7 @@ export function DesktopMainWorkspace() {
   );
 
   const mobileToolbar = isMobile && hasFlows && !emptyFlow && (
-    <div className="h-10 shrink-0 px-3 flex items-center justify-between gap-2">
+    <div className="mp-pane-nav h-10 shrink-0 px-3 flex items-center justify-between gap-2">
       <div className="mp-segmented shrink-0">
         <button
           type="button"
@@ -970,7 +970,7 @@ export function DesktopMainWorkspace() {
 
   return (
     <PageFrame key="main-view" split className="mp-motion-scope">
-      <PageHeader toolbar={mobileToolbar} className={!isMobile ? "!pl-2.5 !pr-4" : undefined}>
+      <PageHeader className={!isMobile ? "!pl-2.5 !pr-4" : undefined}>
         <div
           id="tab-bar-area"
           data-tauri-drag-region
@@ -1168,6 +1168,7 @@ export function DesktopMainWorkspace() {
           />
         </div>
       </PageHeader>
+      {mobileToolbar}
 
       {/* Zero-Flows Empty State (Chapter 8 m1-05-empty-no-flows.html) */}
       {!hasFlows ? (

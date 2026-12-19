@@ -89,7 +89,6 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
       data-testid="photo-album-page"
     >
       <PhotoAlbumHeader
-        toolbar={toolbar}
         accounts={album.accounts}
         activeAccount={album.activeAccount}
         revealUid={album.revealUid}
@@ -105,6 +104,8 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
         visibleCount={album.visibleEntries.length}
         onExport={() => void album.executeExport(album.exportTargets)}
       />
+
+      {toolbar}
 
       <div className="grow shrink-0 px-4 md:px-6 py-4 md:py-5">
         {album.scanning || album.detecting ? (

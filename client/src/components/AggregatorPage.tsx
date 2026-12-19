@@ -723,7 +723,7 @@ export default function AggregatorPage() {
   );
 
   return <PageFrame as="section" className="aggregator-surface w-full" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
-    <PageHeader toolbar={visitStatus}>
+    <PageHeader>
       <div data-tauri-drag-region className="mp-page-header-left">
         {isMobile ? (
           <SelectDropdown
@@ -777,6 +777,7 @@ export default function AggregatorPage() {
         )}
       </div>
     </PageHeader>
+    {visitStatus}
     <div id="aggregator-panel" aria-label={t('aggregator.channelsLabel')} aria-busy={activePanel === 'channel' && feed.loading} className="@container grow shrink-0 px-3 py-3 md:px-5 md:py-4 lg:px-6 flex flex-col gap-3">
       {activePanel === 'priceSubscriptions' ? <AggregatorVegetablePriceSubscriptionsPanel subscriptions={priceSubscriptions} onChange={savePriceSubscriptions} notificationConfigured={notificationConfigured !== false} onOpenNotificationSettings={() => { const store = useAppStore.getState(); store.setSettingsTargetSection('notification'); store.setCurrentPage('settings'); }} /> : activePanel === 'subscriptions' ? <AggregatorItemSubscriptionsPanel subscriptions={subscriptions} initialItemName={subscriptionInitialItemName} onChange={saveSubscriptions} notificationConfigured={notificationConfigured !== false} onOpenNotificationSettings={() => { const store = useAppStore.getState(); store.setSettingsTargetSection('notification'); store.setCurrentPage('settings'); }} /> : activePanel === 'favorites' ? (
         <section aria-labelledby="aggregator-favorites-heading" className="flex-1 flex flex-col gap-3">

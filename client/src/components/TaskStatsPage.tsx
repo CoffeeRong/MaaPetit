@@ -884,7 +884,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
 
   return (
     <PageFrame>
-      <PageHeader toolbar={reportToolbar}>
+      <PageHeader>
         <div data-tauri-drag-region className="mp-page-header-left">
           {!isDesktopShell && (
             <button
@@ -1011,6 +1011,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           )}
         </div>
       </PageHeader>
+      {reportToolbar}
 
       {/* Mobile Overflow Sheet */}
       {isMobile && mobileMoreOpen && (

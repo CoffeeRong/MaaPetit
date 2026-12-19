@@ -329,7 +329,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
   const mobileToolbar = isMobile && (
     <nav
       aria-label={t('settings.title')}
-      className="shrink-0 px-3"
+      className="mp-pane-nav shrink-0 px-3"
     >
       <div className="mp-tabs">
         {tocItems.map((item) => {
@@ -351,7 +351,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
 
   return (
     <PageFrame split className="mp-motion-scope">
-      <PageHeader toolbar={mobileToolbar}>
+      <PageHeader>
         <div data-tauri-drag-region className="mp-page-header-left">
           {!isDesktopShell && (
             <button
@@ -373,6 +373,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
           </span>
         </div>
       </PageHeader>
+      {mobileToolbar}
 
       {/* 主体区域：左侧纯文本目录 + 右侧单分组全宽内容 */}
       <div className="mp-page-panes flex-1 min-h-0 flex overflow-hidden relative">

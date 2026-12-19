@@ -298,6 +298,7 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 }
 
 .mp-page {
+  --mp-page-inset: var(--mp-header-height, 56px);
   display: flex;
   flex: 1 1 0%;
   min-height: 0;
@@ -313,8 +314,12 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 }
 /* Extend each independently scrolling pane behind the same page header. */
 .mp-page-panes {
-  --mp-pane-inset: var(--mp-page-inset, 0px);
+  --mp-pane-inset: var(--mp-page-inset);
   margin-top: calc(-1 * var(--mp-pane-inset));
+}
+/* A separate navigation row stays above the panes on narrow screens. */
+.mp-pane-nav + .mp-page-panes {
+  --mp-page-inset: 0px;
 }
 .mp-page-panes .mp-pane-scroll {
   scroll-padding-top: var(--mp-pane-inset);
@@ -341,22 +346,19 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
   margin-top: calc(-1 * var(--mp-pane-inset));
 }
 .mp-page-header {
-  height: var(--mp-header-height, 56px);
-  flex-shrink: 0;
+  height: var(--mp-page-inset);
   padding: 0 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-}
-/* Keep the filter behind controls so it cannot contain fixed menus or dialogs. */
-.mp-frosted-header {
   position: sticky;
   top: 0;
   z-index: 30;
   flex-shrink: 0;
 }
-.mp-frosted-header::before {
+/* Filtering the pseudo-element keeps fixed menus relative to the viewport. */
+.mp-page-header::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -366,18 +368,18 @@ html.dark .mp-icon-btn:hover:not(:disabled) {
 }
 @supports (backdrop-filter: blur(1px)) {
   @media not (prefers-reduced-transparency: reduce) {
-    .mp-frosted-header::before {
+    .mp-page-header::before {
       background: color-mix(in srgb, var(--color-bg-canvas) 72%, transparent);
       backdrop-filter: blur(16px) saturate(130%);
     }
-    html.dark .mp-frosted-header::before {
+    html.dark .mp-page-header::before {
       background: color-mix(in srgb, var(--color-bg-canvas) 60%, transparent);
       backdrop-filter: blur(16px) saturate(145%);
     }
-    .mp-frosted-header .mp-page-header :is(.mp-rail:not(.mp-workflow-tabs), .mp-segmented) {
+    .mp-page-header :is(.mp-rail:not(.mp-workflow-tabs), .mp-segmented) {
       background: color-mix(in srgb, var(--color-bg-panel) 42%, transparent);
     }
-    .mp-frosted-header .mp-page-header .mp-dex-prog {
+    .mp-page-header .mp-dex-prog {
       background: color-mix(in srgb, var(--color-bg-elevated) 52%, transparent);
     }
   }
@@ -1807,8 +1809,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 @media (max-width: 767px) {
+  .mp-page {
+    --mp-page-inset: 52px;
+  }
   .mp-page-header {
-    height: 52px;
     padding: 0 12px;
     gap: 8px;
   }

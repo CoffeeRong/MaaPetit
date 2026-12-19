@@ -855,8 +855,9 @@ export function StarseaWorkbenchModal({
             </div>
           </>
         }
-        headerBottom={isMobile && (
-          <div className="px-3 py-2">
+      >
+        {isMobile && (
+          <div className="shrink-0 px-3 py-2">
             <TabRail
               ariaLabel={t('handbook.labels.area')}
               activeId={region}
@@ -867,7 +868,6 @@ export function StarseaWorkbenchModal({
             />
           </div>
         )}
-      >
         <div className="grow shrink-0 flex">
           {/* Left Stage: Search + Region visited count + Option B Map (or Grid/List for encounters) */}
           <div className="flex-1 min-w-0 flex flex-col px-3 py-3 md:px-6 md:py-4 gap-3.5">

@@ -87,7 +87,6 @@ export function HandbookModal({
   variant = 'modal',
   headerLeft,
   headerExtra,
-  headerBottom,
   backBanner,
   noBodyPadding = false,
 }: {
@@ -101,7 +100,6 @@ export function HandbookModal({
   variant?: 'modal' | 'page';
   headerLeft?: ReactNode;
   headerExtra?: ReactNode;
-  headerBottom?: ReactNode;
   backBanner?: ReactNode;
   noBodyPadding?: boolean;
 }) {
@@ -120,22 +118,7 @@ export function HandbookModal({
   if (isPage) {
     return (
       <PageFrame>
-        <PageHeader
-          backBanner={backBanner}
-          toolbar={
-            <>
-              {saveFailed && (
-                <p
-                  role="alert"
-                  className="shrink-0 border-b border-warning/30 bg-warning/10 px-3 md:px-6 py-2 text-xs text-text-primary"
-                >
-                  {t('common.workbenchSaveFailed')}
-                </p>
-              )}
-              {headerBottom}
-            </>
-          }
-        >
+        <PageHeader backBanner={backBanner}>
           <div data-tauri-drag-region className="mp-page-header-left">
             {headerLeft ? (
               headerLeft
@@ -147,6 +130,14 @@ export function HandbookModal({
           </div>
           {headerExtra && <div data-tauri-drag-region className="mp-page-header-right">{headerExtra}</div>}
         </PageHeader>
+        {saveFailed && (
+          <p
+            role="alert"
+            className="shrink-0 border-b border-warning/30 bg-warning/10 px-3 md:px-6 py-2 text-xs text-text-primary"
+          >
+            {t('common.workbenchSaveFailed')}
+          </p>
+        )}
         <div
           className={clsx(
             'grow shrink-0 flex flex-col',
