@@ -6,7 +6,7 @@ When you are playing *Petit Planet* manually instead of running a task queue, sw
 
 ## Master Toggle & Manager
 
-- **Instant Hotkey Control**: Toggle all selected helpers at once with the master switch on the card or the global hotkey (default **`F9`**). Under **Settings -> Hotkeys -> Toggle Resident Assist**, you can rebind it to any keyboard key, modifier combination, or mouse button (`Mouse Side 1 (MouseX1)`, `Mouse Side 2 (MouseX2)`, or `Middle Click (MouseMiddle)`).
+- **Instant Hotkey Control**: Toggle all selected helpers at once with the master switch on the card or the global hotkey (default **`F9`**). Under **Settings → Runtime & Hotkeys -> Toggle Resident Assist**, you can rebind it to any keyboard key, modifier combination, or mouse button (`Mouse Side 1 (MouseX1)`, `Mouse Side 2 (MouseX2)`, or `Middle Click (MouseMiddle)`).
 - **Automatic Queue Yielding**: Resident Assist pauses automatically whenever you start a task queue and resumes as soon as the queue stops.
 - **Coalesced Low-Overhead Polling**: Click **Manage** on the Resident Assist card to open **Resident Assist Manager**. All **12** switches are grouped into **Exploration & Interaction**, **Gathering & Activities**, and **UI Auto-Claim**, sharing a single capture loop so idle CPU overhead stays minimal. Toggling any item saves immediately.
 
@@ -29,7 +29,7 @@ When you are playing *Petit Planet* manually instead of running a task queue, sw
 
 ## Auto-Dialogue Choice Protection
 
-Configure how **Auto-Dialogue** treats right-side choice pills under **Settings -> Task Settings -> Game Keybinds & Dialogue Assist**:
+Configure how **Auto-Dialogue** treats right-side choice pills under **Settings → Runtime & Hotkeys -> Game Keybinds & Dialogue Assist**:
 
 - **Auto-Dialogue Advance Key**: `F (Recommended)` (default), `Space`, or `Left Mouse Button`.
 - **Auto-Dialogue Choice Strategy**:
@@ -41,7 +41,7 @@ Configure how **Auto-Dialogue** treats right-side choice pills under **Settings 
 
 ## Auto-Pickup Filter (4 Sub-Toggles & Lists)
 
-Open **Settings -> Task Settings -> Auto-Pickup Filter** to control exactly which `[F]` prompts trigger **Auto-Pickup**:
+Open **Settings → Runtime & Hotkeys -> Auto-Pickup Filter** to control exactly which `[F]` prompts trigger **Auto-Pickup**:
 
 | Option | Default | Effect |
 | --- | --- | --- |

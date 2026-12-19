@@ -140,7 +140,9 @@ class TestNetworkReconnectConfigAndVisual(unittest.TestCase):
         pipeline = json.loads((ROOT / "resource" / "pipeline" / "runtime_options.json").read_text(encoding="utf-8"))
 
         self.assertIn("NetworkReconnect", manifest["global_option"])
-        self.assertIn("NetworkReconnect", manifest["setting"][0]["option"])
+        sections = {section["name"]: section["option"] for section in manifest["setting"]}
+        self.assertIn("NetworkReconnect", sections["task_behavior"])
+        self.assertNotIn("NetworkReconnect", sections["game_engine"])
         opt = manifest["option"]["NetworkReconnect"]
         self.assertEqual(opt["type"], "switch")
         self.assertEqual(opt["default_case"], "Yes")

@@ -10,16 +10,23 @@
   ],
   "setting": [
     {
-      "name": "runtime_behavior",
-      "label": "$setting.runtime_behavior.label",
+      "name": "game_engine",
+      "label": "$setting.game_engine.label",
+      "option": [
+        "GameDisplayProfile",
+        "DirectMLAcceleration",
+        "PlayerPositionCalibration"
+      ],
+      "default_expand": true
+    },
+    {
+      "name": "task_behavior",
+      "label": "$setting.task_behavior.label",
       "option": [
         "FocusLostBehavior",
         "TaskKeepAwake",
-        "GameDisplayProfile",
         "MouseMotionSpeed",
-        "DirectMLAcceleration",
-        "NetworkReconnect",
-        "PlayerPositionCalibration"
+        "NetworkReconnect"
       ],
       "default_expand": true
     }

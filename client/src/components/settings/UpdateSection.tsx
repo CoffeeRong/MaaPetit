@@ -44,7 +44,7 @@ import {
 import { SwitchButton } from '@/components/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { ChangelogModal } from '../ChangelogModal';
-import { GithubTokenGuideDialog } from './GithubTokenGuideDialog';
+import { GithubTokenGuideDialog } from './system/GithubTokenGuideDialog';
 
 export function UpdateSection() {
   const { t } = useTranslation();
@@ -559,7 +559,7 @@ export function UpdateSection() {
   return (
     <section id="section-update" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-bold text-text-primary">{t('mirrorChyan.title')}</h2>
+        <h2 className="text-base font-bold text-text-primary">{t('settings.nav.updateAndNetwork')}</h2>
         <button
           type="button"
           data-testid="open-changelog-from-update"
@@ -881,36 +881,89 @@ export function UpdateSection() {
 
       {/* 下载加速、凭据与自定义镜像站 */}
       {(!isDebugMode || !isDesktop) && (
-        <div className="mp-card">
-          {hasMirrorChyan && (
-            <div className="mp-set-row">
-              <div className="mp-set-row-left">
-                <div className="flex flex-wrap items-center gap-2">
+        <>
+          {/* 代理设置 */}
+          {!isProxyDisabled && (
+            <div className="mp-card">
+              <div className="mp-card-head">
+                <h3 className="mp-card-title">{t('settings.cards.networkProxy')}</h3>
+              </div>
+              <div className="mp-set-row">
+                <div className="mp-set-row-left">
                   <div className="mp-set-row-label">
-                    <span>{t('mirrorChyan.cdk')}</span>
-                    <HelpTip
-                      alwaysVisible
-                      content={`${t('mirrorChyan.serviceName')}${t('mirrorChyan.cdkHintAfterLink', { projectName })}`}
-                    />
+                    <span>{t('proxy.url')}</span>
+                    <HelpTip alwaysVisible content={t('proxy.urlHint')} />
                   </div>
-                  {cdkConfigured && (
-                    <span className="mp-pill mp-pill-ok">
-                      {cdkLast4
-                        ? t('mirrorChyan.cdkSaved', { last4: cdkLast4 })
-                        : t('mirrorChyan.credentialConfigured')}
-                    </span>
+                  {proxyError && (
+                    <p className="text-xs text-error flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{t('proxy.invalid')}</span>
+                    </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openMirrorChyanWebsite('maapetit_settings')}
-                  className="text-xs text-accent underline underline-offset-2 text-left w-fit hover:text-accent-hover"
-                >
-                  {t('mirrorChyan.getCdk')}
-                </button>
+                <div className="mp-set-row-right">
+                  <input
+                    type={isDesktop ? 'text' : 'password'}
+                    autoComplete="off"
+                    value={proxyInput}
+                    onChange={(e) => {
+                      setProxySaved(false);
+                      setProxyInput(e.target.value);
+                      setProxyError(false);
+                    }}
+                    onBlur={isDesktop ? handleProxyBlur : undefined}
+                    placeholder={t('proxy.urlPlaceholder')}
+                    className={clsx(
+                      'mp-input !h-8 w-[280px] font-mono text-xs',
+                      proxyError && '!border-error',
+                    )}
+                  />
+                  {!isDesktop && (
+                    <button type="button" className="mp-btn mp-btn-sm" onClick={saveHostProxy}>
+                      {proxySaved
+                        ? t('transfer.done')
+                        : proxyInput.trim()
+                          ? t('common.save')
+                          : t('common.delete')}
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="mp-set-row-right">
-                <>
+            </div>
+          )}
+          <div className="mp-card">
+            <div className="mp-card-head">
+              <h3 className="mp-card-title">{t('settings.cards.downloadAcceleration')}</h3>
+            </div>
+            {hasMirrorChyan && (
+              <div className="mp-set-row">
+                <div className="mp-set-row-left">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="mp-set-row-label">
+                      <span>{t('mirrorChyan.cdk')}</span>
+                      <HelpTip
+                        alwaysVisible
+                        content={`${t('mirrorChyan.serviceName')}${t('mirrorChyan.cdkHintAfterLink', { projectName })}`}
+                      />
+                    </div>
+                    {cdkConfigured && (
+                      <span className="mp-pill mp-pill-ok">
+                        {cdkLast4
+                          ? t('mirrorChyan.cdkSaved', { last4: cdkLast4 })
+                          : t('mirrorChyan.credentialConfigured')}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openMirrorChyanWebsite('maapetit_settings')}
+                    className="text-xs text-accent underline underline-offset-2 text-left w-fit hover:text-accent-hover"
+                  >
+                    {t('mirrorChyan.getCdk')}
+                  </button>
+                </div>
+                <div className="mp-set-row-right">
+                  <>
                     <div className="relative w-[220px]">
                       <input
                         ref={cdkInputRef}
@@ -935,7 +988,11 @@ export function UpdateSection() {
                         aria-label={showCdk ? '隐藏' : '显示'}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-text-muted hover:text-text-secondary"
                       >
-                        {showCdk ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {showCdk ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
                       </button>
                     </div>
                     <button
@@ -958,37 +1015,37 @@ export function UpdateSection() {
                       </button>
                     )}
                   </>
-              </div>
-            </div>
-          )}
-
-          {/* GitHub Token */}
-          <div className="mp-set-row">
-            <div className="mp-set-row-left">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="mp-set-row-label">
-                  <span>{t('mirrorChyan.githubToken')}</span>
-                  <HelpTip alwaysVisible content={t('mirrorChyan.githubTokenHint')} />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowGithubGuide(true)}
-                  className="inline-flex items-center gap-1 rounded text-xs text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-                >
-                  <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span>{t('mirrorChyan.githubTokenGuideEntry')}</span>
-                </button>
-                {githubPatConfigured && (
-                  <span className="mp-pill mp-pill-ok">
-                    {githubPatLast4
-                      ? t('mirrorChyan.githubTokenSaved', { last4: githubPatLast4 })
-                      : t('mirrorChyan.credentialConfigured')}
-                  </span>
-                )}
               </div>
-            </div>
-            <div className="mp-set-row-right">
-              <>
+            )}
+
+            {/* GitHub Token */}
+            <div className="mp-set-row">
+              <div className="mp-set-row-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="mp-set-row-label">
+                    <span>{t('mirrorChyan.githubToken')}</span>
+                    <HelpTip alwaysVisible content={t('mirrorChyan.githubTokenHint')} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowGithubGuide(true)}
+                    className="inline-flex items-center gap-1 rounded text-xs text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                  >
+                    <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{t('mirrorChyan.githubTokenGuideEntry')}</span>
+                  </button>
+                  {githubPatConfigured && (
+                    <span className="mp-pill mp-pill-ok">
+                      {githubPatLast4
+                        ? t('mirrorChyan.githubTokenSaved', { last4: githubPatLast4 })
+                        : t('mirrorChyan.credentialConfigured')}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="mp-set-row-right">
+                <>
                   <div className="relative w-[220px]">
                     <input
                       type={showGithubPat ? 'text' : 'password'}
@@ -1039,57 +1096,15 @@ export function UpdateSection() {
                     </button>
                   )}
                 </>
-            </div>
-          </div>
-
-          {/* 代理设置 */}
-          {!isProxyDisabled && (
-            <div className="mp-set-row">
-              <div className="mp-set-row-left">
-                <div className="mp-set-row-label">
-                  <span>{t('proxy.title')}</span>
-                  <HelpTip alwaysVisible content={t('proxy.urlHint')} />
-                </div>
-                {proxyError && (
-                  <p className="text-xs text-error flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3 shrink-0" />
-                    <span>{t('proxy.invalid')}</span>
-                  </p>
-                )}
-              </div>
-              <div className="mp-set-row-right">
-                <input
-                  type={isDesktop ? 'text' : 'password'}
-                  autoComplete="off"
-                  value={proxyInput}
-                  onChange={(e) => {
-                    setProxySaved(false);
-                    setProxyInput(e.target.value);
-                    setProxyError(false);
-                  }}
-                  onBlur={isDesktop ? handleProxyBlur : undefined}
-                  placeholder={t('proxy.urlPlaceholder')}
-                  className={clsx(
-                    'mp-input !h-8 w-[280px] font-mono text-xs',
-                    proxyError && '!border-error',
-                  )}
-                />
-                {!isDesktop && <button type="button" className="mp-btn mp-btn-sm" onClick={saveHostProxy}>
-                  {proxySaved ? t('transfer.done') : proxyInput.trim() ? t('common.save') : t('common.delete')}
-                </button>}
               </div>
             </div>
-          )}
 
-          {/* 自定义 GitHub 镜像加速 */}
-          {isDesktop && !isProxyDisabled && (
-            <>
-              <div className="px-4 py-3 border-t border-border space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="mp-set-row-label">
-                    <span>{t('extraSettings.customMirrorsTitle')}</span>
-                    <HelpTip alwaysVisible content={t('extraSettings.customMirrorsHint')} />
-                  </div>
+            {/* 自定义 GitHub 镜像加速 */}
+            {isDesktop && !isProxyDisabled && (
+              <details open={(mirrorChyanSettings.customMirrors?.length ?? 0) > 0}>
+                <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+                  {t('extraSettings.customMirrorsTitle')}{' '}
+                  <HelpTip alwaysVisible content={t('extraSettings.customMirrorsHint')} />
                   {(mirrorChyanSettings.customMirrors?.length ?? 0) > 0 && (
                     <span className="mp-pill mp-pill-neutral">
                       {t('extraSettings.customMirrorsCount', {
@@ -1097,53 +1112,55 @@ export function UpdateSection() {
                       })}
                     </span>
                   )}
-                </div>
-                <textarea
-                  rows={2}
-                  value={mirrorsInput}
-                  onChange={(e) => {
-                    setMirrorsInput(e.target.value);
-                    setMirrorsError(null);
-                  }}
-                  onBlur={handleMirrorsBlur}
-                  placeholder={t('extraSettings.customMirrorsPlaceholder')}
-                  className={clsx(
-                    'w-full px-3 py-2 rounded-[8px] bg-bg-elevated border text-xs font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent resize-y',
-                    mirrorsError ? 'border-error' : 'border-border-strong',
-                  )}
-                />
-                {mirrorsError && (
-                  <p className="text-xs text-error flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3 shrink-0" />
-                    <span>{mirrorsError}</span>
-                  </p>
-                )}
-              </div>
-
-              <div className="mp-set-row">
-                <div className="mp-set-row-left">
-                  <div className="mp-set-row-label">
-                    <span>{t('extraSettings.customMirrorsOnly')}</span>
-                    <HelpTip alwaysVisible content={t('extraSettings.customMirrorsOnlyHint')} />
-                  </div>
-                  {mirrorChyanSettings.customMirrorsOnly &&
-                    (mirrorChyanSettings.customMirrors?.length ?? 0) === 0 && (
-                      <p className="text-xs text-warning flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3 shrink-0" />
-                        <span>{t('extraSettings.customMirrorsEmptyWarn')}</span>
-                      </p>
+                </summary>
+                <div className="px-4 py-3 border-t border-border space-y-2">
+                  <textarea
+                    rows={2}
+                    value={mirrorsInput}
+                    onChange={(e) => {
+                      setMirrorsInput(e.target.value);
+                      setMirrorsError(null);
+                    }}
+                    onBlur={handleMirrorsBlur}
+                    placeholder={t('extraSettings.customMirrorsPlaceholder')}
+                    className={clsx(
+                      'w-full px-3 py-2 rounded-[8px] bg-bg-elevated border text-xs font-mono text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent resize-y',
+                      mirrorsError ? 'border-error' : 'border-border-strong',
                     )}
-                </div>
-                <div className="mp-set-row-right">
-                  <SwitchButton
-                    value={!!mirrorChyanSettings.customMirrorsOnly}
-                    onChange={(v) => setMirrorChyanCustomMirrorsOnly(v)}
                   />
+                  {mirrorsError && (
+                    <p className="text-xs text-error flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{mirrorsError}</span>
+                    </p>
+                  )}
                 </div>
-              </div>
-            </>
-          )}
-        </div>
+
+                <div className="mp-set-row">
+                  <div className="mp-set-row-left">
+                    <div className="mp-set-row-label">
+                      <span>{t('extraSettings.customMirrorsOnly')}</span>
+                      <HelpTip alwaysVisible content={t('extraSettings.customMirrorsOnlyHint')} />
+                    </div>
+                    {mirrorChyanSettings.customMirrorsOnly &&
+                      (mirrorChyanSettings.customMirrors?.length ?? 0) === 0 && (
+                        <p className="text-xs text-warning flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>{t('extraSettings.customMirrorsEmptyWarn')}</span>
+                        </p>
+                      )}
+                  </div>
+                  <div className="mp-set-row-right">
+                    <SwitchButton
+                      value={!!mirrorChyanSettings.customMirrorsOnly}
+                      onChange={(v) => setMirrorChyanCustomMirrorsOnly(v)}
+                    />
+                  </div>
+                </div>
+              </details>
+            )}
+          </div>
+        </>
       )}
 
       <GithubTokenGuideDialog open={showGithubGuide} onClose={() => setShowGithubGuide(false)} />

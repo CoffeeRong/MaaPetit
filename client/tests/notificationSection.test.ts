@@ -366,14 +366,12 @@ it('uses the Bazaar task default and rejects invalid progress intervals', () => 
   }
 });
 
-it('renders Bot query and remote start/stop switches off by default with control gated on queries', () => {
+it('links desktop users to remote access without duplicating the Bot switches', () => {
+  settings.desktop = true;
   const html = renderToStaticMarkup(createElement(NotificationSection));
-  const querySwitch = html.match(/<button[^>]*aria-label="notification\.botCommands"[^>]*>/)?.[0];
-  const controlSwitch = html.match(/<button[^>]*aria-label="notification\.botControl"[^>]*>/)?.[0];
-  expect(querySwitch).toBeTruthy();
-  expect(querySwitch).toContain('aria-checked="false"');
-  expect(querySwitch).not.toContain('disabled=""');
-  expect(controlSwitch).toBeTruthy();
-  expect(controlSwitch).toContain('aria-checked="false"');
-  expect(controlSwitch).toContain('disabled=""');
+  expect(html).not.toMatch(/notification\.bot(Commands|Control)/);
+  expect(html).toContain('notification.botRemoteRedirectAction');
+  settings.desktop = false;
+  expect(renderToStaticMarkup(createElement(NotificationSection))).not.toContain('notification.botRemoteRedirect');
+  settings.desktop = true;
 });

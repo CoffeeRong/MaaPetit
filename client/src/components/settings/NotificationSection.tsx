@@ -296,7 +296,7 @@ export function NotificationSection() {
   return (
     <section id="section-notification" className="space-y-3">
       {!desktop && <p className="text-xs text-text-secondary">{t('notification.hiddenFields')}</p>}
-      <h2 className="text-base font-bold text-text-primary">{t('notification.title')}</h2>
+      <h2 className="text-base font-bold text-text-primary">{t('settings.nav.notification')}</h2>
       <div className="mp-card">
         <div className="mp-set-row">
           <div className="mp-set-row-left">
@@ -855,47 +855,27 @@ export function NotificationSection() {
         );
       })}
 
-      <h3 className="text-sm font-bold text-text-primary">{t('notification.botGroup')}</h3>
-      <div className="mp-card">
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('notification.botCommands')}</span>
-              <HelpTip alwaysVisible content={t('notification.botCommandsHint')} />
-            </div>
-          </div>
-          <div className="mp-set-row-right">
-            <SwitchButton
-              ariaLabel={t('notification.botCommands')}
-              value={delivery.botCommands === true}
-              onChange={(v) => setExternalNotificationDelivery({ botCommands: v })}
-            />
-          </div>
-        </div>
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className={clsx('mp-set-row-label', delivery.botCommands !== true && '!text-text-muted')}>
-              <span>{t('notification.botControl')}</span>
-              <HelpTip alwaysVisible content={t('notification.botControlHint')} />
-            </div>
-          </div>
-          <div className="mp-set-row-right">
-            <SwitchButton
-              ariaLabel={t('notification.botControl')}
-              value={delivery.botControl === true}
-              onChange={(v) => setExternalNotificationDelivery({ botControl: v })}
-              disabled={delivery.botCommands !== true}
-            />
-          </div>
-        </div>
-      </div>
-
       {deliveryHistory.status === 'ready' && <NotificationHistory snapshot={deliveryHistory.snapshot} />}
       {deliveryHistory.status === 'legacy' && <LatestDelivery latest={notificationHistory.latest} />}
       {deliveryHistory.status === 'unavailable' && (
         <p className="text-xs text-text-muted" role="status">{t('notification.historyUnavailable')}</p>
       )}
 
+      {desktop && (
+        <div className="mp-card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="mp-card-title">{t('notification.botRemoteRedirectTitle')}</h3>
+            <p className="text-xs text-text-muted">{t('notification.botRemoteRedirectHint')}</p>
+          </div>
+          <button
+            type="button"
+            className="mp-btn mp-btn-sm"
+            onClick={() => useAppStore.getState().setSettingsTargetSection('remote#card-bot-control')}
+          >
+            {t('notification.botRemoteRedirectAction')} →
+          </button>
+        </div>
+      )}
     </section>
   );
 }

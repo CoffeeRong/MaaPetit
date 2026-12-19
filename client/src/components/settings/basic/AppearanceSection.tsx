@@ -1,3 +1,4 @@
+import { InteractionCard } from './InteractionCard';
 import { useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
@@ -90,7 +91,7 @@ export function AppearanceSection({
 
   return (
     <section id="section-appearance" className="space-y-4">
-      <h2 className="text-base font-bold text-text-primary">{t('settings.appearance')}</h2>
+      <h2 className="text-base font-bold text-text-primary">{t('settings.nav.appearance')}</h2>
 
       {/* 语言（3 列网格） */}
       <div className="mp-card">
@@ -248,7 +249,10 @@ export function AppearanceSection({
                     const file = picker.files?.[0];
                     if (!file) return;
                     try {
-                      const response = await fetch(`${getApiBase()}/background-image`, { method: 'POST', body: file });
+                      const response = await fetch(`${getApiBase()}/background-image`, {
+                        method: 'POST',
+                        body: file,
+                      });
                       if (!response.ok) throw new Error(String(response.status));
                       setBackgroundImage(await response.json());
                     } catch (error) {
@@ -307,6 +311,7 @@ export function AppearanceSection({
           </div>
         </div>
       </div>
+      <InteractionCard />
     </section>
   );
 }

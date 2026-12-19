@@ -1,4 +1,6 @@
 {
+  "setting.game_engine.label": "画面と認識エンジン",
+  "setting.task_behavior.label": "タスク実行方針",
   "option.SharedFishing_NoCatchNotify.label": "5分間釣果がない場合に通知",
   "option.SharedFishing_NoCatchNotify.description": "自動通知とチャンネルの設定が必要です。実行中に一度だけ通知します。一時停止を除き、釣果があれば再計測します。池の5分停止を優先します。",
   "interface.welcome": "**MaaPetit** へようこそ！『プチプラネット（星布谷地）』向けの自動化アシスタントです（MaaFramework ベース）。\n\n> **完全無料・オープンソースのお知らせ**：MaaPetit は**完全無料のオープンソース**であり、公式がフリマサイトや通販などで販売したり、有料の認証キーを発行したりすることは一切ありません。**有料で購入**された場合は、**直ちに返金を申請し販売元を通報**してください！\n> 注：MirrorChyan は任意で利用できるサードパーティ高速ダウンロードミラーであり、ソフト本体は完全無料です。\n\n- **公式リポジトリ**：https://github.com/architect9331/MaaPetit\n- **公式 QQ グループ**：1131051992 / 1139251633 / 1129074063 / 1140330401",
@@ -57,7 +59,6 @@
   "preset.InlandLakeFishing.label": "池・湖の自動釣り",
   "preset.InlandLakeFishing.description": "池の岸に敷いた白線上で、白線が画面上方向へ伸びるように立って起動。白線に沿って巡回し、魚影を見つけると岸へ寄ってキャストします。",
   "setting.game_keys.label": "ゲームキー設定と会話アシスト",
-  "setting.runtime_behavior.label": "実行動作",
   "setting.pickup_assist.label": "自動拾得フィルター",
   "setting.pickup_assist.description": "ゲーム内の [F] インタラクト種別（通常拾得・成熟作物の収穫・雪玉・宝箱）ごとにオン／オフを切り替え、カスタムの除外・追加キーワードを設定できます。",
   "pretask.start_game.label": "ゲーム起動",
