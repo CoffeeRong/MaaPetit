@@ -31,6 +31,12 @@
 
 取消请求等待临时连接释放后返回，同一 AppID 可立即重试。Web 页面离开时尝试发送取消请求。设备授权失效或等待配对期间连续 90 秒未轮询时，主机会回收连接。
 
+### Webhook 内网授权
+
+仅桌面主窗口可调用 `private_webhook_access`。传入 `spec`（渠道 ID、URL、请求头、正文模板），省略 `allow` 查询授权，传入布尔值授权或撤销。授权要求与唯一已保存渠道完全匹配。无头主机提供[本地命令](../manual/notifications.md)。宿主在数据目录的 `config/*.webhooks.local.json` 独立保存摘要，Web 配置、导入及恢复备份均不能创建授权。
+
+固定样例的 v2 测试（含 Web）和自动通知共用此授权。Web 测试仍须提供完整配置。旧版自定义文本测试和直接批量投递仅支持公网。所有解析结果均须通过检查，连接固定使用本次解析的地址，不走系统代理、不跟随跳转。内网许可只增加回环、IPv4 私网和 IPv6 ULA，仍拒绝链路本地和已列出的云平台保留地址。发送前复核授权，撤销再授权不会恢复已绑定旧许可的请求。
+
 ### 微信绑定状态与授权
 
 桌面主窗口通过 `wx_snapshot` 读取状态，再接收 `wx-session`。按 `host` 和 `version` 忽略旧事件。失败时读取 `errorCode`，`error` 保留兼容提示。`wx_*` 命令失败时返回 `code` 和安全提示 `message`。目录占用或绑定变更时只允许重新读取。未知状态暂停发送，界面不展示原始异常。
@@ -97,7 +103,7 @@ HTTP 400、401、403 表示明确拒绝。429 按 `Retry-After` 整数秒提示�
 
 | 类别 | `safeErrorCode` |
 | --- | --- |
-| 配置与初始化 | `invalid_config`、`invalid_url`、`client_init`、`token_failed` |
+| 配置与初始化 | `invalid_config`、`invalid_url`、`private_webhook_denied`、`client_init`、`token_failed` |
 | 网络与生命周期 | `deadline`、`request_failed`、`response_read_failed`、`interrupted` |
 | Webhook 和 QQ | `webhook_http_error`、`qq_rejected`、`qq_response_unconfirmed` |
 | ServerChan Max | `server_chan_max_rejected` 表示明确拒绝，`server_chan_max_rate_limited` 表示 HTTP 429 限流，`server_chan_max_unavailable` 表示 HTTP 5xx 不可用（不重试，保留未知状态），`server_chan_max_unconfirmed` 表示响应缺少可用受理凭据 |

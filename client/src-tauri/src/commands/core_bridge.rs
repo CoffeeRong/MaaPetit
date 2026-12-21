@@ -1259,6 +1259,19 @@ pub async fn wx_unlink(window: tauri::WebviewWindow) -> Result<(), Value> {
 }
 
 #[tauri::command]
+pub fn private_webhook_access(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppConfigState>>,
+    spec: maapetit_config::WebhookSpec,
+    allow: Option<bool>,
+) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Main window required".into());
+    }
+    state.private_webhook_access(&spec, allow)
+}
+
+#[tauri::command]
 pub async fn send_external_notifications(
     window: tauri::WebviewWindow,
     configs: Vec<NotificationConfig>,

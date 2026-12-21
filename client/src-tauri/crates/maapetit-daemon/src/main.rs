@@ -73,6 +73,10 @@ struct Cli {
     #[arg(long)]
     no_web: bool,
 
+    /// Read one exact saved Webhook spec as JSON from stdin, update local consent and exit.
+    #[arg(long, value_parser = ["allow", "revoke"])]
+    private_webhook: Option<String>,
+
     /// Log level (`error|warn|info|debug|trace`)
     #[arg(long, value_enum, value_name = "LEVEL", default_value_t = LogLevel::Info)]
     log_level: LogLevel,
@@ -254,6 +258,13 @@ fn run(cli: &Cli, dirs: &RuntimeDirs) -> Result<(), String> {
     let app_config = Arc::new(
         AppConfigState::acquire(&dirs.base_dir, &dirs.data_dir).map_err(|e| e.to_string())?,
     );
+    if let Some(action) = &cli.private_webhook {
+        let spec = serde_json::from_reader(std::io::stdin().lock())
+            .map_err(|_| "Expected Webhook JSON with id, url, headers and body on stdin")?;
+        let enabled = app_config.private_webhook_access(&spec, Some(action == "allow"))?;
+        eprintln!("Private Webhook access: {enabled}");
+        return Ok(());
+    }
     match maapetit_config::migrate_legacy_at_startup(&app_config, &dirs.data_dir) {
         Ok(report) if !report.migrated.is_empty() => {
             log::info!("Credential migration: migrated {:?}", report.migrated);

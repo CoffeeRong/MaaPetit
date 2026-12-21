@@ -525,6 +525,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn paired_webhook_test_rejects_loopback_before_submission() {
+        let sessions = Arc::new(Sessions::default());
+        let key = sessions.redeem(&sessions.issue(), "browser").unwrap();
+        let mut host = state(sessions);
+        let dir = tempfile::tempdir().unwrap();
+        host.app_config = Arc::new(AppConfigState::open(dir.path(), dir.path()));
+        let sink = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        sink.set_nonblocking(true).unwrap();
+        let mut payload = serde_json::json!({"config": {
+            "type": "customWebhook", "id": "sample", "body": "{}",
+            "url": format!("http://{}/private", sink.local_addr().unwrap())
+        }});
+        host.app_config.commit(0, serde_json::json!({"version":"1.0","instances":[],
+            "settings":{"externalNotification":{"configs":[payload["config"]]}}
+        })).unwrap();
+        payload["config"]["privateAccess"] = serde_json::json!(true);
+        payload["config"]["guard"] = serde_json::json!(true);
+        let request = axum::http::Request::post("/api/notifications/test")
+            .header("host", "127.0.0.1:12701")
+            .header("origin", "http://127.0.0.1:12701")
+            .header("cookie", format!("maapetit_session={key}"))
+            .header("content-type", "application/json")
+            .body(Body::from(payload.to_string()))
+            .unwrap();
+        let response = router(host).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        let receipt: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(receipt["safeErrorCode"], "private_webhook_denied");
+        assert_eq!(receipt["currentSegment"]["state"], "not_started");
+        assert!(!receipt.to_string().contains("/private"));
+        assert_eq!(
+            sink.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[tokio::test]
     async fn paired_browser_cannot_test_or_grant_desktop_delivery() {
         let sessions = Arc::new(Sessions::default());
         let key = sessions.redeem(&sessions.issue(), "browser").unwrap();

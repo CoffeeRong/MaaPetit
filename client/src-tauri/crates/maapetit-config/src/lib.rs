@@ -17,7 +17,7 @@ mod credential;
 
 pub use app_config::{
     AppConfigState, CommitReceipt, ConfigRecoveryNotice, NotificationGuard, NotificationHost, Project,
-    Snapshot,
+    Snapshot, WebhookApprovals, WebhookSpec,
 };
 pub use credential::{
     credential_status, delete_credential, get_credential_if_configured, migrate_legacy_at_startup,

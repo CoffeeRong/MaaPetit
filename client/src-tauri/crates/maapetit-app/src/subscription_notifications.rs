@@ -226,6 +226,7 @@ mod tests {
             ]}}
         })).unwrap();
 
+        crate::automatic_targets::approve_local_receivers(&config);
         let plan =
             begin_subscription_notification(&config, SubscriptionKind::VegetablePrice).unwrap();
         let ids: HashSet<_> = plan.recipients.iter().map(|r| r.identity().0).collect();
@@ -305,6 +306,7 @@ mod tests {
             )
             .unwrap();
 
+        crate::automatic_targets::approve_local_receivers(&config);
         let shopping = SubscriptionKind::Shopping;
         let plan = begin_subscription_notification(&config, shopping).unwrap();
         assert!(begin_subscription_notification(&config, shopping).is_none());

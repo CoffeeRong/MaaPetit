@@ -9,6 +9,7 @@ import { taskInterval, taskProgressSpec } from '@/notifications/taskInterval';
 import { inspectChannel } from '@/notifications/channel';
 import { reportPreview, catchPreviewLanguage } from '@/services/reportPreview';
 import { NotificationSection } from '@/components/settings/NotificationSection';
+import { WebhookAccess } from '@/components/settings/notification/WebhookAccess';
 import { DeliveryReceipt, NotificationHistory } from '@/components/settings/notification/DeliveryReceipt';
 import { QqMarkdownPreview } from '@/components/settings/notification/QqMarkdownPreview';
 import { defaultExternalNotificationSettings } from '@/types/config';
@@ -96,6 +97,19 @@ vi.mock('@/stores/appStore', async () => {
 vi.mock('@/components/settings/notification/useNotificationHistory', () => ({
   useNotificationHistory: () => ({ status: 'legacy' }),
 }));
+
+it('explains local Webhook consent without displaying credentials or body', () => {
+  const config = { id: 'sample', url: 'http://localhost/sensitive', headers: 'X-Key: sensitive', body: '"sensitive"' };
+  const markup = renderToStaticMarkup(createElement(WebhookAccess, { config }));
+  expect(markup).toContain(i18n.t('notification.lanAllow'));
+  expect(markup).not.toContain('sensitive');
+  const result = {
+    status: 'failed' as const, safeErrorCode: 'private_webhook_denied', phase: 'validation' as const,
+    totalSegments: null, acceptedSegments: 0,
+  };
+  const receipt = renderToStaticMarkup(createElement(DeliveryReceipt, { result }));
+  expect(receipt).toContain(i18n.t('notification.lanDenied'));
+});
 
 function fishingToggle(markup: string): string | undefined {
   const label = i18n.t('notificationReport.includeFishingStats').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

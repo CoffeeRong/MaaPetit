@@ -24,6 +24,7 @@ import { availableChannels, channelLabels } from './notification/channelLabels';
 import { FishingNotifications, SubscriptionLinks } from './notification/FishingNotifications';
 import { QqMarkdownPreview } from './notification/QqMarkdownPreview';
 import { ChannelAutomatic } from './notification/ChannelAutomatic';
+import { WebhookAccess } from './notification/WebhookAccess';
 import { useDesktopNotification } from './notification/useDesktopNotification';
 import { useWeixinPanel } from './notification/weixin/useWeixinPanel';
 import { SwitchButton } from '@/components/FormControls';
@@ -605,6 +606,7 @@ export function NotificationSection() {
                         className={inputClassName}
                       />
                     </div>
+                    {desktop && configured && <WebhookAccess config={config} preventGrant={hasLocked} />}
                   </>
                 )}
 

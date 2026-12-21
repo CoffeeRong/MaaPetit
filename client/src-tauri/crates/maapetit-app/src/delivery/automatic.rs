@@ -217,6 +217,7 @@ mod tests {
             })
         };
         let rev = config.commit(0, settings(true)).unwrap();
+        crate::automatic_targets::approve_local_receivers(&config);
         let plan = Plan::capture(&config, &config.snapshot(), None).unwrap();
         let (run_id, reserved) = match source {
             Source::Shopping | Source::VegetablePrice | Source::StarOrder => {

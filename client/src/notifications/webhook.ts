@@ -49,6 +49,7 @@ function validHeaders(headers: string) {
     const separator = line.indexOf(':');
     if (separator < 1) return false;
     const name = line.slice(0, separator).trim().toLowerCase();
+    if (['host', 'content-length', 'transfer-encoding'].includes(name)) return false;
     const value = line.slice(separator + 1).trim();
     if (!/^[a-z0-9!#$%&'*+.^_`|~-]+$/.test(name) || seen.has(name)) return false;
     if (/[^\t\x20-\x7e]/.test(value)) return false;

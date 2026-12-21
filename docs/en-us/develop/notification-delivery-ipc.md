@@ -31,6 +31,12 @@ Connection setup has a 40-second timeout. Codes are valid for five minutes after
 
 Cancellation waits for the temporary connection to close so the same AppID can retry immediately. The web page attempts cancellation on page exit. The host releases the connection when device access expires or polling stops for 90 seconds while waiting for a code.
 
+### Local Webhook access
+
+Only the main desktop window can call `private_webhook_access`. Supply `spec` (channel ID, URL, headers and body template). Omit `allow` to check permission or pass a boolean to grant or revoke access. Approval requires an exact match with one unique saved channel. Headless operators use the [local command](../manual/notifications.md). The host stores digests separately in `config/*.webhooks.local.json` under the data directory. Web configuration, imports and backup recovery cannot grant permission.
+
+Fixed-sample v2 tests (including Web) and automatic delivery share this permission. Web tests still require the complete configuration. Legacy tests with arbitrary text and direct batch sends remain public-only. All resolved addresses must pass validation. The client pins them for a direct connection without proxies or redirects. Approval adds loopback, private IPv4 and IPv6 ULA destinations. Link-local and listed cloud platform addresses remain blocked. Permission is rechecked at submission. Reapproval cannot revive a request bound to a revoked permit.
+
 ### WeChat binding state and permission
 
 The main desktop window reads `wx_snapshot` and subscribes to `wx-session`. It uses `host` and `version` to discard stale events. The snapshot supplies `errorCode` and retains the safe `error` hint for compatibility. Failed `wx_*` commands return `code` and a safe `message`. A busy directory or changed binding requires a fresh read. Unknown state pauses delivery. The UI never displays raw exceptions.
@@ -97,7 +103,7 @@ If QQ accepted the first segment but the second response was lost, the result in
 
 | Category | `safeErrorCode` |
 | --- | --- |
-| Configuration and initialization | `invalid_config`, `invalid_url`, `client_init`, `token_failed` |
+| Configuration and initialization | `invalid_config`, `invalid_url`, `private_webhook_denied`, `client_init`, `token_failed` |
 | Network and lifecycle | `deadline`, `request_failed`, `response_read_failed`, `interrupted` |
 | Webhook and QQ | `webhook_http_error`, `qq_rejected`, `qq_response_unconfirmed` |
 | ServerChan Max | `server_chan_max_rejected` for explicit rejection, `server_chan_max_rate_limited` for HTTP 429 throttling, `server_chan_max_unavailable` for HTTP 5xx (no retry, still unknown), and `server_chan_max_unconfirmed` when the response lacks a usable receipt |

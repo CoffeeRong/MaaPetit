@@ -142,6 +142,10 @@ async fn desktop_is_local_revocable_and_independent() {
             ),
         )
         .unwrap();
+    let spec = maapetit_config::WebhookSpec::new(
+        "shop".into(), url.to_string(), String::new(), r#"{"title":"{title}","content":"{content}"}"#.into(),
+    );
+    config.private_webhook_access(&spec, Some(true)).unwrap();
     let mixed = finish(&config, &start(&config)).await;
     assert_eq!(mixed[0]["status"], "accepted");
     assert_eq!(mixed[1]["status"], "failed");

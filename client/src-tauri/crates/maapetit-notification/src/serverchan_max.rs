@@ -255,7 +255,7 @@ impl ServerChanMaxDelivery<'_> {
         }
         let total = parts.len();
         let operation = NotificationOperation::ServerChanMax;
-        let client = delivery_client(self.progress, operation)?;
+        let client = delivery_client(reqwest::Client::builder(), operation)?;
         for (offset, part) in parts.into_iter().enumerate() {
             let index = offset + 1;
             self.progress

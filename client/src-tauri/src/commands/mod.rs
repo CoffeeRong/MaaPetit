@@ -162,6 +162,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         core_bridge::begin_subscription_notification,
         core_bridge::submit_subscription_notification,
         core_bridge::cancel_subscription_notification,
+        core_bridge::private_webhook_access,
         core_bridge::send_external_notifications,
         core_bridge::send_external_notifications_v2,
         core_bridge::test_external_notification,

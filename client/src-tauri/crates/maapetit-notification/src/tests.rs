@@ -276,6 +276,26 @@ fn expired_deadline_never_polls_a_request() {
 }
 
 #[test]
+fn unguarded_webhooks_reject_private_destinations_before_submission() {
+    run_async(async {
+        for host in ["127.0.0.1", "2130706433", "[::1]", "[::ffff:127.0.0.1]", "localhost"] {
+            let config = NotificationConfig {
+                url: Some(format!("http://{host}/secret")),
+                body: Some("{}".into()),
+                ..delivery_config("customWebhook")
+            };
+            let result = test_external_notification_v2(config.clone(), None).await;
+            assert_eq!(result.status, DeliveryStatus::Failed, "{host}");
+            assert_eq!(result.current_segment.state, SegmentState::NotStarted);
+            assert!(matches!(result.safe_error_code, Some(DeliveryCode::PrivateWebhookDenied)));
+            assert!(!result.legacy.error.unwrap().contains("secret"));
+            let batch = send_external_notifications_v2(vec![config], "t".into(), "c".into()).await;
+            assert!(matches!(batch[0].safe_error_code, Some(DeliveryCode::PrivateWebhookDenied)));
+        }
+    });
+}
+
+#[test]
 fn validates_channel_config_before_sending() {
     run_async(async {
         let mut webhook = delivery_config("customWebhook");
@@ -302,15 +322,16 @@ fn validates_channel_config_before_sending() {
     });
 }
 
-fn with_notification_host(check: impl FnOnce(&maapetit_config::AppConfigState)) {
+fn with_notification_host<T>(check: impl FnOnce(&maapetit_config::AppConfigState) -> T) -> T {
     let mut nonce = [0u8; 16];
     getrandom::getrandom(&mut nonce).unwrap();
     let root = std::env::temp_dir().join(format!("notify-revoke-{}", u128::from_le_bytes(nonce)));
     std::fs::create_dir(&root).unwrap();
     let host = maapetit_config::AppConfigState::open(&root, &root);
-    check(&host);
+    let result = check(&host);
     drop(host);
     std::fs::remove_dir_all(root).unwrap();
+    result
 }
 
 fn revocable_delivery(host: &maapetit_config::AppConfigState) -> (Progress, Arc<AtomicBool>) {
@@ -324,12 +345,28 @@ fn revocable_delivery(host: &maapetit_config::AppConfigState) -> (Progress, Arc<
 
 mod qq_session;
 
+fn authorize_fixtures(host: &maapetit_config::AppConfigState, configs: &[NotificationConfig]) {
+    let channels: Vec<_> = configs.iter().map(|c| serde_json::json!({
+        "id": c.id, "type": "customWebhook", "url": c.url, "headers": c.headers.as_deref().unwrap_or_default(), "body": c.body,
+    })).collect();
+    host.commit(0, serde_json::json!({"version":"1.0","instances":[],
+        "settings":{"externalNotification":{"configs":channels}}
+    })).unwrap();
+    for c in configs {
+        let spec = maapetit_config::WebhookSpec::new(
+            c.id.clone(), c.url.clone().unwrap(), c.headers.clone().unwrap_or_default(), c.body.clone().unwrap(),
+        );
+        host.private_webhook_access(&spec, Some(true)).unwrap();
+    }
+}
+
 #[test]
 fn batch_deadline_keeps_completed_webhook_and_drops_in_flight_request() {
     use std::io::{Read, Write};
     let slow = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let fast = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let configs = [&slow, &fast].map(|socket| NotificationConfig {
+        id: socket.local_addr().unwrap().to_string(),
         url: Some(format!("http://{}/notify", socket.local_addr().unwrap())),
         body: Some(r#"{"content":"{content}"}"#.into()),
         ..delivery_config("customWebhook")
@@ -354,15 +391,15 @@ fn batch_deadline_keeps_completed_webhook_and_drops_in_flight_request() {
             .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
             .unwrap();
     });
-    let results = run_async(async {
-        deliver_batch(
-            configs.map(|config| (config, None)),
+    let results = with_notification_host(|host| {
+        authorize_fixtures(host, &configs);
+        run_async(deliver_batch(
+            configs.map(|config| (config, Some(host.notification_guard(|_| true)))),
             "test".into(),
             "a b".into(),
             false,
             Deadline::now() + Duration::from_secs(1),
-        )
-        .await
+        ))
     });
     slow_server.join().unwrap();
     fast_server.join().unwrap();
@@ -577,10 +614,13 @@ fn custom_post_keeps_headers_and_expands_json_strings_once() {
     .unwrap();
     let title = "\"header\" 🦀";
     let content = "line one\nline two\\{time} {title} {content}";
-    run_async(async {
-        // A new event supplies only its payload. Exercise the public batch
-        // entry point, including target preparation and the v2 receipt.
-        let results = send_external_notifications_v2(vec![config], title.into(), content.into()).await;
+    with_notification_host(|host| {
+        authorize_fixtures(host, std::slice::from_ref(&config));
+        let results = run_async(send_automatic_notifications(
+            vec![(config, host.notification_guard(|_| true))],
+            title.into(),
+            content.into(),
+        ));
         assert_eq!(results.len(), 1);
         let receipt = serde_json::to_value(&results[0]).unwrap();
         assert_eq!(receipt["id"], "mock");

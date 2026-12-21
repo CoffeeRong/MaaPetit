@@ -681,6 +681,7 @@ struct CurrentSegment {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum DeliveryCode {
+    PrivateWebhookDenied,
     InvalidConfig,
     InvalidUrl,
     ClientInit,
@@ -813,9 +814,10 @@ async fn deliver_test(
     config: NotificationConfig,
     title: String,
     content: String,
+    guard: Option<maapetit_config::NotificationGuard>,
 ) -> ChannelDeliveryResult {
     let deadline = Deadline::now() + Duration::from_secs(TOTAL_TIMEOUT_SECS);
-    deliver_batch([(config, None)], title, content, true, deadline)
+    deliver_batch([(config, guard)], title, content, true, deadline)
         .await
         .pop()
         .expect("one configured channel")
@@ -825,13 +827,26 @@ pub async fn test_external_notification_v2(
     config: NotificationConfig,
     locale: Option<String>,
 ) -> ChannelDeliveryResult {
+    test_on_host(None, config, locale).await
+}
+
+pub async fn test_on_host(
+    host: Option<&maapetit_config::AppConfigState>,
+    config: NotificationConfig,
+    locale: Option<String>,
+) -> ChannelDeliveryResult {
     if config.kind == "clawbotOffline" {
         return offline_clawbot_test(&config);
     }
     let mut config = config;
     let (title, content) =
         test_message(&mut config, locale.as_deref(), chrono::Local::now().date_naive());
-    deliver_test(config, title, content).await
+    // Only a fixed sample may use a matching local grant. No saved fields
+    // are substituted for the caller's draft.
+    let guard = host
+        .filter(|_| config.kind == "customWebhook")
+        .map(|state| state.notification_guard(|_| true));
+    deliver_test(config, title, content, guard).await
 }
 
 // A closed set of synthetic outcomes. Never build a client or resolve a recipient.
@@ -916,7 +931,7 @@ pub async fn test_external_notification(
     if config.kind == "clawbotLive" {
         return Err("请使用微信渠道的发送测试按钮。".into());
     }
-    deliver_test(config, title, content)
+    deliver_test(config, title, content, None)
         .await
         .legacy
         .error

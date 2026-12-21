@@ -18,6 +18,14 @@ On desktop, open **Settings → Notifications & Connections → Notifications**.
 
 A Custom Webhook template must be valid JSON. Only literal `{title}`, `{content}` and `{time}` in string values expand, each exactly once. Keys cannot contain these placeholders. Ordinary keys such as `__MXU_PH_TITLE__` are valid. Quotes, line breaks and placeholder-like text in the message remain intact. Use printable ASCII or tabs for header values. Header names must be unique regardless of case.
 
+### Local and LAN Webhooks
+
+Public destinations work by default. Use the final URL for every Custom Webhook. The client connects directly without redirects or system proxies. Omit the client-managed `Host`, `Content-Length` and `Transfer-Encoding` headers.
+
+For a local or LAN receiver, expand the channel on the desktop, review its URL, headers and body template, then select **Allow local network access** and confirm. Existing local channels also need approval once after upgrading. This covers both tests and automatic delivery. Paired Web clients can test the exact same configuration. Select **Revoke local access** to stop future local requests. Saving changes to these fields, changing the channel ID or deleting the channel invalidates approval.
+
+For a headless host, stop any host using the same data directory. Run `maapetitd --private-webhook allow` with the usual `--base-dir` and `--data-dir` options. Find the channel ID in `settings.externalNotification.configs`. Supply only the original values of `id`, `url`, `headers` and `body` as JSON on standard input and close the stream. Omit extra fields such as `type` and `enabled`. Do not paste `enc:v2` ciphertext. An example is `{"id":"receiver","url":"http://localhost:8080/notify","headers":"","body":"{}"}`. The command exits after the update. Restart the daemon normally. To revoke, use `--private-webhook revoke` with the same JSON. Keep credentials out of command-line arguments.
+
 ## Pair a QQ bot with BotKey
 
 The web client sends the AppSecret to the host. Use a trusted network or pair directly on the desktop when using a public network.

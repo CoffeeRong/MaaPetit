@@ -13,6 +13,7 @@ use std::{future::Future, sync::Arc, time::Duration};
 impl From<NotificationConfig> for Webhook {
     fn from(c: NotificationConfig) -> Self {
         Self {
+            id: c.id,
             url: c.url.unwrap_or_default(),
             headers: c.headers.unwrap_or_default(),
             body: c.body.unwrap_or_default(),

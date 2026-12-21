@@ -270,6 +270,7 @@ mod tests {
                     }),
                 )
                 .unwrap();
+            crate::automatic_targets::approve_local_receivers(&config);
             let send = prepare(config.clone(), run, preference(FishingScene::Coast), || {
                 true
             });

@@ -13,6 +13,7 @@ struct Switches {
 }
 
 pub(super) struct Plan {
+    approvals: maapetit_config::WebhookApprovals,
     switches: Switches,
     channels: Vec<(ChannelGrant, String)>,
     desktop: Option<NotificationConfig>,
@@ -70,6 +71,7 @@ impl Plan {
             return None;
         }
         Some(Self {
+            approvals: snapshot.webhook_approvals(),
             switches: Switches {
                 preference,
                 enabled_at: snapshot.notification_switch_revision("enable"),
@@ -155,13 +157,16 @@ impl Plan {
             .chain(binding.map(|target| (None, target)))
             .map(|(grant, target)| {
                 let current = Arc::clone(&current);
-                let guard = config.notification_guard(move |snapshot| {
-                    switches.enabled(snapshot)
-                        && grant.as_ref().is_none_or(|grant| {
-                            snapshot.notification_channels().resolve(grant).is_some()
-                        })
-                        && current(snapshot)
-                });
+                let guard = config.notification_guard_with_approvals(
+                    self.approvals.clone(),
+                    move |snapshot| {
+                        switches.enabled(snapshot)
+                            && grant.as_ref().is_none_or(|grant| {
+                                snapshot.notification_channels().resolve(grant).is_some()
+                            })
+                            && current(snapshot)
+                    },
+                );
                 (target, guard)
             })
             .collect()
@@ -200,6 +205,27 @@ fn channel(id: String, raw: &Value, project: Option<&str>) -> Option<Notificatio
         .insert("id".into(), Value::String(id));
     let target: NotificationConfig = serde_json::from_value(opened).ok()?;
     target.valid_automatic_destination().then_some(target)
+}
+
+#[cfg(test)]
+pub(crate) fn approve_local_receivers(config: &AppConfigState) {
+    let snapshot = config.snapshot();
+    for (grant, raw) in snapshot.notification_channels().grants() {
+        let Some(target) = channel(grant.receipt_id(), raw, config.loaded_project_name()) else {
+            continue;
+        };
+        if target.kind == "customWebhook" {
+            let url = target.url.unwrap();
+            assert!(url.starts_with("http://127.0.0.1:"));
+            let spec = maapetit_config::WebhookSpec::new(
+                target.id,
+                url,
+                target.headers.unwrap_or_default(),
+                target.body.unwrap(),
+            );
+            config.private_webhook_access(&spec, Some(true)).unwrap();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -349,6 +375,7 @@ mod tests {
             }}
         });
         let rev = config.commit(0, settings.clone()).unwrap();
+        approve_local_receivers(&config);
         let mut plan = Plan::capture_with_weixin(&config, &config.snapshot(), None, || {
             Some(weixin_fixture("private-wx"))
         })
@@ -422,6 +449,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn private_webhook_tests_and_automatic_delivery_require_the_same_local_approval() {
+        use axum::{routing::post, Router};
+        let dir = tempfile::tempdir().unwrap();
+        let host = AppConfigState::open(dir.path(), dir.path());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/notify", listener.local_addr().unwrap());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let api = Router::new().fallback(post(move || async move {
+            tx.send(()).unwrap();
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
+        let hook = json!({"id":"local", "type":"customWebhook", "url":url, "body":"{}"});
+        host.commit(
+            0,
+            json!({"version":"1.0","instances":[],
+                "settings":{"externalNotification":{"delivery":{"enable":true},"configs":[hook]}}
+            }),
+        )
+        .unwrap();
+        let sample =
+            |value| crate::test_notification(&host, serde_json::from_value(value).unwrap(), None);
+        let automatic = || {
+            let snapshot = host.snapshot();
+            let targets = Plan::capture_with_weixin(&host, &snapshot, None, || None)
+                .unwrap()
+                .resolve_with_weixin(&host, &snapshot, || None, |_| true);
+            crate::delivery::dispatch(targets, "test".into(), "ok".into(), None)
+        };
+        assert!(!sample(hook.clone()).await.accepted());
+        assert!(!automatic().await[0].accepted());
+        assert!(rx.try_recv().is_err());
+        approve_local_receivers(&host);
+        let queued = Plan::capture_with_weixin(&host, &host.snapshot(), None, || None).unwrap();
+        let spec = maapetit_config::WebhookSpec::new(
+            "local".into(),
+            url.clone(),
+            String::new(),
+            "{}".into(),
+        );
+        host.private_webhook_access(&spec, Some(false)).unwrap();
+        approve_local_receivers(&host);
+        let old = queued.resolve_with_weixin(&host, &host.snapshot(), || None, |_| true);
+        assert!(
+            !crate::delivery::dispatch(old, "test".into(), "old".into(), None).await[0].accepted()
+        );
+        assert!(rx.try_recv().is_err());
+        assert!(sample(hook.clone()).await.accepted());
+        assert!(automatic().await[0].accepted());
+        rx.try_recv().unwrap();
+        rx.try_recv().unwrap();
+        for (field, value) in [
+            ("id", "other"),
+            ("headers", "X-Other: 1"),
+            ("body", "[]"),
+            ("url", &format!("{url}/other")),
+        ] {
+            let mut draft = hook.clone();
+            draft[field] = json!(value);
+            assert!(!sample(draft).await.accepted(), "{field}");
+        }
+        assert!(rx.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn queued_targets_keep_only_their_original_grants_at_submission() {
         use axum::{extract::OriginalUri, response::Redirect, routing::post, Router};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -457,6 +549,7 @@ mod tests {
             ("rename_add", vec!["/a", "/b"]),
         ] {
             save(settings.clone());
+            approve_local_receivers(&config);
             let snapshot = config.snapshot();
             let plan =
                 Plan::capture_with_weixin(&config, &snapshot, Some("sendOnRadiantCatch"), || None)
@@ -506,20 +599,24 @@ mod tests {
         let mut redirect = settings.clone();
         redirect["settings"]["externalNotification"]["configs"] = json!([hook("redirect")]);
         save(redirect);
+        approve_local_receivers(&config);
         let snapshot = config.snapshot();
         let targets = Plan::capture_with_weixin(&config, &snapshot, None, || None)
             .unwrap()
             .resolve_with_weixin(&config, &snapshot, || None, |_| true);
         let results = crate::delivery::dispatch(targets, "test".into(), "ok".into(), None).await;
-        assert!(!results[0].accepted());
+        let receipt = serde_json::to_value(&results[0]).unwrap();
+        assert_eq!(receipt["safeErrorCode"], "webhook_http_error");
         assert!(
             rx.try_recv().is_err(),
             "a redirect must not replay the POST"
         );
-        let sample = serde_json::from_value(hook("redirect")).unwrap();
-        let manual = maapetit_notification::test_external_notification_v2(sample, None).await;
-        assert!(manual.accepted());
-        assert_eq!(rx.try_recv().unwrap(), "/other");
+        let sample = serde_json::from_value(hook("other")).unwrap();
+        let manual = crate::test_notification(&config, sample, None).await;
+        let receipt = serde_json::to_value(manual).unwrap();
+        assert_eq!(receipt["safeErrorCode"], "private_webhook_denied");
+        assert_eq!(receipt["currentSegment"]["state"], "not_started");
+        assert!(rx.try_recv().is_err());
         server.abort();
         drop(config);
         std::fs::remove_dir_all(root).unwrap();
@@ -674,6 +771,7 @@ mod tests {
             })
         };
         let rev = config.commit(0, config_for((0..65).collect())).unwrap();
+        approve_local_receivers(&config);
         let mut plan =
             Plan::capture_with_weixin(&config, &config.snapshot(), None, || None).unwrap();
         plan.desktop = None;

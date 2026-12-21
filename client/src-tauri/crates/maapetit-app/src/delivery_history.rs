@@ -271,7 +271,7 @@ pub async fn test_notification(
         None,
         std::iter::once((id.as_str(), kind.as_str())),
         async {
-            [maapetit_notification::test_external_notification_v2(config, Some(language.into())).await]
+            [maapetit_notification::test_on_host(Some(state), config, Some(language.into())).await]
         },
     )
     .await;

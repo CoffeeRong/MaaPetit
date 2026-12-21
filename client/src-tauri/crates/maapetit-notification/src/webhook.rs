@@ -1,8 +1,12 @@
+mod destination;
+
 use super::submission::{
-    delivery_client, request_deadline, send_request, Deadline, Failure, Progress,
+    before_deadline, delivery_client, request_deadline, send_request, Deadline, Failure, Progress,
 };
 use super::{status_error, DeliveryCode, DeliveryPhase, NotificationOperation};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE};
+use reqwest::header::{
+    HeaderMap, HeaderName, HeaderValue, CONTENT_LENGTH, CONTENT_TYPE, HOST, TRANSFER_ENCODING,
+};
 
 fn http_url(input: &str) -> Result<reqwest::Url, String> {
     let url = input.trim();
@@ -25,6 +29,7 @@ pub(super) fn valid_destination(url: &str, headers: &str, body: &str) -> bool {
 }
 
 pub(super) struct Webhook {
+    pub id: String,
     pub url: String,
     pub headers: String,
     pub body: String,
@@ -110,6 +115,9 @@ pub(super) fn parse_custom_headers(headers: &str) -> Result<HeaderMap, String> {
             .ok_or_else(|| format!("请求头第 {line_no} 行格式无效（应为「名称: 值」）"))?;
         let name = HeaderName::from_bytes(name.trim().as_bytes())
             .map_err(|_| format!("请求头第 {line_no} 行名称无效"))?;
+        if [HOST, CONTENT_LENGTH, TRANSFER_ENCODING].contains(&name) {
+            return Err(format!("请求头第 {line_no} 行由客户端管理"));
+        }
         if parsed.contains_key(&name) {
             return Err(format!("请求头第 {line_no} 行名称重复"));
         }
@@ -126,12 +134,12 @@ pub(super) fn parse_custom_headers(headers: &str) -> Result<HeaderMap, String> {
     Ok(parsed)
 }
 
-fn custom_webhook_request(
-    client: &reqwest::Client,
+async fn custom_webhook_request(
     config: &Webhook,
     title: &str,
     content: &str,
-) -> Result<reqwest::Request, Failure> {
+    private_access: bool,
+) -> Result<(reqwest::Client, reqwest::Request), Failure> {
     let invalid = |error| (DeliveryCode::InvalidConfig, error);
     let url = http_url(&config.url).map_err(|error| (DeliveryCode::InvalidUrl, error))?;
     let mut headers = parse_custom_headers(&config.headers).map_err(invalid)?;
@@ -142,12 +150,15 @@ fn custom_webhook_request(
     }
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let body = render_custom_body(&config.body, title, content, &now).map_err(invalid)?;
-    client
+    let builder = destination::connection(&url, private_access).await?;
+    let client = delivery_client(builder, NotificationOperation::CustomWebhook)?;
+    let request = client
         .post(url)
         .headers(headers)
         .body(body)
         .build()
-        .map_err(|_| invalid("Webhook 请求配置无效".to_string()))
+        .map_err(|_| invalid("Webhook 请求配置无效".to_string()))?;
+    Ok((client, request))
 }
 
 pub(super) async fn send_webhook(
@@ -158,20 +169,27 @@ pub(super) async fn send_webhook(
     progress: &Progress,
 ) -> Result<(), Failure> {
     let operation = NotificationOperation::CustomWebhook;
-    let client = delivery_client(progress, operation)?;
-    let request = custom_webhook_request(&client, config, title, content)?;
+    let deadline = request_deadline(deadline);
+    let spec = maapetit_config::WebhookSpec::new(
+        config.id.clone(),
+        config.url.clone(),
+        config.headers.clone(),
+        config.body.clone(),
+    );
+    let private_access = progress
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .bind_webhook(&spec, deadline)?;
+    let (client, request) = before_deadline(
+        deadline,
+        custom_webhook_request(config, title, content, private_access),
+    )
+    .await??;
     {
         let mut progress = progress.lock().unwrap_or_else(|e| e.into_inner());
         progress.prepare(1, 1, DeliveryPhase::Connect);
     }
-    let response = send_request(
-        operation,
-        &client,
-        request,
-        request_deadline(deadline),
-        progress,
-    )
-    .await?;
+    let response = send_request(operation, &client, request, deadline, progress).await?;
     let mut progress = progress.lock().unwrap_or_else(|e| e.into_inner());
     if response.status().is_success() {
         progress.accept();
@@ -190,20 +208,43 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
-    #[test]
-    fn shared_webhook_contract_covers_planning_and_request_preparation() {
+    #[tokio::test]
+    async fn public_test_allows_normal_headers_but_owns_authority_and_framing() {
+        let mut config = Webhook {
+            id: "sample".into(),
+            url: "https://1.1.1.1:8443/notify".into(),
+            headers: "X-Test: value".into(),
+            body: "{}".into(),
+        };
+        let (_, request) = custom_webhook_request(&config, "", "", false)
+            .await
+            .unwrap();
+        assert_eq!(request.url().as_str(), config.url);
+        assert_eq!(request.headers()["x-test"], "value");
+        for name in ["hOsT", "Content-Length", "Transfer-Encoding"] {
+            config.headers = format!("{name}: private");
+            let (code, message) = custom_webhook_request(&config, "", "", false)
+                .await
+                .unwrap_err();
+            assert!(matches!(code, DeliveryCode::InvalidConfig));
+            assert!(!message.contains("private"));
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_webhook_contract_covers_planning_and_request_preparation() {
         let fixture: Value =
             serde_json::from_str(include_str!("../../../../tests/webhookContract.json")).unwrap();
-        let client = reqwest::Client::new();
         let title = fixture["title"].as_str().unwrap();
         let content = fixture["content"].as_str().unwrap();
         let time = fixture["time"].as_str().unwrap();
         for row in fixture["cases"].as_array().unwrap() {
             let name = row["name"].as_str().unwrap();
             let config = Webhook {
+                id: "fixture".into(),
                 url: row["url"]
                     .as_str()
-                    .unwrap_or("https://example.invalid/private-detail")
+                    .unwrap_or("https://1.1.1.1/private-detail")
                     .into(),
                 headers: row["headers"].as_str().unwrap_or("").into(),
                 body: row["body"].as_str().unwrap_or("{}").into(),
@@ -214,7 +255,7 @@ mod tests {
                 issue.is_none(),
                 "{name}"
             );
-            let request = custom_webhook_request(&client, &config, title, content);
+            let request = custom_webhook_request(&config, title, content, true).await;
             if let Some(issue) = issue {
                 let (code, message) = request.expect_err(name);
                 let expected = if issue == "badUrl" {
@@ -231,7 +272,7 @@ mod tests {
                     );
                 }
             } else {
-                let request = request.expect(name);
+                let (_, request) = request.expect(name);
                 assert_eq!(request.headers().get_all(CONTENT_TYPE).iter().count(), 1);
                 let body = render_custom_body(&config.body, title, content, time).unwrap();
                 assert_eq!(

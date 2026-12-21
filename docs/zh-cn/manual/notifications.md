@@ -18,6 +18,14 @@
 
 Custom Webhook 的模板必须是完整的 JSON。只有字符串值中的 `{title}`、`{content}` 和 `{time}` 会替换一次。键名不能包含这些占位符，普通键名 `__MXU_PH_TITLE__` 可以使用。正文中的引号、换行和看起来像占位符的文字会按原文传递。请求头值请使用可打印的 ASCII 字符或制表符，名称忽略大小写且不能重复。
 
+### 本机或局域网 Webhook
+
+公网地址直接使用。所有自定义 Webhook 请填写最终地址，客户端不跟随跳转、不使用系统代理。不要自定义 `Host`、`Content-Length` 或 `Transfer-Encoding` 请求头。
+
+本机或局域网接收器需要在桌面端展开渠道，核对地址、请求头和正文模板，选择「允许内网访问」并确认。升级前已配置的内网渠道也需要授权一次，授权后测试和自动通知均可使用。已配对的 Web 客户端可以测试完全相同的配置。点击「撤销内网授权」即可停止后续内网请求。更改并保存上述字段、修改渠道 ID 或删除渠道会使原授权失效。
+
+无头模式下，先停止使用同一数据目录的宿主，再运行 `maapetitd --private-webhook allow`，从配置的 `settings.externalNotification.configs` 中找到对应渠道的 `id`，通过标准输入仅提供 `id`、`url`、`headers` 和 `body` 四项原始值组成的 JSON，然后结束输入。不要包含 `type`、`enabled` 等其他字段，也不要粘贴 `enc:v2` 密文。例如 `{"id":"receiver","url":"http://localhost:8080/notify","headers":"","body":"{}"}`。请沿用启动时的 `--base-dir` 和 `--data-dir`。命令执行后退出，按原方式重新启动即可。撤销时使用 `--private-webhook revoke` 并提供同一份 JSON。请勿把真实密钥放在命令行参数中。
+
 ## 用 BotKey 绑定 QQ 机器人
 
 Web 端会将 AppSecret 发送给运行客户端的主机，请在可信网络中操作。使用公共网络时，建议直接在桌面端绑定。

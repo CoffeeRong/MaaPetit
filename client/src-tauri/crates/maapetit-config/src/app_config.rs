@@ -3,6 +3,9 @@
 //! 为 HTTP 服务器提供 interface.json 和配置文件的内存缓存，
 //! 与现有 MaaState 并列，由 `app.manage()` 注入。
 
+mod webhook_access;
+pub use webhook_access::{WebhookApprovals, WebhookSpec};
+
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -72,6 +75,7 @@ pub struct Snapshot {
     /// Immutable contents shared with readers.
     pub value: Arc<Value>,
     notification: crate::notification_revisions::NotificationRevisions,
+    webhooks: Option<WebhookApprovals>,
 }
 
 impl From<Value> for Snapshot {
@@ -79,12 +83,17 @@ impl From<Value> for Snapshot {
         Self {
             revision: 0,
             notification: crate::notification_revisions::NotificationRevisions::initial(&value),
+            webhooks: Default::default(),
             value: Arc::new(value),
         }
     }
 }
 
 impl Snapshot {
+    pub fn webhook_approvals(&self) -> WebhookApprovals {
+        self.webhooks.clone().unwrap_or_default()
+    }
+
     pub fn notification_channels(&self) -> crate::NotificationChannels<'_> {
         self.notification.channels(&self.value)
     }
@@ -180,6 +189,8 @@ impl std::hash::Hash for NotificationHost {
 /// must not keep its host (or its configuration) alive.
 pub struct NotificationGuard {
     host: NotificationHost,
+    approvals: WebhookApprovals,
+    webhook: Option<webhook_access::Permit>,
     allowed: Box<dyn Fn(&Snapshot) -> bool + Send + Sync>,
 }
 
@@ -200,6 +211,9 @@ impl NotificationGuard {
                 return None;
             }
             let current = state.lock().ok()?;
+            if self.webhook.as_ref().is_some_and(|permit| !permit.current(&current)) {
+                return None;
+            }
             if current.revision == snapshot.revision {
                 return within_deadline().then(mark);
             }
@@ -356,6 +370,7 @@ impl AppConfigState {
         };
         state.load_interface(base);
         state.load_config(data);
+        state.load_webhook_access();
         state
     }
 
@@ -742,15 +757,18 @@ impl AppConfigState {
 
         let content = to_string_pretty(&config).map_err(|e| format!("序列化配置失败: {}", e))?;
 
-        atomic_write_config(&config_path, &content)?;
-
-        *current = Snapshot {
+        let mut updated = Snapshot {
             revision: next,
+            webhooks: Default::default(),
             notification: current
                 .notification
                 .advance(&current.value, &config, project, next),
             value: Arc::new(config),
         };
+        self.prune_webhook_access(&mut current, &updated)?;
+        updated.webhooks = current.webhooks.clone();
+        atomic_write_config(&config_path, &content)?;
+        *current = updated;
         Ok(CommitReceipt {
             revision: next,
             notification_channel_slots: crate::future_channels::visible_slots(&current.value),
@@ -805,8 +823,18 @@ impl AppConfigState {
         &self,
         allowed: impl Fn(&Snapshot) -> bool + Send + Sync + 'static,
     ) -> NotificationGuard {
+        self.notification_guard_with_approvals(self.snapshot().webhook_approvals(), allowed)
+    }
+
+    pub fn notification_guard_with_approvals(
+        &self,
+        approvals: WebhookApprovals,
+        allowed: impl Fn(&Snapshot) -> bool + Send + Sync + 'static,
+    ) -> NotificationGuard {
         NotificationGuard {
             host: self.notification_host(),
+            approvals,
+            webhook: None,
             allowed: Box::new(allowed),
         }
     }

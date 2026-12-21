@@ -1125,6 +1125,7 @@ mod tests {
                 }),
             )
             .unwrap();
+        crate::automatic_targets::approve_local_receivers(&config);
         let state = Arc::new(MaaState::default());
         let id = "maapetit-exploration";
         for reason in [ExplorationRestart, User] {

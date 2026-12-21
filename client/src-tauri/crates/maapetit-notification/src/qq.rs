@@ -295,7 +295,7 @@ pub(super) async fn send_qq_bot(
             "QQ 机器人尚未绑定，请先扫码绑定".into(),
         ));
     }
-    let client = delivery_client(progress, NotificationOperation::QqSend)?;
+    let client = delivery_client(reqwest::Client::builder(), NotificationOperation::QqSend)?;
     let markdown = config.markdown.is_some();
     let chunks = if markdown {
         markdown_chunks(config.markdown.as_deref().unwrap_or_default())?

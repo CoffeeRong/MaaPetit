@@ -603,6 +603,7 @@ mod tests {
                 }),
             )
             .unwrap();
+        crate::automatic_targets::approve_local_receivers(&config);
         let bus = EventBus::new(1);
         let mut events = bus.agent_events();
         bus.emit(CoreEvent::AgentEvent(AgentEventPayload {
@@ -685,6 +686,7 @@ mod tests {
         };
 
         commit(true);
+        crate::automatic_targets::approve_local_receivers(&config);
         let mut events = emit();
         radiant(&config, &mut events).await;
         assert_eq!(
@@ -758,6 +760,7 @@ mod tests {
                 "language":"zh-CN","externalNotification":{"delivery":{"enable":true,"sendWhenError":true,"detailLevel":detail},
                 "configs":[42,"bad",[],null,{"type":"customWebhook","id":"local","url":url,"body":r#"{"text":"{content}"}"#}]}
             }})).unwrap();
+            crate::automatic_targets::approve_local_receivers(&config);
             let summary = Summary::summarize(&record, lookup);
             let plan = summary.plan(&config).unwrap();
             summary.send(&config, plan).await;
@@ -963,6 +966,7 @@ mod tests {
                     }),
                 )
                 .unwrap();
+            crate::automatic_targets::approve_local_receivers(&config);
             let mut report = Summary::final_run(&record, None);
             report.fishing = Some(FishingEvidence {
                 run: run.into(),
@@ -1072,6 +1076,7 @@ mod tests {
             assert!(rx.try_recv().is_err());
         };
         let revision = config.commit(0, settings(true)).unwrap();
+        crate::automatic_targets::approve_local_receivers(&config);
         let progress =
             |job| Summary::progress(FishingScene::Bazaar, run.started_at, &run, job);
         let heading = "Galactic Bazaar Bridge fishing progress";
@@ -1200,6 +1205,7 @@ mod tests {
                 "queue_only",
             ] {
                 save(settings.clone());
+                crate::automatic_targets::approve_local_receivers(&config);
                 let interval =
                     ProgressInterval::capture(&config.snapshot(), "test", "fish").unwrap();
                 let running = Arc::new(AtomicBool::new(true));
@@ -1293,6 +1299,7 @@ mod tests {
             })
         };
         let revision = config.commit(0, config_value(false)).unwrap();
+        crate::automatic_targets::approve_local_receivers(&config);
         let run = Run::new("test", Trigger::Manual);
         let summary = Summary::progress(FishingScene::Pond, run.started_at, &run, Some(1));
         let plan = summary.plan(&config).unwrap();
