@@ -26,3 +26,21 @@ pub mod portable;
 pub fn is_official_asset(url: &str) -> bool {
     update_mirrors::release_asset(url).is_some()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{is_official_asset, update_mirrors};
+
+    #[test]
+    fn official_asset_check_separates_github_releases_from_direct_downloads() {
+        let github = format!(
+            "https://github.com/{}/releases/download/v1.0.0/MaaPetit-v1.0.0-win-x86_64.zip",
+            update_mirrors::CONFIG.repository
+        );
+        assert!(is_official_asset(&github));
+        assert!(!is_official_asset(
+            "https://cdn.mirrorchyan.com/pkg/MaaPetit.patch.zip"
+        ));
+        assert!(!is_official_asset("https://aka.ms/vc14/vc_redist.x64.exe"));
+    }
+}
