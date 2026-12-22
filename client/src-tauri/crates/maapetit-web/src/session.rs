@@ -245,20 +245,27 @@ impl Sessions {
     }
     /// Dropping the sender also closes existing WebSocket leases.
     pub(super) fn revoke(&self, id: &str) -> io::Result<()> {
-        self.revoke_as(id,None)
-    }
-
-    fn revoke_as(&self, id:&str, actor:Option<&Access>) -> io::Result<()> {
         let mut state = self
             .registry
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if actor.is_some_and(|a|a.manage().is_err()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        self.update(&mut state, |active| {
+            active.retain(|_, v| id != "all" && v.id != id)
+        })
+    }
+
+    fn revoke_as(&self, id: &str, actor: &Access) -> Result<(), RevokeError> {
+        let mut state = self
+            .registry
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Err(status) = actor.manage() {
+            return Err(RevokeError::Denied(status));
         }
         self.update(&mut state, |active| {
             active.retain(|_, v| id != "all" && v.id != id)
         })
+        .map_err(RevokeError::Storage)
     }
     fn redeem(&self, code: &str, device: &str) -> Result<String, StatusCode> {
         let mut state = self
@@ -327,6 +334,11 @@ impl Sessions {
     }
 }
 
+enum RevokeError {
+    Denied(StatusCode),
+    Storage(io::Error),
+}
+
 fn storage_error(error: io::Error) -> StatusCode {
     log::error!("Could not save paired Web devices: {error}");
     StatusCode::INTERNAL_SERVER_ERROR
@@ -355,17 +367,27 @@ pub(super) async fn require(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     let access = Access::new(&request, &lease);
-    let management = matches!(
-        request.uri().path(),
-        "/credentials/set" | "/credentials/remove" | "/updates/proxy"
-        | "/sessions/revoke" | "/notifications/test" | "/notifications/qq/start" | "/notifications/qq/poll"
-    );
-    if management && access.manage().is_err() {
-        return StatusCode::FORBIDDEN.into_response();
+    let path = request.uri().path();
+    let is_revoke = path == "/sessions/revoke";
+    let management = is_revoke
+        || matches!(
+            path,
+            "/credentials/set"
+                | "/credentials/remove"
+                | "/updates/proxy"
+                | "/notifications/test"
+                | "/notifications/qq/start"
+                | "/notifications/qq/poll"
+        );
+    if management {
+        if let Err(status) = access.manage() {
+            return status.into_response();
+        }
     }
+    let sensitive =
+        (management && !is_revoke) || (path == "/config" && request.method() != Method::GET);
     request.extensions_mut().insert(access);
     let cancellation = lease.clone();
-    let sensitive = management || request.uri().path()=="/config" && request.method()!=Method::GET;
     request.extensions_mut().insert(lease);
     let mut response = if sensitive {
         tokio::select! {
@@ -448,15 +470,26 @@ pub(super) struct Revocation {
 pub(super) async fn revoke(
     State(state): State<WebState>,
     axum::Extension(access): axum::Extension<Access>,
-    Json(target): Json<Revocation>,
-) -> StatusCode {
+    axum::Extension(lease): axum::Extension<Lease>,
+    request: Request,
+) -> axum::response::Response {
+    use axum::extract::FromRequest;
+    let target = tokio::select! {
+        biased;
+        _ = lease.expired() => return StatusCode::UNAUTHORIZED.into_response(),
+        parsed = Json::<Revocation>::from_request(request, &state) => match parsed {
+            Ok(Json(target)) => target,
+            Err(rejection) => return rejection.into_response(),
+        },
+    };
     let sessions = state.sessions.clone();
-    match tokio::task::spawn_blocking(move || sessions.revoke_as(&target.id,Some(&access))).await {
-        Ok(Ok(())) => StatusCode::NO_CONTENT,
-        Ok(Err(err)) => storage_error(err),
+    match tokio::task::spawn_blocking(move || sessions.revoke_as(&target.id, &access)).await {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(RevokeError::Denied(status))) => status.into_response(),
+        Ok(Err(RevokeError::Storage(err))) => storage_error(err).into_response(),
         Err(err) => {
             log::error!("Web session revocation task failed: {err}");
-            StatusCode::INTERNAL_SERVER_ERROR
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
 }
@@ -610,15 +643,21 @@ mod tests {
             .header("origin", "http://127.0.0.1:12701")
             .header("cookie", format!("maapetit_session={key}"))
             .header("content-type", "application/json")
-            .body(Body::from(r#"{"config":{"type":"systemNotification","id":"desktop","desktop":"Test"}}"#))
+            .body(Body::from(
+                r#"{"config":{"type":"systemNotification","id":"desktop","desktop":"Test"}}"#,
+            ))
             .unwrap();
         let response = api.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         let history = maapetit_app::notification_delivery_history(&config);
-        assert_eq!(serde_json::to_value(history).unwrap(), serde_json::json!({"automatic":[],"tests":[]}));
+        assert_eq!(
+            serde_json::to_value(history).unwrap(),
+            serde_json::json!({"automatic":[],"tests":[]})
+        );
 
         // A headless failure is still a valid receipt. The browser gets only evidence.
-        maapetit_app::test_notification(&config, maapetit_notification::desktop::sample(), None).await;
+        maapetit_app::test_notification(&config, maapetit_notification::desktop::sample(), None)
+            .await;
         let read = axum::http::Request::builder()
             .uri("/api/notifications/history")
             .header("host", "127.0.0.1:12701")
@@ -627,7 +666,9 @@ mod tests {
             .unwrap();
         let response = api.oneshot(read).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         let channel = &value["tests"][0]["channels"][0];
         assert_eq!(channel["type"], "systemNotification");
@@ -657,14 +698,20 @@ mod tests {
         let response = api.clone().oneshot(request("GET", valid)).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["cache-control"], "no-store");
-        let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
             serde_json::json!({"automatic": [], "tests": []})
         );
         let response = api.clone().oneshot(request("POST", valid)).await.unwrap();
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
-        let response = api.clone().oneshot(request("GET", "https://invalid.test")).await.unwrap();
+        let response = api
+            .clone()
+            .oneshot(request("GET", "https://invalid.test"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         sessions.revoke("all").unwrap();
         let response = api.oneshot(request("GET", valid)).await.unwrap();
@@ -748,14 +795,49 @@ mod tests {
         );
         sessions.logout_key(&key).unwrap();
         assert_eq!(pending.manage(), Err(StatusCode::UNAUTHORIZED));
-        let other=sessions.redeem(&sessions.issue(),"other").unwrap();
-        assert!(sessions.revoke_as("all",Some(&pending)).is_err());
+        let other = sessions.redeem(&sessions.issue(), "other").unwrap();
+        assert!(matches!(
+            sessions.revoke_as("all", &pending),
+            Err(RevokeError::Denied(StatusCode::UNAUTHORIZED))
+        ));
         assert!(sessions.lease(&other).is_some());
         assert_eq!(
-            api.oneshot(request("127.0.0.1:80", false, "/credentials/set"))
+            api.clone()
+                .oneshot(request("127.0.0.1:80", false, "/credentials/set"))
                 .await
                 .unwrap()
                 .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let revoke_all = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/sessions/revoke")
+            .header("host", "127.0.0.1:12701")
+            .header("cookie", format!("maapetit_session={other}"))
+            .header("content-type", "application/json")
+            .extension(axum::extract::ConnectInfo(
+                "127.0.0.1:80".parse::<SocketAddr>().unwrap(),
+            ))
+            .body(Body::from(r#"{"id":"all"}"#))
+            .unwrap();
+        assert_eq!(
+            api.clone().oneshot(revoke_all).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        assert!(sessions.lease(&other).is_none());
+        let after_revoke = axum::http::Request::builder()
+            .method("GET")
+            .uri("/api/sessions")
+            .header("host", "127.0.0.1:12701")
+            .header("cookie", format!("maapetit_session={other}"))
+            .extension(axum::extract::ConnectInfo(
+                "127.0.0.1:80".parse::<SocketAddr>().unwrap(),
+            ))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            api.oneshot(after_revoke).await.unwrap().status(),
             StatusCode::UNAUTHORIZED
         );
     }
@@ -763,7 +845,7 @@ mod tests {
     // In-process requests skip the listener. Model the same loopback peer as the test host.
     fn router(host: WebState) -> Router {
         super::router(host).layer(axum::extract::connect_info::MockConnectInfo(
-            SocketAddr::from(([127,0,0,1],12701))
+            SocketAddr::from(([127, 0, 0, 1], 12701)),
         ))
     }
 

@@ -73,7 +73,7 @@ const TASK: &[&str] = &[
 ];
 
 mod access;
-use access::{merge_options,options};
+use access::{merge_options, options};
 
 fn task_view(task: &Value, project: Option<&Value>) -> Value {
     let mut visible = select(task, TASK);
@@ -264,7 +264,9 @@ fn notifications(previous_settings: &Value, incoming: &Value) -> Result<Value, C
         let fields = policy.editable;
         let secret = policy.primary;
         let mut channel = select(item, &["id", "type"]);
-        if !item[secret].as_str().is_some_and(|v| !v.trim().is_empty()) && old["type"] == item["type"] {
+        if !item[secret].as_str().is_some_and(|v| !v.trim().is_empty())
+            && old["type"] == item["type"]
+        {
             channel = old.clone();
             // Redacted fields round-trip as empty strings. Only explicit replacements edit them.
             for &key in fields {
@@ -314,9 +316,7 @@ fn notifications(previous_settings: &Value, incoming: &Value) -> Result<Value, C
 
 fn canonical_task_name(v: &Value) -> Option<&str> {
     match v.as_str() {
-        Some("__MXU_PRETASK__start_game" | "__MXU_PRETASK__start_game_macos") => {
-            Some("start_game")
-        }
+        Some("__MXU_PRETASK__start_game" | "__MXU_PRETASK__start_game_macos") => Some("start_game"),
         other => other,
     }
 }
@@ -450,7 +450,11 @@ impl AppConfigState {
         self.apply_web_with_access(change, true)
     }
 
-    pub fn apply_web_with_access(&self, change: ConfigChange, manage: bool) -> Result<CommitReceipt, CommitError> {
+    pub fn apply_web_with_access(
+        &self,
+        change: ConfigChange,
+        manage: bool,
+    ) -> Result<CommitReceipt, CommitError> {
         let snapshot = self.snapshot();
         if change.revision != snapshot.revision {
             return Err(Conflict {
@@ -470,7 +474,12 @@ impl AppConfigState {
 
 impl ConfigChange {
     /// Validate the complete edit against the host snapshot before opening a write transaction.
-    fn merge(&self, previous_config:&Value, project:Option<&Value>, manage:bool) -> Result<Value,CommitError> {
+    fn merge(
+        &self,
+        previous_config: &Value,
+        project: Option<&Value>,
+        manage: bool,
+    ) -> Result<Value, CommitError> {
         let incoming = &self.config;
         if !incoming["settings"].is_object() {
             return Err(Invalid("缺少设置"));
@@ -590,18 +599,14 @@ impl ConfigChange {
                     saved = json!({});
                 }
                 replace(&mut saved, task, TASK);
-                merge_options(
-                    &mut saved["optionValues"],
-                    &task["optionValues"],
-                    project,
-                )?;
+                merge_options(&mut saved["optionValues"], &task["optionValues"], project)?;
                 tasks.push(saved);
             }
             instance["tasks"] = Array(tasks);
             instances.push(instance);
         }
         config["instances"] = Array(instances);
-        if !manage && !access::unchanged(previous_config,&config,project) {
+        if !manage && !access::unchanged(previous_config, &config, project) {
             return Err(Invalid("请在宿主或通过本机回环管理凭证"));
         }
         Ok(config)
@@ -742,10 +747,7 @@ mod tests {
             json!({"botControl":"true"}),
         ] {
             let incoming = json!({"configs":[],"delivery":delivery});
-            assert!(matches!(
-                notifications(&saved, &incoming),
-                Err(Invalid(_))
-            ));
+            assert!(matches!(notifications(&saved, &incoming), Err(Invalid(_))));
         }
     }
 
@@ -764,7 +766,8 @@ mod tests {
 
     #[test]
     fn projection_falls_back_from_null_new_switch_to_legacy() {
-        let delivery = delivery_view(&json!({"botCommands":null,"qqCommands":false,"botControl":null}));
+        let delivery =
+            delivery_view(&json!({"botCommands":null,"qqCommands":false,"botControl":null}));
         assert_eq!(delivery["botCommands"], false);
         assert!(delivery.get("qqCommands").is_none());
         assert!(delivery.get("botControl").is_none());
@@ -896,7 +899,10 @@ mod tests {
         );
         assert!(store.snapshot().value["instances"][0]["preActions"].is_null());
         assert!(store.snapshot().value["settings"]["devMode"].is_null());
-        read["settings"].as_object_mut().unwrap().remove("gameServer");
+        read["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("gameServer");
         read["instances"].as_array_mut().unwrap().reverse();
         store.apply_web(change(1, read)).unwrap();
         assert_eq!(store.snapshot().value["settings"]["gameServer"], "us");
@@ -943,7 +949,8 @@ mod tests {
         let replacement = "scx-314159-Qw8Er7Ty6Ui5Op4As3Df2Gh1";
         assert_eq!(key.rsplit_once('-').unwrap().1.len(), 24);
         assert_eq!(replacement.rsplit_once('-').unwrap().1.len(), 24);
-        let saved = json!({"configs":[{"id":"scm","type":"serverChanMax","enabled":false,"sendKey":key}]});
+        let saved =
+            json!({"configs":[{"id":"scm","type":"serverChanMax","enabled":false,"sendKey":key}]});
         let view = store.project_config(&json!({"settings":{"externalNotification":saved}}));
         assert_eq!(
             view["settings"]["externalNotification"]["configs"][0],
@@ -1042,11 +1049,18 @@ mod tests {
 
     #[test]
     fn blank_web_credentials_preserve_only_the_original_channel() {
-        for (kind, key) in [("qqBot", "appSecret"), ("customWebhook", "url"), ("serverChanMax", "sendKey")] {
+        for (kind, key) in [
+            ("qqBot", "appSecret"),
+            ("customWebhook", "url"),
+            ("serverChanMax", "sendKey"),
+        ] {
             let saved = json!({"configs":[{"type":kind,"id":"a",(key):"private"}]});
             for blank in ["", "  "] {
                 let input = json!({"configs":[{"type":kind,"id":"a",(key):blank}]});
-                assert_eq!(notifications(&saved, &input).unwrap()["configs"][0][key], "private");
+                assert_eq!(
+                    notifications(&saved, &input).unwrap()["configs"][0][key],
+                    "private"
+                );
             }
             let mut backup = saved.clone();
             crate::redact::strip_credential_fields(&mut backup);

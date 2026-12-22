@@ -73,7 +73,8 @@ pub(super) async fn preflight(
     Json(maapetit_app::preflight::reminders(
         state
             .app_config
-            .project().map_or(&serde_json::Value::Null, |p| p.options),
+            .project()
+            .map_or(&serde_json::Value::Null, |p| p.options),
         &movement,
         &[],
     ))

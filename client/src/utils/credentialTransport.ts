@@ -1,7 +1,7 @@
 /** Mirror the host's direct-loopback policy before serializing a secret into an HTTP body. */
 export function localManagement(origin: Location = window.location): boolean {
   return ['http:', 'https:'].includes(origin.protocol)
-    && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname.toLowerCase());
+    && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(origin.hostname.toLowerCase());
 }
 
 function supplied(value: unknown): boolean {
@@ -22,8 +22,10 @@ export function carriesCredentials(value: unknown): boolean {
     }
     if (key === '__MXU_WEBHOOK_OPTION__') return supplied(field?.values?.url);
     if (key === '__MXU_LAUNCH_OPTION__') return supplied(field?.values?.args);
+    if (key === 'preAction') return supplied(field?.args);
+    if (key === 'preActions') return Array.isArray(field) && field.some(item => supplied(item?.args));
     if (key === 'proxy') return supplied(field?.url);
-    if (['encryptedValues', 'args', 'githubPat', 'cdk', 'runResultWebhook'].includes(key)) {
+    if (['encryptedValues', 'githubPat', 'cdk', 'runResultWebhook'].includes(key)) {
       return supplied(field);
     }
     return carriesCredentials(field);
@@ -31,8 +33,10 @@ export function carriesCredentials(value: unknown): boolean {
 }
 
 export function checkTransport(path: string, body: unknown): void {
-  const sensitive = path.startsWith('/credentials/') || path === '/updates/proxy' || path === '/sessions/revoke'
-    || path.startsWith('/notifications/') || (path === '/config' && carriesCredentials(body));
+  const pathname = path.split('?')[0];
+  const sensitive = pathname.startsWith('/credentials/') || pathname === '/updates/proxy'
+    || pathname === '/sessions/revoke' || pathname.startsWith('/notifications/')
+    || (pathname === '/config' && carriesCredentials(body));
   if (sensitive && !localManagement()) {
     throw Object.assign(new Error('Credential management requires a loopback connection'), { status: 403 });
   }
