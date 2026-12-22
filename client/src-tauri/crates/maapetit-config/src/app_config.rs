@@ -418,10 +418,12 @@ impl AppConfigState {
     /// Reject stale authenticated form values after another client changes or clears the proxy.
     pub fn desktop_update_proxy(&self, supplied: Option<String>) -> Result<Option<String>, String> {
         let saved = self.update_proxy()?;
-        if supplied.as_deref().is_some_and(|url| url.contains('@')) && supplied != saved {
+        // Some download routes (e.g. MirrorChyan CDN) intentionally omit the
+        // proxy. Resolve first so an unavailable key cannot look like this opt-out.
+        if supplied.is_some() && supplied != saved {
             return Err("代理配置已更改，请保存并重新加载后再试".into());
         }
-        Ok(saved.or(supplied))
+        Ok(supplied)
     }
 
     /// A locked proxy must stop the update before direct or system fallback.
@@ -1369,6 +1371,35 @@ mod transaction_tests {
         assert!(blocked.backup_names().len() > backups);
         assert!(!blocked.snapshot().value.to_string().contains("enc:v2:"));
         drop(blocked);
+    }
+
+    #[test]
+    fn proxy_routes_preserve_opt_out_and_reject_stale_or_locked_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let state = AppConfigState::acquire(root, root).unwrap();
+        let mut config = default_config();
+        let url = "http://user:dummy@localhost:8080";
+        config["settings"]["proxy"] = serde_json::json!({"url": url});
+        state.commit(0, config).unwrap();
+        assert_eq!(state.update_proxy().unwrap().as_deref(), Some(url));
+        assert_eq!(state.desktop_update_proxy(None).unwrap(), None);
+        assert_eq!(state.desktop_update_proxy(Some(url.into())).unwrap().as_deref(), Some(url));
+        assert!(state.desktop_update_proxy(Some("http://elsewhere:80".into())).is_err());
+        let mut stored = (*state.snapshot().value).clone();
+        assert!(!stored.to_string().contains("dummy"));
+        assert!(!state.web_config().to_string().contains("enc:v2:"));
+        state.commit(1, default_config()).unwrap();
+        assert!(state.desktop_update_proxy(Some(url.into())).is_err());
+        drop(state);
+
+        stored["settings"]["proxy"]["url"] = serde_json::json!("enc:v2:damaged");
+        let path = root.join("config").join(make_config_filename(None));
+        write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        let locked = AppConfigState::acquire(root, root).unwrap();
+        assert!(locked.update_proxy().is_err());
+        assert!(locked.desktop_update_proxy(None).is_err());
+        assert!(locked.desktop_update_proxy(Some(url.into())).is_err());
     }
 
     #[test]

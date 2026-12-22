@@ -13,12 +13,11 @@ pub(super) fn protected_url(config: &Value) -> Option<&str> {
 }
 
 pub(crate) fn resolve(project: &str, config: &Value) -> Result<Option<String>, String> {
-    let Some(raw) = config
-        .pointer(PATH)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    else {
+    let Some(field) = config.pointer(PATH) else {
+        return Ok(None);
+    };
+    let raw = field.as_str().ok_or(super::INVALID)?.trim();
+    if raw.is_empty() {
         return Ok(None);
     };
     open_field(project, raw, AAD).map(Some)
