@@ -1061,6 +1061,16 @@ export default {
     helpImproveEnableAll: 'Enable all',
     helpImproveSoftwareDisabledHint:
       'Anonymous data reporting is disabled in debug / development builds.',
+    telemetryIdentifiers: 'Local Anonymous Telemetry IDs',
+    telemetryIdentifiersHint:
+      'Use these identifiers when contacting the team under Section 6 of the Privacy Policy to request early deletion of server records within the 1-month retention window.',
+    copyTelemetryIdentifiers: 'Copy Anonymous Telemetry IDs',
+    copyTelemetryIdentifiersDone: 'Anonymous telemetry IDs copied',
+    copyTelemetryIdentifiersFailed: 'Copy failed, please copy manually',
+    telemetryClientIdNotGenerated: 'Not generated yet (created after opt-in reporting)',
+    viewLegalPolicies: 'View Agreements & Privacy Policy',
+    viewLegalPoliciesHint:
+      'Read the offline User Agreement, Risk Disclaimer, and Privacy & Telemetry Policy (v{{version}}) anytime',
     maxLogsPerInstance: 'Max logs per workflow',
     maxLogsPerInstanceHint:
       'Oldest logs will be discarded when exceeding the limit (recommended 500–2000)',
@@ -1615,7 +1625,7 @@ export default {
     collapse: 'Collapse panels above',
     scrollToLogs: 'View logs',
     freeOpenSourceNotice:
-      '[Free & Open-Source Notice] MaaPetit is 100% free and open-source and is never sold by the authors. If you paid for it, request a refund and report the seller immediately! Repo: https://github.com/architect9331/MaaPetit · Official QQ Groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
+      '[Free & Open-Source Anti-Resale Statement] MaaPetit is an open-source project collaboratively developed and maintained for free by community contributors (AGPL-3.0-only). All source code, releases, and updates are published free of charge via GitHub and official community groups—never sold on any marketplace, with zero paid keys or "anti-ban" editions. Reselling this free community software for profit violates open-source principles, exploits contributors\' unpaid work, and harms players. If you paid for it, request a refund, preserve evidence, and report the seller immediately! Official Repo: https://github.com/architect9331/MaaPetit · Official QQ Groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // Log messages
     messages: {
       // Connection messages
@@ -1689,7 +1699,7 @@ export default {
     supportProjectHint: 'Star {{projectName}} on GitHub',
     freeNoticeTitle: 'Free & Open-Source Statement',
     freeNoticeBody:
-      'MaaPetit is 100% free and open-source. The authors never sell it on any marketplace or via paid activation keys. If you paid to obtain this software, please request a refund and report the seller immediately!',
+      'MaaPetit is an open-source project collaboratively developed and maintained for free by community contributors (AGPL-3.0-only). All source code, installers, and updates are completely free for everyone. The project is never sold on any marketplace and has no paid keys or "anti-ban" editions. Profiteering by reselling this free community work betrays open-source values and harms players—please reject all unauthorized resellers! If you paid to obtain this software, request a refund, keep evidence, and report the seller immediately!',
     freeNoticeChannels: 'Official QQ groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · Official repository:',
     freeNoticeMirrorNote:
       'Note: MirrorChyan is only an optional third-party high-speed download mirror. MaaPetit itself is completely free and unaffiliated with any reseller.',
@@ -2705,7 +2715,7 @@ export default {
     stepPrepare: 'Prepare the Game',
     freeNoticeTitle: 'Free & Open-Source Statement',
     freeNoticeBody:
-      'MaaPetit is 100% free and open-source. The authors never sell it on any marketplace or via paid activation keys. If you paid to obtain this software, please request a refund and report the seller immediately!',
+      'MaaPetit is an open-source project collaboratively developed and maintained for free by community contributors (AGPL-3.0-only). All source code, installers, and updates are completely free for everyone. The project is never sold on any marketplace and has no paid keys or "anti-ban" editions. Profiteering by reselling this free community work betrays open-source values and harms players—please reject all unauthorized resellers! If you paid to obtain this software, request a refund, keep evidence, and report the seller immediately!',
     freeNoticeChannels:
       'Official repository: https://github.com/architect9331/MaaPetit · Official QQ groups: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
@@ -2714,6 +2724,52 @@ export default {
       'MaaPetit is an unofficial open-source tool unaffiliated with the game developer. It only interacts with Petit Planet via screenshots and simulated input without modifying game files or reading/writing memory, though third-party tools may still violate game terms. ',
     disclaimerRisk: 'Use at your own risk.',
     acceptNotice: 'I understand MaaPetit is completely free and open-source and accept the notice above',
+    stepConsent: 'Agreements & Risk',
+    stepTelemetry: 'Telemetry Consent',
+    consentHeroTitle: 'Please Confirm Before Using MaaPetit',
+    consentHeroSubtitle:
+      'MaaPetit is a free, open-source tool maintained by community contributors. Automation may cause account bans, unintended item consumption, or irreversible progress changes; Windows builds download updates automatically and restart when idle.',
+    consentVersionBadge: 'Policy v{{version}}',
+    consentReadingProgress: 'Please read the notice & policies carefully ({{seconds}}s left)',
+    consentReadingReady: 'Mandatory reading countdown complete',
+    consentTabAgreement: 'User Agreement',
+    consentTabRisk: 'Risk Disclaimer',
+    consentTabPrivacy: 'Privacy & Telemetry Policy',
+    consentCheckAgreement: 'I have read and agree to the MaaPetit User Agreement.',
+    consentCheckRisk:
+      'I have read and agree to the MaaPetit Risk Disclaimer and Limitation of Liability, understanding account ban, automation misoperation (global hotkeys off by default), irreversible loss, and remote control risks.',
+    consentCheckPrivacy:
+      'I have read the MaaPetit Privacy and Telemetry Collection Policy, including local processing, online services, and how to manage consent or request deletion. (Reading confirmation only; does not enable optional telemetry.)',
+    consentPledgePhrase: 'I voluntarily accept the user agreement and assume all risks including account bans',
+    consentPledgePrompt: 'Type the confirmation pledge below manually (pasting disabled):',
+    consentConfirmContinue: 'Confirm & Continue',
+    consentDeclineExit: 'Decline & Exit',
+    consentDeclineWebHint: 'Browser tabs cannot be closed automatically; please close this tab manually. Automation stays disabled until accepted.',
+    consentContactTeam: 'Contact Team',
+    consentCompleteHint: 'Scroll all 3 documents to the bottom and check all 3 boxes to continue',
+    consentScrollProgress: 'Please scroll all 3 documents to the bottom ({{done}}/{{total}} completed)',
+    consentScrollReady: 'All 3 documents have been scrolled to the bottom',
+    consentScrollTabHint: 'Scroll to the bottom of this document to mark it as read',
+    consentTabRead: 'Read',
+    telemetryTitle: 'Help Improve MaaPetit?',
+    telemetrySubtitle:
+      'All three items below are strictly optional and OFF by default. Declining all does not affect any local automation, handbook, or planning features. Users under 14 should not enable these independently.',
+    telemetryRetentionNote:
+      'Telemetry data and backups are stored on cloud servers in Mainland China and retained for 1 month. Item 1 uses a one-way local hardware hash (machine_id); items 2 & 3 use a random 12-char ID (client_id). Items 1 & 3 may upload game screenshots with the bottom-right UID masked (nicknames or chat text may still appear).',
+    telemetryDiagTitle: 'Error & Crash Diagnostics',
+    telemetryDiagDesc:
+      'Send session status, sampled task traces (sanitized option summaries & integrity status), hardware summary, and crash/failure logs with sampled failure screenshots for troubleshooting and stability evaluation.',
+    telemetryUsageTitle: 'Anonymous Usage & Performance Telemetry',
+    telemetryUsageDesc:
+      'Send lightweight structured JSON stats including OS/display profile, inference backend, task/assist outcomes, and recognition timing (up to 40/day per version), with no screenshots, raw audio, UID, or local paths.',
+    telemetrySamplesTitle: 'Visual Scene Sampling',
+    telemetrySamplesDesc:
+      'Occasionally upload UID-masked fishing and white-line route screenshots with scene metadata (up to 8/day per version, max 2 routine scenes, prioritizing anomalies and low-light) for vision model training.',
+    telemetrySpecialHint:
+      'Note: The daily limit of 8 visual samples excludes Item 1 failure diagnostic screenshots and manual local exports. Keep both Item 1 and Item 3 off if you do not want any screenshots sent automatically. You can change these anytime in Settings → Data & Privacy → Help Improve Software.',
+    telemetryDeclineAll: 'Decline All & Continue',
+    telemetrySaveSelected: 'Save Choices & Continue',
+    telemetryBackToNotice: 'Back to Agreements',
     goalsPrompt:
       'Choose what you want MaaPetit to handle. You can add, remove, or adjust tasks anytime later.',
     groupDailyTitle: 'All-in-One Daily Routine (T0 + T1)',
@@ -4863,5 +4919,27 @@ export default {
     faq: 'FAQ',
     openFaqHint: 'Open the FAQ and troubleshooting guide in the documentation center',
     openFailed: 'Failed to open documentation link',
+  },
+  // Reusable local announcement module
+  announcement: {
+    types: {
+      info: 'Notice',
+      update: 'Update Notes',
+      important: 'Important Notice',
+      risk: 'Risk Warning',
+    },
+    defaultConfirm: 'Got it',
+    countdownConfirm: '{{label}} ({{seconds}}s)',
+    countdownHint: 'Please read the content carefully. Confirm unlocks in {{seconds}}s.',
+    readingComplete: 'Reading requirement met. You may confirm now.',
+    scrollToBottomHint: 'Please scroll to the bottom before confirming.',
+    scrollComplete: 'Reached the bottom. You may confirm now.',
+    pledgeLabel: 'Please type the confirmation statement manually (paste disabled)',
+    pledgePlaceholder: 'Type the exact confirmation text above...',
+    pledgePasteBlocked: 'Please type the confirmation statement manually; pasting is disabled.',
+    pledgeMismatch: 'Input does not match the required confirmation statement.',
+    pledgeMatched: 'Confirmation statement matched',
+    blockingHint: 'This notice requires confirmation before closing.',
+    close: 'Close',
   },
 };

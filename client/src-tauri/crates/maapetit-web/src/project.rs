@@ -50,6 +50,7 @@ pub(super) async fn put_config(
     match state.app_config.apply_web_with_access(change, local) {
         Ok(receipt) => {
             maapetit_app::apply_capture_settings(&state.app_config);
+            maapetit_telemetry::reconcile_from_config(&state.app_config);
             emit_config_changed(&state.events, receipt.revision, id);
             Json(receipt).into_response()
         }

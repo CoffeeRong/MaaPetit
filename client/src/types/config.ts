@@ -2,6 +2,35 @@
 
 import type { ActionConfig, OptionValue } from './interface';
 import type { AccentColor, CustomAccent } from '@/themes/types';
+import type { AnnouncementAckRecord } from './announcement';
+
+export const CURRENT_CONSENT_POLICY_VERSION = '1.0';
+
+export interface ConsentTelemetryChoices {
+  diagnostics: boolean;
+  usageTelemetry: boolean;
+  coastalSamples: boolean;
+}
+
+/** 本地持久化的协议确认与遥测授权记录（缺省或版本不匹配时强制禁用全部遥测）。 */
+export interface ConsentRecord {
+  policyVersion: string;
+  confirmedAt: string;
+  typedPledge?: string;
+  telemetry: ConsentTelemetryChoices;
+}
+
+export function hasValidConsentRecord(
+  record: ConsentRecord | undefined | null,
+  expectedPolicyVersion: string = CURRENT_CONSENT_POLICY_VERSION,
+): boolean {
+  return Boolean(
+    record &&
+      record.policyVersion === expectedPolicyVersion &&
+      typeof record.confirmedAt === 'string' &&
+      record.confirmedAt.trim().length > 0,
+  );
+}
 
 export const DEFAULT_MAX_LOGS_PER_INSTANCE = 500;
 
@@ -547,6 +576,10 @@ export interface AppSettings {
   devMode?: boolean; // 开发模式：显示开发者任务并允许 F5 刷新 UI
   onboardingCompleted?: boolean; // 新用户引导是否已完成
   setupVersion?: number; // 已完成的首次设置和使用须知版本
+  /** 协议阅读确认与分项遥测授权记录（缺省或版本不匹配时强制禁用遥测并触发确认） */
+  consentRecord?: ConsentRecord;
+  /** 本地已确认公告记录（按公告 ID 索引，支持按内容版本/应用版本控制重复展示） */
+  acknowledgedAnnouncements?: Record<string, AnnouncementAckRecord>;
   preflightAcks?: string[]; // 运行前检查中选择不再提示的项目
   externalNotification?: ExternalNotificationSettings; // 外部通知设置（多渠道 + 投递条件）
   hotkeys?: HotkeySettings; // 快捷键设置
@@ -562,9 +595,9 @@ export interface AppSettings {
   autoStartRemovedInstanceName?: string; // 被删除的自动执行配置名称（用于提示用户）
   /** 前置动作轮询设备就绪后、连接前的额外延迟秒数（默认 5，仅通过编辑 mxu.json 修改） */
   preActionConnectDelaySec?: number;
-  /** 是否开启错误与崩溃诊断上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启错误与崩溃诊断上报（帮助改进软件），默认 false；需用户显式授权且调试 / 开发版本强制关闭 */
   helpImproveSoftware?: boolean;
-  /** 是否开启匿名功能与性能统计上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启匿名功能与性能统计上报（帮助改进软件），默认 false；需用户显式授权且调试 / 开发版本强制关闭 */
   helpImproveUsageTelemetry?: boolean;
   /** Windows HDR 画面兼容模式：自动识别 / 强制浮点采集 / 关闭（默认 auto） */
   hdrCaptureMode?: HdrCaptureMode;
@@ -576,7 +609,7 @@ export interface AppSettings {
   windowPinClickThrough?: boolean;
   /** 仅记录手动选择的不透明度，不保存自动值。 */
   windowPinOpacity?: number;
-  /** 是否开启视觉场景采样上报（钓鱼与白线路线，自动遮罩 UID），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启视觉场景采样上报（钓鱼与白线路线，自动遮罩 UID），默认 false；需用户显式授权且调试 / 开发版本强制关闭 */
   helpImproveCoastalSamples?: boolean;
   /** 独立调试信息悬浮窗配置（默认关闭） */
   debugOverlay?: DebugOverlaySettings;
@@ -673,9 +706,9 @@ export const defaultConfig: MxuConfig = {
     windowSize: defaultWindowSize,
     mirrorChyan: defaultMirrorChyanSettings,
     aggregatorSource: defaultAggregatorSource,
-    helpImproveSoftware: true,
-    helpImproveUsageTelemetry: true,
-    helpImproveCoastalSamples: true,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
   },
 };
 

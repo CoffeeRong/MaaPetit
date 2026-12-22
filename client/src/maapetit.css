@@ -1920,6 +1920,61 @@ html.dark .mp-welcome-prose a {
 .mp-welcome-prose code::after {
   content: none !important;
 }
+.mp-welcome-prose .mp-legal-alert {
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-tertiary);
+  padding: 10px 14px;
+  margin: 12px 0;
+}
+.mp-welcome-prose .mp-legal-alert-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--color-text-primary);
+}
+.mp-welcome-prose .mp-legal-alert-body p {
+  margin: 0;
+}
+.mp-welcome-prose .mp-legal-alert-body p + p {
+  margin-top: 6px;
+}
+.mp-welcome-prose .mp-legal-alert-important {
+  border-color: rgba(239, 68, 68, 0.32);
+  background: rgba(239, 68, 68, 0.06);
+}
+.mp-welcome-prose .mp-legal-alert-important .mp-legal-alert-title {
+  color: #b91c1c;
+}
+html.dark .mp-welcome-prose .mp-legal-alert-important .mp-legal-alert-title {
+  color: #fca5a5;
+}
+.mp-welcome-prose .mp-legal-alert-warning,
+.mp-welcome-prose .mp-legal-alert-caution {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+}
+.mp-welcome-prose .mp-legal-alert-warning .mp-legal-alert-title,
+.mp-welcome-prose .mp-legal-alert-caution .mp-legal-alert-title {
+  color: #b45309;
+}
+html.dark .mp-welcome-prose .mp-legal-alert-warning .mp-legal-alert-title,
+html.dark .mp-welcome-prose .mp-legal-alert-caution .mp-legal-alert-title {
+  color: #fcd34d;
+}
+.mp-welcome-prose .mp-legal-alert-note,
+.mp-welcome-prose .mp-legal-alert-tip {
+  border-color: rgba(59, 130, 246, 0.3);
+  background: rgba(59, 130, 246, 0.06);
+}
+.mp-welcome-prose .mp-legal-alert-note .mp-legal-alert-title,
+.mp-welcome-prose .mp-legal-alert-tip .mp-legal-alert-title {
+  color: var(--color-accent-hover-text);
+}
+html.dark .mp-welcome-prose .mp-legal-alert-note .mp-legal-alert-title,
+html.dark .mp-welcome-prose .mp-legal-alert-tip .mp-legal-alert-title {
+  color: var(--color-accent-text);
+}
 } /* end @layer components */
 
 /* Full-window setup screens own their caption. Ordinary dialogs still cover it. */

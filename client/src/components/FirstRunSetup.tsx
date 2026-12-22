@@ -1,27 +1,48 @@
 import { TitleBar } from './TitleBar';
 import { buildInitialPresetSelection, getStarterPresets } from '@/utils/starterPresets';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
-  AlertCircle,
-  ArrowUpRight,
-  Check,
-  ChevronRight,
-  Info,
-  Loader2,
-  RefreshCw,
-  Sparkles,
-} from 'lucide-react';
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+import { Check, ChevronRight } from 'lucide-react';
 import clsx from 'clsx';
-import { useAppStore } from '@/stores/appStore';
+import { toast } from 'sonner';
+import { flushSaveConfig, useAppStore } from '@/stores/appStore';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
-import { SelectDropdown } from '@/components/ui/SelectDropdown';
-import { GAME_ICONS } from '@/assets/gameIcons';
+import { useMultiTabScrollToBottom } from '@/hooks/useMultiTabScrollToBottom';
+import {
+  CURRENT_CONSENT_POLICY_VERSION,
+  getOfflineLegalDocuments,
+  renderLegalMarkdownToHtml,
+  resolveExternalDocLink,
+  resolveLegalDocLink,
+  type LegalDocId,
+} from '@/assets/legalDocs';
+import { openAnnouncementExternalLink } from '@/components/announcement';
+import {
+  ConsentNoticeFooter,
+  ConsentNoticeStep,
+  ConsentTelemetryFooter,
+  ConsentTelemetryStep,
+  LEGAL_DOC_ORDER,
+} from './firstRun/ConsentSteps';
+import {
+  ConnectWindowFooter,
+  ConnectWindowStep,
+  StarterPresetsFooter,
+  StarterPresetsStep,
+} from './firstRun/OnboardingSteps';
 import { getInterfaceLangKey } from '@/i18n';
 import { maaService } from '@/services/maaService';
 import { syncDisplayProfile } from '@/services/displayProfileService';
 import { buildDesktopWindowControllerConfig } from '@/utils/controller';
-import { isLinuxOS } from '@/utils/paths';
+import { isLinuxOS, isTauri } from '@/utils/paths';
+import type { ConsentTelemetryChoices } from '@/types/config';
 import {
   autoReconnectAttempted,
   startGlobalCallbackListener,
@@ -30,9 +51,10 @@ import {
 import type { Win32Window } from '@/types/maa';
 import type { PresetItem } from '@/types/interface';
 
-/** Raise this and the copy in App.tsx when the notice changes materially. */
-const SETUP_VERSION = 1;
+/** Raise this and SETUP_VERSION in useAppBindings.ts when the notice/policy changes materially. */
+export const SETUP_VERSION = 2;
 const REPO_URL = 'https://github.com/architect9331/MaaPetit';
+const CONTACT_URL = 'https://github.com/architect9331/MaaPetit#%E4%BA%A4%E6%B5%81%E4%B8%8E%E5%8F%8D%E9%A6%88';
 const WIZARD_TEMP_IDS_STORAGE_KEY = 'maapetit-first-run-wizard-ids';
 
 function readPersistedWizardIds(): string[] {
@@ -60,25 +82,19 @@ function writePersistedWizardIds(ids: string[]): void {
 const EMPTY_WINDOWS: Win32Window[] = [];
 const EMPTY_PRESETS: PresetItem[] = [];
 
-type WizardStep = 'notice' | 'presets' | 'connect';
-
-function resolvePresetBundledIcon(preset: PresetItem): string {
-  const name = preset.name.toLowerCase();
-  const icon = preset.icon?.toLowerCase();
-  if (name.includes('daily') || icon === 'gift') return GAME_ICONS.gift;
-  if (name === 'coastalfishing') return GAME_ICONS.shell;
-  if (name.includes('bazaar') || name.includes('bridge')) return GAME_ICONS.starsea;
-  if (name.includes('fish') || icon === 'fish' || icon === 'compass') return GAME_ICONS.fish;
-  if (name.includes('cook')) return GAME_ICONS.dish;
-  if (name.includes('crop') || name.includes('market')) return GAME_ICONS.wheat;
-  if (name.includes('flower')) return GAME_ICONS.flower;
-  return GAME_ICONS.plan;
-}
+type WizardStep = 'notice' | 'telemetry' | 'presets' | 'connect';
 
 export function FirstRunSetup() {
   const { t } = useTranslation();
-  const newUser = useAppStore((state) => !state.onboardingCompleted);
+  const isExistingUser = useAppStore(
+    (state) => state.onboardingCompleted || state.setupVersion >= 1 || state.instances.length > 0,
+  );
+  const newUser = !isExistingUser;
   const setSetupVersion = useAppStore((state) => state.setSetupVersion);
+  const setConsentRecord = useAppStore((state) => state.setConsentRecord);
+  const setHelpImproveSoftware = useAppStore((state) => state.setHelpImproveSoftware);
+  const setHelpImproveUsageTelemetry = useAppStore((state) => state.setHelpImproveUsageTelemetry);
+  const setHelpImproveCoastalSamples = useAppStore((state) => state.setHelpImproveCoastalSamples);
   const projectInterface = useAppStore((state) => state.projectInterface);
   const language = useAppStore((state) => state.language);
   const resolveI18nText = useAppStore((state) => state.resolveI18nText);
@@ -94,14 +110,31 @@ export function FirstRunSetup() {
   );
   const langKey = getInterfaceLangKey(language);
 
+  const legalDocs = useMemo(() => getOfflineLegalDocuments(language), [language]);
+
   const steps: WizardStep[] = useMemo(() => {
-    if (!newUser) return ['notice'];
-    return presets.length > 0 ? ['notice', 'presets', 'connect'] : ['notice', 'connect'];
+    if (!newUser) return ['notice', 'telemetry'];
+    return presets.length > 0
+      ? ['notice', 'telemetry', 'presets', 'connect']
+      : ['notice', 'telemetry', 'connect'];
   }, [newUser, presets.length]);
 
   const panelRef = useRef<HTMLDivElement>(null);
+  const legalScrollRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WizardStep>('notice');
-  const [accepted, setAccepted] = useState(false);
+  const [activeDocTab, setActiveDocTab] = useState<LegalDocId>('user-agreement');
+  const [acceptedAgreement, setAcceptedAgreement] = useState(false);
+  const [acceptedRisk, setAcceptedRisk] = useState(false);
+  const [readPrivacy, setReadPrivacy] = useState(false);
+  // Page 2 optional telemetry choices: strictly OFF by default (never inherit legacy true).
+  const [optDiagnostics, setOptDiagnostics] = useState(false);
+  const [optUsageTelemetry, setOptUsageTelemetry] = useState(false);
+  const [optCoastalSamples, setOptCoastalSamples] = useState(false);
+  const [chosenTelemetry, setChosenTelemetry] = useState<ConsentTelemetryChoices>({
+    diagnostics: false,
+    usageTelemetry: false,
+    coastalSamples: false,
+  });
   const [selectedPresets, setSelectedPresets] = useState<Record<string, boolean>>(() =>
     buildInitialPresetSelection(presets),
   );
@@ -120,6 +153,33 @@ export function FirstRunSetup() {
   const appliedSelectionSigRef = useRef<string | null>(null);
 
   useModalFocusTrap({ containerRef: panelRef, initialFocusRef: panelRef, onEscape: () => {} });
+
+  const {
+    scrolledMap: scrolledDocs,
+    scrolledCount: scrolledDocsCount,
+    allScrolled: allDocsScrolledToBottom,
+    handleScroll: handleLegalScroll,
+  } = useMultiTabScrollToBottom<LegalDocId>({
+    enabled: step === 'notice',
+    keys: LEGAL_DOC_ORDER,
+    activeKey: activeDocTab,
+    containerRef: legalScrollRef,
+    contentKey: language,
+  });
+
+  const activeLegalDoc = useMemo(
+    () => legalDocs.find((doc) => doc.id === activeDocTab) ?? legalDocs[0],
+    [legalDocs, activeDocTab],
+  );
+  const activeLegalHtml = useMemo(
+    () => renderLegalMarkdownToHtml(activeLegalDoc?.markdown ?? '', language),
+    [activeLegalDoc, language],
+  );
+  const canConfirmNotice =
+    allDocsScrolledToBottom &&
+    acceptedAgreement &&
+    acceptedRisk &&
+    readPrivacy;
 
   // Sync selection map if presets load after mount
   useEffect(() => {
@@ -255,15 +315,87 @@ export function FirstRunSetup() {
   }, [langKey, newUser, presets, selectedPresets, skipPresetSelection, t]);
 
   const finish = useCallback(
-    (applyPresets = true) => {
+    (applyPresets = true, telemetryOverride?: ConsentTelemetryChoices) => {
+      const finalTelemetry = telemetryOverride ?? chosenTelemetry;
       if (applyPresets) {
         ensureStarterInstances();
       }
       writePersistedWizardIds([]);
+      setConsentRecord({
+        policyVersion: CURRENT_CONSENT_POLICY_VERSION,
+        confirmedAt: new Date().toISOString(),
+        telemetry: finalTelemetry,
+      });
+      setHelpImproveSoftware(finalTelemetry.diagnostics);
+      setHelpImproveUsageTelemetry(finalTelemetry.usageTelemetry);
+      setHelpImproveCoastalSamples(finalTelemetry.coastalSamples);
       setSetupVersion(SETUP_VERSION);
+      if (isTauri()) {
+        flushSaveConfig();
+      }
     },
-    [ensureStarterInstances, setSetupVersion],
+    [
+      chosenTelemetry,
+      ensureStarterInstances,
+      setConsentRecord,
+      setHelpImproveCoastalSamples,
+      setHelpImproveSoftware,
+      setHelpImproveUsageTelemetry,
+      setSetupVersion,
+    ],
   );
+
+  const handleCompleteTelemetryStep = useCallback(
+    (telemetry: ConsentTelemetryChoices) => {
+      setChosenTelemetry(telemetry);
+      if (!newUser) {
+        finish(false, telemetry);
+      } else {
+        setStep(presets.length > 0 ? 'presets' : 'connect');
+      }
+    },
+    [finish, newUser, presets.length],
+  );
+
+  const handleDeclineAndExit = useCallback(() => {
+    if (isTauri()) {
+      // Use process exit(0) so "minimize to tray on close" never traps the user in the background.
+      void import('@tauri-apps/plugin-process')
+        .then(({ exit }) => exit(0))
+        .catch(() => {
+          void import('@tauri-apps/api/window')
+            .then(({ getCurrentWindow }) => getCurrentWindow().close())
+            .catch(() => window.close());
+        });
+    } else {
+      toast.info(t('firstRun.consentDeclineWebHint'));
+      window.close();
+    }
+  }, [t]);
+
+  const handleLegalProseClick = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest('a');
+    const href = anchor?.getAttribute('href');
+    if (!href) return;
+    const docId = resolveLegalDocLink(href);
+    if (docId) {
+      event.preventDefault();
+      setActiveDocTab(docId);
+      legalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const externalDoc = resolveExternalDocLink(href, language);
+    if (externalDoc) {
+      event.preventDefault();
+      openAnnouncementExternalLink(externalDoc);
+      return;
+    }
+    if (/^https?:\/\//i.test(href)) {
+      event.preventDefault();
+      openAnnouncementExternalLink(href);
+    }
+  }, [language]);
 
   const handleConnectAndStart = useCallback(async () => {
     const instance = ensureStarterInstances();
@@ -322,34 +454,16 @@ export function FirstRunSetup() {
     }
   }, [ensureStarterInstances, finish, hdrBrightness, hdrCaptureMode, selectedWindow, t, win32Controller]);
 
-  const openRepo = () => {
-    void import('@tauri-apps/plugin-opener')
-      .then(({ openUrl }) => openUrl(REPO_URL))
-      .catch(() => {
-        window.open(REPO_URL, '_blank', 'noopener,noreferrer');
-      });
-  };
+  const openRepo = () => openAnnouncementExternalLink(REPO_URL);
+  const openContact = () => openAnnouncementExternalLink(CONTACT_URL);
 
   const stepLabels = steps.map((s) => {
-    if (s === 'notice') return t('firstRun.stepNotice');
+    if (s === 'notice') return t('firstRun.stepConsent');
+    if (s === 'telemetry') return t('firstRun.stepTelemetry');
     if (s === 'presets') return t('firstRun.stepSelectPresets', '选择初始自动流');
     return t('firstRun.stepConnectWindow', '检测并连接窗口');
   });
   const currentStepIdx = Math.max(0, steps.indexOf(step));
-
-  const hdrStatusLabel =
-    hdrCaptureMode === 'off'
-      ? t('firstRun.hdrOff', '已关闭')
-      : hdrCaptureMode === 'force'
-        ? t('firstRun.hdrForce', '强制补偿')
-        : t('firstRun.hdrAuto', '自动补偿');
-  const hdrDescription =
-    hdrCaptureMode === 'off'
-      ? t('firstRun.hdrOffDesc', '当前未启用 HDR 亮度补偿；若系统开启了 HDR，可在「设置 › 游戏画面与引擎」调整')
-      : hdrCaptureMode === 'force'
-        ? t('firstRun.hdrForceDesc', '已强制开启 HDR 亮度补偿，若画面过亮可在「设置 › 游戏画面与引擎」调整')
-        : t('firstRun.hdrAutoDesc', '已启用自动亮度补偿，若识别异常可在「设置 › 游戏画面与引擎」调整');
-  const hdrIsWarn = hdrCaptureMode !== 'off';
 
   return (
     <ModalPortal>
@@ -365,7 +479,7 @@ export function FirstRunSetup() {
       >
         <TitleBar />
         <div
-          className="mxu-overlay-surface flex flex-col w-full max-w-[700px] max-h-full rounded-xl border border-border bg-bg-primary shadow-2xl overflow-hidden outline-none focus:outline-none"
+          className="mxu-overlay-surface flex flex-col w-full max-w-[760px] max-h-full rounded-xl border border-border bg-bg-primary shadow-2xl overflow-hidden outline-none focus:outline-none"
         >
           <div
             data-testid="first-run-scroll-body"
@@ -405,491 +519,126 @@ export function FirstRunSetup() {
               })}
             </div>
 
-            {/* Step 1: Welcome & Notice (01a) */}
+            {/* Step 1: Anti-Resale Notice + Offline Legal Docs + Scroll-to-Bottom Gate */}
             {step === 'notice' && (
-              <>
-                <div
-                  className="flex items-center justify-between gap-4 rounded-xl px-4 py-3 sm:px-5 sm:py-3.5 border"
-                  style={{
-                    background: 'var(--mp-hero-bg)',
-                    borderColor: 'var(--mp-hero-border)',
-                  }}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-lg border border-bg-secondary bg-bg-secondary overflow-hidden shrink-0 flex items-center justify-center">
-                      {!logoError ? (
-                        <img
-                          src="/favicon.png"
-                          alt="MaaPetit"
-                          className="w-full h-full object-cover"
-                          onError={() => setLogoError(true)}
-                        />
-                      ) : (
-                        <Sparkles className="w-5 h-5 text-accent" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <h1
-                        id="first-run-title"
-                        className="text-title leading-tight font-semibold text-text-primary"
-                      >
-                        {t('firstRun.welcomeTitle', '欢迎使用 MaaPetit')}
-                      </h1>
-                      <p className="text-body text-text-secondary mt-0.5 max-w-[420px]">
-                        {t('firstRun.welcomeSubtitle', {
-                          count: stepLabels.length,
-                          defaultValue: `《星布谷地》桌面自动化与种植规划伴侣，完成 ${stepLabels.length} 步即可开始日常挂机。`,
-                        })}
-                      </p>
-                    </div>
-                  </div>
-                  <img
-                    src={GAME_ICONS.homeWorld}
-                    alt=""
-                    aria-hidden="true"
-                    className="hidden sm:block w-[68px] h-[56px] object-contain shrink-0 select-none"
-                  />
-                </div>
-
-                <div className="rounded-lg border border-border bg-bg-secondary px-4 py-3 flex flex-col gap-1.5 text-body leading-[19px] text-text-secondary">
-                  <div className="text-reading font-semibold text-text-primary flex items-center gap-1.5">
-                    <span className="text-warning text-sm leading-none">✦</span>
-                    <span>
-                      {t('firstRun.freeNoticeTitle')} · {t('firstRun.stepNotice')}
-                    </span>
-                  </div>
-                  <p>1. {t('firstRun.freeNoticeBody')}</p>
-                  <p>
-                    2. {t('firstRun.freeNoticeMirrorNote')} {t('firstRun.disclaimerBody')}
-                    <strong className="font-medium text-text-primary">
-                      {t('firstRun.disclaimerRisk')}
-                    </strong>
-                  </p>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={openRepo}
-                      className="inline-flex items-center gap-1 text-accent font-semibold hover:underline"
-                    >
-                      <span>{t('firstRun.githubRepo', 'GitHub 官方仓库')}</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="text-text-secondary font-medium tabular-nums">
-                      {t(
-                        'firstRun.qqGroup',
-                        '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </>
+              <ConsentNoticeStep
+                logoError={logoError}
+                onLogoError={() => setLogoError(true)}
+                activeDocTab={activeDocTab}
+                onSelectDocTab={(tabId) => {
+                  setActiveDocTab(tabId);
+                  legalScrollRef.current?.scrollTo({ top: 0 });
+                }}
+                scrolledDocs={scrolledDocs}
+                scrolledDocsCount={scrolledDocsCount}
+                allDocsScrolledToBottom={allDocsScrolledToBottom}
+                activeLegalHtml={activeLegalHtml}
+                legalScrollRef={legalScrollRef}
+                onLegalScroll={handleLegalScroll}
+                onLegalProseClick={handleLegalProseClick}
+                acceptedAgreement={acceptedAgreement}
+                onAcceptedAgreementChange={setAcceptedAgreement}
+                acceptedRisk={acceptedRisk}
+                onAcceptedRiskChange={setAcceptedRisk}
+                readPrivacy={readPrivacy}
+                onReadPrivacyChange={setReadPrivacy}
+                onOpenRepo={openRepo}
+              />
             )}
 
-            {/* Step 2: Select Starter Preset Instances (01b) */}
+            {/* Step 2: Independent Optional Telemetry Consent (all OFF by default) */}
+            {step === 'telemetry' && (
+              <ConsentTelemetryStep
+                optDiagnostics={optDiagnostics}
+                onDiagnosticsChange={setOptDiagnostics}
+                optUsageTelemetry={optUsageTelemetry}
+                onUsageTelemetryChange={setOptUsageTelemetry}
+                optCoastalSamples={optCoastalSamples}
+                onCoastalSamplesChange={setOptCoastalSamples}
+              />
+            )}
+
+            {/* Step 3: Select Starter Preset Instances (new users only) */}
             {step === 'presets' && (
-              <>
-                <div>
-                  <h1
-                    id="first-run-title"
-                    className="text-title leading-tight font-semibold text-text-primary"
-                  >
-                    {t('firstRun.selectPresetsTitle', '选择要创建的初始自动流')}
-                  </h1>
-                  <p className="text-body text-text-secondary mt-1">
-                    {t(
-                      'firstRun.selectPresetsPrompt',
-                      '勾选想使用的预设方案，每个勾选项会创建一个独立自动流；之后可随时在顶部「+」增删或新建空白自动流。',
-                    )}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {presets.map((preset) => {
-                    const checked = Boolean(selectedPresets[preset.name]);
-                    const title = resolveI18nText(preset.label, langKey) || preset.name;
-                    // 预设自带的说明（interface.json 里写的）以前在引导页被丢掉了，
-                    // 新用户只看得到名字，不知道「自动做菜」到底干什么（#271）。
-                    const description = resolveI18nText(preset.description, langKey);
-                    const iconSrc = resolvePresetBundledIcon(preset);
-                    return (
-                      <label
-                        key={preset.name}
-                        data-mp-tooltip={description || title}
-                        className={clsx(
-                          'flex items-center gap-3 rounded-md border px-3.5 py-3 cursor-pointer transition-colors',
-                          checked
-                            ? 'border-[var(--color-accent)] bg-accent/[0.08]'
-                            : 'border-border bg-bg-elevated hover:bg-bg-hover',
-                        )}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            setSkipPresetSelection(false);
-                            setSelectedPresets((current) => ({
-                              ...current,
-                              [preset.name]: e.target.checked,
-                            }));
-                          }}
-                          className="h-4 w-4 rounded shrink-0 cursor-pointer"
-                        />
-                        <span
-                          className={clsx(
-                            'mp-medallion shrink-0',
-                            checked && 'ring-1 ring-accent/30',
-                          )}
-                        >
-                          <img
-                            src={iconSrc}
-                            alt=""
-                            aria-hidden="true"
-                            className="w-[18px] h-[18px] object-contain"
-                          />
-                        </span>
-                        <span className="flex-1 min-w-0">
-                          <span
-                            className={clsx(
-                              'block text-sm text-text-primary truncate',
-                              checked ? 'font-semibold' : 'font-medium',
-                            )}
-                          >
-                            {title}
-                          </span>
-                          {description && (
-                            <span className="mt-0.5 text-caption leading-snug text-text-muted line-clamp-2">
-                              {description}
-                            </span>
-                          )}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-
-                {selectedPresetList.length === 0 && (
-                  <p className="text-xs text-text-muted">
-                    {t(
-                      'firstRun.selectPresetsBlankHint',
-                      '未勾选任何预设，完成后将为你创建 1 个空白自动流。',
-                    )}
-                  </p>
-                )}
-              </>
+              <StarterPresetsStep
+                presets={presets}
+                selectedPresets={selectedPresets}
+                selectedCount={selectedPresetList.length}
+                langKey={langKey}
+                resolveI18nText={resolveI18nText}
+                onTogglePreset={(presetName, checked) => {
+                  setSkipPresetSelection(false);
+                  setSelectedPresets((current) => ({ ...current, [presetName]: checked }));
+                }}
+              />
             )}
 
-            {/* Step 3: Detect & Connect Window (01c) */}
-            {step === 'connect' && linuxConnectStep && (
-              <>
-                <div>
-                  <h1
-                    id="first-run-title"
-                    className="text-title leading-tight font-semibold text-text-primary"
-                  >
-                    {t('firstRun.connectTitleLinux', '连接《星布谷地》（Linux）')}
-                  </h1>
-                  <p className="text-body text-text-secondary mt-1">
-                    {t(
-                      'firstRun.connectSubtitleLinux',
-                      'Linux 通过 Gamescope 或桌面门户（Portal）接管画面与输入，不走窗口枚举。',
-                    )}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border border-border bg-bg-secondary px-4 py-3 text-body leading-[19px] text-text-secondary space-y-1.5">
-                  <p className="text-reading font-semibold text-text-primary">
-                    {t('firstRun.linuxHowToTitle', '进入主界面后按这个顺序连接')}
-                  </p>
-                  <p>1. {t('firstRun.linuxStep1', '点击底部状态栏左侧的「未连接」，展开连接面板。')}</p>
-                  <p>
-                    2.{' '}
-                    {t(
-                      'firstRun.linuxStep2',
-                      '在「控制器」里选择 Gamescope（Flatpak / Steam 启动）或 Portal（桌面门户截图）。',
-                    )}
-                  </p>
-                  <p>
-                    3.{' '}
-                    {t(
-                      'firstRun.linuxStep3',
-                      'Portal 模式首次连接会弹出屏幕捕获授权，需要允许后才能看到游戏画面。',
-                    )}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border border-border bg-bg-secondary px-4 py-0.5 divide-y divide-border">
-                  <div className="min-h-[46px] py-2 flex items-center gap-3">
-                    <Info className="w-4 h-4 text-text-muted shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-reading font-medium text-text-primary">
-                        {t('firstRun.linuxControllerTitle', '可用的 Linux 控制器')}
-                      </div>
-                      <div className="text-xs text-text-muted mt-0.5 break-words">
-                        {linuxControllers.map((c) => c.name).join(' · ')}
-                      </div>
-                    </div>
-                    <span className="text-xs text-text-muted shrink-0">
-                      {t('firstRun.linuxControllerCount', {
-                        count: linuxControllers.length,
-                        defaultValue: '{{count}} 个',
-                      })}
-                    </span>
-                  </div>
-
-                  <div className="min-h-[46px] py-2 flex items-center gap-3">
-                    <Info className="w-4 h-4 text-text-muted shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-reading font-medium text-text-primary">
-                        {t('firstRun.linuxScreenCastTitle', '截图与输入权限')}
-                      </div>
-                      <div className="text-xs text-text-muted mt-0.5">
-                        {t(
-                          'firstRun.linuxScreenCastDesc',
-                          'Wayland 下需要 xdg-desktop-portal 授权；Portal + UInput 模式还要求当前用户可读写 /dev/uinput。',
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {/* Step 3 (Windows / macOS)：窗口枚举 */}
-            {step === 'connect' && !linuxConnectStep && (
-              <>
-                <div>
-                  <h1
-                    id="first-run-title"
-                    className="text-title leading-tight font-semibold text-text-primary"
-                  >
-                    {t('firstRun.connectTitle', '连接《星布谷地》窗口')}
-                  </h1>
-                  <p className="text-body text-text-secondary mt-1">
-                    {t('firstRun.connectSubtitle', '选择运行中的游戏窗口，进入主界面前核对权限与画面配置。')}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <SelectDropdown
-                    align="start"
-                    ariaLabel={t('controller.selectWindow')}
-                    value={selectedHandle !== null ? String(selectedHandle) : ''}
-                    placeholder={t(
-                      'firstRun.noWindowDetected',
-                      '未检测到运行中的游戏窗口（进入主界面后可随时连接）',
-                    )}
-                    disabled={connecting || detectedWindows.length === 0}
-                    className="flex-1 min-w-0"
-                    triggerClassName="!h-9 text-reading"
-                    minMenuWidth={280}
-                    options={detectedWindows.map((win) => ({
-                      value: String(win.handle),
-                      label: win.window_name
-                        ? `${win.window_name}（${win.class_name}）`
-                        : win.class_name,
-                      description: win.window_name ? win.class_name : undefined,
-                      leading: (
-                        <span
-                          aria-hidden="true"
-                          className="inline-block w-2 h-2 rounded-full bg-success"
-                        />
-                      ),
-                    }))}
-                    onChange={(val) => {
-                      const parsed = Number(val);
-                      setSelectedHandle(val && Number.isFinite(parsed) ? parsed : null);
-                      setConnectError(null);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void scanWindows()}
-                    disabled={scanning || connecting}
-                    data-mp-tooltip={t('firstRun.rescanWindows', '重新扫描窗口')}
-                    aria-label={t('firstRun.rescanWindows', '重新扫描窗口')}
-                    className="mp-btn mp-btn-square shrink-0"
-                  >
-                    <RefreshCw className={clsx('w-4 h-4', scanning && 'animate-spin')} />
-                  </button>
-                </div>
-
-                {connectError && (
-                  <div className="flex items-start gap-2 rounded-panel border border-error/30 bg-error/10 px-3 py-2 text-xs text-error">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span className="leading-5">{connectError}</span>
-                  </div>
-                )}
-
-                <div className="rounded-lg border border-border bg-bg-secondary px-4 py-0.5 divide-y divide-border">
-                  <div className="min-h-[46px] py-2 flex items-center gap-3">
-                    <Info className="w-4 h-4 text-text-muted shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-reading font-medium text-text-primary">
-                        {t('firstRun.adminCheckTitle', '管理员权限')}
-                      </div>
-                      <div className="text-xs text-text-muted mt-0.5">
-                        {t('firstRun.prepareItem3')}
-                      </div>
-                    </div>
-                    <span className="text-xs text-text-muted shrink-0">
-                      {t('firstRun.notDetected', '未检测')}
-                    </span>
-                  </div>
-
-                  <div className="min-h-[46px] py-2 flex items-center gap-3">
-                    <Info className="w-4 h-4 text-text-muted shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-reading font-medium text-text-primary">
-                        {t('firstRun.aspectCheckTitle', '窗口画面比例')}
-                      </div>
-                      <div className="text-xs text-text-muted mt-0.5">
-                        {t('firstRun.prepareItem1')}
-                      </div>
-                    </div>
-                    <span className="text-xs text-text-muted tabular-nums shrink-0">
-                      {t('firstRun.notDetected', '未检测')}
-                    </span>
-                  </div>
-
-                  <div className="min-h-[46px] py-2 flex items-center gap-3">
-                    {hdrIsWarn ? (
-                      <span className="w-2 h-2 rounded-full bg-warning shrink-0 mx-1" />
-                    ) : (
-                      <Check className="w-4 h-4 text-success shrink-0" />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <div className="text-reading font-medium text-text-primary">
-                        {t('firstRun.hdrCheckTitle', '系统 HDR 兼容')}
-                      </div>
-                      <div className="text-xs text-text-muted mt-0.5">{hdrDescription}</div>
-                    </div>
-                    <span
-                      className={clsx(
-                        'text-xs shrink-0',
-                        hdrIsWarn ? 'text-warning font-medium' : 'text-text-muted',
-                      )}
-                    >
-                      {hdrStatusLabel}
-                    </span>
-                  </div>
-                </div>
-              </>
+            {/* Step 4: Detect & Connect Window (new users only) */}
+            {step === 'connect' && (
+              <ConnectWindowStep
+                linuxConnectStep={linuxConnectStep}
+                linuxControllers={linuxControllers}
+                detectedWindows={detectedWindows}
+                selectedHandle={selectedHandle}
+                scanning={scanning}
+                connecting={connecting}
+                connectError={connectError}
+                hdrCaptureMode={hdrCaptureMode}
+                onSelectHandle={(handle) => {
+                  setSelectedHandle(handle);
+                  setConnectError(null);
+                }}
+                onScanWindows={() => void scanWindows()}
+              />
             )}
           </div>
 
           {/* Pinned Footer (always visible without scrolling) */}
           <div className="shrink-0 px-5 py-3 sm:px-7 sm:py-3.5 border-t border-border bg-bg-primary">
             {step === 'notice' && (
-              <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-2 cursor-pointer text-reading text-text-primary select-none min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={accepted}
-                    onChange={(e) => setAccepted(e.target.checked)}
-                    className="h-4 w-4 rounded cursor-pointer shrink-0"
-                  />
-                  <span>{t('firstRun.acceptNotice')}</span>
-                </label>
-                <button
-                  type="button"
-                  disabled={!accepted}
-                  onClick={() => {
-                    if (!newUser) {
-                      finish(false);
-                    } else {
-                      setStep(presets.length > 0 ? 'presets' : 'connect');
-                    }
-                  }}
-                  className="mp-btn mp-btn-primary px-[22px] shrink-0"
-                >
-                  {newUser ? t('firstRun.agreeContinue', '同意并继续') : t('firstRun.start')}
-                </button>
-              </div>
+              <ConsentNoticeFooter
+                canConfirm={canConfirmNotice}
+                onDecline={handleDeclineAndExit}
+                onContact={openContact}
+                onConfirm={() => setStep('telemetry')}
+              />
+            )}
+
+            {step === 'telemetry' && (
+              <ConsentTelemetryFooter
+                onBack={() => setStep('notice')}
+                onComplete={handleCompleteTelemetryStep}
+                selected={{
+                  diagnostics: optDiagnostics,
+                  usageTelemetry: optUsageTelemetry,
+                  coastalSamples: optCoastalSamples,
+                }}
+              />
             )}
 
             {step === 'presets' && (
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep('notice')}
-                  className="mp-btn mp-btn-ghost"
-                >
-                  {t('firstRun.prev')}
-                </button>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSkipPresetSelection(true);
-                      setStep('connect');
-                    }}
-                    className="mp-btn mp-btn-ghost"
-                  >
-                    {t('firstRun.chooseLater', '稍后再选')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSkipPresetSelection(false);
-                      setStep('connect');
-                    }}
-                    className="mp-btn mp-btn-primary px-[22px]"
-                  >
-                    {t('firstRun.next')}
-                  </button>
-                </div>
-              </div>
+              <StarterPresetsFooter
+                onBack={() => setStep('telemetry')}
+                onChooseLater={() => {
+                  setSkipPresetSelection(true);
+                  setStep('connect');
+                }}
+                onNext={() => {
+                  setSkipPresetSelection(false);
+                  setStep('connect');
+                }}
+              />
             )}
 
             {step === 'connect' && (
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  disabled={connecting}
-                  onClick={() => setStep(presets.length > 0 ? 'presets' : 'notice')}
-                  className="mp-btn mp-btn-ghost"
-                >
-                  {t('firstRun.prev')}
-                </button>
-                <div className="flex items-center gap-2">
-                  {linuxConnectStep ? (
-                    // Linux 无法在这一步完成连接，只有一个诚实的出口：进主界面自己连。
-                    <button
-                      type="button"
-                      onClick={() => finish(true)}
-                      className="mp-btn mp-btn-primary px-[22px]"
-                    >
-                      <span>{t('firstRun.goToMainLinux', '进入主界面，稍后连接')}</span>
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={connecting}
-                        onClick={() => finish(true)}
-                        className="mp-btn mp-btn-ghost"
-                      >
-                        {t('firstRun.connectLater', '稍后连接')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={connecting}
-                        onClick={() => void handleConnectAndStart()}
-                        className="mp-btn mp-btn-primary px-[22px]"
-                      >
-                        {connecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>
-                          {connecting
-                            ? t('controller.connecting')
-                            : connectError
-                              ? t('vcredist.retry', '重试')
-                              : t('firstRun.start')}
-                        </span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
+              <ConnectWindowFooter
+                linuxConnectStep={linuxConnectStep}
+                connecting={connecting}
+                connectError={connectError}
+                onBack={() => setStep(presets.length > 0 ? 'presets' : 'telemetry')}
+                onConnectLater={() => finish(true)}
+                onConnectAndStart={() => void handleConnectAndStart()}
+              />
             )}
           </div>
         </div>

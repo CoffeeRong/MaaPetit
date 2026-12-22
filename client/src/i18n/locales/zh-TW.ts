@@ -1055,6 +1055,16 @@ export default {
     helpImproveDisableAll: '一鍵全部關閉',
     helpImproveEnableAll: '一鍵全部開啟',
     helpImproveSoftwareDisabledHint: '目前為除錯 / 開發版本，已停用匿名資料回報',
+    telemetryIdentifiers: '本機匿名遙測識別碼',
+    telemetryIdentifiersHint:
+      '用於依據隱私政策第六條聯絡開發組申請提前刪除保留期內（1 個月）的伺服器端遙測記錄；不涉及個人身分資訊。',
+    copyTelemetryIdentifiers: '複製本機匿名遙測識別碼',
+    copyTelemetryIdentifiersDone: '已複製本機匿名遙測識別碼',
+    copyTelemetryIdentifiersFailed: '複製失敗，請手動複製',
+    telemetryClientIdNotGenerated: '尚未產生（開啟並產生上報後產生）',
+    viewLegalPolicies: '檢視協議與隱私政策',
+    viewLegalPoliciesHint:
+      '隨時離線檢視《使用者協議》《風險聲明與免責協議》與《隱私與遙測資訊採集政策》（v{{version}}）',
     maxLogsPerInstance: '每個實例保留的日誌上限',
     maxLogsPerInstanceHint: '超出上限會自動丟棄最舊的日誌（建議 500～2000）',
     resetWindowLayout: '重設視窗佈局',
@@ -1597,7 +1607,7 @@ export default {
     collapse: '摺疊上方面板',
     scrollToLogs: '查看日誌',
     freeOpenSourceNotice:
-      '【免費開源聲明】MaaPetit 完全免費開源，官方從未在閒魚/淘寶等任何平台販售，若您為付費購買請立即申請退款並檢舉賣家！官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
+      '【免費開源防倒賣聲明】MaaPetit 是由開源社群貢獻者共同開發與免費維護的開源專案（AGPL-3.0-only），所有原始碼、安裝套件與版本更新均透過 GitHub 官方儲存庫及官方交流群免費公開，從未在閒魚、淘寶、拼多多、小紅書、抖音等任何平台販售，也不存在任何付費卡密、啟用碼或所謂「防封內部版」。任何倒賣、轉售本免費開源軟體牟利的行為，均違背開源精神、辜負社群貢獻者的無償付出並侵害玩家權益，請堅決抵制！如您是付費購買所得，請立即申請退款、保留證據並向平台檢舉商家！官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // 日誌訊息
     messages: {
       // 連接訊息
@@ -1669,7 +1679,7 @@ export default {
     supportProjectHint: '在 GitHub 上為 {{projectName}} 點個 Star',
     freeNoticeTitle: '免費開源防詐騙聲明',
     freeNoticeBody:
-      'MaaPetit 完全免費開源，官方從未在閒魚、淘寶、拼多多等任何平台販售，也不存在付費卡密或啟用碼。如果您是透過付費購買取得的本軟體，請立即申請退款並檢舉賣家！',
+      'MaaPetit 是由開源社群貢獻者共同開發與免費維護的開源專案（AGPL-3.0-only），所有原始碼、安裝套件與更新均免費向全體玩家公開。官方從未在閒魚、淘寶、拼多多、小紅書、抖音等任何平台販售，也不存在任何付費卡密、啟用碼或所謂「防封內部版」。任何倒賣本免費開源軟體牟利的行為，既違背開源協議、辜負社群貢獻者的無償心血，也直接侵害玩家權益，請大家堅決抵制！如果你是透過付費購買獲得的本軟體，請立即申請退款、保留證據並向平台檢舉無良倒賣商家！',
     freeNoticeChannels: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · 官方儲存庫：',
     freeNoticeMirrorNote:
       '註：Mirror醬 僅為可選第三方高速下載通道，軟體本體 100% 免費，與任何收費商家無關。',
@@ -2659,7 +2669,7 @@ export default {
     stepPrepare: '準備遊戲',
     freeNoticeTitle: '免費開源防詐騙聲明',
     freeNoticeBody:
-      'MaaPetit 完全免費開源，官方從未在閒魚、淘寶、拼多多等任何平台販售，也不存在付費卡密或啟用碼。如果您是透過付費購買取得的本軟體，請立即申請退款並檢舉賣家！',
+      'MaaPetit 是由開源社群貢獻者共同開發與免費維護的開源專案（AGPL-3.0-only），所有原始碼、安裝套件與更新均免費向全體玩家公開。官方從未在閒魚、淘寶、拼多多、小紅書、抖音等任何平台販售，也不存在任何付費卡密、啟用碼或所謂「防封內部版」。任何倒賣本免費開源軟體牟利的行為，既違背開源協議、辜負社群貢獻者的無償心血，也直接侵害玩家權益，請大家堅決抵制！如果你是透過付費購買獲得的本軟體，請立即申請退款、保留證據並向平台檢舉無良倒賣商家！',
     freeNoticeChannels:
       '官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
@@ -2667,6 +2677,52 @@ export default {
     disclaimerBody: 'MaaPetit 是非官方的開源工具，與遊戲開發商無關。它僅透過截圖和模擬鍵鼠操作《星布谷地》，不修改遊戲檔案，也不讀寫記憶體，但第三方工具仍可能不符合遊戲規範。',
     disclaimerRisk: '使用風險由你自行承擔。',
     acceptNotice: '我已知悉本軟體完全免費開源及上述使用風險，繼續使用',
+    stepConsent: '協議與風險確認',
+    stepTelemetry: '遙測隱私授權',
+    consentHeroTitle: '使用 MaaPetit 前請您確認',
+    consentHeroSubtitle:
+      'MaaPetit 是由社群貢獻者共同開發與免費維護的開源工具。自動化操作可能導致遊戲帳號封禁、道具誤耗或無法撤銷的進度變化；Windows 桌面端預設自動下載更新並在閒置時重啟。',
+    consentVersionBadge: '協議文字 v{{version}}',
+    consentReadingProgress: '請仔細閱讀聲明與協議（剩餘 {{seconds}}s）',
+    consentReadingReady: '強制閱讀倒數計時已完成',
+    consentTabAgreement: '使用者協議',
+    consentTabRisk: '風險聲明與免責',
+    consentTabPrivacy: '隱私與遙測政策',
+    consentCheckAgreement: '我已閱讀並同意《MaaPetit 使用者協議》',
+    consentCheckRisk:
+      '我已閱讀並同意《MaaPetit 風險聲明與免責協議》，知悉帳號封禁、自動誤操作（全域快速鍵預設關閉）、不可逆損失和遠端控制風險，並已了解責任範圍。',
+    consentCheckPrivacy:
+      '我已閱讀《MaaPetit 隱私與遙測資訊採集政策》，了解本機處理、聯網服務及如何管理授權與申請刪除資訊。（此項僅確認閱讀，不構成對可選遙測的同意）',
+    consentPledgePhrase: '我自願遵守使用者協議，願意承擔使用本軟體產生的封號等一切後果',
+    consentPledgePrompt: '請手動輸入下方確認承諾以完成聲明（禁止貼上）：',
+    consentConfirmContinue: '確認並繼續',
+    consentDeclineExit: '暫不接受並退出',
+    consentDeclineWebHint: '瀏覽器分頁無法由腳本直接關閉，請手動關閉本頁面；未確認協議前自動化功能不會啟用。',
+    consentContactTeam: '聯絡開發組',
+    consentCompleteHint: '需將三份協議捲動閱讀至底部並勾選全部三項後方可繼續',
+    consentScrollProgress: '請將全部三份協議捲動閱讀至底部（已完成 {{done}}/{{total}}）',
+    consentScrollReady: '三份協議均已捲動閱讀至底部',
+    consentScrollTabHint: '請向下捲動本頁至底部以標記已讀',
+    consentTabRead: '已讀至底部',
+    telemetryTitle: '是否願意協助改進 MaaPetit？',
+    telemetrySubtitle:
+      '以下三項均為完全自願、預設全部關閉，全部拒絕不影響任何本機自動化、圖鑑與規劃功能。未滿 14 週歲使用者請勿自行開啟。',
+    telemetryRetentionNote:
+      '遙測資料及備份由 MaaPetit 專案組存放在中國大陸境內雲端伺服器，原始記錄保存 1 個月。第 1 項使用本機硬體單向雜湊（machine_id），第 2、3 項使用隨機產生的 12 位識別碼（client_id）。第 1、3 項可能上傳遮擋右下角 UID 後的遊戲截圖（仍可能出現暱稱或聊天內容）。',
+    telemetryDiagTitle: '錯誤與崩潰診斷',
+    telemetryDiagDesc:
+      '同意向開發組發送執行工作階段狀態、部分任務鏈路抽樣（含去識別化選項摘要與完整性狀態）、硬體摘要，以及崩潰/任務失敗時的異常日誌與抽樣失敗現場截圖，供授權人員排查故障與評估穩定性。',
+    telemetryUsageTitle: '匿名功能與效能統計',
+    telemetryUsageDesc:
+      '同意發送系統與顯示概況、推論後端、任務/輔助結果與辨識耗時等輕量結構化 JSON 統計（常規每日每版本最多 40 筆），不含截圖、原始音訊、UID 與本機路徑。',
+    telemetrySamplesTitle: '視覺場景採樣',
+    telemetrySamplesDesc:
+      '同意在釣魚與白線路線任務中低頻上傳經 UID 區域遮擋的遊戲截圖及場景中繼資料（常規每日每版本最多 8 張，含常規場景最多 2 張，優先異常與暗光場景），供授權人員檢視、標註並用於本專案視覺辨識模型訓練與改進。',
+    telemetrySpecialHint:
+      '特別提示：每日 8 張視覺樣本限額不含第 1 項失敗診斷截圖及本機手動匯出套件。如不希望自動發送任何截圖，請同時保持第 1 項和第 3 項關閉。您可隨時在「設定 → 資料與隱私 → 協助改進軟體」修改或關閉，並複製本機匿名識別碼申請提前刪除保留期內記錄。',
+    telemetryDeclineAll: '全部拒絕並繼續',
+    telemetrySaveSelected: '儲存所選並繼續',
+    telemetryBackToNotice: '返回協議頁',
     goalsPrompt: '選擇想讓 MaaPetit 處理的內容，之後也可以隨時在任務列表中增減或調整。',
     groupDailyTitle: '日常一條龍（T0 + T1）',
     groupDailyDetail: '每日 06:00 更新：月卡、活動簽到、免費轉盤券、守耕稻草人、星訂單、今日菜市、星空街市、小街角、飛件箱與絡米足跡領獎',
@@ -4785,5 +4841,27 @@ export default {
     faq: '常見問題',
     openFaqHint: '在文件中心檢視常見問題與排查指南',
     openFailed: '開啟文件連結失敗',
+  },
+  // 通用本機公告模組
+  announcement: {
+    types: {
+      info: '普通通知',
+      update: '更新公告',
+      important: '重要通知',
+      risk: '風險提示',
+    },
+    defaultConfirm: '我已知悉',
+    countdownConfirm: '{{label}}（{{seconds}}s）',
+    countdownHint: '請先仔細閱讀上方內容，{{seconds}} 秒後可確認',
+    readingComplete: '閱讀時長已滿，可以確認繼續',
+    scrollToBottomHint: '請先向下捲動閱讀至底部後方可確認',
+    scrollComplete: '已閱讀至底部，可以確認繼續',
+    pledgeLabel: '請手動輸入以下確認聲明（禁止貼上）',
+    pledgePlaceholder: '請逐字輸入上方聲明文字...',
+    pledgePasteBlocked: '為確保您已充分閱讀並知悉風險，請手動輸入確認聲明，不支援貼上',
+    pledgeMismatch: '輸入內容與要求聲明不一致，請核對後完整輸入',
+    pledgeMatched: '確認聲明核對一致',
+    blockingHint: '本公告為重要必讀內容，完成後方可關閉',
+    close: '關閉',
   },
 };

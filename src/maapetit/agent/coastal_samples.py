@@ -64,6 +64,7 @@ _MAX_META_BYTES = 2048
 _LOW_CONF_PRIORITY_MAX = 0.45
 
 _QUOTA_FILE = data_directory(ROOT) / "config" / "coastal_sample_quota.json"
+_TELEMETRY_QUOTA_FILE = data_directory(ROOT) / "config" / "telemetry_quota.json"
 _SAMPLE_QUOTA = DailyQuotaStore(max_version_len=32)
 
 _VALID_EVENTS = frozenset(
@@ -669,6 +670,7 @@ class CoastalSampleCollector:
             self.quota_path,
             version=self.version,
             limit=slot_limit,
+            fallback_client_id_path=_TELEMETRY_QUOTA_FILE,
         )
         if client_id is None:
             return False

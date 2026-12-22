@@ -1057,6 +1057,16 @@ export default {
     helpImproveDisableAll: 'すべてオフ',
     helpImproveEnableAll: 'すべてオン',
     helpImproveSoftwareDisabledHint: 'デバッグ / 開発版のため、匿名データ送信は無効になっています',
+    telemetryIdentifiers: 'ローカル匿名テレメトリ識別子',
+    telemetryIdentifiersHint:
+      'プライバシーポリシー第6条に基づき、保持期間（1か月）内のサーバー記録の早期削除を依頼する際に使用する識別子です。',
+    copyTelemetryIdentifiers: '匿名テレメトリ識別子をコピー',
+    copyTelemetryIdentifiersDone: '匿名テレメトリ識別子をコピーしました',
+    copyTelemetryIdentifiersFailed: 'コピーに失敗しました。手動でコピーしてください',
+    telemetryClientIdNotGenerated: '未生成（オプトイン後の送信時に生成）',
+    viewLegalPolicies: '利用規約・プライバシーポリシーを見る',
+    viewLegalPoliciesHint:
+      '利用規約・リスク免責事項・プライバシーとテレメトリ方針（v{{version}}）をいつでもオフラインで確認できます',
     maxLogsPerInstance: 'インスタンスあたりのログ上限',
     maxLogsPerInstanceHint: '上限を超えると古いログから自動的に破棄します（推奨 500～2000）',
     resetWindowLayout: 'ウィンドウレイアウトをリセット',
@@ -1615,7 +1625,7 @@ export default {
     collapse: '上部パネルを折りたたむ',
     scrollToLogs: 'ログを表示',
     freeOpenSourceNotice:
-      '【無料オープンソース宣言】MaaPetit は完全無料のオープンソースソフトであり、公式による販売は一切行っていません。有料で購入された場合は直ちに返金申請・通報を行ってください。公式リポジトリ：https://github.com/architect9331/MaaPetit · 公式 QQ グループ：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
+      '【無料オープンソース・転売防止声明】MaaPetit はオープンソースコミュニティの貢献者によって共同開発・無料保守されているオープンソースプロジェクト（AGPL-3.0-only）です。ソースコード・配布パッケージ・更新はすべて GitHub 公式リポジトリおよび公式コミュニティで無料公開されており、有料販売や認証キーは一切存在しません。コミュニティの無償の成果を不正転売して利益を得る行為はオープンソース精神に反し、利用者の権利を損なうものです。有料で購入された場合は直ちに返金申請・証拠保全のうえ通報してください。公式リポジトリ：https://github.com/architect9331/MaaPetit · 公式 QQ グループ：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // ログメッセージ
     messages: {
       // 接続メッセージ
@@ -1689,7 +1699,7 @@ export default {
     supportProjectHint: 'GitHub で {{projectName}} に Star を付ける',
     freeNoticeTitle: '無料オープンソース・転売防止のお知らせ',
     freeNoticeBody:
-      'MaaPetit は完全無料のオープンソースツールです。公式がフリマアプリや通販サイト等で有償販売したり、有料ライセンスキーを発行したりすることは一切ありません。有料で購入された場合は、直ちに返金申請および出品者の通報を行ってください。',
+      'MaaPetit はオープンソースコミュニティの貢献者によって共同開発・無料保守されているオープンソースプロジェクト（AGPL-3.0-only）です。有料販売やアクティベーションキーは一切存在しません。貢献者の無償の努力を悪用した不正転売はオープンソース精神に反し、プレイヤーの利益を害する行為です。有料で購入された場合は直ちに返金申請・証拠保全のうえ通報してください！',
     freeNoticeChannels: '公式 QQ グループ：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · 公式リポジトリ：',
     freeNoticeMirrorNote:
       '※ MirrorChyan は任意のサードパーティ高速ダウンロードミラーであり、ソフト本体は 100% 無料です。',
@@ -2701,7 +2711,7 @@ export default {
     stepPrepare: 'ゲームの準備',
     freeNoticeTitle: '無料オープンソース・転売防止のお知らせ',
     freeNoticeBody:
-      'MaaPetit は完全無料のオープンソースツールです。公式がフリマアプリや通販サイト等で有償販売したり、有料ライセンスキーを発行したりすることは一切ありません。有料で購入された場合は、直ちに返金申請および出品者の通報を行ってください。',
+      'MaaPetit はオープンソースコミュニティの貢献者によって共同開発・無料保守されているオープンソースプロジェクト（AGPL-3.0-only）です。有料販売やアクティベーションキーは一切存在しません。貢献者の無償の努力を悪用した不正転売はオープンソース精神に反し、プレイヤーの利益を害する行為です。有料で購入された場合は直ちに返金申請・証拠保全のうえ通報してください！',
     freeNoticeChannels:
       '公式リポジトリ：https://github.com/architect9331/MaaPetit · 公式 QQ グループ：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
@@ -2709,6 +2719,52 @@ export default {
     disclaimerBody: 'MaaPetit はゲーム開発元とは無関係の非公式オープンソースツールです。スクリーンショットと疑似入力のみを用いてプチプラネットを操作し、ゲームファイルの改変やメモリ読み書きは一切行いませんが、サードパーティツールの利用はゲーム規約に抵触する可能性があります。',
     disclaimerRisk: 'ご利用は自己責任でお願いいたします。',
     acceptNotice: '本ソフトが完全無料であることおよび上記内容を理解した上で続行する',
+    stepConsent: '規約とリスク確認',
+    stepTelemetry: 'テレメトリ同意',
+    consentHeroTitle: 'MaaPetit の使用前にご確認ください',
+    consentHeroSubtitle:
+      'MaaPetit はコミュニティ貢献者が無償保守するオープンソースツールです。自動操作によりアカウント停止・アイテム誤消費・不可逆な進行変化が生じる場合があります。',
+    consentVersionBadge: '規約 v{{version}}',
+    consentReadingProgress: '声明と規約をよくお読みください（残り {{seconds}}s）',
+    consentReadingReady: '必須閲読カウントダウンが完了しました',
+    consentTabAgreement: '利用規約',
+    consentTabRisk: 'リスク・免責事項',
+    consentTabPrivacy: 'プライバシー・テレメトリ方針',
+    consentCheckAgreement: '《MaaPetit 利用規約》を読み、同意します。',
+    consentCheckRisk:
+      '《MaaPetit リスク声明・免責事項》を読み、アカウント停止・誤操作・不可逆損失・リモート操作リスクを理解した上で同意します。',
+    consentCheckPrivacy:
+      '《MaaPetit プライバシーおよびテレメトリ収集方針》を確認しました。（閲覧確認のみであり、任意テレメトリへの同意ではありません）',
+    consentPledgePhrase: 'I voluntarily accept the user agreement and assume all risks including account bans',
+    consentPledgePrompt: '以下の確認文を手入力してください（貼り付け不可）：',
+    consentConfirmContinue: '確認して続行',
+    consentDeclineExit: '同意せず終了',
+    consentDeclineWebHint: 'ブラウザタブは自動では閉じられません。手動で閉じてください。同意するまで自動化機能は有効化されません。',
+    consentContactTeam: '開発チームへ連絡',
+    consentCompleteHint: '3つの規約をすべて末尾までスクロールし、3項目すべてにチェックを入れてください',
+    consentScrollProgress: '3つの規約をすべて末尾までスクロールしてご確認ください（{{done}}/{{total}} 完了）',
+    consentScrollReady: '3つの規約をすべて末尾まで確認しました',
+    consentScrollTabHint: 'この規約を末尾までスクロールすると既読になります',
+    consentTabRead: '既読',
+    telemetryTitle: 'MaaPetit の改善に協力しますか？',
+    telemetrySubtitle:
+      '以下の3項目はすべて任意・初期状態でオフです。すべて拒否してもローカル自動化や図鑑機能は通常どおり利用できます。',
+    telemetryRetentionNote:
+      'テレメトリデータは中国本土のクラウドサーバーに保存され、元記録は1か月間保持されます。項目1は machine_id、項目2・3は12桁の client_id を使用します。',
+    telemetryDiagTitle: 'エラー・クラッシュ診断',
+    telemetryDiagDesc:
+      'セッション状態、タスク実行トレース、ハードウェア概要、およびクラッシュ/失敗時のログと失敗スクリーンショット（UID遮蔽済）を送信します。',
+    telemetryUsageTitle: '匿名利用・パフォーマンス統計',
+    telemetryUsageDesc:
+      'OS・画面概要、推論バックエンド、タスク結果や認識所要時間などの軽量JSON統計（1日・バージョンあたり最大40件）を送信します。',
+    telemetrySamplesTitle: '視覚シーンサンプリング',
+    telemetrySamplesDesc:
+      '釣り・白線ルート実行時にUID遮蔽済みのゲーム画面とメタデータ（1日・バージョンあたり最大8枚、通常シーン最大2枚）を送信します。',
+    telemetrySpecialHint:
+      '注意：1日8枚の視覚サンプル上限に項目1の失敗診断スクリーンショットは含まれません。画像を一切自動送信したくない場合は項目1と項目3をオフにしてください。',
+    telemetryDeclineAll: 'すべて拒否して続行',
+    telemetrySaveSelected: '選択を保存して続行',
+    telemetryBackToNotice: '規約ページへ戻る',
     goalsPrompt: 'MaaPetit に任せたい内容を選択してください。後からタスクリストでいつでも追加・削除・調整できます。',
     groupDailyTitle: '毎日おまかせ日課パック (T0 + T1)',
     groupDailyDetail: '毎日 06:00 更新：月パス、イベントログボ、無料ルーレット券、畑のかかし、スターオーダー、青果市、銀河バザール、プラネタグラム、ポスト、ルミートレイル報酬',
@@ -4830,5 +4886,27 @@ export default {
     faq: 'よくある質問',
     openFaqHint: 'ドキュメントセンターで FAQ・トラブルシューティングを開く',
     openFailed: 'ドキュメントリンクを開けませんでした',
+  },
+  // 共通ローカルお知らせモジュール
+  announcement: {
+    types: {
+      info: '一般通知',
+      update: '更新のお知らせ',
+      important: '重要なお知らせ',
+      risk: 'リスク警告',
+    },
+    defaultConfirm: '了解しました',
+    countdownConfirm: '{{label}}（{{seconds}}s）',
+    countdownHint: '内容をよくお読みください。{{seconds}} 秒後に確認できます',
+    readingComplete: '閲読時間が完了しました。確認して続行できます',
+    scrollToBottomHint: '内容の末尾までスクロールしてから確認してください',
+    scrollComplete: '末尾まで確認しました。続行できます',
+    pledgeLabel: '以下の確認文を手入力してください（貼り付け不可）',
+    pledgePlaceholder: '上の確認文を正確に入力してください...',
+    pledgePasteBlocked: '内容確認のため、貼り付けではなく手入力してください',
+    pledgeMismatch: '入力内容が確認文と一致しません',
+    pledgeMatched: '確認文が一致しました',
+    blockingHint: '重要なお知らせのため、確認完了後に閉じることができます',
+    close: '閉じる',
   },
 };

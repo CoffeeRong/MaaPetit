@@ -35,6 +35,11 @@ const DISPLAY: &[&str] = &[
 const SETTINGS: &[&str] = &[
     "screenshotFrameRate",
     "setupVersion",
+    "consentRecord",
+    "acknowledgedAnnouncements",
+    "helpImproveSoftware",
+    "helpImproveUsageTelemetry",
+    "helpImproveCoastalSamples",
     "onboardingCompleted",
     "welcomeShownHash",
     "confirmBeforeDelete",
@@ -355,6 +360,8 @@ impl AppConfigState {
             settings.remove("backgroundImage");
             settings.remove("externalNotification");
             settings.remove("mirrorChyan");
+            settings.remove("consentRecord");
+            settings.remove("acknowledgedAnnouncements");
         }
         for instance in view["instances"].as_array_mut().into_iter().flatten() {
             if let Some(fields) = instance.as_object_mut() {
@@ -457,7 +464,7 @@ impl AppConfigState {
 
     /// Merge a complete ordered instance selection against exactly its base revision.
     pub fn apply_web(&self, change: ConfigChange) -> Result<CommitReceipt, CommitError> {
-        self.apply_web_with_access(change, true)
+        self.apply_web_inner(change, true, false)
     }
 
     pub fn apply_web_with_access(
@@ -465,13 +472,27 @@ impl AppConfigState {
         change: ConfigChange,
         manage: bool,
     ) -> Result<CommitReceipt, CommitError> {
+        self.apply_web_inner(change, manage, false)
+    }
+
+    /// Import a portable configuration while preserving this device's local consent & notice records.
+    pub fn import_web(&self, change: ConfigChange) -> Result<CommitReceipt, CommitError> {
+        self.apply_web_inner(change, true, true)
+    }
+
+    fn apply_web_inner(
+        &self,
+        change: ConfigChange,
+        manage: bool,
+        preserve_local_consent: bool,
+    ) -> Result<CommitReceipt, CommitError> {
         let snapshot = self.snapshot();
         if change.revision != snapshot.revision {
             return Err(Conflict {
                 actual: snapshot.revision,
             });
         }
-        let config = change.merge(&snapshot.value, self.interface(), manage)?;
+        let config = change.merge(&snapshot.value, self.interface(), manage, preserve_local_consent)?;
         let mut receipt = self.write_revision(change.revision, Replace(config))?;
         receipt
             .status
@@ -489,14 +510,96 @@ impl ConfigChange {
         previous_config: &Value,
         project: Option<&Value>,
         manage: bool,
+        preserve_local_consent: bool,
     ) -> Result<Value, CommitError> {
         let incoming = &self.config;
         if !incoming["settings"].is_object() {
             return Err(Invalid("缺少设置"));
         }
+        let incoming_settings = &incoming["settings"];
+        for key in [
+            "helpImproveSoftware",
+            "helpImproveUsageTelemetry",
+            "helpImproveCoastalSamples",
+        ] {
+            if let Some(val) = incoming_settings.get(key) {
+                if !val.is_boolean() {
+                    return Err(Invalid("遥测开关必须为布尔值"));
+                }
+            }
+        }
+        if !preserve_local_consent {
+            if let Some(consent) = incoming_settings.get("consentRecord") {
+                validate_consent_record(consent)?;
+            }
+            if let Some(acks) = incoming_settings.get("acknowledgedAnnouncements") {
+                validate_acknowledged_announcements(acks)?;
+            }
+        }
         let mut config = previous_config.clone();
+        let previous_consent = config["settings"].get("consentRecord").cloned();
+        let previous_acks = config["settings"].get("acknowledgedAnnouncements").cloned();
+        let previous_setup_version = config["settings"].get("setupVersion").cloned();
         replace(&mut config, incoming, ROOT);
-        replace(&mut config["settings"], &incoming["settings"], SETTINGS);
+        replace(&mut config["settings"], incoming_settings, SETTINGS);
+        if preserve_local_consent {
+            if let Some(settings_obj) = config["settings"].as_object_mut() {
+                match previous_consent {
+                    Some(v) => {
+                        settings_obj.insert("consentRecord".to_owned(), v);
+                    }
+                    None => {
+                        settings_obj.remove("consentRecord");
+                    }
+                }
+                match previous_acks {
+                    Some(v) => {
+                        settings_obj.insert("acknowledgedAnnouncements".to_owned(), v);
+                    }
+                    None => {
+                        settings_obj.remove("acknowledgedAnnouncements");
+                    }
+                }
+                if let Some(prev_ver) = previous_setup_version {
+                    settings_obj.insert("setupVersion".to_owned(), prev_ver);
+                }
+            }
+            // Importing a config must never enable telemetry without valid local consent.
+            let local_consent = config["settings"].get("consentRecord").cloned();
+            if local_consent.as_ref().and_then(|v| validate_consent_record(v).ok()).is_none() {
+                config["settings"]["helpImproveSoftware"] = json!(false);
+                config["settings"]["helpImproveUsageTelemetry"] = json!(false);
+                config["settings"]["helpImproveCoastalSamples"] = json!(false);
+            } else if let Some(telemetry) = local_consent
+                .as_ref()
+                .and_then(|v| v.get("telemetry"))
+            {
+                let d = config["settings"]["helpImproveSoftware"].as_bool().unwrap_or(false)
+                    && telemetry["diagnostics"].as_bool().unwrap_or(false);
+                let u = config["settings"]["helpImproveUsageTelemetry"].as_bool().unwrap_or(false)
+                    && telemetry["usageTelemetry"].as_bool().unwrap_or(false);
+                let c = config["settings"]["helpImproveCoastalSamples"].as_bool().unwrap_or(false)
+                    && telemetry["coastalSamples"].as_bool().unwrap_or(false);
+                config["settings"]["helpImproveSoftware"] = json!(d);
+                config["settings"]["helpImproveUsageTelemetry"] = json!(u);
+                config["settings"]["helpImproveCoastalSamples"] = json!(c);
+            }
+        } else if let Some(telemetry) = incoming_settings
+            .get("consentRecord")
+            .and_then(|v| v.get("telemetry"))
+        {
+            // Keep top-level helpImprove* switches aligned with submitted consent choices
+            // so legacy `true` values are explicitly cleared when the user declines via WebUI.
+            if let Some(d) = telemetry.get("diagnostics").and_then(Value::as_bool) {
+                config["settings"]["helpImproveSoftware"] = json!(d);
+            }
+            if let Some(u) = telemetry.get("usageTelemetry").and_then(Value::as_bool) {
+                config["settings"]["helpImproveUsageTelemetry"] = json!(u);
+            }
+            if let Some(c) = telemetry.get("coastalSamples").and_then(Value::as_bool) {
+                config["settings"]["helpImproveCoastalSamples"] = json!(c);
+            }
+        }
         // Older clients omit the clock setting. Keep the host's selection in that case.
         if let Some(server) = incoming["settings"].get("gameServer") {
             match server.as_str() {
@@ -621,6 +724,63 @@ impl ConfigChange {
         }
         Ok(config)
     }
+}
+
+fn validate_consent_record(value: &Value) -> Result<(), CommitError> {
+    let Some(obj) = value.as_object() else {
+        return Err(Invalid("协议确认记录格式无效"));
+    };
+    let version_ok = obj
+        .get("policyVersion")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty() && s.len() <= 32);
+    let confirmed_ok = obj
+        .get("confirmedAt")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty() && s.len() <= 64);
+    let telemetry_ok = obj
+        .get("telemetry")
+        .and_then(Value::as_object)
+        .is_some_and(|t| {
+            t.get("diagnostics").and_then(Value::as_bool).is_some()
+                && t.get("usageTelemetry").and_then(Value::as_bool).is_some()
+                && t.get("coastalSamples").and_then(Value::as_bool).is_some()
+        });
+    if !(version_ok && confirmed_ok && telemetry_ok) {
+        return Err(Invalid("协议确认记录字段无效"));
+    }
+    Ok(())
+}
+
+fn validate_acknowledged_announcements(value: &Value) -> Result<(), CommitError> {
+    let Some(map) = value.as_object() else {
+        return Err(Invalid("公告已读记录格式无效"));
+    };
+    if map.len() > 256 {
+        return Err(Invalid("公告已读记录数量过多"));
+    }
+    for (id, entry) in map {
+        if id.trim().is_empty() || id.len() > 128 {
+            return Err(Invalid("公告标识无效"));
+        }
+        let Some(obj) = entry.as_object() else {
+            return Err(Invalid("公告已读条目格式无效"));
+        };
+        let version_ok = obj.get("version").is_some_and(|v| {
+            v.is_number() || v.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 64)
+        });
+        let ack_ok = obj
+            .get("acknowledgedAt")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty() && s.len() <= 64);
+        let app_ver_ok = obj.get("appVersion").is_none_or(|v| {
+            v.is_null() || v.as_str().is_some_and(|s| s.len() <= 64)
+        });
+        if !(version_ok && ack_ok && app_ver_ok) {
+            return Err(Invalid("公告已读条目字段无效"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1253,5 +1413,130 @@ mod tests {
             "300"
         );
         remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn export_strips_consent_import_preserves_local_and_web_decline_clears_legacy_true() {
+        let dir = temp_dir().join(format!(
+            "maapetit-consent-web-{}-{}",
+            process_id(),
+            Local::now().timestamp_micros()
+        ));
+        let store = AppConfigState::open(&dir, &dir);
+        // Simulate legacy user config with old default-on telemetry and no consentRecord.
+        store
+            .save_config(
+                0,
+                json!({
+                    "version": "1.0",
+                    "instances": [],
+                    "settings": {
+                        "setupVersion": 1,
+                        "helpImproveSoftware": true,
+                        "helpImproveUsageTelemetry": true,
+                        "helpImproveCoastalSamples": true
+                    }
+                }),
+            )
+            .unwrap();
+
+        // Malformed consentRecord is rejected by apply_web.
+        assert!(store
+            .apply_web(
+                from_value(json!({
+                    "revision": 1,
+                    "config": {
+                        "settings": {
+                            "consentRecord": {"policyVersion": "1.0"}
+                        },
+                        "instances": []
+                    }
+                }))
+                .unwrap(),
+            )
+            .is_err());
+
+        // WebUI user clicks "Decline All": even if top-level helpImprove* were omitted,
+        // apply_web aligns them with consentRecord.telemetry (all false) so legacy true is cleared!
+        store
+            .apply_web(
+                from_value(json!({
+                    "revision": 1,
+                    "config": {
+                        "settings": {
+                            "setupVersion": 2,
+                            "consentRecord": {
+                                "policyVersion": "1.0",
+                                "confirmedAt": "2026-12-22T04:00:00.000Z",
+                                "telemetry": {
+                                    "diagnostics": false,
+                                    "usageTelemetry": false,
+                                    "coastalSamples": false
+                                }
+                            },
+                            "acknowledgedAnnouncements": {
+                                "notice-1": {
+                                    "version": 1,
+                                    "acknowledgedAt": "2026-12-22T04:00:00.000Z"
+                                }
+                            }
+                        },
+                        "instances": []
+                    }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+        let after_decline = store.snapshot();
+        assert_eq!(after_decline.value["settings"]["helpImproveSoftware"], false);
+        assert_eq!(after_decline.value["settings"]["helpImproveUsageTelemetry"], false);
+        assert_eq!(after_decline.value["settings"]["helpImproveCoastalSamples"], false);
+
+        // export_config MUST NOT leak consentRecord or acknowledgedAnnouncements.
+        let exported = store.export_config(None).unwrap();
+        assert!(exported["settings"].get("consentRecord").is_none());
+        assert!(exported["settings"].get("acknowledgedAnnouncements").is_none());
+
+        // import_web from a backup/third-party file MUST preserve local consentRecord & acks
+        // and MUST NOT flip telemetry back on against local refusal.
+        store
+            .import_web(
+                from_value(json!({
+                    "revision": after_decline.revision,
+                    "config": {
+                        "settings": {
+                            "setupVersion": 1,
+                            "helpImproveSoftware": true,
+                            "helpImproveUsageTelemetry": true,
+                            "helpImproveCoastalSamples": true,
+                            "consentRecord": {
+                                "policyVersion": "1.0",
+                                "confirmedAt": "1999-01-01T00:00:00.000Z",
+                                "telemetry": {
+                                    "diagnostics": true,
+                                    "usageTelemetry": true,
+                                    "coastalSamples": true
+                                }
+                            }
+                        },
+                        "instances": []
+                    }
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+        let after_import = store.snapshot();
+        assert_eq!(
+            after_import.value["settings"]["consentRecord"]["confirmedAt"],
+            "2026-12-22T04:00:00.000Z"
+        );
+        assert!(after_import.value["settings"]["acknowledgedAnnouncements"]["notice-1"].is_object());
+        assert_eq!(after_import.value["settings"]["helpImproveSoftware"], false);
+        assert_eq!(after_import.value["settings"]["helpImproveUsageTelemetry"], false);
+        assert_eq!(after_import.value["settings"]["helpImproveCoastalSamples"], false);
+
+        remove_dir_all(dir).unwrap();
     }
 }

@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { useAppStore } from '@/stores/appStore';
 import {
   markdownToHtml,
@@ -10,8 +8,8 @@ import {
   resolveI18nText,
 } from '@/services/contentResolver';
 import { getInterfaceLangKey } from '@/i18n';
-import { isTauri, loggers } from '@/utils';
-import { DialogFrame } from '@/components/ui/DialogFrame';
+import { loggers } from '@/utils';
+import { AnnouncementModal } from '@/components/announcement';
 
 type WelcomeContentState =
   | { status: 'loading'; html: ''; hash: '' }
@@ -107,7 +105,7 @@ function useWelcomeContent() {
   };
 }
 
-/** 只负责展示 welcome，不包含自动展示、hash 判断或持久化策略。 */
+/** 只负责展示 welcome，复用通用本地公告弹窗组件，不包含自动展示或持久化策略。 */
 function WelcomeDialogView({
   html,
   isLoading = false,
@@ -118,55 +116,21 @@ function WelcomeDialogView({
   const { t } = useTranslation();
 
   return (
-    <DialogFrame
-      open
-      onClose={onClose}
-      width={580}
+    <AnnouncementModal
+      id="welcome-dialog"
+      type="info"
+      showTypeBadge={false}
       title={title}
-      closeLabel={t('common.close')}
-      footer={
-        !isLoading ? (
-          <div className="flex w-full items-center justify-between gap-3">
-            {footerHint ? (
-              <span className="text-xs text-text-muted">{footerHint}</span>
-            ) : (
-              <span />
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="mp-btn mp-btn-sm mp-btn-primary"
-            >
-              {t('welcome.dismiss')}
-            </button>
-          </div>
-        ) : undefined
-      }
-    >
-      {isLoading ? (
-        <div className="min-h-32 flex items-center justify-center gap-2 text-text-secondary">
-          <Loader2 className="w-5 h-5 animate-spin text-accent" />
-          <span className="text-sm">{t('common.loading')}</span>
-        </div>
-      ) : (
-        <div
-          className="max-w-none mp-welcome-prose"
-          onClick={(event) => {
-            if (!isTauri()) return;
-            const target = event.target as HTMLElement | null;
-            const anchor = target?.closest('a');
-            const href = anchor?.getAttribute('href');
-            if (href && /^https?:\/\//i.test(href)) {
-              event.preventDefault();
-              void openUrl(href).catch((err) => {
-                loggers.ui.error('打开欢迎页链接失败:', err);
-              });
-            }
-          }}
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-      )}
-    </DialogFrame>
+      html={html}
+      isLoading={isLoading}
+      width={580}
+      allowSkip
+      requireConfirmation={false}
+      confirmLabel={t('welcome.dismiss')}
+      footerHint={footerHint}
+      onConfirm={onClose}
+      onDismiss={onClose}
+    />
   );
 }
 

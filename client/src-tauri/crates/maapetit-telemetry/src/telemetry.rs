@@ -31,7 +31,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sentry::protocol::SpanStatus;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use self::hardware::{cached_hardware, HardwareInfo};
@@ -48,12 +48,63 @@ static TELEMETRY_GUARD: Mutex<Option<sentry::ClientInitGuard>> = Mutex::new(None
 /// 最近一次初始化配置，供运行时重新开启使用。
 static TELEMETRY_CONFIG: Mutex<Option<TelemetryInitConfig>> = Mutex::new(None);
 static LIFECYCLE: LazyLock<Lifecycle> = LazyLock::new(Lifecycle::new);
-/// 错误与运行诊断开关（崩溃、任务 Span、失败事件与截图）。
-static DIAGNOSTICS_ENABLED: AtomicBool = AtomicBool::new(true);
+/// 错误与运行诊断开关（崩溃、任务 Span、失败事件与截图）；完成有效同意前默认关闭。
+static DIAGNOSTICS_ENABLED: AtomicBool = AtomicBool::new(false);
 /// 每次用户切换错误诊断开关时递增，用于在途外部截图上传立即取消。
 static DIAGNOSTICS_CONSENT_EPOCH: AtomicU64 = AtomicU64::new(0);
-/// 路线与坐标调优遥测开关（航点偏移、脱困与采集交互统计）。
-static ROUTE_TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(true);
+/// 路线与坐标调优遥测开关（默认关闭）。
+static ROUTE_TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// 当前生效的协议与隐私政策文本版本，须与前端 `CURRENT_CONSENT_POLICY_VERSION` 保持一致。
+pub const CURRENT_CONSENT_POLICY_VERSION: &str = "1.0";
+
+/// 校验配置中的 `settings.consentRecord` 是否已完成当前版本的有效阅读确认且含完整遥测三项布尔声明。
+pub fn has_valid_consent(settings: Option<&serde_json::Value>) -> bool {
+    let Some(record) = settings.and_then(|s| s.get("consentRecord")) else {
+        return false;
+    };
+    let version_ok = record
+        .get("policyVersion")
+        .and_then(|v| v.as_str())
+        == Some(CURRENT_CONSENT_POLICY_VERSION);
+    let confirmed_ok = record
+        .get("confirmedAt")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty());
+    let telemetry_ok = record.get("telemetry").is_some_and(|t| {
+        t.get("diagnostics").and_then(|v| v.as_bool()).is_some()
+            && t.get("usageTelemetry").and_then(|v| v.as_bool()).is_some()
+            && t.get("coastalSamples").and_then(|v| v.as_bool()).is_some()
+    });
+    version_ok && confirmed_ok && telemetry_ok
+}
+
+/// 综合校验有效同意记录与显式诊断开关，确保旧版残留 `helpImproveSoftware: true` 在拒绝时绝不会生效。
+pub fn consented_diagnostics_enabled(settings: Option<&serde_json::Value>) -> bool {
+    if !has_valid_consent(settings) {
+        return false;
+    }
+    let consented = settings
+        .and_then(|s| s.get("consentRecord"))
+        .and_then(|r| r.get("telemetry"))
+        .and_then(|t| t.get("diagnostics"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let switch = settings
+        .and_then(|s| s.get("helpImproveSoftware"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    consented && switch
+}
+
+/// 本机匿名遥测标识，供用户在设置页复制后按隐私政策申请提前删除服务端记录。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryIdentifiers {
+    pub machine_id: String,
+    pub client_id: Option<String>,
+    pub client_ids: Vec<String>,
+}
 /// 匿名机器 ID（计算一次后复用，同时作为 Sentry user.id）。
 static MACHINE_ID: OnceLock<String> = OnceLock::new();
 /// 最新完整性校验结果（status, reason），用于给遥测事件与日志打标签。
@@ -78,8 +129,8 @@ pub struct TelemetryInitConfig {
     pub dsn: String,
     /// 是否启用错误与运行诊断（用户 opt-in 且非调试版）。
     pub enabled: bool,
-    /// 是否启用路线与坐标调优遥测（默认开启）。
-    #[serde(default = "default_true")]
+    /// 是否启用路线与坐标调优遥测（默认关闭）。
+    #[serde(default)]
     pub route_telemetry_enabled: bool,
     /// release：MXU@<mxuVersion>+<appName>@<appVersion>。
     pub release: String,
@@ -302,10 +353,6 @@ const fn default_sample_rate() -> f32 {
     1.0
 }
 
-const fn default_true() -> bool {
-    true
-}
-
 fn sync_feature_flags(enabled: bool, route_enabled: bool) {
     let prev = DIAGNOSTICS_ENABLED.swap(enabled, Ordering::SeqCst);
     if prev != enabled {
@@ -406,14 +453,11 @@ fn build_startup_config(app_config: &AppConfigState) -> Option<TelemetryInitConf
     let app_name = app_config.loaded_project_name().unwrap_or_default().to_string();
     let app_version = project_interface.version.unwrap_or("0.0.0").to_string();
 
-    // 用户开关缺省视为开启，与前端 `helpImproveSoftware ?? true` 一致
+    // 无有效协议确认记录（含首次安装与旧版升级）前强制关闭，且必须同时满足 consentRecord.telemetry.diagnostics == true
     let (enabled, route_telemetry_enabled, channel) = {
         let config = app_config.snapshot().value;
         let settings = config.get("settings");
-        let enabled = settings
-            .and_then(|s| s.get("helpImproveSoftware"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+        let enabled = consented_diagnostics_enabled(settings);
         let route_telemetry_enabled = false;
         let channel = settings
             .and_then(|s| s.get("mirrorChyan"))
@@ -530,6 +574,37 @@ pub async fn telemetry_set_enabled(enabled: bool, route_telemetry_enabled: Optio
     });
     if let Some(sequence) = sequence {
         reconcile_in_background(sequence).await;
+    }
+}
+
+/// 在配置落盘/WebUI 提交/导入后同步遥测运行态，保证关闭后无需重启立即生效。
+pub fn reconcile_from_config(app_config: &AppConfigState) {
+    let config = app_config.snapshot().value;
+    let enabled = consented_diagnostics_enabled(config.get("settings"));
+    let sequence = if let Some(startup) = build_startup_config(app_config) {
+        if is_blocked_by_build(&startup.app_version) {
+            return;
+        }
+        publish_config(startup)
+    } else {
+        LIFECYCLE.request(|| {
+            sync_feature_flags(enabled, false);
+            if let Some(cfg) = TELEMETRY_CONFIG
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_mut()
+            {
+                cfg.enabled = enabled;
+                cfg.route_telemetry_enabled = false;
+            }
+        })
+    };
+    if let Some(sequence) = sequence {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || reconcile_telemetry(sequence));
+        } else {
+            reconcile_telemetry(sequence);
+        }
     }
 }
 
@@ -724,8 +799,38 @@ fn configure_scope(config: &TelemetryInitConfig) {
 }
 
 /// 匿名机器 ID，首次调用时计算并缓存。
-fn machine_id() -> &'static str {
+pub fn machine_id() -> &'static str {
     MACHINE_ID.get_or_init(hashed_machine_id)
+}
+
+fn read_quota_client_id(path: &std::path::Path) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let cid = value.get("client_id")?.as_str()?.trim();
+    if cid.len() == 12 && cid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(cid.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+/// 只读返回本机匿名遥测标识（`machine_id` 与所有已存在的去重 12 位 `client_id`），不产生写入副作用。
+pub fn get_telemetry_identifiers(data_dir: &std::path::Path) -> TelemetryIdentifiers {
+    let config_dir = data_dir.join("config");
+    let mut client_ids = Vec::new();
+    for file_name in ["telemetry_quota.json", "coastal_sample_quota.json"] {
+        if let Some(cid) = read_quota_client_id(&config_dir.join(file_name)) {
+            if !client_ids.contains(&cid) {
+                client_ids.push(cid);
+            }
+        }
+    }
+    let client_id = client_ids.first().cloned();
+    TelemetryIdentifiers {
+        machine_id: machine_id().to_string(),
+        client_id,
+        client_ids,
+    }
 }
 
 /// 计算稳定的匿名机器 ID：machine-uid 原值加盐后 sha256，物理机固定、重启不变。

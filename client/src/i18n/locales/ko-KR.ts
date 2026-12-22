@@ -1057,6 +1057,16 @@ export default {
     helpImproveDisableAll: '모두 끄기',
     helpImproveEnableAll: '모두 켜기',
     helpImproveSoftwareDisabledHint: '디버그 / 개발 버전에서는 익명 데이터 전송이 비활성화됩니다',
+    telemetryIdentifiers: '로컬 익명 텔레메트리 식별자',
+    telemetryIdentifiersHint:
+      '개인정보 처리방침 제6조에 따라 보관 기간(1개월) 내 서버 기록의 조기 삭제를 요청할 때 사용하는 익명 식별자입니다.',
+    copyTelemetryIdentifiers: '익명 텔레메트리 식별자 복사',
+    copyTelemetryIdentifiersDone: '익명 텔레메트리 식별자를 복사했습니다',
+    copyTelemetryIdentifiersFailed: '복사에 실패했습니다. 직접 복사해 주세요',
+    telemetryClientIdNotGenerated: '아직 생성되지 않음 (활성화 및 전송 후 생성)',
+    viewLegalPolicies: '이용약관 및 개인정보 처리방침 보기',
+    viewLegalPoliciesHint:
+      '이용약관, 위험 고지 및 면책 조항, 개인정보 및 텔레메트리 정책(v{{version}})을 언제든 오프라인으로 확인하세요',
     maxLogsPerInstance: '인스턴스당 로그 최대 개수',
     maxLogsPerInstanceHint: '한도를 초과하면 가장 오래된 로그가 자동으로 삭제됩니다(권장 500~2000)',
     resetWindowLayout: '창 레이아웃 초기화',
@@ -1610,7 +1620,7 @@ export default {
     collapse: '상단 패널 접기',
     scrollToLogs: '로그 보기',
     freeOpenSourceNotice:
-      '[무료 오픈소스 안내] MaaPetit은 100% 무료 오픈소스 도구이며 공식적으로 판매하지 않습니다. 유료로 구매하셨다면 즉시 환불을 신청하고 판매자를 신고하세요! 공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
+      '[무료 오픈소스·되팔이 방지 성명] MaaPetit은 오픈소스 커뮤니티 기여자들이 공동 개발하고 무료로 유지보수하는 오픈소스 프로젝트(AGPL-3.0-only)입니다. 모든 소스 코드와 배포 파일은 GitHub 공식 저장소 및 공식 커뮤니티를 통해 무료로 공개되며, 유료 판매나 활성화 키는 존재하지 않습니다. 커뮤니티 기여자들의 무상 노력을 악용해 본 무료 소프트웨어를 되팔아 이익을 취하는 행위는 오픈소스 정신에 위배되며 이용자 권익을 침해합니다. 유료로 구매했다면 즉시 환불을 요청하고 증거를 보관해 판매자를 신고하세요! 공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // 로그 메시지
     messages: {
       // 연결 메시지
@@ -1683,7 +1693,7 @@ export default {
     supportProjectHint: 'GitHub에서 {{projectName}}에 Star 남기기',
     freeNoticeTitle: '무료 오픈소스 및 되팔이 주의 안내',
     freeNoticeBody:
-      'MaaPetit은 100% 무료 오픈소스 도구이며, 개발자는 어떤 플랫폼에서도 유료로 판매하거나 유료 인증키를 발급하지 않습니다. 비용을 지불하고 구매하셨다면 즉시 환불을 신청하고 판매자를 신고해 주세요!',
+      'MaaPetit은 오픈소스 커뮤니티 기여자들이 공동 개발하고 무료로 유지보수하는 오픈소스 프로젝트(AGPL-3.0-only)입니다. 공식 유료 판매나 유료 키는 절대 존재하지 않습니다. 기여자들의 무상 노력을 악용한 불법 재판매는 오픈소스 원칙을 저버리고 플레이어의 권익을 해치는 행위입니다. 유료로 구매하셨다면 즉시 환불을 요청하고 증거를 보관해 판매자를 신고해 주세요!',
     freeNoticeChannels: '공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · 공식 저장소:',
     freeNoticeMirrorNote:
       '참고: MirrorChyan은 선택 사항인 제3자 고속 다운로드 미러일 뿐이며, 소프트웨어 본체는 완전히 무료입니다.',
@@ -2689,7 +2699,7 @@ export default {
     stepPrepare: '게임 준비',
     freeNoticeTitle: '무료 오픈소스 및 되팔이 주의 안내',
     freeNoticeBody:
-      'MaaPetit은 100% 무료 오픈소스 도구이며, 개발자는 어떤 플랫폼에서도 유료로 판매하거나 유료 인증키를 발급하지 않습니다. 비용을 지불하고 구매하셨다면 즉시 환불을 신청하고 판매자를 신고해 주세요!',
+      'MaaPetit은 오픈소스 커뮤니티 기여자들이 공동 개발하고 무료로 유지보수하는 오픈소스 프로젝트(AGPL-3.0-only)입니다. 공식 유료 판매나 유료 키는 절대 존재하지 않습니다. 기여자들의 무상 노력을 악용한 불법 재판매는 오픈소스 원칙을 저버리고 플레이어의 권익을 해치는 행위입니다. 유료로 구매하셨다면 즉시 환불을 요청하고 증거를 보관해 판매자를 신고해 주세요!',
     freeNoticeChannels:
       '공식 저장소: https://github.com/architect9331/MaaPetit · 공식 QQ 그룹: 1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
@@ -2697,6 +2707,52 @@ export default {
     disclaimerBody: 'MaaPetit은 비공식 오픈소스 도구로 게임 개발사와 무관합니다. 게임 파일을 수정하거나 메모리를 읽고 쓰지 않고 화면 캡처와 키보드·마우스 입력 시뮬레이션만으로 Petit Planet을 조작하지만, 서드파티 도구는 여전히 게임 약관에 위배될 수 있습니다. ',
     disclaimerRisk: '사용에 따른 책임은 사용자 본인에게 있습니다.',
     acceptNotice: '본 소프트웨어가 완전 무료 오픈소스임과 위 내용을 이해했으며 계속 사용합니다',
+    stepConsent: '약관 및 위험 확인',
+    stepTelemetry: '텔레메트리 동의',
+    consentHeroTitle: 'MaaPetit 사용 전 확인해 주세요',
+    consentHeroSubtitle:
+      'MaaPetit은 커뮤니티 기여자들이 무료로 유지보수하는 오픈소스 도구입니다. 자동화 기능 사용 시 계정 정지, 아이템 오소모 또는 되돌릴 수 없는 진행 변화가 발생할 수 있습니다.',
+    consentVersionBadge: '약관 v{{version}}',
+    consentReadingProgress: '성명 및 약관을 주의 깊게 읽어주세요 ({{seconds}}s 남음)',
+    consentReadingReady: '필수 열람 카운트다운이 완료되었습니다',
+    consentTabAgreement: '이용약관',
+    consentTabRisk: '위험 고지 및 면책',
+    consentTabPrivacy: '개인정보·텔레메트리 정책',
+    consentCheckAgreement: '《MaaPetit 이용약관》을 읽고 동의합니다.',
+    consentCheckRisk:
+      '《MaaPetit 위험 고지 및 면책 조항》을 읽고 계정 정지, 자동 오작동, 복구 불가능한 손실 및 원격 제어 위험을 이해하며 동의합니다.',
+    consentCheckPrivacy:
+      '《MaaPetit 개인정보 및 텔레메트리 수집 정책》을 읽었습니다. (열람 확인 전용이며 선택적 텔레메트리 동의를 의미하지 않습니다.)',
+    consentPledgePhrase: 'I voluntarily accept the user agreement and assume all risks including account bans',
+    consentPledgePrompt: '아래 확인 문구를 직접 입력해 주세요(붙여넣기 불가):',
+    consentConfirmContinue: '확인하고 계속',
+    consentDeclineExit: '동의하지 않고 종료',
+    consentDeclineWebHint: '브라우저 탭은 자동으로 닫을 수 없으므로 직접 닫아주세요. 동의하기 전까지 자동화 기능은 활성화되지 않습니다.',
+    consentContactTeam: '개발팀 문의',
+    consentCompleteHint: '3개 문서를 모두 끝까지 스크롤하여 읽고 3개 항목을 모두 체크해야 계속할 수 있습니다',
+    consentScrollProgress: '3개 문서를 모두 끝까지 스크롤하여 읽어주세요 ({{done}}/{{total}} 완료)',
+    consentScrollReady: '3개 문서를 모두 끝까지 읽었습니다',
+    consentScrollTabHint: '이 문서를 끝까지 스크롤하면 읽음으로 표시됩니다',
+    consentTabRead: '읽음',
+    telemetryTitle: 'MaaPetit 개선에 도움을 주시겠습니까?',
+    telemetrySubtitle:
+      '아래 3개 항목은 모두 완전 자발적이며 기본값은 꺼짐입니다. 모두 거부해도 로컬 자동화 및 도감 기능은 정상 이용할 수 있습니다.',
+    telemetryRetentionNote:
+      '텔레메트리 데이터와 백업은 중국 본토 클라우드 서버에 저장되며 원본 기록은 1개월간 보관됩니다. 항목 1은 machine_id, 항목 2·3은 12자리 client_id를 사용합니다.',
+    telemetryDiagTitle: '오류 및 충돌 진단',
+    telemetryDiagDesc:
+      '세션 상태, 작업 트레이스 샘플, 하드웨어 요약 및 충돌/실패 시 예외 로그와 UID 가림 처리된 실패 스크린샷을 전송합니다.',
+    telemetryUsageTitle: '익명 기능 및 성능 통계',
+    telemetryUsageDesc:
+      'OS·화면 프로필, 추론 백엔드, 작업 결과 및 인식 소요 시간 등 경량 JSON 통계(버전당 일 최대 40건)를 전송합니다.',
+    telemetrySamplesTitle: '시각 장면 샘플링',
+    telemetrySamplesDesc:
+      '낚시·백선 경로 작업 중 UID 영역이 가려진 게임 스크린샷과 장면 메타데이터(버전당 일 최대 8장, 일반 장면 최대 2장)를 전송합니다.',
+    telemetrySpecialHint:
+      '안내: 일일 8장 시각 샘플 한도에는 항목 1 실패 진단 스크린샷이 포함되지 않습니다. 어떤 스크린샷도 자동 전송하지 않으려면 항목 1과 3을 모두 꺼두세요.',
+    telemetryDeclineAll: '모두 거부하고 계속',
+    telemetrySaveSelected: '선택 저장 후 계속',
+    telemetryBackToNotice: '약관 페이지로 돌아가기',
     goalsPrompt: 'MaaPetit으로 처리할 항목을 선택하세요. 이후에도 작업 목록에서 언제든 추가, 삭제 또는 조정할 수 있습니다.',
     groupDailyTitle: '일일 루틴 올인원 (T0 + T1)',
     groupDailyDetail: '매일 06:00 초기화: 월정액, 이벤트 출석, 무료 룰렛 티켓, 농장 허수아비, 스타 오더, 오늘의 채소 시장, 은하 바자회, 플래닛그램, 우편함 및 루미 발자취 보상',
@@ -4818,5 +4874,27 @@ export default {
     faq: '자주 묻는 질문',
     openFaqHint: '문서 센터에서 FAQ 및 문제 해결 가이드 보기',
     openFailed: '문서 링크를 열지 못했습니다',
+  },
+  // 공용 로컬 공지 모듈
+  announcement: {
+    types: {
+      info: '일반 알림',
+      update: '업데이트 공지',
+      important: '중요 공지',
+      risk: '위험 경고',
+    },
+    defaultConfirm: '확인했습니다',
+    countdownConfirm: '{{label}} ({{seconds}}s)',
+    countdownHint: '위 내용을 주의 깊게 읽어주세요. {{seconds}}초 후 확인할 수 있습니다.',
+    readingComplete: '열람 시간이 충족되었습니다. 확인 후 계속할 수 있습니다.',
+    scrollToBottomHint: '내용을 끝까지 스크롤한 후 확인할 수 있습니다.',
+    scrollComplete: '끝까지 읽었습니다. 확인 후 계속할 수 있습니다.',
+    pledgeLabel: '아래 확인 문구를 직접 입력해 주세요(붙여넣기 불가)',
+    pledgePlaceholder: '위 확인 문구를 정확히 입력하세요...',
+    pledgePasteBlocked: '내용 숙지를 위해 붙여넣기가 제한됩니다. 직접 입력해 주세요.',
+    pledgeMismatch: '입력한 내용이 요구 문구와 일치하지 않습니다.',
+    pledgeMatched: '확인 문구가 일치합니다',
+    blockingHint: '중요 필수 공지입니다. 확인 완료 후 닫을 수 있습니다.',
+    close: '닫기',
   },
 };

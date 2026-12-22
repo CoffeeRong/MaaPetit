@@ -222,3 +222,24 @@ async function invokeTelemetryToggle(
     log.warn('telemetry_set_enabled 调用失败:', err);
   }
 }
+
+export interface TelemetryIdentifiers {
+  machineId: string;
+  clientId: string | null;
+  clientIds?: string[];
+}
+
+/**
+ * 读取本机匿名遥测标识（machine_id 与只读查询已生成的 client_id），
+ * 供用户在「设置 → 数据与隐私」复制并按隐私政策第六条申请提前删除保留期内记录。
+ */
+export async function getTelemetryIdentifiers(): Promise<TelemetryIdentifiers | null> {
+  if (!isTauri()) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<TelemetryIdentifiers>('get_telemetry_identifiers');
+  } catch (err) {
+    log.warn('get_telemetry_identifiers 调用失败:', err);
+    return null;
+  }
+}

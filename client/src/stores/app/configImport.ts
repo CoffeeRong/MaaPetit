@@ -10,6 +10,7 @@ import {
 import type { MirrorChyanSettings, MxuConfig, SavedInstance } from '@/types/config';
 import {
   DEFAULT_MAX_LOGS_PER_INSTANCE,
+  hasValidConsentRecord,
   normalizeDebugOverlaySettings,
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
@@ -412,19 +413,23 @@ export function prepareConfigImport(
     ),
     lastLogCleanupAt: config.settings.lastLogCleanupAt ?? 0,
     lastCacheCleanupAt: config.settings.lastCacheCleanupAt ?? 0,
-    // 默认开启；调试 / 开发版本强制关闭
-    helpImproveSoftware: isTelemetryBlockedByBuild(get().projectInterface)
-      ? false
-      : (config.settings.helpImproveSoftware ?? true),
-    // 首次从旧版升级时，匿名功能统计默认继承原 helpImproveCoastalSamples 偏好
-    helpImproveUsageTelemetry: isTelemetryBlockedByBuild(get().projectInterface)
-      ? false
-      : (config.settings.helpImproveUsageTelemetry ??
-        config.settings.helpImproveCoastalSamples ??
-        true),
-    helpImproveCoastalSamples: isTelemetryBlockedByBuild(get().projectInterface)
-      ? false
-      : (config.settings.helpImproveCoastalSamples ?? true),
+    // 遥测默认关闭；未完成有效协议确认（含旧版升级）或调试 / 开发版本强制关闭，绝不继承旧版默认 true
+    ...(() => {
+      const telemetryBlocked =
+        isTelemetryBlockedByBuild(get().projectInterface) ||
+        !hasValidConsentRecord(config.settings.consentRecord);
+      return {
+        helpImproveSoftware: telemetryBlocked
+          ? false
+          : config.settings.helpImproveSoftware === true,
+        helpImproveUsageTelemetry: telemetryBlocked
+          ? false
+          : config.settings.helpImproveUsageTelemetry === true,
+        helpImproveCoastalSamples: telemetryBlocked
+          ? false
+          : config.settings.helpImproveCoastalSamples === true,
+      };
+    })(),
     customAccents: effectiveCustomAccents,
     selectedController,
     selectedResource,
@@ -483,6 +488,8 @@ export function prepareConfigImport(
         }),
     onboardingCompleted: config.settings.onboardingCompleted ?? false,
     setupVersion: config.settings.setupVersion ?? 0,
+    consentRecord: config.settings.consentRecord,
+    acknowledgedAnnouncements: config.settings.acknowledgedAnnouncements ?? {},
     preflightAcks: config.settings.preflightAcks ?? [],
     externalNotification: loadExternalNotificationSettings(
       config.settings,
