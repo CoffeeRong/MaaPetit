@@ -110,10 +110,7 @@ pub async fn check_mirrorchyan_update(
                 Ok(response) => response,
                 Err(error) => {
                     // 绝不把 URL 写进错误/日志：URL 里带有 CDK。
-                    last_error = Some(format!(
-                        "Mirror酱连接失败：{}",
-                        error.without_url()
-                    ));
+                    last_error = Some(format!("Mirror酱连接失败：{}", error.without_url()));
                     log::warn!(
                         "[MirrorChyan] API 请求失败（{}）",
                         if url.contains("mirrorchyan.net") {
@@ -162,12 +159,36 @@ pub async fn check_mirrorchyan_update(
 
 #[cfg(test)]
 mod tests {
-    use super::{arch_param, os_param};
+    use super::{arch_param, check_mirrorchyan_update, os_param};
+    use maapetit_config::AppConfigState;
 
     #[test]
     fn platform_params_match_frontend_contract() {
         // 这两个值必须与 updateService.ts 的 os/arch 参数保持一致。
         assert!(matches!(os_param(), "win" | "darwin" | "linux"));
         assert!(matches!(arch_param(), "x64" | "arm64"));
+    }
+
+    #[tokio::test]
+    async fn locked_proxy_blocks_mirrorchyan_check_without_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let config_dir = root.join("config");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::write(
+            config_dir.join("mxu.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "version": "1.0",
+                "settings": { "proxy": { "url": "enc:v2:damaged" } },
+                "instances": []
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let state = AppConfigState::acquire(root, root).unwrap();
+        let error = check_mirrorchyan_update(&state, "MaaPetit".into(), "0.3.0".into(), None, None)
+            .await
+            .unwrap_err();
+        assert!(error.contains("无法验证"), "{error}");
     }
 }

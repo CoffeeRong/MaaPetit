@@ -23,7 +23,13 @@ pub(crate) fn resolve(project: &str, config: &Value) -> Result<Option<String>, S
     if raw.contains('@') {
         return Err("代理认证尚未完成迁移，请恢复原账户凭据或重置锁定项".into());
     }
-    open_field(project, raw, AAD).map(Some)
+    let opened = open_field(project, raw, AAD)?;
+    let trimmed = opened.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed.to_owned()))
+    }
 }
 
 /// The desktop edits the complete URL. Do not silently carry the previous
@@ -34,7 +40,7 @@ pub(super) fn check_edit(
     after: &Value,
 ) -> Result<(), crate::CommitError> {
     fn split(raw: &str) -> Option<(&str, &str, &str)> {
-        let (scheme, rest) = raw.split_once("://")?;
+        let (scheme, rest) = raw.trim().split_once("://")?;
         let (auth, host) = rest.rsplit_once('@')?;
         Some((scheme, auth, host))
     }
@@ -44,7 +50,9 @@ pub(super) fn check_edit(
     let Some(raw) = protected_url(before) else {
         return Ok(());
     };
-    let old = open_field(project, raw, AAD)?;
+    let Ok(old) = open_field(project, raw, AAD) else {
+        return Ok(());
+    };
     if let Some(prev) = split(&old) {
         if prev != next && prev.1 == next.1 {
             return Err(crate::CommitError::Invalid(
