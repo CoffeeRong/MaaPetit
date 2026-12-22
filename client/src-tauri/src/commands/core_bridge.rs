@@ -1085,12 +1085,11 @@ pub async fn get_github_release_by_version(
     owner: String,
     repo: String,
     target_version: String,
-    proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<Option<GitHubRelease>, GitHubFetchError> {
     let proxy_url = state
-        .desktop_update_proxy(proxy_url)
+        .update_proxy()
         .map_err(|message| GitHubFetchError::InvalidResponse { message })?;
     maapetit_update::get_github_release_by_version(
         &state,
@@ -1109,12 +1108,11 @@ pub async fn get_github_releases(
     state: State<'_, Arc<AppConfigState>>,
     owner: String,
     repo: String,
-    proxy_url: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<Vec<GitHubRelease>, GitHubFetchError> {
     let proxy_url = state
-        .desktop_update_proxy(proxy_url)
+        .update_proxy()
         .map_err(|message| GitHubFetchError::InvalidResponse { message })?;
     maapetit_update::get_github_releases(
         &state,
