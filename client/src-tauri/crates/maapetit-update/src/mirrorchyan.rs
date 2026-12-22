@@ -31,21 +31,6 @@ fn arch_param() -> &'static str {
     }
 }
 
-/// 读取应用设置里的手动代理。MirrorChyan 请求与 GitHub 请求使用同一个代理配置；
-/// 旧前端通过 `tauriFetch` 走该代理，迁移到 Rust 后不能丢失。
-fn configured_proxy_url(state: &AppConfigState) -> Option<String> {
-    state
-        .snapshot()
-        .value
-        .get("settings")
-        .and_then(|settings| settings.get("proxy"))
-        .and_then(|proxy| proxy.get("url"))
-        .and_then(|url| url.as_str())
-        .map(str::trim)
-        .filter(|url| !url.is_empty())
-        .map(str::to_string)
-}
-
 /// 检查 MirrorChyan 更新的核心实现（不依赖 Tauri）。
 ///
 /// 返回原始 `{ code, msg, data }`，由前端复用既有的版本比较与 7001-7005
@@ -71,7 +56,7 @@ pub async fn check_mirrorchyan_update(
     // 未配置手动代理时，参考 download.rs 的 Non-GitHub 下载模式：
     // 先直连（mirrorchyan.com 是国内域名，直连更快），
     // 直连全部失败且检测到系统代理（注册表/环境变量）时，再回退到系统代理。
-    let configured_proxy = configured_proxy_url(state);
+    let configured_proxy = state.update_proxy()?;
     let sys_proxy = if configured_proxy.is_none() {
         super::download::detect_system_proxy_for_url(API_BASES[0])
     } else {

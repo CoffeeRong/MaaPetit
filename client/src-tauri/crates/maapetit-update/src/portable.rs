@@ -78,7 +78,7 @@ pub async fn check(state: &AppConfigState) -> Result<Option<Offer>, String> {
         .timeout(Duration::from_secs(25))
         .redirect(reqwest::redirect::Policy::none())
         .user_agent("MaaPetit");
-    if let Some(proxy) = settings["proxy"]["url"].as_str().filter(|s| !s.is_empty()) {
+    if let Some(proxy) = state.update_proxy()? {
         client = client.proxy(reqwest::Proxy::all(proxy).map_err(|_| "Invalid proxy")?);
     }
     let url = format!(
@@ -127,9 +127,7 @@ pub async fn install(state: &AppConfigState, version: &str) -> Result<(), String
         .to_ascii_lowercase();
     let stage = tempfile::tempdir().map_err(|e| e.to_string())?;
     let destination = stage.path().join(&package.name);
-    let proxy = state.snapshot().value["settings"]["proxy"]["url"]
-        .as_str()
-        .map(str::to_owned);
+    let proxy = state.update_proxy()?;
     let result = crate::download_file(
         |_| {},
         package.browser_download_url,

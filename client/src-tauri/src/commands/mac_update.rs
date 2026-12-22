@@ -85,10 +85,7 @@ async fn prepare(
     let version = newer(current["version"].as_str().unwrap_or_default(), requested)?;
     let url =
         format!("https://api.github.com/repos/architect9331/MaaPetit/releases/tags/v{version}");
-    let proxy = config.snapshot().value["settings"]["proxy"]["url"]
-        .as_str()
-        .filter(|v| !v.is_empty())
-        .map(str::to_owned);
+    let proxy = config.update_proxy()?;
     let mut client = reqwest::Client::builder()
         .user_agent("MaaPetit")
         .timeout(std::time::Duration::from_secs(25))
