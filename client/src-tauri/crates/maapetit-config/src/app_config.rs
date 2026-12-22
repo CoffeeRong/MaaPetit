@@ -1388,14 +1388,19 @@ mod transaction_tests {
         assert_eq!(state.update_proxy().unwrap(), None);
 
         let mut plain_config = default_config();
-        plain_config["settings"]["proxy"] = serde_json::json!({"url": "   "});
+        plain_config["settings"]["proxy"] = serde_json::json!({"url": serde_json::Value::Null});
         state.commit(0, plain_config).unwrap();
+        assert_eq!(state.update_proxy().unwrap(), None);
+
+        let mut blank_config = default_config();
+        blank_config["settings"]["proxy"] = serde_json::json!({"url": "   "});
+        state.commit(1, blank_config).unwrap();
         assert_eq!(state.update_proxy().unwrap(), None);
 
         let mut unauth_config = default_config();
         let plain_url = "http://localhost:8080";
         unauth_config["settings"]["proxy"] = serde_json::json!({"url": plain_url});
-        state.commit(1, unauth_config).unwrap();
+        state.commit(2, unauth_config).unwrap();
         assert_eq!(state.update_proxy().unwrap().as_deref(), Some(plain_url));
         assert_eq!(state.desktop_update_proxy(None, false).unwrap(), None);
         assert_eq!(
@@ -1406,7 +1411,7 @@ mod transaction_tests {
         let mut config = default_config();
         let url = "http://user:dummy@localhost:8080";
         config["settings"]["proxy"] = serde_json::json!({"url": format!("  {url}  ")});
-        state.commit(2, config).unwrap();
+        state.commit(3, config).unwrap();
         assert_eq!(state.update_proxy().unwrap().as_deref(), Some(url));
         assert_eq!(state.desktop_update_proxy(None, false).unwrap(), None);
         assert_eq!(
@@ -1423,16 +1428,17 @@ mod transaction_tests {
             state.desktop_update_proxy(None, true).unwrap().as_deref(),
             Some(url)
         );
+        let updated_url = "http://user:dummy@another:9000";
         let mut edit = state.desktop_config().unwrap()["config"].take();
-        edit["settings"]["proxy"]["url"] = "http://user:dummy@another:9000".into();
-        assert!(state.save_desktop(3, edit, false).is_err());
-        assert_eq!(state.update_proxy().unwrap().as_deref(), Some(url));
+        edit["settings"]["proxy"]["url"] = updated_url.into();
+        state.save_desktop(4, edit, false).unwrap();
+        assert_eq!(state.update_proxy().unwrap().as_deref(), Some(updated_url));
         let mut stored = (*state.snapshot().value).clone();
         assert!(!stored.to_string().contains("dummy"));
         assert!(!state.web_config().to_string().contains("enc:v2:"));
-        state.commit(3, default_config()).unwrap();
+        state.commit(5, default_config()).unwrap();
         assert!(state
-            .desktop_update_proxy(Some(url.into()), false)
+            .desktop_update_proxy(Some(updated_url.into()), false)
             .is_err());
         drop(state);
 
