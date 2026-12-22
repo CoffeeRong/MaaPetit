@@ -119,7 +119,7 @@ The browser can check official releases. Installation requires a matching Window
 
 ## Online Incremental Updates & Proxy
 
-Proxy URLs containing credentials are encrypted as a unit on save or migration. Enter the complete new URL when switching proxies. If the key is unavailable, updates stop until you restore access to the original credentials or reset locked entries on the desktop and configure the proxy again.
+Proxy URLs containing credentials are encrypted as a unit on save or migration. To reuse credentials at another proxy, clear and save the old entry before entering the new URL. Updates pause if other locked settings prevent migration. If the key is unavailable, updates stop until you restore access to the original credentials or reset locked entries on the desktop and configure the proxy again.
 
 MaaPetit keeps automatic updates always enabled: new releases are checked and downloaded automatically, then installed and restarted once no task or resident assist is running. Open **Settings → Updates & Network** and switch between the **Stable** and **Beta** channels to control update frequency and stability:
 

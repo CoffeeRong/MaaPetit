@@ -77,6 +77,9 @@ impl ProjectKey {
                 });
             }
         };
+        if desktop.is_some() {
+            super::proxy::check_edit(project, baseline, &config)?;
+        }
         crate::future_channels::preserve(baseline, &mut config)?;
         let result = self.seal(project, pi, baseline, config, Seal, desktop)?;
         Ok(Prepared {

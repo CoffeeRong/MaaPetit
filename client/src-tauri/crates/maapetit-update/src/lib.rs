@@ -21,3 +21,8 @@ pub use update::{
 
 /// Host-controlled portable update workflow.
 pub mod portable;
+
+/// Match the download router even if a browser configured a proxy scheme the desktop cannot parse.
+pub fn is_official_asset(url: &str) -> bool {
+    update_mirrors::release_asset(url).is_some()
+}
