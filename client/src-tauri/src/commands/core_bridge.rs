@@ -1138,7 +1138,7 @@ pub async fn download_file(
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
 ) -> Result<DownloadResult, String> {
-    let proxy_url = state.desktop_update_proxy(proxy_url)?;
+    let proxy_url = state.desktop_update_proxy(proxy_url, maapetit_update::is_official_asset(&url))?;
     maapetit_update::download_file(
         move |progress| {
             use tauri::Emitter;

@@ -20,5 +20,37 @@ pub(crate) fn resolve(project: &str, config: &Value) -> Result<Option<String>, S
     if raw.is_empty() {
         return Ok(None);
     };
+    if raw.contains('@') {
+        return Err("代理认证尚未完成迁移，请恢复原账户凭据或重置锁定项".into());
+    }
     open_field(project, raw, AAD).map(Some)
+}
+
+/// The desktop edits the complete URL. Do not silently carry the previous
+/// credentials to another destination when only the host, port or scheme changed.
+pub(super) fn check_edit(
+    project: &str,
+    before: &Value,
+    after: &Value,
+) -> Result<(), crate::CommitError> {
+    fn split(raw: &str) -> Option<(&str, &str, &str)> {
+        let (scheme, rest) = raw.split_once("://")?;
+        let (auth, host) = rest.rsplit_once('@')?;
+        Some((scheme, auth, host))
+    }
+    let Some(next) = protected_url(after).and_then(split) else {
+        return Ok(());
+    };
+    let Some(raw) = protected_url(before) else {
+        return Ok(());
+    };
+    let old = open_field(project, raw, AAD)?;
+    if let Some(prev) = split(&old) {
+        if prev != next && prev.1 == next.1 {
+            return Err(crate::CommitError::Invalid(
+                "更换代理目标前请先清空并保存旧代理，再填写新地址和认证信息",
+            ));
+        }
+    }
+    Ok(())
 }

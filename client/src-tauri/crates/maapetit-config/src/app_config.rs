@@ -416,14 +416,14 @@ impl AppConfigState {
     }
 
     /// Reject stale authenticated form values after another client changes or clears the proxy.
-    pub fn desktop_update_proxy(&self, supplied: Option<String>) -> Result<Option<String>, String> {
+    pub fn desktop_update_proxy(&self, supplied: Option<String>, official_asset: bool) -> Result<Option<String>, String> {
         let saved = self.update_proxy()?;
         // Some download routes (e.g. MirrorChyan CDN) intentionally omit the
         // proxy. Resolve first so an unavailable key cannot look like this opt-out.
         if supplied.is_some() && supplied != saved {
             return Err("代理配置已更改，请保存并重新加载后再试".into());
         }
-        Ok(supplied)
+        Ok(if official_asset { saved } else { supplied })
     }
 
     /// A locked proxy must stop the update before direct or system fallback.
@@ -1383,23 +1383,37 @@ mod transaction_tests {
         config["settings"]["proxy"] = serde_json::json!({"url": url});
         state.commit(0, config).unwrap();
         assert_eq!(state.update_proxy().unwrap().as_deref(), Some(url));
-        assert_eq!(state.desktop_update_proxy(None).unwrap(), None);
-        assert_eq!(state.desktop_update_proxy(Some(url.into())).unwrap().as_deref(), Some(url));
-        assert!(state.desktop_update_proxy(Some("http://elsewhere:80".into())).is_err());
+        assert_eq!(state.desktop_update_proxy(None, false).unwrap(), None);
+        assert_eq!(state.desktop_update_proxy(Some(url.into()), false).unwrap().as_deref(), Some(url));
+        assert!(state.desktop_update_proxy(Some("http://elsewhere:80".into()), false).is_err());
+        assert_eq!(state.desktop_update_proxy(None, true).unwrap().as_deref(), Some(url));
+        let mut edit = state.desktop_config().unwrap()["config"].take();
+        edit["settings"]["proxy"]["url"] = "http://user:dummy@another:9000".into();
+        assert!(state.save_desktop(1, edit, false).is_err());
+        assert_eq!(state.update_proxy().unwrap().as_deref(), Some(url));
         let mut stored = (*state.snapshot().value).clone();
         assert!(!stored.to_string().contains("dummy"));
         assert!(!state.web_config().to_string().contains("enc:v2:"));
         state.commit(1, default_config()).unwrap();
-        assert!(state.desktop_update_proxy(Some(url.into())).is_err());
+        assert!(state.desktop_update_proxy(Some(url.into()), false).is_err());
         drop(state);
 
         stored["settings"]["proxy"]["url"] = serde_json::json!("enc:v2:damaged");
         let path = root.join("config").join(make_config_filename(None));
+        stored["settings"]["externalNotification"] = serde_json::json!({"configs":[
+            {"type":"qqBot","id":"qq","appSecret":"enc:v2:unavailable"}
+        ]});
+        let mut legacy = stored.clone();
+        legacy["settings"]["proxy"]["url"] = url.into();
+        write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let mixed = AppConfigState::acquire(root, root).unwrap();
+        assert!(mixed.update_proxy().is_err());
+        drop(mixed);
         write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
         let locked = AppConfigState::acquire(root, root).unwrap();
         assert!(locked.update_proxy().is_err());
-        assert!(locked.desktop_update_proxy(None).is_err());
-        assert!(locked.desktop_update_proxy(Some(url.into())).is_err());
+        assert!(locked.desktop_update_proxy(None, false).is_err());
+        assert!(locked.desktop_update_proxy(Some(url.into()), false).is_err());
     }
 
     #[test]
