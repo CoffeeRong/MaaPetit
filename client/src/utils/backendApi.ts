@@ -1,3 +1,5 @@
+import { checkTransport } from './credentialTransport';
+
 /**
  * 后端 HTTP API 工具
  *
@@ -77,6 +79,7 @@ export async function apiGet<T>(path: string): Promise<T> {
  * 向后端 HTTP API 发送 PUT 请求（含 JSON body）
  */
 export async function apiPut<T>(path: string, body: unknown): Promise<T> {
+  checkTransport(path, body);
   const url = `${getApiBase()}${path}`;
   const resp = await fetch(url, {
     method: 'PUT',
@@ -102,6 +105,7 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
  * 向后端 HTTP API 发送 POST 请求（含 JSON body）
  */
 export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  checkTransport(path, body);
   const url = `${getApiBase()}${path}`;
   const resp = await fetch(url, {
     method: 'POST',

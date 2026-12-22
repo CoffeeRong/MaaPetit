@@ -23,7 +23,7 @@ afterEach(() => {
 describe.each([true, false])('host client with desktop=%s', desktop => {
   function connect(...responses: unknown[]) {
     host.desktop = desktop;
-    vi.stubGlobal('window', { location: { host: 'localhost' } });
+    vi.stubGlobal('window', { location: new URL('http://localhost') });
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     for (const value of responses) {
@@ -96,7 +96,7 @@ it('provides a forbidden-origin message in every shipped locale', () => {
 describe('configService.loadConfig strict fallback guard', () => {
   beforeEach(() => {
     host.desktop = false;
-    vi.stubGlobal('window', { location: { host: 'localhost' } });
+    vi.stubGlobal('window', { location: new URL('http://localhost') });
     vi.stubGlobal('fetch', async () => { throw new Error('backend unavailable'); });
   });
 

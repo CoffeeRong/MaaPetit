@@ -31,10 +31,12 @@ pub(super) async fn status(State(state): State<WebState>) -> impl IntoResponse {
 
 /// Replace a named credential in the host vault.
 pub(super) async fn set(
+    axum::Extension(access): axum::Extension<session::Access>,
     State(state): State<WebState>,
     Json(change): Json<Set>,
 ) -> impl IntoResponse {
     vault(move || {
+        access.manage().map_err(|_| "Session expired")?;
         maapetit_config::set_credential(
             |revision| emit_config_changed(&state.events, revision, None),
             &state.app_config,
@@ -47,10 +49,12 @@ pub(super) async fn set(
 
 /// Delete a named credential and its saved suffix.
 pub(super) async fn remove(
+    axum::Extension(access): axum::Extension<session::Access>,
     State(state): State<WebState>,
     Json(change): Json<Remove>,
 ) -> impl IntoResponse {
     vault(move || {
+        access.manage().map_err(|_| "Session expired")?;
         maapetit_config::delete_credential(
             |revision| emit_config_changed(&state.events, revision, None),
             &state.app_config,

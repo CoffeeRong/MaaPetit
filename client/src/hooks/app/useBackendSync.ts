@@ -1,3 +1,4 @@
+import { carriesCredentials, localManagement } from '@/utils/credentialTransport';
 import { refreshBackendStates } from '@/services/taskRuntimeSync';
 import { useEffect } from 'react';
 import { useAppStore, flushPendingConfig, flushSaveConfig, hasPendingConfigSave } from '@/stores/appStore';
@@ -29,7 +30,7 @@ export function useBackendSync(bindings: AppBindings) {
         // 浏览器环境：仅在存在未落盘防抖修改时才用 sendBeacon / keepalive 刷盘，
         // 避免单纯刷新或关闭网页用旧内存快照覆盖桌面端配置并触发全局广播
         const config = flushPendingConfig();
-        if (!config) return;
+        if (!config || (carriesCredentials(config) && !localManagement())) return;
         const payload = JSON.stringify(configChange(config));
         const url = `${getApiBase()}/config`;
         const blob = new Blob([payload], { type: 'application/json' });

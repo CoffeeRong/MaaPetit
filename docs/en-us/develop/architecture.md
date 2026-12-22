@@ -143,6 +143,14 @@ Rather than shipping a separate `onnxruntime` Python wheel, `ort_ctypes.py` bind
 
 `RedeemCodesPanel.tsx` and `redeemCodesStore.ts` manage the UI. Rust's `commands/redeem_codes.rs` and the Agent's `redeem_codes.py` handle the online catalog, cache and UID-scoped redemption records. When changing `action/claim_tasks.py`, keep account keys aligned across both implementations (`CN:<uid>` or `default`).
 
+## Managing credentials in the Web UI
+
+Pairing authorizes one device. LAN HTTP permits masked status, use of configured services and ordinary settings changes. Do not enter new secrets on a LAN page. Use the desktop or host loopback for replacing or removing update credentials, proxy changes, notification tests, binding, connection details and revoking other devices. The browser checks the connection before sending. The host verifies the peer, origin and live session.
+
+For headless use, open `http://127.0.0.1:12701/` on the host or use a protected local port forward with matching ports and a separate pairing. Substitute the actual listener port. Never expose the loopback management endpoint as a public proxy. HTTPS or forwarding headers alone grant no privilege.
+
+Pairing codes are single-use. The browser cookie has a rolling one-year lifetime. Host registrations have no fixed expiry. Revoke lost devices at the host. Revocation denies new requests and interrupts pending sensitive body reads. It cannot undo a vault write or upstream operation already in progress.
+
 ## Telemetry & Privacy Boundaries
 
 Telemetry endpoints are declared in `interface.json` (`telemetry.sentry`), subject to five strict code-level boundaries:

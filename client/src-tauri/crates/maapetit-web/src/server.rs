@@ -103,7 +103,14 @@ impl WebServer {
     /// Start the server on the current runtime.
     pub fn spawn(self) -> ServerHandle {
         let address = self.address;
-        let task = tokio::spawn(async move { axum::serve(self.listener, self.router).await });
+        let task = tokio::spawn(async move {
+            axum::serve(
+                self.listener,
+                self.router
+                    .into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+        });
         ServerHandle {
             restart: self.restart,
             address,
@@ -146,7 +153,10 @@ impl ServerHandle {
         eprintln!("MaaPetit Web: http://127.0.0.1:{port}/");
         if self.address.ip().is_unspecified() {
             for address in web_server_info(self.listener()).lan_addresses {
-                eprintln!("MaaPetit LAN: http://{}:{port}/ ({})", address.ip, address.name);
+                eprintln!(
+                    "MaaPetit LAN: http://{}:{port}/ ({})",
+                    address.ip, address.name
+                );
             }
         }
         loop {

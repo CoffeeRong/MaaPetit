@@ -55,9 +55,11 @@ pub(super) struct ProxyChange {
 
 /// Only paired sessions can change network preferences. No proxy data is returned.
 pub(super) async fn proxy(
+    axum::Extension(access): axum::Extension<session::Access>,
     State(state): State<WebState>,
     Json(change): Json<ProxyChange>,
 ) -> Result<Json<u64>, StatusCode> {
+    access.manage()?;
     let snapshot = state.app_config.snapshot();
     if snapshot.revision != change.revision {
         return Err(StatusCode::CONFLICT);

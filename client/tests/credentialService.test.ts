@@ -70,7 +70,7 @@ describe('credentialService Tauri command wrappers', () => {
   it('uses the authenticated API in a browser', async () => {
     pathState.tauriAvailable = false;
     const post = vi.fn().mockResolvedValue(Response.json(status));
-    vi.stubGlobal('window', { location: { host: 'localhost' } });
+    vi.stubGlobal('window', { location: new URL('http://localhost') });
     vi.stubGlobal('fetch', post);
     try {
       expect(await setCredential('cdk', 'abc')).toEqual(status);

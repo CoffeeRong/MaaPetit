@@ -210,6 +210,14 @@ Python Agent 运行在独立子进程 `./python/python.exe -u -m maapetit.agent 
 
 `RedeemCodesPanel.tsx` 与 `redeemCodesStore.ts` 负责展示和状态管理。Rust 的 `commands/redeem_codes.rs` 与 Agent 的 `redeem_codes.py` 处理在线目录、缓存和按 UID 隔离的兑换记录。修改 `action/claim_tasks.py` 时须保持两端账号键一致（`CN:<uid>` 或 `default`）。
 
+## Web 凭证管理
+
+配对只授权当前设备。局域网 HTTP 可查看脱敏状态、使用已配置服务和修改普通设置。请勿在局域网页面输入新密钥。更新凭证的替换或删除、代理修改、通知测试、绑定、连接资料变更和撤销其他设备须在桌面或宿主本机回环页面操作。浏览器在发出请求前检查连接，宿主还要验证底层对端、请求来源和有效会话。
+
+无头部署可在宿主本机访问 `http://127.0.0.1:12701/`，也可以使用受保护的本地端口转发，保持两端端口一致并单独配对。按实际监听端口替换 12701。不要把本机管理入口转发为公共服务。仅有 HTTPS 或转发头不会提升权限。
+
+配对码一次有效。浏览器的 Cookie 有效期为一年，随使用续期。宿主设备登记没有固定到期日。丢失设备时在宿主撤销。撤销会拒绝新请求并中止仍在等待请求体的敏感请求，已开始的系统库写入或远端操作无法撤回。
+
 ## 遥测与隐私边界
 
 MaaPetit 的诊断与遥测设计遵循最小化与默认脱敏原则，代码层面的硬边界分布在 `interface.json`、`client/src/services/telemetryService.ts`、`client/src-tauri/crates/maapetit-telemetry/src/telemetry.rs` 与 `coastal_samples.py` 中：

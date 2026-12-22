@@ -48,6 +48,48 @@ impl Lease {
         let _ = self.revoked.changed().await;
     }
 }
+/// An authenticated session may use settings. Only direct loopback may replace secrets.
+#[derive(Clone)]
+pub(super) struct Access {
+    local: bool,
+    revoked: watch::Receiver<()>,
+}
+
+impl Access {
+    fn new(request: &Request, lease: &Lease) -> Self {
+        let headers = request.headers();
+        let peer = request
+            .extensions()
+            .get::<axum::extract::ConnectInfo<SocketAddr>>();
+        let local = peer.is_some_and(|addr| addr.0.ip().is_loopback())
+            && headers
+                .get(header::HOST)
+                .and_then(|h| h.to_str().ok())
+                .and_then(|h| h.parse::<axum::http::uri::Authority>().ok())
+                .is_some_and(|h| is_loopback_host(h.host()))
+            && !headers.keys().any(|name| {
+                matches!(name.as_str(), "forwarded" | "via" | "x-real-ip")
+                    || name.as_str().starts_with("x-forwarded-")
+            });
+        Self {
+            local,
+            revoked: lease.revoked.clone(),
+        }
+    }
+
+    pub(super) fn check(&self) -> Result<bool, StatusCode> {
+        if matches!(self.revoked.has_changed(), Ok(false)) {
+            Ok(self.local)
+        } else {
+            Err(StatusCode::UNAUTHORIZED)
+        }
+    }
+
+    pub(super) fn manage(&self) -> Result<(), StatusCode> {
+        self.check()?.then_some(()).ok_or(StatusCode::FORBIDDEN)
+    }
+}
+
 /// Only the owning host may issue a new pairing code.
 #[derive(Default)]
 pub(super) struct Sessions {
@@ -203,10 +245,17 @@ impl Sessions {
     }
     /// Dropping the sender also closes existing WebSocket leases.
     pub(super) fn revoke(&self, id: &str) -> io::Result<()> {
+        self.revoke_as(id,None)
+    }
+
+    fn revoke_as(&self, id:&str, actor:Option<&Access>) -> io::Result<()> {
         let mut state = self
             .registry
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if actor.is_some_and(|a|a.manage().is_err()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         self.update(&mut state, |active| {
             active.retain(|_, v| id != "all" && v.id != id)
         })
@@ -305,8 +354,28 @@ pub(super) async fn require(
     let Some(lease) = key.and_then(|key| state.sessions.lease(key)) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    let access = Access::new(&request, &lease);
+    let management = matches!(
+        request.uri().path(),
+        "/credentials/set" | "/credentials/remove" | "/updates/proxy"
+        | "/sessions/revoke" | "/notifications/test" | "/notifications/qq/start" | "/notifications/qq/poll"
+    );
+    if management && access.manage().is_err() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    request.extensions_mut().insert(access);
+    let cancellation = lease.clone();
+    let sensitive = management || request.uri().path()=="/config" && request.method()!=Method::GET;
     request.extensions_mut().insert(lease);
-    let mut response = next.run(request).await;
+    let mut response = if sensitive {
+        tokio::select! {
+            biased;
+            _ = cancellation.expired() => return StatusCode::UNAUTHORIZED.into_response(),
+            result = next.run(request) => result,
+        }
+    } else {
+        next.run(request).await
+    };
 
     response
         .headers_mut()
@@ -378,10 +447,11 @@ pub(super) struct Revocation {
 /// Remove one device or all sessions without issuing a new credential.
 pub(super) async fn revoke(
     State(state): State<WebState>,
+    axum::Extension(access): axum::Extension<Access>,
     Json(target): Json<Revocation>,
 ) -> StatusCode {
     let sessions = state.sessions.clone();
-    match tokio::task::spawn_blocking(move || sessions.revoke(&target.id)).await {
+    match tokio::task::spawn_blocking(move || sessions.revoke_as(&target.id,Some(&access))).await {
         Ok(Ok(())) => StatusCode::NO_CONTENT,
         Ok(Err(err)) => storage_error(err),
         Err(err) => {
@@ -629,6 +699,72 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn management_needs_real_loopback_and_a_live_lease() {
+        let sessions = Arc::new(Sessions::default());
+        let key = sessions.redeem(&sessions.issue(), "browser").unwrap();
+        let api = super::router(state(sessions.clone()));
+        let lease = sessions.lease(&key).unwrap();
+        let request = |ip: &str, forwarded: bool, path: &str| {
+            let mut builder = axum::http::Request::builder()
+                .method("POST")
+                .uri(format!("/api{path}"))
+                .header("host", "127.0.0.1:12701")
+                .header("cookie", format!("maapetit_session={key}"))
+                .header("content-type", "application/json")
+                .extension(axum::extract::ConnectInfo(
+                    ip.parse::<SocketAddr>().unwrap(),
+                ));
+            if forwarded {
+                builder = builder.header("x-forwarded-for", "127.0.0.1");
+            }
+            builder.body(Body::from("{}")).unwrap()
+        };
+        for path in [
+            "/credentials/set",
+            "/credentials/remove",
+            "/updates/proxy",
+            "/notifications/test",
+            "/notifications/qq/start",
+            "/sessions/revoke",
+        ] {
+            for (ip, forwarded) in [("192.0.2.1:80", false), ("127.0.0.1:80", true)] {
+                let response = api
+                    .clone()
+                    .oneshot(request(ip, forwarded, path))
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+            }
+        }
+        let local = request("127.0.0.1:80", false, "/credentials/set");
+        let pending = Access::new(&local, &lease);
+        assert!(pending.manage().is_ok());
+        assert_eq!(
+            api.clone().oneshot(local).await.unwrap().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        sessions.logout_key(&key).unwrap();
+        assert_eq!(pending.manage(), Err(StatusCode::UNAUTHORIZED));
+        let other=sessions.redeem(&sessions.issue(),"other").unwrap();
+        assert!(sessions.revoke_as("all",Some(&pending)).is_err());
+        assert!(sessions.lease(&other).is_some());
+        assert_eq!(
+            api.oneshot(request("127.0.0.1:80", false, "/credentials/set"))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    // In-process requests skip the listener. Model the same loopback peer as the test host.
+    fn router(host: WebState) -> Router {
+        super::router(host).layer(axum::extract::connect_info::MockConnectInfo(
+            SocketAddr::from(([127,0,0,1],12701))
+        ))
     }
 
     fn state(sessions: Arc<Sessions>) -> WebState {
