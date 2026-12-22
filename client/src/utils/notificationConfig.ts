@@ -47,6 +47,8 @@ function mapConfigFields(
     case 'qqBot':
       // 只有 ClientSecret 是凭据；AppID 与 openid 是公开标识，明文保存
       return { ...config, appSecret: map(config.appSecret) };
+    case 'telegram':
+      return { ...config, botToken: map(config.botToken), chatId: map(config.chatId), messageThreadId: map(config.messageThreadId) };
     case 'serverChanMax':
       return { ...config, sendKey: map(config.sendKey) };
   }
@@ -75,6 +77,15 @@ export function withFieldDefaults(config: ExternalNotificationConfig): ExternalN
         appSecret: asString(config.appSecret),
         userOpenid: asString(config.userOpenid),
       };
+    case 'telegram': {
+      // A malformed optional topic must never turn a targeted send into a chat-wide send.
+      const validTopic = config.messageThreadId === undefined || typeof config.messageThreadId === 'string';
+      return {
+        id, type: config.type, enabled: validTopic && enabled === true,
+        botToken: asString(config.botToken), chatId: validTopic ? asString(config.chatId) : '',
+        messageThreadId: asString(config.messageThreadId),
+      };
+    }
     case 'serverChanMax':
       return { ...common, type: config.type, sendKey: asString(config.sendKey) };
   }
@@ -100,7 +111,7 @@ function normalizeSettings(
           ({ c }) =>
             !!c &&
             typeof c === 'object' &&
-            (c.type === 'customWebhook' || c.type === 'qqBot' || c.type === 'serverChanMax'),
+            (c.type === 'customWebhook' || c.type === 'qqBot' || c.type === 'serverChanMax' || c.type === 'telegram'),
         )
         .map(({ c, rawIndex }) => {
           const hasId = typeof c.id === 'string' && c.id.length > 0;

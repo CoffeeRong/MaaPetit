@@ -264,7 +264,7 @@ class McpPasswordAndBackupPathTests(unittest.TestCase):
                 },
             })
 
-    def test_save_config_only_backs_up_sealed_serverchan_send_keys(self):
+    def test_save_config_only_backs_up_sealed_notification_secrets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = root / "mxu-MaaPetit.json"
@@ -281,6 +281,15 @@ class McpPasswordAndBackupPathTests(unittest.TestCase):
                     self.assertEqual(list(backups.iterdir()), [])
 
                 channel["sendKey"] = "enc:v2:sealed"
+                telegram = {"type": "telegram", "id": "tg"}
+                previous["settings"]["externalNotification"]["configs"].append(telegram)
+                for field in ("botToken", "chatId", "messageThreadId"):
+                    telegram[field] = "telegram-private"
+                    cfg.write_text(json.dumps(previous), encoding="utf-8")
+                    with self.assertRaises(mcp_server.ToolError):
+                        mcp_server.save_config({})
+                    self.assertEqual(list(backups.iterdir()), [])
+                    telegram[field] = "enc:v2:sealed"
                 cfg.write_text(json.dumps(previous), encoding="utf-8")
                 mcp_server.save_config({})
                 backup, = backups.glob("*.json")

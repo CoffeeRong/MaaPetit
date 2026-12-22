@@ -95,6 +95,11 @@ impl ProjectKey {
         operation: Operation,
         desktop: Option<bool>,
     ) -> Result<SealPreservingOutcome, CommitError> {
+        if let Some(channels) = config["settings"]["externalNotification"]["configs"].as_array() {
+            for channel in channels {
+                crate::channel_fields::validate(channel).map_err(Invalid)?;
+            }
+        }
         let account = format!("config-v2:{}", normalize_project(project));
         if let Some(pin) = self.0.get() {
             if store().get(&account)?.as_ref() != Some(pin) {

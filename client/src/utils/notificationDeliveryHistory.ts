@@ -35,6 +35,9 @@ function sameDraft(a: ExternalNotificationConfig, b: ExternalNotificationConfig)
   if (a.type === 'customWebhook' && b.type === 'customWebhook') {
     return a.url === b.url && a.headers === b.headers && a.body === b.body;
   }
+  if (a.type === 'telegram' && b.type === 'telegram') {
+    return a.botToken === b.botToken && a.chatId === b.chatId && a.messageThreadId === b.messageThreadId;
+  }
   if (a.type === 'serverChanMax' && b.type === 'serverChanMax') {
     return a.sendKey === b.sendKey;
   }

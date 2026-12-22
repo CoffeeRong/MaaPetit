@@ -343,7 +343,17 @@ export interface ServerChanMaxNotificationConfig {
   sendKey: string;
 }
 
+export interface TelegramNotificationConfig {
+  id: string;
+  enabled: boolean;
+  type: 'telegram';
+  botToken: string;
+  chatId: string;
+  messageThreadId: string;
+}
+
 export type ExternalNotificationConfig =
+  | TelegramNotificationConfig
   | CustomWebhookNotificationConfig
   | QqBotNotificationConfig
   | ServerChanMaxNotificationConfig;

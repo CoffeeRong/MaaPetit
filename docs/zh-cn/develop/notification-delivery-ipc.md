@@ -15,7 +15,7 @@
 
 已授权的 Web 客户端可通过 `GET /api/notifications/history` 查询脱敏历史，通过 `POST /api/notifications/test` 测试请求中提供的完整配置。测试接口不补入已保存的凭据，传入 `clawbotLive` 或 `systemNotification` 返回 HTTP 403。见 `maapetit-web/src/notifications.rs`。
 
-旧批量命令 `send_external_notifications` 只返回 `id`、`type`、`success` 和 `error`。旧测试命令 `test_external_notification` 接受自定义标题和正文，返回成功或错误，拒绝 `clawbotLive`。微信测试应使用固定样例的 v2 命令。
+旧批量命令 `send_external_notifications` 只返回 `id`、`type`、`success` 和 `error`。旧测试命令 `test_external_notification` 接受自定义标题和正文，返回成功或错误，拒绝 `clawbotLive` 和 `telegram`。微信和 Telegram 测试使用固定样例的 v2 命令。Telegram 自动投递必须持有宿主授权，直接批量命令对该渠道返回 `not_attempted`。
 
 ### QQ BotKey 配对
 
@@ -55,6 +55,7 @@
 | --- | --- | --- |
 | `customWebhook` | `url`、可选的 `headers` 和 `body` 模板 | POST 返回 HTTP 2xx 即视为接口受理，不推断下游处理结果 |
 | `qqBot` | `appId`、`appSecret`、`userOpenid`。`format` 为 `markdown` 时使用 `qqMarkdown` | 逐段检查 HTTP 状态和 JSON 回执，只在当前段确认后发送下一段 |
+| `telegram` | `botToken`、`chatId` 和可选的 `messageThreadId` 均为字符串，显式传入 `null` 或数字会被拒绝。聊天 ID 仅支持非零数字，可为负。话题 ID 为正整数 | 仅调用 [sendMessage](https://core.telegram.org/bots/api#sendmessage)。每段需 HTTP 200、`ok: true`、本次投递中未出现过的正整数 `result.message_id`、匹配的 `result.chat.id` 和已指定的话题 ID。错误码与成功冲突时结果未知 |
 | `serverChanMax` | `sendKey`，大小写敏感，格式为 `scx-<1 至 20 位数字 uid>-<24 位字母数字>` | 使用 Bearer 认证向 `https://<uid>.max.ft07.com/v1/send` 逐段 POST。仅在 HTTP 200 的 JSON 对象中收到相同的非空十进制字符串 `pushid` 和 `message_id`，且无重复回执字段或矛盾的错误信息时，确认当前段受理 |
 | `clawbotLive` | 自动投递使用宿主捕获的绑定与授权代次，测试使用当前绑定 ID。令牌保存在本机凭据库 | 候选成功仍需用户确认。超时、响应中断或无法解析时保留未知状态 |
 | `systemNotification` | 宿主生成的桌面许可，标识为 `desktop`，无法通过 JSON 构造 | 由 Windows 接受显示请求后记录受理。无法确认时保留未知，横幅可见性另验 |
@@ -106,6 +107,7 @@ HTTP 400、401、403 表示明确拒绝。429 按 `Retry-After` 整数秒提示�
 | 配置与初始化 | `invalid_config`、`invalid_url`、`private_webhook_denied`、`client_init`、`token_failed` |
 | 网络与生命周期 | `deadline`、`request_failed`、`response_read_failed`、`interrupted` |
 | Webhook 和 QQ | `webhook_http_error`、`qq_rejected`、`qq_response_unconfirmed` |
+| Telegram | `telegram_rejected` 表示明确拒绝或未跟随的跳转，`telegram_rate_limited` 表示限流，`telegram_unconfirmed` 表示无法确认受理 |
 | ServerChan Max | `server_chan_max_rejected` 表示明确拒绝，`server_chan_max_rate_limited` 表示 HTTP 429 限流，`server_chan_max_unavailable` 表示 HTTP 5xx 不可用（不重试，保留未知状态），`server_chan_max_unconfirmed` 表示响应缺少可用受理凭据 |
 | 微信待核对 | `weixin_candidate` 表示候选成功，`weixin_unconfirmed` 表示无法确认响应，两者均为 `unknown` |
 | 微信授权或拒收 | `weixin_changed` 表示绑定或授权变化，`weixin_revoked` 表示授权失效，`weixin_rejected` 表示明确拒收 |

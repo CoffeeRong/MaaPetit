@@ -27,7 +27,7 @@ function cleanFeedbackLine(text: string, maxLength: number, secrets?: string[]) 
   const cleaned = sanitizeNotificationText(plain, maxLength, secrets);
   // 行长限制可能截断带引号的字段。缺少结束引号时一直遮到行尾。
   return redactSensitiveText(cleaned).replace(
-    /\b(?:uid|account|user[_-]?name|open[_-]?id|app[_-]?(?:id|secret)|auth|session|token|password|secret|send[_-]?key|api[_-]?key|cookie|authorization|headers|body|url)["']\s*[:=：]\s*(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|[^,;}\]]+)/gi,
+    /\b(?:uid|account|user[_-]?name|open[_-]?id|app[_-]?(?:id|secret)|auth|session|token|password|secret|bot[_-]?token|chat[_-]?id|message[_-]?thread[_-]?id|send[_-]?key|api[_-]?key|cookie|authorization|headers|body|url)["']\s*[:=：]\s*(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|[^,;}\]]+)/gi,
     '***',
   );
 }

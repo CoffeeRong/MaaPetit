@@ -187,6 +187,13 @@ describe('conservative redaction', () => {
     expect(toJsonOutput).not.toContain('ghp_');
   });
 
+  it('masks Telegram bot paths, standalone tokens and chat fields', () => {
+    const token = '123456:synthetic-test-token-only';
+    const message = 'https://api.telegram.org/bot' + token + '/sendMessage ' + token;
+    expect(redactSensitiveText(message)).not.toContain('synthetic');
+    expect(redactSensitiveText('chat_id=-1234 messageThreadId=987 botToken=broken')).toBe('chat_id=*** messageThreadId=*** botToken=***');
+  });
+
   it('does not mangle ordinary paths, UUIDs, hashes or task names', () => {
     const ordinary =
       'C:/Users/alice/MaaPetit/tasks/daily/UUID-1234-5678-90ab-cdef-1234567890ab/task.json sha256:9f86d081884c7d659a2feaa0c55ad015';

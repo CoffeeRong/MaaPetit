@@ -53,6 +53,23 @@ const inputClassName =
   'w-full rounded-md border border-border-strong bg-bg-elevated px-3 py-2 text-xs font-mono text-text-primary placeholder:text-text-muted mp-field';
 const labelClassName = 'inline-flex items-center gap-1 text-xs font-semibold text-text-secondary mb-1';
 
+function newDraft(id: string, type: Exclude<ExternalNotificationConfig['type'], 'qqBot'>): ExternalNotificationConfig {
+  switch (type) {
+    case 'customWebhook': return { id, type, url: '', headers: '', body: defaultWebhookBody() };
+    case 'serverChanMax': return { id, type, sendKey: '' };
+    case 'telegram': return { id, type, enabled: false, botToken: '', chatId: '', messageThreadId: '' };
+  }
+}
+
+function hasDraftInput(config: ExternalNotificationConfig) {
+  switch (config.type) {
+    case 'customWebhook':
+      return config.url.trim() || config.headers.trim() || (config.body.trim() && config.body.trim() !== defaultWebhookBody());
+    case 'serverChanMax': return config.sendKey.trim();
+    case 'telegram': return config.botToken.trim() || config.chatId.trim() || config.messageThreadId.trim();
+  }
+}
+
 export function NotificationSection() {
   const show = useSettingMatch();
   const { t } = useTranslation();
@@ -141,10 +158,8 @@ export function NotificationSection() {
       // QR binding updates an existing channel by id.
       saveNewChannel({ id, type, format: 'plain', appId: '', appSecret: '', userOpenid: '' }, delivery);
     } else {
-      const draft: ExternalNotificationConfig = type === 'customWebhook'
-        ? { id, type, url: '', headers: '', body: defaultWebhookBody() }
-        : { id, type, sendKey: '' };
-      setDrafts(previous => [...previous, { config: draft, deliveryAtOpen: delivery }]);
+      const config = newDraft(id, type);
+      setDrafts(previous => [...previous, { config, deliveryAtOpen: delivery }]);
     }
     setExpandedOverrides(previous => ({ ...previous, [id]: true }));
   };
@@ -155,10 +170,7 @@ export function NotificationSection() {
       updateExternalNotificationConfig(config.id, config);
       return;
     }
-    const hasInput = config.type === 'customWebhook'
-      ? config.url.trim() || config.headers.trim() || (config.body.trim() && config.body.trim() !== defaultWebhookBody())
-      : config.type === 'serverChanMax' && config.sendKey.trim();
-    if (hasInput) {
+    if (hasDraftInput(config)) {
       discardDraft(config.id);
       saveNewChannel(config, draft.deliveryAtOpen);
     } else {
@@ -460,6 +472,9 @@ export function NotificationSection() {
         const channelDelivery = notificationHistory.manual.get(channelKey(config));
         const testing = channelDelivery?.result === null;
         const bindState = config.type === 'qqBot' && binding?.id === config.id ? binding : undefined;
+        // A blank Web form may represent credentials already held by the host.
+        const incompleteTelegram = config.type === 'telegram' && !configured && !config.enabled
+          && (desktop || isDraft(config) || Boolean(config.botToken || config.chatId || config.messageThreadId));
         const expanded = !duplicate && !channelLocked && isChannelExpanded(config, configured);
         const awaitingScan = scanning(bindState?.phase);
         const statusText = duplicate ? t('notification.duplicateId') : channelLocked ? t('config.lockedBadge')
@@ -494,7 +509,7 @@ export function NotificationSection() {
               <div className="flex flex-wrap items-center gap-2">
                 <ChannelAutomatic
                   channel={label}
-                  disabled={channelLocked || duplicate}
+                  disabled={channelLocked || duplicate || incompleteTelegram}
                   value={!duplicate && config.enabled !== false}
                   onChange={(enabled) => editChannel({ ...config, enabled })}
                 />
@@ -608,6 +623,30 @@ export function NotificationSection() {
                     </div>
                     {desktop && configured && <WebhookAccess config={config} preventGrant={hasLocked} />}
                   </>
+                )}
+
+                {config.type === 'telegram' && (
+                  <div className="space-y-3">
+                    {(['botToken', 'chatId', 'messageThreadId'] as const).map(field => (
+                      <label key={field} className="block">
+                        <span className={labelClassName}>{t('notification.' + field)}</span>
+                        <input
+                          type={field === 'botToken' ? 'password' : 'text'}
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={config[field]}
+                          onChange={event => editChannel({
+                            ...config, [field]: event.target.value, enabled: false,
+                          })}
+                          disabled={channelLocked || hasLocked}
+                          placeholder={channelLocked || hasLocked ? t('config.lockedSecretPlaceholder') : undefined}
+                          className={inputClassName}
+                        />
+                      </label>
+                    ))}
+                    <p className="text-xs leading-5 text-text-secondary">{t('notification.telegramHint')}</p>
+                    {!desktop && <p className="text-xs text-warning">{t('notification.telegramWebHint')}</p>}
+                  </div>
                 )}
 
                 {config.type === 'serverChanMax' && (

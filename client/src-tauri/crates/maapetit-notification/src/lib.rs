@@ -20,6 +20,7 @@ mod qq_binding;
 mod qq_protocol;
 mod serverchan_max;
 mod submission;
+mod telegram;
 mod webhook;
 pub use qq::{
     qq_bot_access_token, qq_bot_invalidate_token, qq_bot_markdown_chunks, qq_bot_text_chunks,
@@ -56,6 +57,7 @@ enum NotificationOperation {
     QqSend,
     CustomWebhook,
     ServerChanMax,
+    Telegram,
 }
 
 impl NotificationOperation {
@@ -66,6 +68,7 @@ impl NotificationOperation {
             Self::QqToken => "qq_token",
             Self::QqSend => "qq_send",
             Self::CustomWebhook => "custom_webhook",
+            Self::Telegram => "telegram",
             Self::ServerChanMax => "serverchan_max",
         }
     }
@@ -282,6 +285,12 @@ pub struct NotificationConfig {
     // serverChanMax（SendKey 落盘加密）
     #[serde(rename = "sendKey")]
     pub send_key: Option<String>,
+    #[serde(default, rename = "botToken")]
+    pub bot_token: String,
+    #[serde(default, rename = "chatId")]
+    pub chat_id: String,
+    #[serde(default, rename = "messageThreadId")]
+    pub message_thread_id: String,
 }
 
 /// 单个渠道的发送结果
@@ -337,6 +346,10 @@ impl NotificationConfig {
                 .all(|field| field.as_deref().is_some_and(|s| !s.trim().is_empty()))
     }
 
+    fn telegram(&self) -> Result<telegram::Telegram, submission::Failure> {
+        telegram::Telegram::parse(&self.bot_token, &self.chat_id, &self.message_thread_id)
+    }
+
     pub fn valid_automatic_destination(&self) -> bool {
         match self.kind.as_str() {
             "customWebhook" => webhook::valid_destination(
@@ -345,6 +358,7 @@ impl NotificationConfig {
                 self.body.as_deref().unwrap_or_default(),
             ),
             "qqBot" => self.has_qq_credentials(),
+            "telegram" => self.telegram().is_ok(),
             "serverChanMax" => {
                 serverchan_max::server_chan_max_uid(self.send_key.as_deref().unwrap_or("")).is_ok()
             }
@@ -689,6 +703,9 @@ enum DeliveryCode {
     Deadline,
     RequestFailed,
     WebhookHttpError,
+    TelegramRejected,
+    TelegramRateLimited,
+    TelegramUnconfirmed,
     ServerChanMaxRejected,
     ServerChanMaxRateLimited,
     ServerChanMaxUnavailable,
@@ -926,8 +943,10 @@ pub async fn test_external_notification(
     title: String,
     content: String,
 ) -> Result<(), String> {
-    // The legacy test command accepts arbitrary text. Only V2 generates the
-    // fixed sample that a disabled Weixin channel may send.
+    // Only V2 generates the fixed sample for these channels.
+    if config.kind == "telegram" {
+        return Err("请使用 Telegram 渠道的发送测试按钮。".into());
+    }
     if config.kind == "clawbotLive" {
         return Err("请使用微信渠道的发送测试按钮。".into());
     }

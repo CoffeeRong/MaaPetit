@@ -26,6 +26,7 @@ const settings = vi.hoisted(() => ({
   markdown: false,
   qqSecret: '',
   detailLevel: 'detailed' as 'detailed' | 'compact',
+  telegram: false,
   serverchan: '' as '' | 'valid' | 'invalid',
 }));
 
@@ -79,7 +80,11 @@ vi.mock('@/stores/appStore', async () => {
         configs: settings.restoredEmpty ? [
           { id: 'constructor', type: 'customWebhook', url: '', headers: '', body: '{}' },
           { id: '__proto__', type: 'serverChanMax', sendKey: '' },
-        ] : settings.serverchan ? [{
+          { id: 'tg', type: 'telegram', enabled: false, botToken: '', chatId: '', messageThreadId: '' },
+        ] : settings.telegram ? [{
+          id: 'tg', type: 'telegram', enabled: false,
+          botToken: '123456:synthetic-test-token-only', chatId: '-987654321', messageThreadId: '72819',
+        }] : settings.serverchan ? [{
           id: 'scm', type: 'serverChanMax',
           sendKey: settings.serverchan === 'valid' ? 'scx-475415-AbCdEfGhIjKlMnOpQrStUvWx' : 'bad-key',
         }] : settings.markdown ? [
@@ -149,7 +154,7 @@ it('keeps restored empty destinations editable without reopening their forms', (
   try {
     const html = renderToStaticMarkup(createElement(NotificationSection));
     const cards = html.match(/<article[\s\S]*?<\/article>/g) ?? [];
-    expect(cards).toHaveLength(2);
+    expect(cards).toHaveLength(3);
     for (const card of cards) {
       expect(card).toContain(i18n.t('notification.edit'));
       expect(card).toContain('aria-expanded="false"');
@@ -387,6 +392,23 @@ it.each([
   [{ body: '[{"{title}":1}]' }, 'badBody'],
 ] as const)('rejects an invalid webhook field without echoing it (%j)', (fields, issue) => {
   expect(inspectChannel({ ...hook, ...fields })).toEqual({ issue });
+});
+
+it('validates Telegram IDs and keeps the collapsed target private', () => {
+  const target = { type: 'telegram' as const, botToken: '123456:synthetic-test-token-only', chatId: '-1234', messageThreadId: '' };
+  expect(inspectChannel(target)).toEqual({ summary: undefined });
+  expect(inspectChannel({ ...target, botToken: target.botToken + '/bad' }).issue).toBe('badTelegramToken');
+  expect(inspectChannel({ ...target, chatId: '4503599627370496' }).issue).toBe('badTelegramChat');
+  expect(inspectChannel({ ...target, messageThreadId: '-2' }).issue).toBe('badTelegramTopic');
+  settings.telegram = true;
+  try {
+    const markup = renderToStaticMarkup(createElement(NotificationSection));
+    expect(markup).toContain('Telegram');
+    expect(markup).toContain(i18n.t('notification.channelConfigured'));
+    expect(markup).not.toMatch(/synthetic|987654321|72819/);
+  } finally {
+    settings.telegram = false;
+  }
 });
 
 it('validates and summarizes ServerChan Max without exposing the SendKey', () => {

@@ -15,7 +15,7 @@ The command handlers and window checks are in `client/src-tauri/src/commands/cor
 
 Authorized web clients can read sanitized history with `GET /api/notifications/history` and test a complete configuration using `POST /api/notifications/test`. The test endpoint never fills in saved secrets. It returns HTTP 403 for `clawbotLive` and `systemNotification`. See `maapetit-web/src/notifications.rs`.
 
-The legacy batch command `send_external_notifications` returns only `id`, `type`, `success` and `error`. The legacy test command `test_external_notification` accepts custom titles and bodies, returns success or an error and rejects `clawbotLive`. Use the fixed v2 sample for WeChat tests.
+The legacy batch command `send_external_notifications` returns only `id`, `type`, `success` and `error`. The legacy test command `test_external_notification` accepts custom titles and bodies, returns success or an error and rejects `clawbotLive` and `telegram`. Use the fixed v2 sample for WeChat and Telegram tests. Automatic Telegram delivery requires a host grant. Direct batch commands return `not_attempted` for Telegram.
 
 ### QQ BotKey pairing
 
@@ -55,6 +55,7 @@ Desktop capability is `unsupported`, `unregistered`, `pending`, `denied`, `unava
 | --- | --- | --- |
 | `customWebhook` | `url` and optional `headers` and `body` template | HTTP 2xx for the POST confirms acceptance by the endpoint. Downstream processing is unknown |
 | `qqBot` | `appId`, `appSecret` and `userOpenid`. Use `qqMarkdown` when `format` is `markdown` | Check HTTP status and JSON evidence for each segment. Send the next segment only after acceptance |
+| `telegram` | String fields `botToken`, `chatId` (nonzero numeric ID, possibly negative) and optional `messageThreadId` (positive integer). Explicit `null` and numeric values are rejected | Only [sendMessage](https://core.telegram.org/bots/api#sendmessage). Each part requires HTTP 200, `ok: true`, a positive integer `result.message_id` unique within this delivery, matching `result.chat.id` and the requested topic ID if specified. A conflicting error code leaves acceptance unknown |
 | `serverChanMax` | Case-sensitive `sendKey` in the form `scx-<uid of 1 to 20 digits>-<24 letters or digits>` | POST each segment to `https://<uid>.max.ft07.com/v1/send` with Bearer authentication. Acceptance requires an HTTP 200 JSON object with identical nonempty decimal strings in `pushid` and `message_id`, no duplicate receipt fields and no conflicting error evidence |
 | `clawbotLive` | Automatic delivery uses the binding and consent generation captured by the host. Tests use the current binding ID. Tokens remain in the local credential store | A candidate response still requires user confirmation. Timeouts, interrupted responses and parsing errors leave the result unknown |
 | `systemNotification` | A host-issued desktop permit with ID `desktop`. JSON input cannot grant this permit | Acceptance means Windows accepted the display request. Keep an unconfirmed outcome unknown and check banner visibility separately |
@@ -106,6 +107,7 @@ If QQ accepted the first segment but the second response was lost, the result in
 | Configuration and initialization | `invalid_config`, `invalid_url`, `private_webhook_denied`, `client_init`, `token_failed` |
 | Network and lifecycle | `deadline`, `request_failed`, `response_read_failed`, `interrupted` |
 | Webhook and QQ | `webhook_http_error`, `qq_rejected`, `qq_response_unconfirmed` |
+| Telegram | `telegram_rejected` for rejection or a blocked redirect, `telegram_rate_limited` for throttling and `telegram_unconfirmed` for missing acceptance evidence |
 | ServerChan Max | `server_chan_max_rejected` for explicit rejection, `server_chan_max_rate_limited` for HTTP 429 throttling, `server_chan_max_unavailable` for HTTP 5xx (no retry, still unknown), and `server_chan_max_unconfirmed` when the response lacks a usable receipt |
 | WeChat confirmation | `weixin_candidate` indicates possible acceptance. `weixin_unconfirmed` indicates an inconclusive response. Both return `unknown` |
 | WeChat authorization or rejection | `weixin_changed` indicates a binding or consent change, `weixin_revoked` indicates revoked authorization and `weixin_rejected` indicates explicit rejection |

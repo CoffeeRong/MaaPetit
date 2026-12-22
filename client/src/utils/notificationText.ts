@@ -9,7 +9,7 @@
  *
  * 这里只做保守的文本清理，不承诺识别所有敏感信息；发送前的字段白名单仍是第一道防线。
  */
-import { SERVER_CHAN_MAX_PRIVATE } from './credentialPatterns';
+import { SERVER_CHAN_MAX_PRIVATE, TELEGRAM_TOKEN } from './credentialPatterns';
 import type { ExternalNotificationConfig } from '@/types/config';
 
 export const NOTIFICATION_NAME_MAX_LENGTH = 64;
@@ -67,6 +67,12 @@ export function feedbackNotificationSecrets(configs: readonly ExternalNotificati
       secrets.add(config.appSecret);
       continue;
     }
+    if (config.type === 'telegram') {
+      secrets.add(config.botToken);
+      secrets.add(config.chatId);
+      secrets.add(config.messageThreadId);
+      continue;
+    }
     if (config.type === 'serverChanMax') {
       secrets.add(config.sendKey);
       continue;
@@ -116,9 +122,10 @@ const SECRET_PATTERNS = [
   // Unix 绝对路径只在确实像多级路径时脱敏；允许段内空格（macOS 常见），
   // 但单段「/日常」与日期「2024/12/11」保持原样。
   /(?<![\p{L}\p{N}:/])\/[\p{L}\p{N}._~-]+(?:[ \t]+[\p{L}\p{N}._~-]+)*(?:\/[\p{L}\p{N}._~-]+(?:[ \t]+[\p{L}\p{N}._~-]+)*)+\/?/gu,
-  /\b((?:password|passwd|pwd|secret|token|send[_-]?key|api[_-]?key|access[_-]?key|authorization|auth|cookie|session(?:[_-]?(?:id|token))?|credential|sign(?:ature)?|sig)s?\s*[:=：]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
+  /\b((?:password|passwd|pwd|secret|(?:bot[_-]?)?token|chat[_-]?id|message[_-]?thread[_-]?id|send[_-]?key|api[_-]?key|access[_-]?key|authorization|auth|cookie|session(?:[_-]?(?:id|token))?|credential|sign(?:ature)?|sig)s?\s*[:=：]\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
   /\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
   /\b(?:account|user[_-]?name|uid|open[_-]?id|app[_-]?id)\s*[:=：]\s*(?:"[^"]*"|'[^']*'|[^\s,;，；]+)/gi,
+  TELEGRAM_TOKEN,
   SERVER_CHAN_MAX_PRIVATE,
   /(?=[A-Za-z0-9_-]{32,}\b)(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+/g,
 ];

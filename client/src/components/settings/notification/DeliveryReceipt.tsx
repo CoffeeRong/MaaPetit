@@ -31,6 +31,8 @@ export function DeliveryReceipt({ result, feedback }: {
   const hint = reason === 'weixin_too_long' ? t('notification.weixinTooLong')
     : reason === 'private_webhook_denied' ? t('notification.lanDenied')
     : reason === 'weixin_candidate' ? feedback || t('notification.confirmOnPhone')
+    : reason === 'telegram_rate_limited' ? t('notification.telegramRateLimited')
+    : reason === 'telegram_rejected' ? t('notification.telegramRejected')
     : segment?.index != null && segment.state === 'rejected' ? t('notification.segmentRejected', { index: segment.index })
     : segment?.index != null && segment.state === 'unknown' ? t('notification.segmentUnknown', { index: segment.index })
     : undefined;

@@ -131,6 +131,8 @@ impl DeliveryProgress {
             code,
             DeliveryCode::QqRejected
                 | DeliveryCode::WebhookHttpError
+                | DeliveryCode::TelegramRejected
+                | DeliveryCode::TelegramRateLimited
                 | DeliveryCode::ServerChanMaxRejected
                 | DeliveryCode::ServerChanMaxRateLimited
                 | DeliveryCode::WeixinRevoked
@@ -177,6 +179,7 @@ impl DeliveryProgress {
                 let detail = match &self.failure {
                     Some((
                         DeliveryCode::WeixinUnconfirmed
+                        | DeliveryCode::TelegramUnconfirmed
                         | DeliveryCode::ServerChanMaxUnavailable
                         | DeliveryCode::ServerChanMaxUnconfirmed,
                         detail,
@@ -192,6 +195,8 @@ impl DeliveryProgress {
                     format!("部分受理（{} 段）。请先核对已收到的内容。", self.accepted);
                 if let Some((
                     DeliveryCode::QqRejected
+                    | DeliveryCode::TelegramRejected
+                    | DeliveryCode::TelegramRateLimited
                     | DeliveryCode::ServerChanMaxRejected
                     | DeliveryCode::ServerChanMaxRateLimited,
                     detail,

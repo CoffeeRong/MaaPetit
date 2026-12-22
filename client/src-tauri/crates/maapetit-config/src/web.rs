@@ -261,12 +261,22 @@ fn notifications(previous_settings: &Value, incoming: &Value) -> Result<Value, C
     let mut channels = Vec::new();
     for (item, old) in notification_inputs(&previous_settings["configs"], &incoming["configs"])? {
         let policy = crate::channel_fields::stored(item).ok_or(Invalid("未知通知渠道"))?;
+        crate::channel_fields::validate(item).map_err(Invalid)?;
         let fields = policy.editable;
         let secret = policy.primary;
         let mut channel = select(item, &["id", "type"]);
-        if !item[secret].as_str().is_some_and(|v| !v.trim().is_empty())
-            && old["type"] == item["type"]
-        {
+        let supplied = |key: &str| item[key].as_str().is_some_and(|s| !s.trim().is_empty());
+        if policy.replace_together && !(supplied(secret) && supplied("chatId")) {
+            // An incomplete browser draft may pause an existing destination, never
+            // redirect its stored token or erase its topic. Blank fields are a
+            // masked round trip and may accompany a switch-only change.
+            if fields.iter().any(|&key| supplied(key)) && item["enabled"] != false {
+                return Err(Invalid("请完整填写 Telegram 令牌和聊天 ID"));
+            }
+            if old["type"] == item["type"] {
+                channel = old.clone();
+            }
+        } else if !supplied(secret) && old["type"] == item["type"] {
             channel = old.clone();
             // Redacted fields round-trip as empty strings. Only explicit replacements edit them.
             for &key in fields {
@@ -964,6 +974,63 @@ mod tests {
         assert_eq!(browser["config"]["settings"]["externalNotification"]["configs"][0],
             json!({"type":"qqBot", "id":"paired", "enabled":false, "format":"markdown"}));
         assert_eq!(reopened.desktop_config().unwrap()["config"]["settings"]["externalNotification"]["configs"][0], channel);
+    }
+
+    #[test]
+    fn telegram_incomplete_web_edits_pause_without_retargeting_or_blocking_other_settings() {
+        let saved = json!({"configs":[{"id":"tg","type":"telegram","enabled":true,
+            "botToken":"stored", "chatId":"-1234", "messageThreadId":"42"}]});
+        for field in ["chatId", "messageThreadId", "botToken"] {
+            let mut draft = json!({"delivery":{"sendWhenError":false},"configs":[
+                {"id":"tg","type":"telegram","enabled":false}
+            ]});
+            draft["configs"][0][field] = json!("123");
+            let next = notifications(&saved, &draft).unwrap();
+            let mut paused = saved["configs"][0].clone();
+            paused["enabled"] = json!(false);
+            assert_eq!(next["configs"][0], paused);
+            assert_eq!(next["delivery"]["sendWhenError"], false);
+        }
+    }
+
+    #[test]
+    fn scrubbing_a_plaintext_topic_pauses_the_restored_chat() {
+        for topic in [json!("123"), json!(123), Value::Null] {
+            let mut target = json!({"id":"tg","type":"telegram","enabled":true,
+                "botToken":"enc:v2:token", "chatId":"enc:v2:chat", "messageThreadId":topic});
+            crate::redact::strip_credential_fields(&mut target);
+            assert_eq!(target["enabled"], false);
+            assert!(target.get("messageThreadId").is_none());
+            assert_eq!(target["chatId"], "enc:v2:chat");
+        }
+    }
+
+    #[test]
+    fn telegram_web_view_and_backup_hide_destination_and_prevent_token_reuse() {
+        let root = temp_dir().join(format!("maapetit-tele-{}", process_id()));
+        let store = AppConfigState::open(&root, &root);
+        let saved = json!({"configs":[{"id":"tg","type":"telegram","enabled":false,
+            "botToken":"synthetic-telegram-secret", "chatId":"-7654321", "messageThreadId":"42"}]});
+        let mut backup = json!({"settings":{"externalNotification":saved}});
+        let view = store.project_config(&backup);
+        crate::redact::strip_credential_fields(&mut backup);
+        let mut edit = view["settings"]["externalNotification"].clone();
+        assert_eq!(edit["configs"], json!([{"id":"tg","type":"telegram","enabled":false}]));
+        assert_eq!(backup["settings"]["externalNotification"]["configs"], edit["configs"]);
+        assert_eq!(notifications(&saved, &edit).unwrap()["configs"], saved["configs"]);
+        for field in ["botToken", "chatId", "messageThreadId"] {
+            for invalid in [Value::Null, json!(42)] {
+                let mut broken = saved.clone();
+                broken["configs"][0][field] = invalid;
+                assert!(notifications(&saved, &broken).is_err());
+            }
+        }
+        edit["configs"][0]["chatId"] = json!("-12345");
+        edit["configs"][0]["enabled"] = json!(true);
+        assert!(notifications(&saved, &edit).is_err());
+        edit["configs"][0]["botToken"] = json!("new-token");
+        let replaced = notifications(&saved, &edit).unwrap();
+        assert!(replaced["configs"][0].get("messageThreadId").is_none());
     }
 
     #[test]

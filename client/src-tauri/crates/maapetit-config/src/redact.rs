@@ -41,6 +41,8 @@ fn scrub_fields(value: &mut Value, parent: &str) -> usize {
     match value {
         Value::Object(map) => {
             let mut removed = 0;
+            let had_topic = map.get("type").and_then(Value::as_str) == Some("telegram")
+                && map.contains_key("messageThreadId");
             map.retain(|key, child| {
                 let text = child.as_str().unwrap_or_default();
                 let empty_string = child.as_str().is_some_and(str::is_empty);
@@ -58,6 +60,10 @@ fn scrub_fields(value: &mut Value, parent: &str) -> usize {
                 removed += scrub_fields(child, key);
                 true
             });
+            // Losing a topic must not broaden the audience after a restore.
+            if had_topic && !map.contains_key("messageThreadId") {
+                map.insert("enabled".into(), Value::Bool(false));
+            }
             removed
         }
         Value::Array(items) => items.iter_mut().map(|v| scrub_fields(v, parent)).sum(),

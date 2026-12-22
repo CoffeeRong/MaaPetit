@@ -1249,7 +1249,7 @@ fn apply_reset_locked_with_snapshot(
                     if let Some(slot) = channel.get_mut(field) {
                         *slot = JsonString(String::new());
                     }
-                    if policy.as_ref().is_none_or(|fields| fields.primary == field) {
+                    if policy.as_ref().is_none_or(|fields| fields.requires_reset(field)) {
                         cleared_critical = true;
                     }
                 }
@@ -1919,6 +1919,7 @@ pub fn notification(project: &str, channel: &Value) -> Result<Value, String> {
     // They cannot deserialize as a delivery target without a type.
     if channel.get("type").is_some() {
         crate::channel_fields::stored(channel).ok_or(INVALID)?;
+        crate::channel_fields::validate(channel)?;
     }
     transform(project, &mut copy, Open)?;
     Ok(copy["externalNotification"]["configs"][0].take())
@@ -2014,6 +2015,20 @@ mod tests {
             notification("MaaPetit", target).unwrap()["url"],
             "https://example.invalid"
         );
+    }
+
+    #[test]
+    fn malformed_destination_cannot_be_persisted_or_opened_for_delivery() {
+        let pin = ProjectKey::default();
+        for key in ["botToken", "chatId", "messageThreadId"] {
+            for invalid in [Value::Null, json!(12345), json!({"id":"private"})] {
+                let mut channel = json!({"id":"tg", "type":"telegram"});
+                channel[key] = invalid;
+                assert!(notification("telegram-invalid", &channel).is_err());
+                let config = json!({"settings":{"externalNotification":{"configs":[channel]}}});
+                assert!(pin.prepare("telegram-invalid", None, &json!({}), Replace(config)).is_err());
+            }
+        }
     }
 
     #[test]

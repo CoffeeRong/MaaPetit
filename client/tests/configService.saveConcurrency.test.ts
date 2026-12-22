@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.hoisted(() => vi.fn());
+const transport = vi.hoisted(() => ({ desktop: true }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 vi.mock('@/utils/paths', async () => {
   const actual = await vi.importActual<typeof import('@/utils/paths')>('@/utils/paths');
   return {
     ...actual,
-    isTauri: () => true,
+    isTauri: () => transport.desktop,
     getCacheDir: async () => '/mock/cache',
   };
 });
@@ -39,6 +40,25 @@ describe('configuration commit queue', () => {
     expect(await Promise.all([saveConfig('/data', config), saveConfig('/data', config)])).toEqual([{ ok: false }, { ok: true, lockedSecrets: [] }]);
     expect(invoke.mock.calls[before][1].revision).toEqual(invoke.mock.calls[before + 1][1].revision);
   });
+});
+
+it('does not save Telegram credentials in browser storage on a failed development write', async () => {
+  const setItem = vi.fn();
+  transport.desktop = false;
+  vi.stubGlobal('window', { location: { host: 'localhost' } });
+  vi.stubGlobal('localStorage', { setItem });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+  try {
+    const telegram = { type: 'telegram' as const, id: 'tg', enabled: false, botToken: 'private', chatId: '123', messageThreadId: '' };
+    const { defaultExternalNotificationSettings } = await import('@/types/config');
+    const externalNotification = { ...defaultExternalNotificationSettings, configs: [telegram] };
+    expect(await saveConfig('', { ...config, settings: { externalNotification } })).toEqual({ ok: false });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(setItem).not.toHaveBeenCalled();
+  } finally {
+    transport.desktop = true;
+    vi.unstubAllGlobals();
+  }
 });
 
 it('only suppresses matching commits, including out-of-order delivery', () => {

@@ -82,6 +82,24 @@ it('does not keep arbitrary IPC fields in segment evidence', () => {
   expect(receiptFor(target, reply)).toEqual(target);
 });
 
+it.each(['botToken', 'chatId', 'messageThreadId'])('discards a late Telegram result after editing %s and reverting', field => {
+  const tg = { id: 'tg', type: 'telegram' as const, enabled: false, botToken: 'token', chatId: '-1', messageThreadId: '12' };
+  const settings = (target: typeof tg) => ({
+    externalNotification: {
+      delivery: { enable: true, sendWhenComplete: true, sendWhenError: true },
+      configs: [target],
+    },
+    lockedSecrets: [],
+  });
+  const original = settings(tg);
+  const changed = settings({ ...tg, [field]: '123' });
+  const result = { ...accepted(tg.id), type: tg.type };
+  const started = beginDelivery(initial, [result], 'test', 0);
+  const edited = reconcileTests(started, original, changed);
+  const reverted = reconcileTests(edited, changed, original);
+  expect(finishDelivery(reverted, 1, [result], 'test', 10).manual.size).toBe(0);
+});
+
 it('revokes a ServerChan Max manual receipt when its SendKey changes', () => {
   const keyA = `scx-475415-${'Ab3'.repeat(8)}`;
   const keyB = `scx-475415-${'Cd4'.repeat(8)}`;

@@ -43,6 +43,7 @@ enum ChannelKind {
     QqBot,
     SystemNotification,
     ServerChanMax,
+    Telegram,
     ClawbotLive,
     Other,
 }
@@ -53,6 +54,7 @@ impl From<&str> for ChannelKind {
             "customWebhook" => Self::CustomWebhook,
             "qqBot" => Self::QqBot,
             "systemNotification" => Self::SystemNotification,
+            "telegram" => Self::Telegram,
             "serverChanMax" => Self::ServerChanMax,
             "clawbotLive" => Self::ClawbotLive,
             _ => Self::Other,

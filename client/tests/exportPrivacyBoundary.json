@@ -1,5 +1,25 @@
 [
   [
+    "凭据123456:synthetic-test-token-only已撤销",
+    "凭据[REDACTED]已撤销"
+  ],
+  [
+    "请求/bot123456:synthetic-test-token-only/sendMessage",
+    "请求/bot[REDACTED]/sendMessage"
+  ],
+  [
+    "sha256:9f86d081884c7d659a2feaa0 md5:0123456789abcdef0123456789abcdef crc32:0123456789abcdef0123456789abcdef",
+    "sha256:9f86d081884c7d659a2feaa0 md5:0123456789abcdef0123456789abcdef crc32:0123456789abcdef0123456789abcdef"
+  ],
+  [
+    "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "sha256:[HASH]"
+  ],
+  [
+    "chatId=-7654321 message_thread_id=42 botToken=secret",
+    "[REDACTED] [REDACTED] [REDACTED]"
+  ],
+  [
     "错误_scx-475415-AbCdEfGhIjKlMnOpQrStUvWx_来自日志 client_475415.max.ft07.com_1",
     "错误_[REDACTED]_来自日志 client_[NETWORK]_1"
   ],

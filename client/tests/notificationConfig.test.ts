@@ -260,6 +260,19 @@ describe('external notification config migration and normalization', () => {
     expect(back.configs[0].type === 'qqBot' && back.configs[0].appSecret).toBe('plain-secret');
   });
 
+  it('only persists Telegram connection fields and requires explicit automatic opt-in', () => {
+    const target = { type: 'telegram', id: 'tg', botToken: 'sentinel', chatId: '-98765', messageThreadId: '42' };
+    const runtime = loadExternalNotificationSettings({
+      externalNotification: {
+        delivery: { enable: false },
+        configs: [{ ...target, url: 'https://invalid.test' }, { ...target, id: 'bad', enabled: true, messageThreadId: 7 }],
+      } as unknown as ExternalNotificationSettings,
+    });
+    expect(runtime.configs[0]).toEqual({ ...target, enabled: false });
+    expect(runtime.configs[1]).toMatchObject({ enabled: false, chatId: '' });
+    expect(loadExternalNotificationSettings({ externalNotification: serializeExternalNotificationSettings(runtime) })).toEqual(runtime);
+  });
+
   it('round-trips ServerChan Max sendKey and decrypts legacy v1 values', () => {
     const key = 'scx-475415-AbCdEfGhIjKlMnOpQrStUvWx';
     const project = 'project';

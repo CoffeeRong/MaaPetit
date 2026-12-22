@@ -24,8 +24,8 @@ const settings = () => useAppStore.getState().externalNotification;
 const click = (label: string) => act(async () => {
   dom.document.body.elements('button').find(button => button.textContent === label)!.click();
 });
-const input = (value: string) => act(async () => {
-  dom.document.body.elements('input')[0].input(value);
+const input = (value: string, index = 0) => act(async () => {
+  dom.document.body.elements('input')[index].input(value);
 });
 
 beforeEach(async () => {
@@ -44,7 +44,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it.each(['customWebhook', 'serverChanMax'])('discards empty %s editors without enabling delivery', async type => {
+it.each(['customWebhook', 'serverChanMax', 'telegram'])('discards empty %s editors without enabling delivery', async type => {
   await click(type);
   await input('   ');
   expect(settings().configs).toEqual([]);
@@ -55,6 +55,25 @@ it.each(['customWebhook', 'serverChanMax'])('discards empty %s editors without e
   await click(i18n.t('common.delete'));
   expect(dom.document.body.elements('article')).toHaveLength(0);
   expect(settings().configs).toEqual([]);
+});
+
+it('saves Telegram once, keeps delivery off and pauses the channel when its topic changes', async () => {
+  await click('telegram');
+  const toggle = () => dom.document.body.elements('article')[0].elements('button')
+    .find(button => button.getAttribute('role') === 'switch')!;
+  expect(toggle().matches(':disabled')).toBe(true);
+  await input('-1234', 1);
+  expect(settings().configs).toMatchObject([{ type: 'telegram', enabled: false, chatId: '-1234' }]);
+  expect(toggle().matches(':disabled')).toBe(true);
+  await input('123456:synthetic-test-token-only');
+  expect(settings().delivery.enable).toBe(false);
+  await act(async () => toggle().click());
+  expect(settings().configs[0].enabled).toBe(true);
+  await input('17', 2);
+  expect(settings().configs).toMatchObject([{ type: 'telegram', enabled: false, messageThreadId: '17' }]);
+  expect(settings().delivery.enable).toBe(false);
+  await click(i18n.t('notification.collapse'));
+  expect(dom.document.body.elements('input')).toHaveLength(0);
 });
 
 it('saves a webhook once and keeps its editor open across subsequent edits', async () => {

@@ -461,6 +461,31 @@ mod multi_account_tests {
     }
 
     #[test]
+    fn telegram_protects_all_fields_and_never_falls_back_to_the_whole_chat_on_reset() {
+        let owner = MemStore::default();
+        let other = MemStore::default();
+        let project = "telegram-locked";
+        let channel = serde_json::json!({"id":"tg", "type":"telegram", "enabled":true,
+            "botToken":"123456:synthetic-telegram-sentinel", "chatId":"-987654321", "messageThreadId":"19"});
+        let mut stored = serde_json::json!({"settings":{"externalNotification":{"configs":[channel]}}});
+        transform_with_store(&owner, project, &mut stored, Operation::Seal).unwrap();
+        let saved = &stored["settings"]["externalNotification"]["configs"][0];
+        for field in ["botToken", "chatId", "messageThreadId"] {
+            assert!(saved[field].as_str().unwrap().starts_with("enc:v2:"));
+        }
+        let locked = open_lenient_with_store(&other, project, stored.clone());
+        assert_eq!(locked.locked_secrets.len(), 3);
+        let opened = open_lenient_with_store(&owner, project, stored.clone());
+        assert_eq!(opened.config["settings"]["externalNotification"]["configs"][0], channel);
+        stored["settings"]["externalNotification"]["configs"][0]["messageThreadId"] =
+            serde_json::json!("enc:v2:broken");
+        let reset = reset_locked_with_store(&owner, project, &mut stored);
+        let target = &reset.config["settings"]["externalNotification"]["configs"][0];
+        assert_eq!(target["enabled"], false);
+        assert_eq!(target["messageThreadId"], "");
+    }
+
+    #[test]
     fn serverchan_max_send_key_is_locked_and_reset_disables_the_channel() {
         let store_a = MemStore::default();
         let store_b = MemStore::default();

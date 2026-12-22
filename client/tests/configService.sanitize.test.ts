@@ -74,7 +74,7 @@ describe('configService.sanitizeCredentialBackup', () => {
     }
   });
 
-  it('strips ServerChan Max SendKey from backups while keeping v2 ciphertext and metadata', () => {
+  it('strips ServerChan Max and Telegram credentials from backups while keeping v2 ciphertext and metadata', () => {
     const key = 'scx-475415-AbCdEfGhIjKlMnOpQrStUvWx';
     const input = JSON.stringify({
       settings: {
@@ -83,6 +83,7 @@ describe('configService.sanitizeCredentialBackup', () => {
             { id: 'scm', type: 'serverChanMax', enabled: true, sendKey: key },
             { id: 'sealed', type: 'serverChanMax', sendKey: 'enc:v2:kept' },
             { id: 'empty', type: 'serverChanMax', sendKey: '' },
+            { id: 'tg', type: 'telegram', botToken: 'secret', chatId: '-77777', messageThreadId: '33' },
           ],
         },
       },
@@ -94,6 +95,15 @@ describe('configService.sanitizeCredentialBackup', () => {
     expect(configs[0]).toEqual({ id: 'scm', type: 'serverChanMax', enabled: true });
     expect(configs[1].sendKey).toBe('enc:v2:kept');
     expect(configs[2].sendKey).toBe('');
+    expect(configs[3]).toEqual({ id: 'tg', type: 'telegram', enabled: false });
+  });
+
+  it('pauses a Telegram backup if redaction would broaden the audience', () => {
+    const sealed = { type: 'telegram', enabled: true, botToken: 'enc:v2:bot', chatId: 'enc:v2:chat' };
+    for (const messageThreadId of ['42', 42, null]) {
+      const result = sanitizeCredentialBackup(JSON.stringify({ ...sealed, messageThreadId }));
+      expect(JSON.parse(result!)).toEqual({ ...sealed, enabled: false });
+    }
   });
 
   it('strips credential fields nested inside arrays', () => {

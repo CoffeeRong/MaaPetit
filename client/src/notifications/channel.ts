@@ -1,12 +1,23 @@
 import { webhookIssue, type WebhookFields } from './webhook';
 
 type ChannelFields =
+  | { type: 'telegram'; botToken: string; chatId: string; messageThreadId: string }
   | { type: 'qqBot'; appId: string; appSecret: string; userOpenid: string }
   | { type: 'serverChanMax'; sendKey: string }
   | (WebhookFields & { type: 'customWebhook' });
 
 // Local editor feedback only. The host decides automatic eligibility.
 export function inspectChannel(config: ChannelFields) {
+  if (config.type === 'telegram') {
+    const token = config.botToken.trim();
+    const chat = config.chatId.trim();
+    const topic = config.messageThreadId.trim();
+    if (!token || !chat) return { issue: 'missing' } as const;
+    if (!/^[1-9]\d{0,19}:[A-Za-z0-9_-]{20,128}$/.test(token)) return { issue: 'badTelegramToken' } as const;
+    if (!/^-?[1-9]\d*$/.test(chat) || Math.abs(Number(chat)) >= 2 ** 52) return { issue: 'badTelegramChat' } as const;
+    if (topic && (!/^[1-9]\d*$/.test(topic) || Number(topic) > 2147483647)) return { issue: 'badTelegramTopic' } as const;
+    return { summary: undefined };
+  }
   if (config.type === 'serverChanMax') {
     const key = config.sendKey.trim();
     if (!key) return { issue: 'missing' } as const;

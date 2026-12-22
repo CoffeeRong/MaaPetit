@@ -195,7 +195,8 @@ pub(super) fn allows(notification: &Value, preference: Option<&str>) -> bool {
 }
 
 fn channel(id: String, raw: &Value, project: Option<&str>) -> Option<NotificationConfig> {
-    if raw["enabled"] == false {
+    // Only legacy transports default to enabled when the flag is absent.
+    if raw["enabled"] == false || (raw["type"] == "telegram" && raw["enabled"] != true) {
         return None;
     }
     let mut opened = maapetit_config::notification(project.unwrap_or_default(), raw).ok()?;
@@ -354,6 +355,26 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn telegram_requires_opt_in_and_does_not_restore_an_old_topic_grant() {
+        let root = tempfile::tempdir().unwrap();
+        let config = AppConfigState::open(root.path(), root.path());
+        let mut raw = json!({"type":"telegram", "id":"tg", "botToken":"654321:synthetic-test-token-here",
+                              "chatId":"-7654321", "messageThreadId":"23"});
+        assert!(channel("tg".into(), &raw, None).is_none());
+        raw["enabled"] = json!(true);
+        assert!(channel("tg".into(), &raw, None).is_some());
+        let settings = |item: Value| json!({"version":"1.0", "instances":[],
+            "settings":{"externalNotification":{"delivery":{"enable":true},"configs":[item]}}});
+        let rev = config.commit(0, settings(raw.clone())).unwrap();
+        let plan = Plan::capture_with_weixin(&config, &config.snapshot(), None, || None).unwrap();
+        let mut changed = raw.clone();
+        changed["messageThreadId"] = json!("24");
+        let rev = config.commit(rev, settings(changed)).unwrap();
+        config.commit(rev, settings(raw)).unwrap();
+        assert!(plan.resolve_with_weixin(&config, &config.snapshot(), || None, |_| true).is_empty());
+    }
+
     #[tokio::test]
     async fn mixed_grants_keep_the_original_recipients_but_only_submit_authorized_targets() {
         use crate::delivery_history::{notification_delivery_history, track, Source};
@@ -370,6 +391,7 @@ mod tests {
                 "configs":[
                     {"id":"private-qq","type":"qqBot","appId":"bot","appSecret":"private-secret","userOpenid":"private-user"},
                     {"id":"private-max","type":"serverChanMax","sendKey":"scx-310529-Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3"},
+                    {"id":"private-tele","type":"telegram","enabled":true,"botToken":"123456:private-telegram-sentinel","chatId":"-100234567890","messageThreadId":"7186"},
                     {"id":"private-hook","type":"customWebhook","url":url,"body":"{}"}
                 ]
             }}
@@ -393,6 +415,7 @@ mod tests {
         let channels = &mut rotated["settings"]["externalNotification"]["configs"];
         channels[0]["appSecret"] = json!("private-replacement");
         channels[1]["sendKey"] = json!("scx-314159-Qw8Er7Ty6Ui5Op4As3Df2Gh1");
+        channels[2]["chatId"] = json!("-100234567891");
         let rev = config.commit(rev, rotated).unwrap();
         config.commit(rev, settings).unwrap();
         let targets = plan.resolve_with_weixin(
@@ -440,10 +463,11 @@ mod tests {
                 ("qqBot", "not_attempted"),
                 ("serverChanMax", "not_attempted"),
                 ("systemNotification", "not_attempted"),
+                ("telegram", "not_attempted"),
             ]
         );
         let serialized = history.to_string();
-        for sensitive in ["private-", "scx-", "127.0.0.1"] {
+        for sensitive in ["private-", "scx-", "127.0.0.1", "-100234567890"] {
             assert!(!serialized.contains(sensitive));
         }
     }

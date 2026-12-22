@@ -16,7 +16,7 @@ Queue action → System notification or webhook GET
 Bot command → Reply to the originating private chat
 ```
 
-"Settings > Notifications & Connections > Notifications" manages automatic delivery and channel tests. The master switch `settings.externalNotification.delivery.enable` defaults to off. Each eligible automatic channel receives the same business information for an event. QQ can use Markdown, WeChat and ServerChan Max use plain text, and a custom webhook builds a POST request from its configured template.
+"Settings > Notifications & Connections > Notifications" manages automatic delivery and channel tests. The master switch `settings.externalNotification.delivery.enable` defaults to off. Each eligible automatic channel receives the same business information for an event. QQ can use Markdown, WeChat, Telegram and ServerChan Max use plain text, and a custom webhook builds a POST request from its configured template.
 
 | Entry point | Trigger | History `source` |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ At the end of the run, `history::Run::finish` fixes the outcome. `Summary::final
 
 | Recipient | At capture | Before dispatch |
 | --- | --- | --- |
-| QQ, ServerChan Max and custom webhooks | Unique channel ID, type and revision from `settings.externalNotification.configs`. Legacy entries without IDs use their original indices. Duplicate IDs are excluded | `maapetit-config/src/notification_revisions.rs` tracks switch and target revisions. Recheck after opening credentials. Drop locked or disabled targets |
+| QQ, Telegram, ServerChan Max and custom webhooks | Unique channel ID, type and revision from `settings.externalNotification.configs`. Legacy entries without IDs use their original indices. Duplicate IDs are excluded | `maapetit-config/src/notification_revisions.rs` tracks switch and target revisions. Recheck after opening credentials. Drop locked or disabled targets |
 | WeChat ClawBot | The active binding and consent generation from `weixin::automatic_recipient` | `weixin::prepare` verifies the binding and consent. A manual test still requires a valid binding. Automatic delivery defaults to off for new and replacement bindings |
 | Windows desktop | `desktop::automatic` captures the grant generation only for an enabled and ready desktop. Preferences belong to the Windows user and data directory | `desktop::current` checks the original grant. Check again before showing the notification and honor the deadline. Enabling it again cannot revive an old request. Web clients and the daemon cannot mint a permit |
 
@@ -97,6 +97,7 @@ The host checks task state outside the configuration lock, then marks submission
 - **Radiant catches.** `src/maapetit/agent/client_events.py` emits events. `Catches` in `delivery.rs` retains the last 128 pairs of instance ID and event ID. Different casts can yield the same fish name. Never use that name as a deduplication key. Catch reminders, interval timing and local effects operate independently. `components/RadiantCatchAurora.tsx` reads `delivery.radiantWhale` for the local style. Automatic delivery checks `delivery.sendOnRadiantCatch`. Playing the effect provides no evidence of delivery.
 - **No catch.** `Episodes` in `no_catch.rs` deduplicates by native task and episode. A confirmed catch starts a new period. Check the instance, task preference and current state again before sending. A stop takes priority.
 - **Shopping and prices.** `components/app/subscriptionNotifications/` requests a single-use plan before querying. StarDash uses the same `services/subscriptionNotification.ts` service to open and submit plans. `notifications/receipts.ts` matches results by channel ID and type. Any accepted channel makes the batch `accepted`. Otherwise, any `partial` or `unknown` result yields `unconfirmed` to avoid automatic replay. The remaining case is `notAccepted`. Each subscription handler decides how to proceed.
+- **Telegram.** `maapetit-notification/src/telegram.rs` sends plain text to the official API only. Each part fits 4096 UTF-16 units, requires a fresh permit and shares the request and batch deadlines. Each reply is capped at 64 KiB. Success requires confirmation of every part. Changing the token, chat or topic invalidates outstanding plans. Redirects and automatic retries are disabled.
 - **ServerChan Max.** `maapetit-notification/src/serverchan_max.rs` splits text by its UTF-8 size and checks the grant before every submission. Each segment needs HTTP 200 and matching decimal strings in `pushid` and `message_id` before the next can start. Keep the accepted count on revocation or rejection. A lost response leaves the result unknown. See the [delivery IPC](notification-delivery-ipc.md).
 - **StarDash.** `client/src-tauri/src/commands/overlay/star_order/mod.rs` remembers the last processed hour and emits `star-order-hour` only in the first minute of a new hour. `utils/useStarOrderReminder.ts` checks the time and settings before and after requesting a plan. Missed windows are not replayed. The timer uses the subscription delivery API without inspecting game frames.
 

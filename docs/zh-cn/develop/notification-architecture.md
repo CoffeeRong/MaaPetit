@@ -16,7 +16,7 @@ Rust 宿主按事件确定自动通知的接收方，在发送前复核授权，
 Bot 指令 → 回复发起私聊的会话
 ```
 
-「设置 → 通知与互联 → 消息通知」管理自动通知和渠道测试。总开关 `settings.externalNotification.delivery.enable` 默认关闭。自动通知启用后，同一事件向所有符合条件的渠道提供相同的业务信息。QQ 可以使用 Markdown，微信和 Server酱 Max 使用纯文本，自定义 Webhook 按配置模板构造 POST 请求。
+「设置 → 通知与互联 → 消息通知」管理自动通知和渠道测试。总开关 `settings.externalNotification.delivery.enable` 默认关闭。自动通知启用后，同一事件向所有符合条件的渠道提供相同的业务信息。QQ 可以使用 Markdown，微信、Telegram 和 Server酱 Max 使用纯文本，自定义 Webhook 按配置模板构造 POST 请求。
 
 | 入口 | 触发条件 | 历史中的 `source` |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Bot 指令 → 回复发起私聊的会话
 
 | 接收方 | 捕获时保存什么 | 发送前检查什么 |
 | --- | --- | --- |
-| QQ、Server酱 Max 和自定义 Webhook | `settings.externalNotification.configs` 中唯一的渠道 ID、类型和修订号。无 ID 的旧配置按原下标兼容，重复 ID 排除 | `maapetit-config/src/notification_revisions.rs` 比较开关和渠道版本。打开凭据后再次复核，锁定或已停用的目标退出本批 |
+| QQ、Telegram、Server酱 Max 和自定义 Webhook | `settings.externalNotification.configs` 中唯一的渠道 ID、类型和修订号。无 ID 的旧配置按原下标兼容，重复 ID 排除 | `maapetit-config/src/notification_revisions.rs` 比较开关和渠道版本。打开凭据后再次复核，锁定或已停用的目标退出本批 |
 | 微信 ClawBot | `weixin::automatic_recipient` 提供的活动绑定和自动接收授权代次 | `weixin::prepare` 校验当前绑定与授权。手动测试仍须匹配有效绑定。首次绑定和换绑默认关闭自动接收 |
 | Windows 当前桌面 | `desktop::automatic` 只为已开启且可用的当前桌面生成授权代次。偏好按 Windows 用户和数据目录保存 | `desktop::current` 复核原许可，显示前再检查授权与截止时间。关闭再开不会恢复旧请求，Web 与守护进程不能创建许可 |
 
@@ -97,6 +97,7 @@ Bot 指令 → 回复发起私聊的会话
 - **渔获特殊通知。** `src/maapetit/agent/client_events.py` 发送事件。`delivery.rs` 的 `Catches` 按实例 ID 和事件 ID 保存最近 128 个组合。同名鱼可以来自不同收竿，鱼名不能作为去重键。特殊通知、间隔计时和本地动效彼此独立。 `components/RadiantCatchAurora.tsx` 读取 `delivery.radiantWhale` 选择本地样式。自动投递读取 `delivery.sendOnRadiantCatch`，不能用动效是否播放来判断送达。
 - **连续无渔获。** `no_catch.rs` 的 `Episodes` 按原生任务和周期去重。确认收鱼后才开始新周期。外发前再次检查实例、任务选项和当前状态，停止条件优先。
 - **购物和菜价。** `components/app/subscriptionNotifications/` 在查询前申请一次性计划。星订单也通过 `services/subscriptionNotification.ts` 申请和提交计划。`notifications/receipts.ts` 按渠道 ID 和类型匹配回执。任一渠道受理时整批为 `accepted`。否则只要有 `partial` 或 `unknown` 就返回 `unconfirmed`，防止同一提醒被自动重发。其余情况返回 `notAccepted`，由相应订阅逻辑决定后续检查。
+- **Telegram。** `maapetit-notification/src/telegram.rs` 只向固定的官方 API 发送纯文本。每段最多 4096 个 UTF-16 码元，每次提交前复核授权，沿用请求和批次截止时间。每段回执上限 64 KiB。全部受理后才报告成功。换令牌、聊天或话题会使旧计划失效。禁止重定向和自动重试。
 - **Server酱 Max。** `maapetit-notification/src/serverchan_max.rs` 按 UTF-8 预算拆分正文，每段提交前复核授权。每段须有 HTTP 200 和相同的十进制字符串 `pushid`、`message_id` 才能继续。后续拒绝或撤权保留先前受理的段数。丢失响应时保留未知状态，具体规则见[投递 IPC](notification-delivery-ipc.md)。
 - **星订单。** `client/src-tauri/src/commands/overlay/star_order/mod.rs` 记录已处理的小时，跨整点后只在首分钟发出 `star-order-hour`。`utils/useStarOrderReminder.ts` 在申请计划前后检查时间与开关。超过窗口不补发。该事件复用订阅投递接口，无需读取游戏画面。
 
