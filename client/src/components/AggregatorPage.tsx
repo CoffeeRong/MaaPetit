@@ -77,14 +77,16 @@ const EMPTY_OWNERS: Record<string, string> = {};
 
 export function AggregatorRoute() {
   const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let active = true;
     preparePublicationStore().catch(() => {
-      if (active) toast.error(t('aggregator.publicationUnavailable'));
+      if (active) toast.error(tRef.current('aggregator.publicationUnavailable'));
     }).finally(() => { if (active) setReady(true); });
     return () => { active = false; };
-  }, [t]);
+  }, []);
   return ready ? <AggregatorPage /> : null;
 }
 

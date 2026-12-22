@@ -185,12 +185,12 @@ impl Records {
     }
 }
 
-fn transaction<T>(
+fn transaction_in<T>(
+    root: &std::path::Path,
     source: &str,
     change: impl FnOnce(&mut Records) -> Result<T, AggregatorError>,
 ) -> Result<T, AggregatorError> {
-    let root = maapetit_storage::get_app_data_dir().map_err(|_| error(UNAVAILABLE))?;
-    let file = PublicationFile::lock(&root, source).map_err(|_| error(UNAVAILABLE))?;
+    let file = PublicationFile::lock(root, source).map_err(|_| error(UNAVAILABLE))?;
     let original = file.read().map_err(|_| error(UNAVAILABLE))?;
     let mut records: Records = match original.as_deref() {
         Some(data) => serde_json::from_str(data).map_err(|_| error(UNAVAILABLE))?,
@@ -205,6 +205,26 @@ fn transaction<T>(
         file.save(&data).map_err(|_| error(UNAVAILABLE))?;
     }
     Ok(result)
+}
+
+fn transaction<T>(
+    source: &str,
+    change: impl FnOnce(&mut Records) -> Result<T, AggregatorError>,
+) -> Result<T, AggregatorError> {
+    let root = maapetit_storage::get_app_data_dir().map_err(|_| error(UNAVAILABLE))?;
+    transaction_in(&root, source, change)
+}
+
+#[cfg(test)]
+fn prepare_in(
+    root: &std::path::Path,
+    source: &str,
+    legacy: Snapshot,
+) -> Result<Snapshot, AggregatorError> {
+    transaction_in(root, source, |records| {
+        records.import(legacy)?;
+        Ok(records.snapshot())
+    })
 }
 
 pub fn prepare(source: &str, legacy: Snapshot) -> Result<Snapshot, AggregatorError> {

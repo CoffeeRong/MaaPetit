@@ -181,30 +181,46 @@ fn attach(value: &mut Value, group: &Group) {
     }
 }
 
-pub async fn mutate(
-    host: &AggregatorState,
+struct AuthCheck<A> {
+    authorized: A,
+    endpoint: AggregatorEndpoint,
+    window: String,
+}
+
+impl<A: FnOnce() -> bool> AuthCheck<A> {
+    fn check(self) -> bool {
+        (self.authorized)() && publication_window(self.endpoint) == self.window
+    }
+}
+
+async fn mutate_with<A, F, Fut>(
+    root: &std::path::Path,
     source: &str,
     mut request: AggregatorMutateRequest,
-    authorized: impl FnOnce() -> bool,
-) -> Result<AggregatorMutateResponse, AggregatorError> {
-    if request.action == TrackShopHotKeyword {
-        return host.mutate_authorized(request, authorized).await;
-    }
+    authorized: A,
+    execute: F,
+) -> Result<AggregatorMutateResponse, AggregatorError>
+where
+    A: FnOnce() -> bool,
+    F: FnOnce(AggregatorMutateRequest, AuthCheck<A>) -> Fut,
+    Fut: std::future::Future<Output = Result<AggregatorMutateResponse, AggregatorError>>,
+{
     let endpoint = channel(request.action);
     let window = publication_window(endpoint);
     let id = request.id.clone();
-    transaction(source, |records| records.authorize(&mut request))?;
+    transaction_in(root, source, |records| records.authorize(&mut request))?;
     let expected = request
         .data
         .get("itemNames")
         .or_else(|| request.data.get("items"))
         .and_then(Value::as_array)
         .map_or(1, Vec::len);
-    let mut result = host
-        .mutate_authorized(request, || {
-            authorized() && publication_window(endpoint) == window
-        })
-        .await?;
+    let auth = AuthCheck {
+        authorized,
+        endpoint,
+        window: window.clone(),
+    };
+    let mut result = execute(request, auth).await?;
     let mut received = Tokens::new();
     collect(
         &mut result.data,
@@ -230,7 +246,7 @@ pub async fn mutate(
     if create && received.is_empty() {
         return Err(error(ACCEPTED));
     }
-    transaction(source, |records| {
+    transaction_in(root, source, |records| {
         if records.active(endpoint).window_key != window {
             return Err(error(ACCEPTED));
         }
@@ -258,6 +274,22 @@ pub async fn mutate(
         return Err(error(ACCEPTED));
     }
     Ok(result)
+}
+
+pub async fn mutate(
+    host: &AggregatorState,
+    source: &str,
+    request: AggregatorMutateRequest,
+    authorized: impl FnOnce() -> bool,
+) -> Result<AggregatorMutateResponse, AggregatorError> {
+    if request.action == TrackShopHotKeyword {
+        return host.mutate_authorized(request, authorized).await;
+    }
+    let root = maapetit_storage::get_app_data_dir().map_err(|_| error(UNAVAILABLE))?;
+    mutate_with(&root, source, request, authorized, |req, auth| async move {
+        host.mutate_authorized(req, move || auth.check()).await
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -321,5 +353,241 @@ mod tests {
         assert!(!data.to_string().contains("ownerToken"));
         assert_eq!(receipts["a"], "shared");
         assert_eq!(receipts["b"], "individual");
+    }
+
+    #[tokio::test]
+    async fn lease_revocation_blocks_queued_mutation_before_upstream_send() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = std::sync::Arc::new(crate::session::Sessions::default());
+        let lease = sessions.issue_test_lease("browser");
+        let source = lease.publication_scope();
+        let snapshot = prepare_in(dir.path(), &source, Snapshot::default()).unwrap();
+        let client_handle = snapshot.client_token.unwrap();
+
+        let queued = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let sent = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        let queued_exec = std::sync::Arc::clone(&queued);
+        let release_exec = std::sync::Arc::clone(&release);
+        let sent_exec = std::sync::Arc::clone(&sent);
+
+        let request = AggregatorMutateRequest {
+            action: CreateShopItemsBatch,
+            id: None,
+            data: json!({
+                "authorClientToken": client_handle,
+                "itemNames": ["apple"]
+            }),
+        };
+
+        let mutation = mutate_with(
+            dir.path(),
+            &source,
+            request,
+            || lease.active(),
+            move |_req, auth| async move {
+                queued_exec.notify_one();
+                release_exec.notified().await;
+                if !auth.check() {
+                    return Err(AggregatorError {
+                        code: "INVALID_REQUEST".into(),
+                        message: "Publication authorization expired".into(),
+                        retry_after_ms: 0,
+                        status: 400,
+                    });
+                }
+                sent_exec.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(AggregatorMutateResponse {
+                    action: CreateShopItemsBatch,
+                    data: json!({"items": [{"id": "post-1", "ownerToken": "real-owner"}]}),
+                    upstream_status: 200,
+                    owner_token: None,
+                })
+            },
+        );
+
+        let revoke = async {
+            queued.notified().await;
+            sessions.revoke("all").unwrap();
+            release.notify_one();
+        };
+
+        let (result, ()) = tokio::join!(mutation, revoke);
+        let err = result.unwrap_err();
+        assert_eq!(err.code, "INVALID_REQUEST");
+        assert!(!sent.load(std::sync::atomic::Ordering::SeqCst));
+        let after = prepare_in(dir.path(), &source, Snapshot::default()).unwrap();
+        assert!(after.owners["shop_items"].tokens.is_empty());
+    }
+
+    #[tokio::test]
+    async fn incomplete_partial_receipt_persists_before_returning_publication_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = "desktop";
+        let snapshot = prepare_in(dir.path(), source, Snapshot::default()).unwrap();
+        let client_handle = snapshot.client_token.unwrap();
+        let real_client = {
+            let file = PublicationFile::lock(dir.path(), source).unwrap();
+            let records: Records = serde_json::from_str(&file.read().unwrap().unwrap()).unwrap();
+            records.secrets.client_token.unwrap()
+        };
+        assert_ne!(client_handle, real_client);
+
+        let request = AggregatorMutateRequest {
+            action: CreateShopItemsBatch,
+            id: None,
+            data: json!({
+                "authorClientToken": client_handle,
+                "itemNames": ["apple", "banana"]
+            }),
+        };
+
+        let err = mutate_with(
+            dir.path(),
+            source,
+            request,
+            || true,
+            move |req, auth| async move {
+                assert!(auth.check());
+                assert_eq!(req.data["authorClientToken"], real_client);
+                Ok(AggregatorMutateResponse {
+                    action: CreateShopItemsBatch,
+                    data: json!({
+                        "items": [{"id": "post-1", "ownerToken": "real-owner-1"}]
+                    }),
+                    upstream_status: 200,
+                    owner_token: None,
+                })
+            },
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.code, "PUBLICATION_ACCEPTED");
+        assert_eq!(err.status, 409);
+
+        let stored_records: Records = {
+            let file = PublicationFile::lock(dir.path(), source).unwrap();
+            serde_json::from_str(&file.read().unwrap().unwrap()).unwrap()
+        };
+        assert_eq!(
+            stored_records.secrets.owners["shop_items"]
+                .tokens
+                .get("post-1")
+                .map(String::as_str),
+            Some("real-owner-1")
+        );
+        let refreshed = prepare_in(dir.path(), source, Snapshot::default()).unwrap();
+        let handle = refreshed.owners["shop_items"]
+            .tokens
+            .get("post-1")
+            .expect("partial receipt handle must be persisted");
+        assert_ne!(handle, "real-owner-1");
+    }
+
+    #[tokio::test]
+    async fn deleted_record_is_not_resurrected_by_stale_retry_or_legacy_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = "desktop";
+        let window = publication_window(ShopItems);
+        let legacy = || {
+            serde_json::from_value::<Snapshot>(json!({
+                "clientToken": "real-client-token-0123456789",
+                "owners": {
+                    "shop_items": {
+                        "windowKey": window,
+                        "tokens": {
+                            "post-1": "real-owner-1",
+                            "post-2": "real-owner-2"
+                        }
+                    }
+                }
+            }))
+            .unwrap()
+        };
+        let initial = prepare_in(dir.path(), source, legacy()).unwrap();
+        let client_handle = initial.client_token.unwrap();
+        let handle_1 = initial.owners["shop_items"].tokens["post-1"].clone();
+        let handle_2 = initial.owners["shop_items"].tokens["post-2"].clone();
+
+        mutate_with(
+            dir.path(),
+            source,
+            AggregatorMutateRequest {
+                action: CloseShopItem,
+                id: Some("post-1".into()),
+                data: json!({"ownerToken": &handle_1}),
+            },
+            || true,
+            move |req, auth| async move {
+                assert!(auth.check());
+                assert_eq!(req.data["ownerToken"], "real-owner-1");
+                Ok(AggregatorMutateResponse {
+                    action: CloseShopItem,
+                    data: json!({"success": true}),
+                    upstream_status: 200,
+                    owner_token: None,
+                })
+            },
+        )
+        .await
+        .unwrap();
+
+        let retry = mutate_with(
+            dir.path(),
+            source,
+            AggregatorMutateRequest {
+                action: CreateShopItemsBatch,
+                id: None,
+                data: json!({
+                    "authorClientToken": client_handle,
+                    "itemNames": ["apple", "pear"]
+                }),
+            },
+            || true,
+            move |_req, auth| async move {
+                assert!(auth.check());
+                Ok(AggregatorMutateResponse {
+                    action: CreateShopItemsBatch,
+                    data: json!({
+                        "items": [
+                            {"id": "post-1", "ownerToken": "stale-owner-1"},
+                            {"id": "post-3", "ownerToken": "real-owner-3"}
+                        ]
+                    }),
+                    upstream_status: 200,
+                    owner_token: None,
+                })
+            },
+        )
+        .await
+        .unwrap();
+        assert!(retry.data["items"][0].get("ownerToken").is_none());
+        assert!(retry.data["items"][1]["ownerToken"].is_string());
+
+        let after_legacy = prepare_in(dir.path(), source, legacy()).unwrap();
+        assert!(!after_legacy.owners["shop_items"]
+            .tokens
+            .contains_key("post-1"));
+        assert_eq!(after_legacy.owners["shop_items"].tokens["post-2"], handle_2);
+        assert!(after_legacy.owners["shop_items"]
+            .tokens
+            .contains_key("post-3"));
+
+        let err = mutate_with(
+            dir.path(),
+            source,
+            AggregatorMutateRequest {
+                action: CloseShopItem,
+                id: Some("post-1".into()),
+                data: json!({"ownerToken": &handle_1}),
+            },
+            || true,
+            |_req, _auth| async { unreachable!("deleted handle must fail authorization") },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "PUBLICATION_STORE");
     }
 }

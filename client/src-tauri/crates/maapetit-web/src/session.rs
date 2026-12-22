@@ -342,6 +342,13 @@ impl Sessions {
             renewal: active.renewal.clone(),
         })
     }
+
+    #[cfg(test)]
+    pub(crate) fn issue_test_lease(&self, device: &str) -> Lease {
+        let code = self.issue();
+        let key = self.redeem(&code, device).unwrap();
+        self.lease(&key).unwrap()
+    }
 }
 
 enum RevokeError {

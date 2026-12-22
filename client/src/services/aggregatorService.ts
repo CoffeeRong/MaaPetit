@@ -339,7 +339,7 @@ export async function aggregatorClearCache(endpoint?: AggregatorEndpoint): Promi
   }
 }
 export async function aggregatorMutate<T = unknown>(request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
-  if (request.action === 'create_featured_flowers' && !getAggregatorClientToken()) {
+  if (request.action !== 'track_shop_hot_keyword' && !getAggregatorClientToken()) {
     throw { code: 'PUBLICATION_STORE' };
   }
   normalizeAggregatorMutation(request);

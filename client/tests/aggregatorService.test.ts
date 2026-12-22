@@ -1,5 +1,7 @@
 import { scheduleResetReload } from '../src/components/aggregator/resetScheduler';
+import { getAggregatorErrorKey } from '../src/components/aggregator/aggregatorUtils';
 import { describe, expect, it, vi, afterEach } from 'vitest';
+import { preparePublicationStore } from '../src/services/publicationStore';
 import { aggregatorWindowJitter, aggregatorFetch, aggregatorCacheStatus, aggregatorClearCache, aggregatorMutate, aggregatorWindowKey, aggregatorWindowStartMs, nextVegetableResetMs, createAggregatorDevClient, mergeVegetablePlayers, normalizeAggregatorRequest, normalizeAggregatorMutation, parseCropsData, sanitizeAggregatorData, filterAggregatorWindowItems, normalizeStarCode, isValidStarCode, isValidGameUid, isValidCropPrice, CROP_PRICE_RANGES, getAggregatorClientToken, getAggregatorIdentity, setAggregatorIdentity, getAggregatorOwnerTokens, setAggregatorOwnerToken, clearAggregatorOwnerTokens, getHiddenConsignmentIds, setConsignmentHidden, splitShopItemNames } from '../src/services/aggregatorService';
 import type { AggregatorEndpoint, AggregatorMutateRequest } from '../src/market/contract';
 
@@ -114,12 +116,44 @@ describe('v2 controlled mutation proxy', () => {
     expect(() => normalizeAggregatorMutation({ action: 'create_vegetable_price', data: { ...mutationCases[2].request.data, additionalData: { cropName: '小麦', price: 25, unit: '碎钱' } } })).toThrow();
     expect(() => normalizeAggregatorMutation({ action: 'evil' as 'like_item', data: {} })).toThrow('Unknown');
   });
+  it('rejects authenticated mutations with PUBLICATION_STORE when credentials are unavailable', async () => {
+    bridge.isTauri.mockReturnValue(true);
+    bridge.invoke.mockReset().mockResolvedValue({});
+    for (const { request } of mutationCases) {
+      if (request.action === 'track_shop_hot_keyword') {
+        await aggregatorMutate(request);
+        expect(bridge.invoke).toHaveBeenLastCalledWith('aggregator_mutate', { request });
+      } else {
+        await expect(aggregatorMutate(request)).rejects.toEqual({ code: 'PUBLICATION_STORE' });
+        expect(getAggregatorErrorKey({ code: 'PUBLICATION_STORE' })).toBe('aggregator.publicationUnavailable');
+      }
+    }
+    expect(bridge.invoke).toHaveBeenCalledTimes(1);
+  });
   it('uses IPC or WebUI and never replays a failed mutation', async () => {
-    const request = mutationCases[0].request; bridge.isTauri.mockReturnValue(true); bridge.invoke.mockResolvedValue({});
-    await aggregatorMutate(request); expect(bridge.invoke).toHaveBeenCalledWith('aggregator_mutate', { request });
-    bridge.isTauri.mockReturnValue(false); bridge.apiGet.mockResolvedValue({}); bridge.apiPost.mockRejectedValue(new TypeError('offline after possible acceptance'));
-    const fetcher = vi.fn<typeof fetch>(); vi.stubGlobal('fetch', fetcher);
-    try { await expect(aggregatorMutate(request)).rejects.toThrow('offline'); expect(fetcher).not.toHaveBeenCalled(); expect(bridge.apiPost).toHaveBeenLastCalledWith('/aggregator/mutate', request); } finally { vi.unstubAllGlobals(); }
+    const request = mutationCases[0].request;
+    const prepared = {
+      clientToken: 'a'.repeat(32),
+      owners: Object.fromEntries(
+        ['shop_items', 'vegetable_prices', 'featured_flowers', 'consignment_items', 'wanted_items']
+          .map(channel => [channel, { windowKey: '', tokens: {} }]),
+      ),
+    };
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    bridge.isTauri.mockReturnValue(true);
+    bridge.invoke.mockReset().mockResolvedValueOnce(prepared).mockResolvedValue({});
+    try {
+      await preparePublicationStore();
+      await aggregatorMutate(request);
+      expect(bridge.invoke).toHaveBeenCalledWith('aggregator_mutate', { request });
+      bridge.isTauri.mockReturnValue(false); bridge.apiGet.mockResolvedValue({}); bridge.apiPost.mockRejectedValue(new TypeError('offline after possible acceptance'));
+      const fetcher = vi.fn<typeof fetch>(); vi.stubGlobal('fetch', fetcher);
+      await expect(aggregatorMutate(request)).rejects.toThrow('offline');
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(bridge.apiPost).toHaveBeenLastCalledWith('/aggregator/mutate', request);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('returns a newly created top-level owner token but never caches it', async () => {
     const client = createAggregatorDevClient(vi.fn(async () => fresh({ success: true, ownerToken: 'caller-owner', owner_token: 'never', data: [{ id: 'new-item' }] })));
