@@ -50,7 +50,7 @@ class ShopItemScanAction(CustomAction):
                     else:
                         runtime.log("聚合站连接失败，请检查网络后重新运行。")
                 elif star_code and result.publish_failed:
-                    runtime.log(f"[警告] {result.failure_reason}，未上传到聚合站。")
+                    runtime.log(f"[警告] {result.failure_reason}。")
                 else:
                     # 流水线自身已经记录了失败原因；这里再写入动作级日志并返回 False。
                     runtime.log(f"任务失败：{result.failure_reason}。")

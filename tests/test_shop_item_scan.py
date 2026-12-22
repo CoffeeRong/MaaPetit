@@ -1243,11 +1243,15 @@ class ShopItemScanTests(unittest.TestCase):
         ])
 
     def test_action_warns_when_upload_fails_with_star_code(self):
-        """Warns when a configured star code upload fails."""
+        for reason in ("聚合站发布：上游返回 HTTP 503", "聚合站发布：已受理，勿重复发布"):
+            with self.subTest(reason=reason):
+                self._assert_publish_warning(reason)
+
+    def _assert_publish_warning(self, reason):
         rt = _FakeRuntime()
         result = PipelineResult(
             failed=True,
-            failure_reason="聚合站发布失败：上游返回 HTTP 503",
+            failure_reason=reason,
             publish_failed=True,
             summary_logged=True,
         )
@@ -1267,7 +1271,7 @@ class ShopItemScanTests(unittest.TestCase):
             )
         self.assertFalse(ok)
         self.assertEqual(rt.logs, [
-            "[警告] 聚合站发布失败：上游返回 HTTP 503，未上传到聚合站。"
+            f"[警告] {reason}。"
         ])
 
 if __name__ == "__main__":

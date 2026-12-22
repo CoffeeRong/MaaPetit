@@ -152,3 +152,17 @@ Telemetry endpoints are declared in `interface.json` (`telemetry.sentry`), subje
 3. **Three user opt-out switches**: users can independently toggle `helpImproveSoftware` (error & crash diagnostics, failure logs, and UID-masked failure bundles), `helpImproveUsageTelemetry` (PII-free usage & performance JSON stats, at most 40 events/day per device), and `helpImproveCoastalSamples` (UID-masked visual scene sampling for fishing and white-line route tasks, at most 8 frames/day per device, prioritizing failure and dark-lighting scenes).
 4. **Free-text redaction**: `summarizeInputValue()` in `telemetryService.ts` collapses every free-text input (`StartGameProgram`, `Redeem_Codes`, `Nav_CustomNpc`, pickup/dialogue keywords, webhook URLs) to `'filled'` or `'empty'`, never transmitting raw strings or local paths.
 5. **Mandatory UID masking on images**: `coastal_samples.py` passes fishing and white-line route frames through `diagnostics.diagnostic_image(frame, full_frame=True)` to black out the bottom-right player UID rectangle before JPEG encoding and upload.
+
+## Aggregator publishing permissions
+
+This is the migration contract for [#1437](https://github.com/architect9331/MaaPetit/issues/1437). [#719](https://github.com/architect9331/MaaPetit/issues/719) defines combined queries, limits, validity windows and sharing across publication sources. Before migration, browser storage and Agent state files may still contain plaintext.
+
+| Caller | Custody and management scope |
+| --- | --- |
+| Desktop | The host holds manual posts for its data directory. |
+| Paired browser | The desktop or headless host isolates each paired device within its data directory. Pairing again grants no access to the old device’s records. |
+| Automatic task | The host provides automatic publishing only for its own Agent data directory. A standalone Agent stops if protected storage is unavailable. |
+
+Identify each record by source, server region, channel, validity window and entry ID. The shop window changes daily at 06:00 UTC+8. Several entries can share a token. Removing one must preserve access to the others. Cached lists and previous windows cannot restore rights after closure or deletion. Names, UIDs, star codes, drafts and client identifiers grant no ownership. Combined results may offer only actions available to the caller.
+
+If the host is unavailable, the vault is locked or existing state cannot be read, keep the original and stop before posting. Verify a new copy by reading it back before removing the corresponding legacy value. If local storage fails after upstream acceptance, stop subsequent batches and prompt the user to check their posts. Only the local save may be retried automatically.

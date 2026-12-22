@@ -912,7 +912,7 @@ class ShopItemScanRunner:
             raise RuntimeError("聚合站连接失败，请检查网络后重新运行。") from error
         except AggregatorPublishError as error:
             self.publish_failed = True
-            raise RuntimeError(f"聚合站发布失败：{error}") from error
+            raise RuntimeError(f"聚合站发布：{error}") from error
         if outcome.published_items:
             self.publish_uploaded = True
         # 只向历史写入可公开的摘要与条目 id，不把 ownerToken 写入历史文件。

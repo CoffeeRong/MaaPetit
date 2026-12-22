@@ -255,6 +255,50 @@ class ShopPublishStateTests(unittest.TestCase):
 class ShopPublishTests(unittest.TestCase):
     """End-to-end publish flow tests using a temporary publish_state.json file."""
 
+    def test_unavailable_store_stops_before_post(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            path.write_text("broken", encoding="utf-8")
+            calls = []
+
+            def publish():
+                publish_shop_items(["商品"], star_code="test1234", catalog_check=False,
+                                   state_path=path, request_json=_fake_request_factory(calls, set()))
+
+            with self.assertRaises(AggregatorPublishError):
+                publish()
+            with patch.object(Path, "read_text", side_effect=PermissionError("private")):
+                with self.assertRaises(AggregatorPublishError):
+                    publish()
+            with patch("maapetit.agent.aggregator_publish._load_state",
+                       side_effect=AggregatorPublishError("locked")):
+                with self.assertRaises(AggregatorPublishError):
+                    publish()
+            for data in ({"clientToken": 1}, {"owners": []},
+                         {"owners": {"shop_items": {"windowKey": "2026-02-30", "tokens": {"id": "old"}}}},
+                         {"owners": {"shop_items": {"windowKey": "2026-12-14", "tokens": []}}}):
+                original = json.dumps(data).encode()
+                path.write_bytes(original)
+                with self.assertRaises(AggregatorPublishError):
+                    publish()
+                self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(calls, [])
+
+    def test_save_failure_after_acceptance_stops_before_next_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            path = Path(tmp) / "state.json"
+            path.write_text("{}", encoding="utf-8")
+            with patch("maapetit.agent.aggregator_publish.write_json", side_effect=OSError("private")):
+                with self.assertRaisesRegex(AggregatorPublishError, "已受理") as error:
+                    publish_shop_items([f"商品{i}" for i in range(51)], star_code="test1234",
+                                       catalog_check=False, state_path=path,
+                                       request_json=_fake_request_factory(calls, set()))
+            self.assertNotIn("private", str(error.exception))
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(calls[0][2]["itemNames"]), 50)
+            self.assertEqual(path.read_text(encoding="utf-8"), "{}")
+
     def test_filters_catalog_and_long_names_and_saves_owner_tokens(self):
         """Filters long/unknown names and persists ownerTokens after publishing."""
         calls = []

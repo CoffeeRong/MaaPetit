@@ -361,7 +361,13 @@ def _load_state(path: Path) -> dict[str, Any]:
     if not isinstance(state, dict) or not isinstance(state.get("owners", {}), dict):
         raise ValueError("无效的发布记录")
     store = state.get("owners", {}).get("shop_items", {})
-    if not isinstance(store, dict) or not isinstance(store.get("tokens", {}), dict):
+    if not isinstance(store, dict):
+        raise ValueError("无效的商店发布记录")
+    tokens = store.get("tokens", {})
+    if not isinstance(tokens, dict) or not all(
+        isinstance(key, str) and key and isinstance(value, str) and value
+        for key, value in tokens.items()
+    ):
         raise ValueError("无效的商店发布记录")
     window = store.get("windowKey")
     if store and (not isinstance(window, str) or date.fromisoformat(window).isoformat() != window):
@@ -512,8 +518,10 @@ def publish_shop_items(
                 if previous_token is not None:
                     locks.enter_context(_state_lock(path, wait=True))
                 _save_batch(path, previous_token, client_token, window_key, batch_entries)
-            except (OSError, ValueError):
-                raise AggregatorPublishError("本批次已上传，但本地发布记录保存失败，请先核对发布结果。") from None
+            except (OSError, ValueError, AggregatorPublishError):
+                raise AggregatorPublishError(
+                    "聚合站已受理本批商品，但管理凭证保存失败。请先核对发布记录，勿重复发布"
+                ) from None
         result.published_items.extend(chunk)
         result.entries.extend(batch_entries)
 
