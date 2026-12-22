@@ -56,6 +56,41 @@ mod multi_account_tests {
         }
     }
 
+    #[test]
+    fn proxy_migration_and_locked_roundtrip() {
+        let owner = MemStore::default();
+        let other = MemStore::default();
+        let url = "http://user:dummy@localhost:8080";
+        let mut saved = serde_json::json!({"settings":{"proxy":{"url":url}}});
+        transform_with_store(&owner, "demo", &mut saved, MigrateStored).unwrap();
+        assert!(!saved.to_string().contains("dummy"));
+        let locked = open_lenient_with_store(&other, "demo", saved.clone());
+        assert_eq!(locked.config["settings"]["proxy"]["url"], "");
+        assert_eq!(locked.locked_secrets.len(), 1);
+        let result = seal_preserving_locked_with_store(
+            &other, "demo", &saved, locked.config, Seal, true,
+        ).unwrap();
+        assert_eq!(result.config, saved);
+        let mut changed = saved.clone();
+        changed["settings"]["proxy"]["url"] = serde_json::json!("http://another:80");
+        assert!(seal_preserving_locked_with_store(
+            &other, "demo", &saved, changed.clone(), Seal, false,
+        ).is_err());
+        let replaced = seal_preserving_locked_with_store(
+            &owner, "demo", &saved, changed.clone(), Seal, true,
+        ).unwrap();
+        assert_eq!(replaced.config, changed);
+        let mut reset = saved.clone();
+        reset_locked_with_store(&other, "demo", &mut reset);
+        assert!(reset["settings"].get("proxy").is_none());
+        let opened = open_lenient_with_store(&owner, "demo", result.config);
+        assert_eq!(opened.config["settings"]["proxy"]["url"], url);
+        let mut plain = serde_json::json!({"settings":{"proxy":{"url":"http://localhost:8080"}}});
+        let original = plain.clone();
+        transform_with_store(&MemStore::failing("offline"), "demo", &mut plain, Seal).unwrap();
+        assert_eq!(plain, original);
+    }
+
     fn sample_rich_config() -> Value {
         serde_json::json!({
             "version": "1.0",

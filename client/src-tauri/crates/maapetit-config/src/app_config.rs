@@ -415,11 +415,34 @@ impl AppConfigState {
         &self.data
     }
 
-    /// Return editable values only to the local desktop. Never publish this copy.
-    pub fn desktop_config(&self) -> Result<Value, String> {
+    /// Reject stale authenticated form values after another client changes or clears the proxy.
+    pub fn desktop_update_proxy(&self, supplied: Option<String>) -> Result<Option<String>, String> {
+        let saved = self.update_proxy()?;
+        if supplied.as_deref().is_some_and(|url| url.contains('@')) && supplied != saved {
+            return Err("代理配置已更改，请保存并重新加载后再试".into());
+        }
+        Ok(saved.or(supplied))
+    }
+
+    /// A locked proxy must stop the update before direct or system fallback.
+    pub fn update_proxy(&self) -> Result<Option<String>, String> {
+        self.ensure_available()?;
+        super::config_secrets::proxy::resolve(
+            self.project_name.as_deref().unwrap_or_default(),
+            &self.snapshot().value,
+        )
+    }
+
+    fn ensure_available(&self) -> Result<(), String> {
         if self.blocked {
             return Err(INVALID.into());
         }
+        Ok(())
+    }
+
+    /// Return editable values only to the local desktop. Never publish this copy.
+    pub fn desktop_config(&self) -> Result<Value, String> {
+        self.ensure_available()?;
         let snapshot = self.snapshot();
         let opened = open_lenient(
             self.project_name.as_deref().unwrap_or_default(),
