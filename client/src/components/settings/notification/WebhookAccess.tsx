@@ -15,6 +15,7 @@ export function WebhookAccess({ config, preventGrant }: { config: Spec; preventG
   const [review, setReview] = useState<Spec>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [queryAttempt, setQueryAttempt] = useState(0);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -26,7 +27,7 @@ export function WebhookAccess({ config, preventGrant }: { config: Spec; preventG
       () => { if (current === generation.current) setFailed(true); },
     );
     return () => { generation.current++; };
-  }, [spec]);
+  }, [spec, queryAttempt]);
 
   async function update(allow: boolean) {
     const current = ++generation.current;
@@ -45,22 +46,47 @@ export function WebhookAccess({ config, preventGrant }: { config: Spec; preventG
     }
   }
 
-  const allowed = status?.spec === spec && status.allowed;
+  const loaded = status?.spec === spec;
+  const allowed = loaded && status.allowed;
+  const retryQuery = !loaded && failed;
+  const dialogOpen = !preventGrant && review === spec;
+  const previewOrigin = useMemo(() => {
+    if (!dialogOpen) return '';
+    try {
+      return new URL(url.trim()).origin;
+    } catch {
+      return url.trim();
+    }
+  }, [dialogOpen, url]);
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="flex-1 min-w-48 text-xs text-text-secondary">
         <p>{t(allowed ? 'notification.lanGranted' : 'notification.lanDefault')}</p>
         {failed && <p role="alert" className="text-error">{t('notification.lanError')}</p>}
       </div>
-      <button type="button" className="mp-btn mp-btn-sm" disabled={busy || (!allowed && preventGrant) || status?.spec !== spec}
-        onClick={() => allowed ? void update(false) : setReview(spec)}>
+      <button
+        type="button"
+        className="mp-btn mp-btn-sm"
+        disabled={busy || (!retryQuery && ((!allowed && preventGrant) || !loaded))}
+        onClick={() => {
+          if (retryQuery) {
+            setQueryAttempt(attempt => attempt + 1);
+            return;
+          }
+          if (allowed) {
+            void update(false);
+          } else {
+            setReview(spec);
+          }
+        }}
+      >
         {t(allowed ? 'notification.lanRevoke' : 'notification.lanAllow')}
       </button>
-      <ConfirmDialog open={!preventGrant && review === spec} title={t('notification.lanAllow')}
+      <ConfirmDialog open={dialogOpen} title={t('notification.lanAllow')}
         message={t('notification.lanConfirm')} confirmOnEnter={false}
         confirmText={t('notification.lanAllow')} cancelText={t('common.cancel')}
         onConfirm={() => void update(true)} onCancel={() => setReview(undefined)}>
-        <p className="break-all font-mono text-sm" dir="ltr">{new URL(url.trim()).origin}</p>
+        <p className="break-all font-mono text-sm" dir="ltr">{previewOrigin}</p>
       </ConfirmDialog>
     </div>
   );

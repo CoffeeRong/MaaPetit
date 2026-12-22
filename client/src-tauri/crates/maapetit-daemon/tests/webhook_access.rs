@@ -8,7 +8,7 @@ use std::{
 #[test]
 fn local_operator_must_supply_exact_saved_fields_and_can_revoke() {
     // The daemon process must have access to the same directory as the test runner.
-    let root = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let root = tempfile::tempdir().unwrap();
     let open = || AppConfigState::acquire(root.path(), root.path()).unwrap();
     let input = json!({"id":"receiver", "url":"http://127.0.0.1:3210/sensitive",
         "headers":"X-Key: sensitive", "body":"{}"});

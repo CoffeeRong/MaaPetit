@@ -3,8 +3,8 @@
 //! transition a live request from not_started to in_flight.
 use super::{
     report_reqwest_error, ChannelDeliveryResult, CurrentSegment, DeliveryCode, DeliveryPhase,
-    DeliveryStatus, NotificationChannelResult, NotificationOperation,
-    RequestStage, SegmentState, CHANNEL_TIMEOUT_SECS,
+    DeliveryStatus, NotificationChannelResult, NotificationOperation, RequestStage, SegmentState,
+    CHANNEL_TIMEOUT_SECS,
 };
 use std::{
     sync::{Arc, Mutex},
@@ -70,8 +70,12 @@ impl DeliveryProgress {
         spec: &maapetit_config::WebhookSpec,
         deadline: Deadline,
     ) -> Result<bool, Failure> {
+        let allowed = self
+            .guard
+            .as_mut()
+            .is_some_and(|guard| guard.bind_webhook(spec));
         authorize(self.guard.as_ref(), deadline, || Ok(()))?;
-        Ok(self.guard.as_mut().is_some_and(|guard| guard.bind_webhook(spec)))
+        Ok(allowed)
     }
 
     pub(super) fn prepare(&mut self, index: usize, total: usize, phase: DeliveryPhase) {
@@ -151,12 +155,7 @@ impl DeliveryProgress {
         }
     }
 
-    pub(super) fn snapshot(
-        &self,
-        id: &str,
-        kind: &str,
-        timed_out: bool,
-    ) -> ChannelDeliveryResult {
+    pub(super) fn snapshot(&self, id: &str, kind: &str, timed_out: bool) -> ChannelDeliveryResult {
         let mut current_segment = self.segment;
         let status = if current_segment.state == SegmentState::InFlight {
             current_segment.state = SegmentState::Unknown;

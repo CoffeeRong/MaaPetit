@@ -6,14 +6,18 @@ pub(super) async fn connection(
     url: &reqwest::Url,
     private_access: bool,
 ) -> Result<reqwest::ClientBuilder, Failure> {
-    // URL parsing has normalized numeric hosts. lookup_host also handles IP
-    // literals, which the HTTP connector would otherwise skip resolving.
+    // URL parsing has normalized numeric hosts. Parse IP literals directly
+    // to avoid unnecessary blocking DNS threads while still pinning the checked addresses.
     let host = url.host_str().ok_or_else(invalid_destination)?;
     let name = host.trim_matches(['[', ']']);
-    let addresses = tokio::net::lookup_host((name, 0))
-        .await
-        .map_err(|_| invalid_destination())?
-        .collect::<Vec<_>>();
+    let addresses = if let Ok(ip) = name.parse::<IpAddr>() {
+        vec![SocketAddr::new(ip, 0)]
+    } else {
+        tokio::net::lookup_host((name, 0))
+            .await
+            .map_err(|_| invalid_destination())?
+            .collect::<Vec<_>>()
+    };
     check_addresses(&addresses, private_access)?;
     Ok(direct_connection(host, &addresses))
 }

@@ -88,28 +88,36 @@ impl AppConfigState {
             .map_err(|_| "Cannot save Webhook permissions".into())
     }
 
-    fn destinations(&self, snapshot: &Snapshot) -> BTreeSet<String> {
+    fn destinations(&self, snapshot: &Snapshot) -> (BTreeSet<String>, bool) {
         let project = self.loaded_project_name().unwrap_or_default();
-        snapshot
-            .notification_channels()
-            .grants()
-            .filter_map(|(grant, raw)| {
-                if raw["type"] != "customWebhook" {
-                    return None;
-                }
-                let opened = crate::notification(project, raw).ok()?;
-                let spec = WebhookSpec::new(
-                    grant.receipt_id(),
-                    opened["url"].as_str()?.to_owned(),
-                    opened["headers"].as_str().unwrap_or_default().to_owned(),
-                    opened["body"].as_str()?.to_owned(),
-                );
-                Some(spec.digest())
-            })
-            .collect()
+        let mut digests = BTreeSet::new();
+        let mut complete = true;
+        for (grant, raw) in snapshot.notification_channels().grants() {
+            if raw["type"] != "customWebhook" {
+                continue;
+            }
+            let Ok(opened) = crate::notification(project, raw) else {
+                complete = false;
+                continue;
+            };
+            let (Some(url), Some(body)) = (opened["url"].as_str(), opened["body"].as_str()) else {
+                continue;
+            };
+            let spec = WebhookSpec::new(
+                grant.receipt_id(),
+                url.to_owned(),
+                opened["headers"].as_str().unwrap_or_default().to_owned(),
+                body.to_owned(),
+            );
+            digests.insert(spec.digest());
+        }
+        (digests, complete)
     }
 
     pub(super) fn load_webhook_access(&self) {
+        if self.blocked {
+            return;
+        }
         if let Ok(mut snapshot) = self.config.lock() {
             // Unreadable permissions are not an empty set. Refuse private sends
             // and require a successful reload before edits or a reported revoke.
@@ -118,6 +126,9 @@ impl AppConfigState {
     }
 
     fn read_approvals(&self, snapshot: &Snapshot) -> Result<WebhookApprovals, String> {
+        if self.blocked {
+            return Err("Configuration unavailable".into());
+        }
         let data = match std::fs::read(self.approval_path()) {
             Ok(data) => data,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -127,14 +138,14 @@ impl AppConfigState {
         };
         let records = serde_json::from_slice::<BTreeSet<String>>(&data)
             .map_err(|_| "Invalid Webhook permissions")?;
-        let valid = self.destinations(snapshot);
+        let (valid, complete) = self.destinations(snapshot);
         let grants = WebhookApprovals(Arc::new(
             records
                 .intersection(&valid)
                 .map(|key| (key.clone(), Arc::new(())))
                 .collect(),
         ));
-        if records.len() != grants.0.len() && self._writer.is_some() {
+        if complete && records.len() != grants.0.len() && self._writer.is_some() {
             self.persist_approvals(&grants)?;
         }
         Ok(grants)
@@ -165,10 +176,12 @@ impl AppConfigState {
         if previous == 0 {
             return Ok(());
         }
-        let valid = self.destinations(next);
+        let (valid, complete) = self.destinations(next);
         Arc::make_mut(&mut retained.0).retain(|key, _| valid.contains(key));
         if retained.0.len() != previous {
-            self.persist_approvals(&retained)?;
+            if complete {
+                self.persist_approvals(&retained)?;
+            }
             current.webhooks = Some(retained);
         }
         Ok(())
@@ -190,7 +203,7 @@ impl AppConfigState {
         let Some(enable) = allow else {
             return Ok(approved);
         };
-        if self.blocked || !self.destinations(&snapshot).contains(&key) {
+        if self.blocked || !self.destinations(&snapshot).0.contains(&key) {
             return Err("Webhook does not match a unique saved channel".into());
         }
         if enable == approved {
@@ -326,5 +339,65 @@ mod tests {
         }
         save(&host, json!([channel(), channel()]));
         assert!(host.private_webhook_access(&spec, Some(true)).is_err());
+    }
+
+    #[test]
+    fn blocked_startup_and_undecryptable_channels_do_not_wipe_saved_approvals() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || AppConfigState::acquire(dir.path(), dir.path()).unwrap();
+        let host = open();
+        let spec = spec();
+        save(&host, json!([channel()]));
+        host.private_webhook_access(&spec, Some(true)).unwrap();
+        let approval_path = host.approval_path();
+        let approval_bytes = std::fs::read(&approval_path).unwrap();
+        let config_path = dir.path().join("config").join(make_config_filename(None));
+        let valid_config = std::fs::read(&config_path).unwrap();
+        drop(host);
+
+        // 1. seal_loaded failure -> self.blocked == true: fail-closed and never overwrite approvals.
+        std::fs::write(
+            &config_path,
+            serde_json::to_vec(&json!({
+                "version": "1.0",
+                "instances": [],
+                "settings": {
+                    "externalNotification": {
+                        "configs": [{"id": "bad", "type": "customWebhook", "url": "enc:v1:!!!"}]
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let blocked = open();
+        assert!(blocked.blocked);
+        assert!(!blocked.notification_guard(|_| true).bind_webhook(&spec));
+        assert!(blocked.private_webhook_access(&spec, None).is_err());
+        assert_eq!(std::fs::read(&approval_path).unwrap(), approval_bytes);
+        drop(blocked);
+
+        // 2. Temporarily undecryptable customWebhook: intersect in memory without wiping disk.
+        let mut undecryptable = channel();
+        undecryptable["url"] = json!("enc:v2:unavailable");
+        std::fs::write(
+            &config_path,
+            serde_json::to_vec(&json!({
+                "version": "1.0",
+                "instances": [],
+                "settings": { "externalNotification": { "configs": [undecryptable] } }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let degraded = open();
+        assert!(!degraded.notification_guard(|_| true).bind_webhook(&spec));
+        assert_eq!(std::fs::read(&approval_path).unwrap(), approval_bytes);
+        drop(degraded);
+
+        // 3. After config recovers, the preserved approval still works.
+        std::fs::write(&config_path, valid_config).unwrap();
+        let recovered = open();
+        assert!(recovered.private_webhook_access(&spec, None).unwrap());
     }
 }
