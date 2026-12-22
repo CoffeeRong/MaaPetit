@@ -1,9 +1,13 @@
 """L2 for 万象收藏 (the collection album): what one picture shows, and single closed-loop actions.
 
-The home page leads to sections (生物, 植物, 菜肴 are read). A section shows one tab at a time,
+The home page leads to sections (生物, 植物, 菜肴, 家具, 服饰). A section shows one tab at a time,
 picked from a dark bar at the top, with the tab's collected and total counts in the title at the
-top left. Its list has group headings with a round marker at the left edge. An item not collected
-is ``???`` (生物) or a grey icon (the others), and its name is not read.
+top left. Two kinds of list are read:
+
+- *grouped* (生物, 植物, 菜肴): group headings with a round marker at the left edge. An item not
+  collected is ``???`` (生物) or a grey icon (the others), and its name is not read.
+- *plain* (家具, 服饰): one grid without headings. Every name shows; an item not collected is a
+  grey shape with a ``?`` at the lower right of its disc. The first tab lists sets, not items.
 
 Everything is measured on a *uniform* picture: the 1280x720 capture stretched back so that one
 unit is the same length both ways (1280x800 at 16:10, wider than 1280 on ultrawide screens). The
@@ -40,12 +44,19 @@ class AlbumSection:
     title: str
     label: tuple[int, int]  # its label on the home page, in the centred 16:9 band
     tabs: tuple[AlbumTab, ...]
-    buttons: tuple[int, ...] = ()  # the tabs' places in the bar (centred band)
+    buttons: tuple[int, ...] = ()  # the tabs' places in the bar (centred band); empty when they are found
+    lead: str | None = None  # the bar's first tab when it is not read (套组, 套装)
+    grouped: bool = True
+
+    @property
+    def bar(self) -> tuple[str, ...]:
+        """The titles in the bar, left to right."""
+        return ((self.lead,) if self.lead else ()) + tuple(tab.title for tab in self.tabs)
 
     @property
     def words(self) -> tuple[str, ...]:
         """What the title of this section may say."""
-        return self.title, *(tab.title for tab in self.tabs)
+        return self.title, *self.bar
 
 
 def _tabs(prefix: str, *pairs: tuple[str, str]) -> tuple[AlbumTab, ...]:
@@ -57,9 +68,16 @@ ALBUM_SECTIONS = (
                  (582, 640, 696)),
     AlbumSection("plant", "植物", (588, 223), _tabs("", ("crop", "作物"), ("flower", "花")), (555, 612)),
     AlbumSection("dishes", "菜肴", (998, 557), _tabs("", ("dishes", "菜肴"))),
+    AlbumSection("furniture", "家具", (253, 465), _tabs(
+        "furniture-", ("living", "起居"), ("functional", "功能家具"), ("interior", "硬装"), ("decor", "装饰物"),
+        ("plants", "绿植"), ("outdoor", "户外布设"), ("other", "其他")), lead="套组", grouped=False),
+    AlbumSection("clothing", "服饰", (875, 378), _tabs(
+        "clothing-", ("one-pieces", "连体装"), ("tops", "上装"), ("bottoms", "下装"), ("socks", "袜子"),
+        ("shoes", "鞋子"), ("accessories", "饰品"), ("hair", "头发"), ("brows", "眉毛"), ("eyes", "眼睛"),
+        ("tools", "工具")), lead="套装", grouped=False),
 )
 CREATURE_TABS = frozenset({"fish", "land", "star"})
-SUBPAGE_WORDS = ("家具", "服饰", "杂物", *dict.fromkeys(word for section in ALBUM_SECTIONS for word in section.words))
+SUBPAGE_WORDS = ("杂物", *dict.fromkeys(word for section in ALBUM_SECTIONS for word in section.words))
 
 HOME = "万象收藏"
 HOME_ROI = (65, 0, 275, 78)
@@ -75,8 +93,12 @@ POPUP_ROI = (420, 560, 440, 150)
 POPUP_TITLE_ROI = (480, 110, 320, 95)
 POPUP_CLOSE = (640, 675)
 
-BAR_Y = 45  # the tab bar
-MAX_TAB_CLICKS = 6
+# The tab bar of a plain section: icons at a fixed pitch, the open one on a yellow disc.
+BAR_Y = 45
+BAR_HALF = 238
+TAB_PITCH = 55.6
+TAB_DISC = (38, 62)
+MAX_TAB_STEPS = 6  # clicks and drags of the bar for one tab
 
 # The lists. The collection badge and the sort button cover LIST_FOOT at the bottom.
 LIST_HEAD, LIST_FOOT = 90, 110
@@ -84,6 +106,44 @@ LIST_RIGHT = 110
 STABLE_DELTA = 2.5
 MIN_OVERLAP = 0.85
 OVERLAP_BAND = 140
+
+# The plain grid.
+FIRST_COLUMN, COLUMN_PITCH = 153.3, 184.33
+FIRST_ROW, ROW_PITCH = 237, 198.4
+ROW_SLACK = 12
+TEXT_DARK = 140
+MIN_NAME_PIXELS = 25   # dark pixels of the shortest name
+MAX_NAME_PIXELS = 300  # more than this in one column says nothing more about a name
+# The ``?`` at the lower right of a disc.
+UNKNOWN_MARK = (
+    "..+#########+..",
+    ".+###########..",
+    ".+###########+.",
+    ".+###########+.",
+    "..++##++######.",
+    "....++++#####+.",
+    "....+++######+.",
+    "...+#########+.",
+    "...+########+..",
+    "...########+...",
+    "..+######++....",
+    "..+####++......",
+    "..+##++........",
+    ".+++++.........",
+    ".+###+.........",
+    "+#####+........",
+    "+#####+........",
+    "+#####+........",
+    ".+####.........",
+    ".++#++.........",
+    "...............",
+    "...............",
+)
+MIN_MARK_SCORE = 0.80
+
+
+def section_of(tab: str) -> AlbumSection:
+    return next(section for section in ALBUM_SECTIONS if any(item.key == tab for item in section.tabs))
 
 
 @dataclass(frozen=True)
@@ -95,15 +155,21 @@ class AlbumTitle:
     total: int
     single: bool  # one count was read; more than one leaves it open which is right
 
+    @property
+    def clear(self) -> bool:
+        """Whether the count can be taken for what the game shows."""
+        return self.single and 0 <= self.collected <= self.total and self.total > 0
+
     def says(self, words: Iterable[str]) -> bool:
         return any(word in self.text for word in words)
 
 
 @dataclass(frozen=True)
 class AlbumItem:
-    """One collected item of a list: the picture of its name."""
+    """One item of a list: the picture of its name, and whether it is collected."""
 
     name: Frame
+    collected: bool
 
 
 # ── pictures ────────────────────────────────────────────────────────────
@@ -215,8 +281,8 @@ def _last_best(scores: Frame) -> tuple[float, int]:
 
 
 # ── reading a joined list ───────────────────────────────────────────────
-def album_items(image: Frame, tab: str) -> list[AlbumItem]:
-    """The collected items of a joined list. Rows are placed from each group's round marker."""
+def grouped_items(image: Frame, tab: str) -> list[AlbumItem]:
+    """The collected items of a grouped list. Rows are placed from each group's round marker."""
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     height, width = gray.shape
     top = min(75, height)
@@ -241,17 +307,84 @@ def album_items(image: Frame, tab: str) -> list[AlbumItem]:
             for x in columns:
                 if creature:
                     if np.count_nonzero(gray[y - 13:y + 14, x - 70:x + 70] < 140) > 45:
-                        items.append(AlbumItem(image[max(0, y - 17):y + 18, x - 85:x + 85].copy()))
+                        items.append(AlbumItem(image[max(0, y - 17):y + 18, x - 85:x + 85].copy(), True))
                     continue
                 icon = image[max(0, y - 128):max(0, y - 42), x - 60:x + 60]
                 if not icon.size:
                     continue
                 colour = cv2.cvtColor(icon, cv2.COLOR_BGR2HSV)[:, :, 1]
                 colour[:34, -40:] = 0  # the yellow 新 badge, which a grey icon can carry too
+                colour[-24:, -24:] = 0  # as it can the portrait of the neighbour a 秘制 dish comes from
                 if np.count_nonzero(colour > 70) >= 100:
                     z = y + (9 if tab == "dishes" else 0)
-                    items.append(AlbumItem(image[max(0, z - 13):z + 15, x - 90:x + 90].copy()))
+                    items.append(AlbumItem(image[max(0, z - 13):z + 15, x - 90:x + 90].copy(), True))
     return items
+
+
+def grid_columns(width: int) -> list[int]:
+    """The centre of every column of a plain grid."""
+    count = int((width - 100 - 85 - FIRST_COLUMN) // COLUMN_PITCH) + 1
+    return [round(FIRST_COLUMN + COLUMN_PITCH * index) for index in range(count)]
+
+
+def plain_items(image: Frame) -> list[AlbumItem]:
+    """Every item of a plain list, collected or not, row by row.
+
+    A name is dark with clear space right above and below it; a dark icon has neither. Rows repeat
+    at a fixed pitch, and each is placed again near where the one above it says it should be, so
+    small errors in joining the pages do not add up."""
+    limit = image.shape[0] - LIST_FOOT
+    columns = grid_columns(image.shape[1])
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    counts = np.stack([np.count_nonzero(gray[:limit, x - 70:x + 70] < TEXT_DARK, axis=1) for x in columns], axis=1)
+    dark = np.vstack([np.zeros((1, len(columns)), np.int64), np.cumsum(counts, axis=0)])
+
+    def names(y: int) -> tuple[int, Frame]:
+        """How well a row of names fits at ``y``, and which columns show one."""
+        name = dark[min(limit, y + 10)] - dark[y - 9]
+        around = dark[y - 12] - dark[y - 19] + dark[min(limit, y + 42)] - dark[min(limit, y + 13)]
+        fit = int(np.minimum(name, MAX_NAME_PIXELS).sum() - 4 * around.sum())
+        return fit, (name >= MIN_NAME_PIXELS) & (around * 4 < name)
+
+    items: list[AlbumItem] = []
+    expected, slack = float(FIRST_ROW), 30
+    while expected + 10 <= limit:
+        places = [y for y in range(round(expected) - slack, round(expected) + slack + 1) if y + 10 <= limit]
+        fits = {y: names(y)[0] for y in places}
+        best = max(fits.values())
+        # Neighbouring places fit equally well: take the middle one, then centre on the text itself.
+        tied = [y for y in places if fits[y] >= best * 0.995]
+        y = tied[len(tied) // 2] if best > 0 else round(expected)
+        shown = names(y)[1]
+        if shown.any():
+            lines = np.arange(y - 14, min(limit, y + 15))
+            weight = counts[lines][:, shown].sum(axis=1)
+            y = round(float((lines * weight).sum() / weight.sum()))
+        items += [AlbumItem(image[max(0, y - 17):y + 18, x - 90:x + 90].copy(), not is_unknown(image, x, y))
+                  for x, there in zip(columns, shown) if there]
+        expected, slack = (y if shown.any() else expected) + ROW_PITCH, ROW_SLACK
+    return items
+
+
+_SHADES = {"#": 0.0, "+": 128.0, ".": 255.0}
+_MARK = np.array([[_SHADES[char] for char in line] for line in UNKNOWN_MARK], np.float32)
+
+
+def unknown_score(image: Frame, x: int, y: int) -> float:
+    """How much the place at the lower right of the disc above the name (x, y) looks like a ``?``."""
+    area = image[max(0, y - 46):max(0, y - 16), x + 47:x + 70]
+    if area.shape[0] < _MARK.shape[0] or area.shape[1] < _MARK.shape[1]:
+        return 0.0
+    gray = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    return float(cv2.matchTemplate(gray, _MARK, cv2.TM_CCOEFF_NORMED).max())
+
+
+def is_unknown(image: Frame, x: int, y: int) -> bool:
+    return unknown_score(image, x, y) >= MIN_MARK_SCORE
+
+
+def album_items(image: Frame, tab: str) -> list[AlbumItem]:
+    return grouped_items(image, tab) if section_of(tab).grouped else plain_items(image)
 
 
 def canonical_name(tab: str, text: str) -> str:
@@ -260,6 +393,23 @@ def canonical_name(tab: str, text: str) -> str:
         entry = lookup_creature(text)
         return entry.name if entry is not None else to_simplified(text)
     return normalize_zh_recipe_name(text) if tab in ("dishes", "crop") and text else to_simplified(text)
+
+
+def open_tab_x(picture: Frame) -> int | None:
+    """The centre of the yellow disc in the tab bar, or None when none shows."""
+    middle = picture.shape[1] // 2
+    left = middle - BAR_HALF
+    bar = cv2.cvtColor(picture[BAR_Y - 26:BAR_Y + 27, left:middle + BAR_HALF], cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(bar, np.array((18, 90, 190)), np.array((32, 200, 255)))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    # The icon on the disc is dark, so the disc is judged by its outline.
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    discs = [(stats[i, 4], stats[i, 0], stats[i, 2]) for i in range(1, count)
+             if TAB_DISC[0] <= stats[i, 2] <= TAB_DISC[1] and stats[i, 3] >= TAB_DISC[0]]
+    if not discs:
+        return None
+    _, x, _ = max(discs)
+    return left + int(x) + 23  # the 新 badge can widen the right side, never the left
 
 
 @dataclass(frozen=True)
@@ -271,8 +421,12 @@ class Pace:
     length: int
 
 
-# Slowest first.
-PACES = (Pace(650, 1.0, 176), Pace(500, 0.72, 176), Pace(350, 0.42, 148), Pace(200, 0.20, 108))
+# Slowest first. A plain grid shows a name in every cell, so its pages join on a smaller overlap.
+GROUPED_PACES = (Pace(650, 1.0, 176), Pace(500, 0.72, 176), Pace(350, 0.42, 148), Pace(200, 0.20, 108))
+PLAIN_PACES = (Pace(900, 1.0, 300), Pace(700, 0.72, 300), Pace(560, 0.42, 240), Pace(300, 0.20, 160))
+# Past the end of a list, with no pause: it springs back within a fifth of a second of the release.
+END_PULL = Pace(560, 0.0, 300)
+END_LOOKS = 3
 
 
 class AlbumVision:
@@ -289,6 +443,9 @@ class AlbumVision:
 
     def log(self, text: str) -> None:
         self._ops.log(text)
+
+    def wait(self, seconds: float) -> None:
+        self._ops.wait(seconds)
 
     def check(self) -> None:
         if self._ops.stopped:
@@ -443,30 +600,75 @@ class AlbumVision:
                  title: AlbumTitle) -> tuple[Observation, AlbumTitle]:
         """Open one tab of the section and confirm its title."""
         looks = StaleBudget(self._ops, f"切换到「{tab.title}」")
-        clicks = 0
+        steps = 0
         while not title.says((tab.title,)):
             self.check()
-            if clicks == MAX_TAB_CLICKS:
+            if steps == MAX_TAB_STEPS:
                 raise DetectionFailed(f"未识别到{tab.title}，请确认游戏使用简体中文并保持在万象收藏界面。")
-            x, _ = self._centred(observation, section.buttons[section.tabs.index(tab)], 0)
-            command = self._ops.click(*self._aim(observation, x, BAR_Y), post_delay=1.0, basis=observation)
+            goal = self._next_tab(section, tab, observation, title)
+            if goal is None:
+                observation = self._drag_bar(section, tab, title, observation)
+                steps += 1
+                continue
+            name, place = goal
+            command = self._ops.click(*place, post_delay=1.0, basis=observation)
             if command.stale:
                 observation = looks.look_again()
                 continue
-            clicks += 1
+            steps += 1
             try:
-                observation, title = self.find_title((tab.title,))
+                observation, title = self.find_title((name,))
             except DetectionFailed:
                 observation, title = self.find_title(section.words)  # the click was missed: look again
         return observation, title
+
+    def _next_tab(self, section: AlbumSection, tab: AlbumTab, observation: Observation,
+                  title: AlbumTitle) -> tuple[str, tuple[int, int]] | None:
+        """The tab to click now and where: ``tab``, or the one in view nearest to it, which keeps
+        the open tab's disc in view when the bar is dragged after that. None: drag the bar first."""
+        if section.buttons:
+            x, _ = self._centred(observation, section.buttons[section.tabs.index(tab)], 0)
+            return tab.title, self._aim(observation, x, BAR_Y)
+        disc = open_tab_x(self.picture(observation))
+        current = self._current(section, title)
+        if disc is None or current is None:
+            return None
+        middle = self.picture(observation).shape[1] / 2
+        target = section.bar.index(tab.title)
+        for index in range(target, current, -1 if target > current else 1):
+            x = disc + (index - current) * TAB_PITCH
+            if abs(x - middle) <= BAR_HALF - 18:
+                return section.bar[index], self._aim(observation, x, BAR_Y)
+        return None
+
+    @staticmethod
+    def _current(section: AlbumSection, title: AlbumTitle) -> int | None:
+        """Which tab of the bar the title names (``功能家具`` also holds the section's own name)."""
+        return next((index for index, name in enumerate(section.bar) if name in title.text), None)
+
+    def _drag_bar(self, section: AlbumSection, tab: AlbumTab, title: AlbumTitle,
+                  observation: Observation) -> Observation:
+        """Drag the tab bar towards ``tab``; it holds more tabs than it shows."""
+        current = self._current(section, title)
+        # Without an open tab in view, its number says which end it is near.
+        later = section.bar.index(tab.title) > (len(section.bar) // 2 if current is None else current)
+        if open_tab_x(self.picture(observation)) is None and current is not None:
+            later = current > len(section.bar) // 2
+        ends = (760, 540) if later else (540, 760)
+        start, end = (self._aim(observation, self._centred(observation, x, 0)[0], BAR_Y) for x in ends)
+        self._drag(observation, start, end, Pace(500, 0.6, 220))
+        return self._look()
 
     def _drag(self, observation: Observation, start: tuple[int, int], end: tuple[int, int], pace: Pace) -> Command:
         return self._ops.drag(start, end, duration_ms=pace.duration_ms, end_hold_ms=60, post_delay=pace.pause,
                               basis=observation)
 
-    def scroll(self, observation: Observation, pace: Pace, *, upward: bool) -> None:
+    def scroll(self, section: AlbumSection, observation: Observation, pace: Pace, *, upward: bool) -> None:
         """Drag the list once, in the gap between two columns. The caller looks where it ended."""
-        x, start = 810, 450
+        if section.grouped:
+            x, start = 810, 450
+        else:
+            x, start = 787, 540
         ys = (200, 515) if upward else (start, start - pace.length)
         looks = StaleBudget(self._ops, "拖动列表")
         for attempt in range(2):
@@ -483,6 +685,20 @@ class AlbumVision:
                 self._ops.wait(0.25)
                 observation = self._ops.observe()
         raise DetectionFailed("拖动失败，请确认游戏窗口在前台。")
+
+    def pull_past_end(self, section: AlbumSection, observation: Observation, strip: AlbumStrip) -> Observation:
+        """Drag a list that is at its end further up, and add what shows before it springs back.
+
+        The last row of 家具 rests under the foot of the page, its first name behind the 收集度 badge;
+        only a list pulled past its end shows them. Returns the picture once the list rests again."""
+        self.scroll(section, observation, END_PULL, upward=False)
+        for _ in range(END_LOOKS):
+            page = self.picture(self._ops.observe())
+            try:
+                strip.add(page)
+            except DetectionFailed:
+                continue  # caught in the middle of a movement: the next picture may do
+        return self.settle()[0]
 
     def settle(self) -> tuple[Observation, bool]:
         """Wait until the list stands still: the picture, and whether it kept moving for long."""

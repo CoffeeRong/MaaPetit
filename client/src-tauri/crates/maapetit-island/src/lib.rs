@@ -38,6 +38,8 @@ pub struct Capsule {
     pub status: String,
     pub detail: String,
     pub progress: f32,
+    #[serde(default)]
+    pub shimmer: f32,
     pub accent: u32,
 }
 
@@ -184,6 +186,7 @@ impl Capsule {
         (self.compact() || (120..=4096).contains(&self.width))
             && (32..=2048).contains(&self.height)
             && (0.0..=1.0).contains(&self.progress)
+            && (0.0..=1.0).contains(&self.shimmer)
             && (0.45..=0.95).contains(&self.opacity)
             && matches!(self.theme.as_str(), "dark" | "light" | "aurora")
             && self
@@ -271,6 +274,7 @@ mod tests {
             status: "待机中".into(),
             detail: "开始自动钓鱼后将实时展示抛竿、瞄准、收线与巡逻状态".into(),
             progress: 0.0,
+            shimmer: 0.0,
             accent: 0x94a3b8,
         }
     }
@@ -284,6 +288,19 @@ mod tests {
         f.width = 484;
         f.detail = "x".repeat(1025);
         assert!(!f.valid());
+    }
+
+    #[test]
+    fn shimmer_validation_rejects_nan_and_out_of_range_values() {
+        let mut f = sample();
+        for valid in [0.0_f32, 0.25, 1.0] {
+            f.shimmer = valid;
+            assert!(f.valid(), "expected shimmer={valid} to be valid");
+        }
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
+            f.shimmer = invalid;
+            assert!(!f.valid(), "expected shimmer={invalid} to be invalid");
+        }
     }
 
     #[cfg(windows)]

@@ -6,6 +6,7 @@ export {
   aggregatorWindowKey, aggregatorWindowStartMs, CROP_PRICE_RANGES, isValidCropPrice,
   isValidStarCode, normalizeStarCode, parseCropsData, type CropPrice,
 } from '@/market/listingRules';
+import { getAggregatorClientToken } from './publicationStore';
 import { invoke } from '@tauri-apps/api/core';
 import { apiGet, apiPost } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
@@ -311,6 +312,7 @@ function backendUnavailable(error: unknown) {
 export async function aggregatorFetch<T = unknown>(request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
   normalizeAggregatorRequest(request);
   if (isTauri()) return invoke('aggregator_fetch', { request });
+  if (request.ownerTokens || request.ownerToken) return apiPost('/aggregator/fetch', request);
   if (import.meta.env.DEV && devFallback) return devClient.fetch<T>(request);
   try { return await apiPost('/aggregator/fetch', request); }
   catch (error) {
@@ -337,18 +339,11 @@ export async function aggregatorClearCache(endpoint?: AggregatorEndpoint): Promi
   }
 }
 export async function aggregatorMutate<T = unknown>(request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
+  if (request.action !== 'track_shop_hot_keyword' && !getAggregatorClientToken()) {
+    throw { code: 'PUBLICATION_STORE' };
+  }
   normalizeAggregatorMutation(request);
   if (isTauri()) return invoke('aggregator_mutate', { request });
-  if (import.meta.env.DEV && devFallback) return devClient.mutate<T>(request);
-  // Probe availability with a read before a write: never retry a possibly accepted
-  // mutation through another transport after a network failure.
-  if (import.meta.env.DEV) {
-    try { await apiGet('/aggregator/status'); }
-    catch (error) {
-      if (!backendUnavailable(error)) throw error;
-      devFallback = true; return devClient.mutate<T>(request);
-    }
-  }
   return apiPost('/aggregator/mutate', request);
 }
 
@@ -512,13 +507,8 @@ function readLocal<T>(key: string, fallback: T): T {
   try { const value = localStorage.getItem(STORAGE_PREFIX + key); return value ? JSON.parse(value) as T : fallback; } catch { return fallback; }
 }
 function writeLocal(key: string, value: unknown): void { try { localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value)); } catch { /* private mode/full storage: identity remains optional */ } }
-let transientClientToken: string | undefined;
-export function getAggregatorClientToken(): string {
-  const existing = readLocal<unknown>('clientToken', null);
-  if (typeof existing === 'string' && existing.length > 0 && existing.length <= 512) return existing;
-  transientClientToken ??= typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => byte.toString(16).padStart(2, '0')).join('');
-  writeLocal('clientToken', transientClientToken); return transientClientToken;
-}
+export { getAggregatorClientToken, getAggregatorOwnerTokens, setAggregatorOwnerToken,
+  clearAggregatorOwnerTokens } from './publicationStore';
 const MAX_IDENTITY_PROFILES = 20;
 const MAX_IDENTITY_LABEL_LEN = 20;
 const SAFE_PROFILE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -669,20 +659,6 @@ export function setAggregatorIdentity(identity: AggregatorIdentity): AggregatorI
   }
   writeLocal('identity', normalized); return normalized;
 }
-type OwnerChannel = Exclude<AggregatorEndpoint, 'shop_hot' | 'shop_item_catalog' | 'vegetable_preset' | 'vegetable_export' | 'wanted_offers' | 'my_posts'>;
-/** Periodic channels discard previous-window ownership as soon as read or written. */
-export function getAggregatorOwnerTokens(endpoint: OwnerChannel, now = Date.now()): Record<string, string> {
-  const stored = readLocal<{ windowKey?: string; tokens?: Record<string, unknown> } | null>(`owners.${endpoint}`, null);
-  if (!stored || stored.windowKey !== aggregatorWindowKey(endpoint, now)) { writeLocal(`owners.${endpoint}`, { windowKey: aggregatorWindowKey(endpoint, now), tokens: {} }); return {}; }
-  return Object.fromEntries(Object.entries(stored.tokens ?? {}).filter(([id, value]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && typeof value === 'string' && value.length > 0 && value.length <= 512)) as Record<string, string>;
-}
-export function setAggregatorOwnerToken(endpoint: OwnerChannel, id: string, ownerToken: string | null, now = Date.now()): void {
-  validateAggregatorId(id); const tokens = getAggregatorOwnerTokens(endpoint, now);
-  if (ownerToken === null) delete tokens[id];
-  else { if (!ownerToken || ownerToken.length > 512) throw new Error('Invalid owner token'); Object.defineProperty(tokens, id, { value: ownerToken, enumerable: true, configurable: true, writable: true }); }
-  writeLocal(`owners.${endpoint}`, { windowKey: aggregatorWindowKey(endpoint, now), tokens });
-}
-export function clearAggregatorOwnerTokens(endpoint: OwnerChannel, now = Date.now()): void { writeLocal(`owners.${endpoint}`, { windowKey: aggregatorWindowKey(endpoint, now), tokens: {} }); }
 export function getHiddenConsignmentIds(): string[] {
   const values = readLocal<unknown>('hiddenConsignmentIds', []);
   return Array.isArray(values) ? values.filter(v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) : [];

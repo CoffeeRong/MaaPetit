@@ -890,3 +890,29 @@ fn tiny_anchor_and_hidpi_200_percent_drawer_do_not_suspend_host() {
     hidpi.height = 1040;
     assert!(hidpi.valid());
 }
+
+#[test]
+fn shimmer_stops_when_idle_full_compact_expanded_or_basic() {
+    assert_eq!(business::shimmer_phase(0.0, false, false, 1100), 0.0);
+    assert_eq!(business::shimmer_phase(-0.2, false, false, 1100), 0.0);
+    assert_eq!(business::shimmer_phase(1.0, false, false, 1100), 0.0);
+    assert_eq!(business::shimmer_phase(1.2, false, false, 1100), 0.0);
+    assert_eq!(business::shimmer_phase(f32::NAN, false, false, 1100), 0.0);
+    assert_eq!(business::shimmer_phase(0.5, true, false, 1100), 0.0);
+    assert_eq!(business::shimmer_phase(0.5, false, true, 1100), 0.0);
+
+    let active = business::shimmer_phase(0.5, false, false, 1100);
+    assert!(active > 0.0 && active < 1.0);
+
+    let o = fixture("fish", "dark");
+    let mut frame = business::frame(&o).unwrap();
+    frame.shimmer = active;
+    frame.height = 520;
+    frame.drawer = Some(Default::default());
+    Host::sanitize_basic(&mut frame);
+    assert_eq!(frame.height, 44);
+    assert_eq!(frame.width, 484);
+    assert!(frame.drawer.is_none());
+    assert!(frame.locked);
+    assert_eq!(frame.shimmer, 0.0);
+}

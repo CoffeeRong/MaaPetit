@@ -15,6 +15,7 @@ import {
   type AlbumReview,
   cancelPendingAlbumOverwrite,
   confirmPendingAlbumOverwrite,
+  presetAlbumSections,
   retryAlbum,
   setAlbumOverwrite,
   startAlbum,
@@ -34,7 +35,8 @@ import { clearCorrections, correctionCount } from '@/utils/albumCorrections';
 import { DialogFrame } from '../ui/DialogFrame';
 import { Button } from '../ui/Button';
 
-export function AlbumControls() {
+/** `section`：从家具页或服饰页打开，默认只同步那一类 */
+export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [memoryError, setMemoryError] = useState(false);
@@ -61,7 +63,10 @@ export function AlbumControls() {
     creature: t('album.sectionCreature'),
     plant: t('album.sectionPlant'),
     dishes: t('album.sectionDishes'),
+    furniture: t('album.sectionFurniture'),
+    clothing: t('album.sectionClothing'),
   };
+  const living = sections.includes('furniture') || sections.includes('clothing');
 
   useEffect(() => {
     if (!open) setMemoryError(false);
@@ -107,7 +112,10 @@ export function AlbumControls() {
           )
         }
         collapseLabel
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          presetAlbumSections(section);
+          setOpen(true);
+        }}
       >
         {triggerLabel}
       </Button>
@@ -264,6 +272,9 @@ export function AlbumControls() {
               <span className="font-medium text-text-primary">{t('album.replace')}</span>
             </label>
             <p className="text-text-muted leading-relaxed pl-5">{t('album.warning')}</p>
+            {overwrite && living && (
+              <p className="text-text-muted leading-relaxed pl-5">{t('album.livingOverwriteHint')}</p>
+            )}
           </div>
 
           {saved > 0 && (

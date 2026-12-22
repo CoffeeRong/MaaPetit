@@ -7,7 +7,8 @@ from maapetit.agent.next.l1 import Observation
 
 from .album import (
     ALBUM_SECTIONS,
-    PACES,
+    GROUPED_PACES,
+    PLAIN_PACES,
     AlbumSection,
     AlbumStrip,
     AlbumTab,
@@ -30,7 +31,8 @@ from .cooking_resources import IngredientPictures, dish_icons, ingredient_pictur
 from .cooking_stove import Batch, CookingStoveVision, Quantity
 
 __all__ = [
-    "ALBUM_SECTIONS", "CATALOG_TABS", "PACES", "PENDING", "AlbumSection", "AlbumStrip", "AlbumTab", "AlbumTitle", "AlbumVision", "Batch", "CatalogCard", "CatalogPage", "Cell", "CookingCatalogVision",
+    "ALBUM_SECTIONS", "CATALOG_TABS", "GROUPED_PACES", "PENDING", "PLAIN_PACES", "AlbumSection", "AlbumStrip",
+    "AlbumTab", "AlbumTitle", "AlbumVision", "Batch", "CatalogCard", "CatalogPage", "Cell", "CookingCatalogVision",
     "CookingInventoryVision", "CookingStoveVision", "DetectionFailed", "FreeCookingVision", "IngredientPicker",
     "IngredientPictures", "Observation", "PageCells", "Quantity", "RankMatcher", "ResultPage", "StaleBudget",
     "TraySlot", "album_items", "dish_icons", "ingredient_pictures",

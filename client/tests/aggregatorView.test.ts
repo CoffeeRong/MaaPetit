@@ -261,6 +261,12 @@ describe('response ownership, helper and view persistence', () => {
     expect(getItemAuthorUid({ id: 1, game_uid: 123456789 })).toBe('123456789');
   });
 });
+it('distinguishes acceptance from a retryable credential failure', () => {
+  expect(getAggregatorErrorKey({ code: 'PUBLICATION_ACCEPTED' })).toBe('aggregator.publicationAccepted');
+  expect(getAggregatorErrorKey(new Error('API POST /aggregator/mutate failed (409): {"error":{"code":"PUBLICATION_ACCEPTED"}}'))).toBe('aggregator.publicationAccepted');
+  expect(getAggregatorErrorKey({ code: 'PUBLICATION_STORE' })).toBe('aggregator.publicationUnavailable');
+});
+
 describe('five language completeness', () => {
   const flatten = (value: object, prefix = ''): Record<string, string> => Object.fromEntries(Object.entries(value).flatMap(([key, child]) => typeof child === 'string' ? [[prefix + key, child]] : Object.entries(flatten(child, `${prefix}${key}.`))));
   it('provides matching nonempty keys and interpolation tokens in every locale', () => {

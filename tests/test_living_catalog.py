@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from sync_living_catalog import Ids, Labels, catalog_labels, parse_chunk, parse_furniture_page
+from sync_living_catalog import Ids, Labels, _drop_empty, catalog_labels, parse_chunk, parse_furniture_page
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "client" / "src" / "data"
@@ -71,6 +71,12 @@ class PairingTest(unittest.TestCase):
         labels.pair("en", ["石制", "竹制"], ["Stone"])
         self.assertEqual(labels.texts["en"], {"木制": "Wood", "布艺": "Fabric"})
         self.assertEqual(labels.missing(["木制", "石制"])["en"], ["石制"])
+
+
+class ItemTest(unittest.TestCase):
+    def test_empty_fields_are_left_out_and_a_zero_stays(self):
+        item = {"id": "1", "sell": 0, "dye": False, "set": "", "glenn": None, "sources": [], "craft": {}}
+        self.assertEqual(_drop_empty(item), {"id": "1", "sell": 0})
 
 
 class DataTest(unittest.TestCase):

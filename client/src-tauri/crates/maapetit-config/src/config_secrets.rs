@@ -5,6 +5,7 @@ mod fields;
 mod locations;
 mod locked;
 pub(crate) mod proxy;
+pub(crate) mod publication;
 mod reconcile;
 mod seal;
 
@@ -28,9 +29,9 @@ use serde_json::{Value, Value::String as JsonString};
 use std::collections::HashSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use ConfigContainer::{Instances, RecentlyClosed};
-use Operation::Open;
+use Operation::{Open, Seal};
 #[cfg(test)]
-use Operation::{MigrateStored, Seal};
+use Operation::MigrateStored;
 use SecretErrorKind::{
     DecryptFailed, KeyMissing, LockedDeleteForbidden, MalformedCiphertext, MixedKeyRejected,
     StaleDegradedView, StoreUnavailable,

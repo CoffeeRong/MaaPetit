@@ -8,22 +8,59 @@ import { flowerTargets } from './handbookFlowers';
 import { flowerKey, getAllBaseFlowerKeys, getFlowerIconName } from './flowerHybrid';
 import { readKnownProgress } from './handbook';
 import { getMaterialByName } from './materialPrices';
+import type { LivingCatalog, LivingCatalogId } from './livingCatalog';
 
 export const CREATURE_TABS = ['fish', 'land', 'star'] as const;
 export type CreatureTab = (typeof CREATURE_TABS)[number];
 const CREATURE_KINDS = { fish: 'fish', land: 'insect', star: 'shore' } as const;
-export type AlbumTab = CreatureTab | 'crop' | 'flower' | 'dishes';
-export type AlbumSectionKey = 'creature' | 'plant' | 'dishes';
-export type AlbumResults = Partial<Record<AlbumTab, { count: number; names: string[] }>>;
+/** 家具和服饰的页签，名字和 agent 的 next/l2/album.py 一致 */
+export const FURNITURE_TABS = [
+  'furniture-living', 'furniture-functional', 'furniture-interior', 'furniture-decor', 'furniture-plants',
+  'furniture-outdoor', 'furniture-other',
+] as const;
+export const CLOTHING_TABS = [
+  'clothing-one-pieces', 'clothing-tops', 'clothing-bottoms', 'clothing-socks', 'clothing-shoes',
+  'clothing-accessories', 'clothing-hair', 'clothing-brows', 'clothing-eyes', 'clothing-tools',
+] as const;
+export type AlbumTab = CreatureTab | 'crop' | 'flower' | 'dishes'
+  | (typeof FURNITURE_TABS)[number] | (typeof CLOTHING_TABS)[number];
+export type AlbumSectionKey = 'creature' | 'plant' | 'dishes' | LivingCatalogId;
+/** `missing`：明确没收集的物品名。只有家具、服饰有，而且要求过、整页都看全了才有 */
+export type AlbumResults = Partial<Record<AlbumTab, { count: number; names: string[]; missing?: string[] }>>;
 
-export const ALBUM_TABS: readonly AlbumTab[] = [...CREATURE_TABS, 'crop', 'flower', 'dishes'];
 export const ALBUM_SECTIONS: readonly { key: AlbumSectionKey; tabs: readonly AlbumTab[] }[] = [
   { key: 'creature', tabs: CREATURE_TABS },
   { key: 'plant', tabs: ['crop', 'flower'] },
   { key: 'dishes', tabs: ['dishes'] },
+  { key: 'furniture', tabs: FURNITURE_TABS },
+  { key: 'clothing', tabs: CLOTHING_TABS },
 ];
+export const ALBUM_TABS: readonly AlbumTab[] = ALBUM_SECTIONS.flatMap(({ tabs }) => tabs);
+
+/** 页签属于家具还是服饰；其他分类为 null */
+export function livingSectionOf(tab: AlbumTab): LivingCatalogId | null {
+  if (tab.startsWith('furniture-')) return 'furniture';
+  return tab.startsWith('clothing-') ? 'clothing' : null;
+}
+
+// 两份物品表比较大，同步到它们时才加载（loadLivingNames）
+const livingCatalogs = new Map<LivingCatalogId, LivingCatalog>();
+
+/** 按扫描结果加载要用的物品表；规划同步和核对名字之前调用 */
+export async function loadLivingNames(results: AlbumResults | null | undefined): Promise<void> {
+  const needed = new Set((Object.keys(results ?? {}) as AlbumTab[]).map(livingSectionOf));
+  if (needed.has('furniture') && !livingCatalogs.has('furniture')) {
+    livingCatalogs.set('furniture', (await import('./furnitureCatalog')).furnitureCatalog);
+  }
+  if (needed.has('clothing') && !livingCatalogs.has('clothing')) {
+    livingCatalogs.set('clothing', (await import('./clothingCatalog')).clothingCatalog);
+  }
+}
 
 type Id = number | string;
+
+/** 默认同步的页签：生物、植物、菜肴 */
+const DEFAULT_TABS: readonly AlbumTab[] = ALBUM_TABS.filter((tab) => livingSectionOf(tab) === null);
 
 export interface AlbumSuggestion {
   tab: AlbumTab;
@@ -84,7 +121,7 @@ export async function prepareDishProgress(): Promise<string | null> {
 }
 
 export interface AlbumStorageChange {
-  group: 'creature' | 'crop' | 'flower' | 'cuisine';
+  group: 'creature' | 'crop' | 'flower' | 'cuisine' | LivingCatalogId;
   key: string;
   before: string | null;
   next: Id[];
@@ -120,6 +157,8 @@ const OCR_ALIASES = new Map<string, string>([
   ['彩虹鱼', '彩虹鱥'],
   ['黄金突额隆头鱼', '金黄突额隆头鱼'],
   ['梦幻蒜蓉海鲜咖哩', '梦幻蒜蓉海鲜咖'],
+  // 不是读错：游戏里叫「三角簇眉」，图鉴资料里少一个字
+  ['三角簇眉', '三角眉'],
 ]);
 
 // Only character variants found in album names. Keep lookalike guesses out of overwrite mode.
@@ -145,6 +184,8 @@ const ALBUM_TRAD_TO_SIMP: Readonly<Record<string, string>> = {
   風: '风', 飯: '饭', 飲: '饮', 餃: '饺', 餅: '饼', 駐: '驻', 髏: '髅', 鮑: '鲍',
   鮮: '鲜', 鳥: '鸟', 鵝: '鹅', 鶴: '鹤', 鷹: '鹰', 麥: '麦', 龜: '龟', 麵: '面',
   蔔: '卜', 穀: '谷', 捲: '卷', 醃: '腌', 鬆: '松', 蹟: '迹', 鯗: '鲞', 遊: '游',
+  // 看起来几乎一样、经常认错的字：「向日葵」「假日」系列，「嘭嘭」系列；鬓只有一件
+  曰: '日', 膨: '嘭', 鬢: '鬓',
   餘: '余', 薑: '姜', 乾: '干', 祕: '秘', 後: '后', 醜: '丑', 穫: '获',
 };
 
@@ -216,12 +257,19 @@ function suggestNames(
   return [...options.values()].sort((a, b) => a.rank - b.rank).slice(0, 6).map(({ label }) => label);
 }
 
+interface ResolvedTab {
+  ids: Id[];
+  /** 名字明确读成「没收集」的物品 */
+  missing: Id[];
+  summary: AlbumTabSummary;
+}
+
 function resolveTab(
   tab: AlbumTab,
   results: AlbumResults,
   entries: readonly [string, Id][],
   allowFuzzy: boolean,
-): { ids: Id[]; summary: AlbumTabSummary } | null {
+): ResolvedTab | null {
   if (!Object.prototype.hasOwnProperty.call(results, tab) || results[tab] === undefined) {
     return null;
   }
@@ -229,9 +277,11 @@ function resolveTab(
   if (!result || typeof result !== 'object') {
     throw new Error(i18n.t('album.invalid'));
   }
-  const { names, count } = result;
-  if (!Array.isArray(names) || names.some((name) => typeof name !== 'string')) {
-    throw new Error(i18n.t('album.invalid'));
+  const { names, count, missing: missingNames = [] } = result;
+  for (const list of [names, missingNames]) {
+    if (!Array.isArray(list) || list.some((name) => typeof name !== 'string')) {
+      throw new Error(i18n.t('album.invalid'));
+    }
   }
   if (!Number.isSafeInteger(count) || count < 0) {
     throw new Error(i18n.t('album.invalid'));
@@ -249,6 +299,17 @@ function resolveTab(
     const previous = byVariant.get(folded);
     byVariant.set(folded, previous === undefined || previous === id ? id : null);
     normalizedEntries.push([norm, id]);
+  }
+
+  const exactId = (raw: string): Id | null | undefined => {
+    const clean = normalizeName(raw);
+    return clean ? byNormalized.get(clean) ?? byVariant.get(foldVariants(clean)) : undefined;
+  };
+  // 一字不差地读成「没收集」的物品，不会是另一个读错的已收集名字
+  const notCollected = new Set<Id>();
+  for (const raw of missingNames) {
+    const id = exactId(raw);
+    if (id != null) notCollected.add(id);
   }
 
   const ids = new Set<Id>();
@@ -276,10 +337,11 @@ function resolveTab(
       // Include longer competing names in the same uniqueness check before accepting it.
       const edge = /^(?:[a-zA-Z](\p{Script=Han}{2,})|(\p{Script=Han}{2,})[a-zA-Z])$/u.exec(folded);
       const edgeId = edge ? byVariant.get(edge[1] ?? edge[2]) : undefined;
-      let fuzzyMatch = edgeId;
-      for (const [candidate, candidateId] of normalizedEntries) {
+      // 多出一个字母的短名字正好是「没收集」的那件时，不去猜是不是别的物品，留给用户核对
+      let fuzzyMatch = edgeId != null && notCollected.has(edgeId) ? null : edgeId;
+      for (const [candidate, candidateId] of fuzzyMatch === null ? [] : normalizedEntries) {
         if ([...candidate].length < 3 || candidateId === fuzzyMatch) continue;
-        if (!isEditDistanceOne(folded, foldVariants(candidate))) continue;
+        if (notCollected.has(candidateId) || !isEditDistanceOne(folded, foldVariants(candidate))) continue;
         if (fuzzyMatch !== undefined) {
           fuzzyMatch = null;
           break;
@@ -298,6 +360,7 @@ function resolveTab(
 
   return {
     ids: [...ids],
+    missing: [...notCollected].filter((id) => !ids.has(id)),
     summary: {
       tab,
       matched: ids.size,
@@ -305,7 +368,7 @@ function resolveTab(
       unmatched,
       suggestions: missing.flatMap((index) => {
         const raw = names[index];
-        const candidates = suggestNames(tab, raw, entries, ids);
+        const candidates = suggestNames(tab, raw, entries, new Set([...ids, ...notCollected]));
         return candidates.length ? [{ tab, index, raw, candidates }] : [];
       }),
       blankCount,
@@ -382,6 +445,13 @@ function readStoredOwnedIds(
 }
 
 function catalogEntriesForTab(tab: AlbumTab): [string, Id][] {
+  const living = livingSectionOf(tab);
+  if (living) {
+    // 游戏的页签和图鉴的分类不是一一对应，而每边的名字都不重复，所以在整份图鉴里找
+    const catalog = livingCatalogs.get(living);
+    if (!catalog) throw new Error(`the ${living} catalog is not loaded`);
+    return catalog.items.map((item) => [item.name, String(item.id)]);
+  }
   if (tab === 'fish' || tab === 'land' || tab === 'star') {
     const kind = CREATURE_KINDS[tab];
     return creatures.filter((c) => c.kind === kind).map((c) => [c.names['zh-CN'], c.id]);
@@ -471,14 +541,18 @@ export function resolveAlbumItemId(tab: AlbumTab, label: string): Id | null {
  *   allowing unique edit-distance-1 recovery and returning unmatched diagnostics in `summaries`.
  * - Overwrite mode (`overwrite = true`): disables fuzzy edit-distance matching and requires exact
  *   count match on every scanned tab before allowing deletions, protecting manual progress.
+ * - Furniture and clothing: the game's list also names what is not collected, so overwriting only
+ *   unticks items read that way. Nothing else is removed, and a misread name blocks nothing.
+ *
+ * Call `loadLivingNames(results)` first.
  */
 export function planAlbumSync(results: AlbumResults, overwrite: boolean): AlbumSyncPlan {
   const completedTabs = ALBUM_TABS.filter((tab) => results[tab] !== undefined);
   if (!completedTabs.length) throw new Error(i18n.t('album.empty'));
 
-  const allowFuzzy = !overwrite;
-  const resolved: Partial<Record<AlbumTab, { ids: Id[]; summary: AlbumTabSummary }>> = {};
-  for (const tab of ALBUM_TABS) {
+  const resolved: Partial<Record<AlbumTab, ResolvedTab>> = {};
+  for (const tab of completedTabs) {
+    const allowFuzzy = !overwrite || livingSectionOf(tab) !== null;
     const item = resolveTab(tab, results, catalogEntriesForTab(tab), allowFuzzy);
     if (item) resolved[tab] = item;
   }
@@ -491,7 +565,8 @@ export function planAlbumSync(results: AlbumResults, overwrite: boolean): AlbumS
 
   // Overwrite safety: verify exact match on every scanned tab before allowing destructive replace.
   if (overwrite) {
-    const mismatches = summaries.filter((summary) => summary.matched !== summary.expected);
+    const mismatches = summaries.filter((summary) =>
+      livingSectionOf(summary.tab) === null && summary.matched !== summary.expected);
     if (mismatches.length) throw new AlbumMismatchError(mismatches);
   }
 
@@ -499,11 +574,18 @@ export function planAlbumSync(results: AlbumResults, overwrite: boolean): AlbumS
     group: AlbumStorageChange['group'];
     tabs: readonly AlbumTab[];
     knownIds: ReadonlySet<Id>;
+    /** 覆盖时只取消读成「没收集」的，不整组替换 */
+    keepUnseen?: boolean;
   }[] = [
     { group: 'creature', tabs: CREATURE_TABS, knownIds: KNOWN_CREATURE_IDS },
     { group: 'crop', tabs: ['crop'], knownIds: KNOWN_CROP_IDS },
     { group: 'flower', tabs: ['flower'], knownIds: KNOWN_FLOWER_IDS },
     { group: 'cuisine', tabs: ['dishes'], knownIds: KNOWN_CUISINE_IDS },
+    ...(['furniture', 'clothing'] as const).flatMap((group) => {
+      const catalog = livingCatalogs.get(group);
+      const tabs = group === 'furniture' ? FURNITURE_TABS : CLOTHING_TABS;
+      return catalog ? [{ group, tabs, knownIds: catalog.ids, keepUnseen: true }] : [];
+    }),
   ];
 
   const changes: AlbumStorageChange[] = [];
@@ -512,15 +594,18 @@ export function planAlbumSync(results: AlbumResults, overwrite: boolean): AlbumS
     const present = spec.tabs.filter((tab) => resolved[tab] !== undefined);
     if (!present.length) continue;
     const allGroupTabsPresent = present.length === spec.tabs.length;
-    const replaceGroup = overwrite && allGroupTabsPresent;
+    const replaceGroup = overwrite && allGroupTabsPresent && !spec.keepUnseen;
+    const droppedIds = overwrite && spec.keepUnseen ? present.flatMap((tab) => resolved[tab]!.missing) : [];
     const mergedIds = present.flatMap((tab) => resolved[tab]!.ids);
     const key = `maapetit-${spec.group}-owned-v1`;
     const before = readAlbumProgress(key);
     groupSnapshots.push({ key, before });
-    if (!replaceGroup && mergedIds.length === 0) continue;
+    if (!replaceGroup && mergedIds.length === 0 && droppedIds.length === 0) continue;
 
     const { ids: oldSet, validStorage } = readStoredOwnedIds(spec.group, before, spec.knownIds);
-    const nextSet = new Set<Id>(replaceGroup ? mergedIds : [...oldSet, ...mergedIds]);
+    const nextSet = new Set<Id>(replaceGroup ? mergedIds : oldSet);
+    for (const id of droppedIds) nextSet.delete(id);
+    for (const id of mergedIds) nextSet.add(id);
     let added = 0;
     let removed = 0;
     for (const id of nextSet) if (!oldSet.has(id)) added++;
@@ -563,7 +648,7 @@ export function planAlbumSync(results: AlbumResults, overwrite: boolean): AlbumS
     totalShortfall,
     totalMissing,
     overwrite,
-    partial: completedTabs.length !== ALBUM_TABS.length,
+    partial: completedTabs.length !== DEFAULT_TABS.length || completedTabs.some((tab) => !DEFAULT_TABS.includes(tab)),
   };
 }
 

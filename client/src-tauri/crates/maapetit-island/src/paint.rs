@@ -89,6 +89,333 @@ fn gradient(
     Ok(())
 }
 
+fn fill_linear_rect(
+    target: &ID2D1RenderTarget,
+    area: D2D_RECT_F,
+    radius: f32,
+    stops: &[(f32, D2D1_COLOR_F)],
+    vertical: bool,
+) -> Result<()> {
+    let mut axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+    axis.startPoint.X = area.left;
+    axis.startPoint.Y = area.top;
+    axis.endPoint.X = if vertical { area.left } else { area.right };
+    axis.endPoint.Y = if vertical { area.bottom } else { area.top };
+    let d2d_stops: Vec<D2D1_GRADIENT_STOP> = stops
+        .iter()
+        .map(|&(position, color)| D2D1_GRADIENT_STOP { position, color })
+        .collect();
+    unsafe {
+        let collection = target.CreateGradientStopCollection(
+            &d2d_stops,
+            D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let brush = target.CreateLinearGradientBrush(&axis, None, &collection)?;
+        target.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: area,
+                radiusX: radius,
+                radiusY: radius,
+            },
+            &brush,
+        );
+    }
+    Ok(())
+}
+
+fn draw_linear_border(
+    target: &ID2D1RenderTarget,
+    area: D2D_RECT_F,
+    radius: f32,
+    stops: &[(f32, D2D1_COLOR_F)],
+    stroke_width: f32,
+) -> Result<()> {
+    let mut axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+    axis.startPoint.X = area.left;
+    axis.startPoint.Y = area.top;
+    axis.endPoint.X = area.right;
+    axis.endPoint.Y = area.bottom;
+    let d2d_stops: Vec<D2D1_GRADIENT_STOP> = stops
+        .iter()
+        .map(|&(position, color)| D2D1_GRADIENT_STOP { position, color })
+        .collect();
+    unsafe {
+        let collection = target.CreateGradientStopCollection(
+            &d2d_stops,
+            D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let brush = target.CreateLinearGradientBrush(&axis, None, &collection)?;
+        target.DrawRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: area,
+                radiusX: radius,
+                radiusY: radius,
+            },
+            &brush,
+            stroke_width,
+            None,
+        );
+    }
+    Ok(())
+}
+
+fn fill_radial_glow(
+    target: &ID2D1RenderTarget,
+    clip_rect: D2D_RECT_F,
+    clip_radius: f32,
+    center: (f32, f32),
+    radius: (f32, f32),
+    inner: D2D1_COLOR_F,
+    outer: D2D1_COLOR_F,
+) -> Result<()> {
+    let mut props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+        radiusX: radius.0.max(1.),
+        radiusY: radius.1.max(1.),
+        ..Default::default()
+    };
+    props.center.X = center.0;
+    props.center.Y = center.1;
+    unsafe {
+        let stops = target.CreateGradientStopCollection(
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.,
+                    color: inner,
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.,
+                    color: outer,
+                },
+            ],
+            D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let brush = target.CreateRadialGradientBrush(&props, None, &stops)?;
+        target.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: clip_rect,
+                radiusX: clip_radius,
+                radiusY: clip_radius,
+            },
+            &brush,
+        );
+    }
+    Ok(())
+}
+
+/// OPPO ColorOS 17-inspired fluid-light progress bar ("凝光流光进度条"):
+/// recessed glass track + ambient diffused glow + 3-stop fluid gradient +
+/// sweeping specular shimmer wave + luminous leading starlight orb.
+#[allow(clippy::too_many_arguments)]
+fn draw_fluid_progress(
+    target: &ID2D1RenderTarget,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    progress: f32,
+    shimmer: f32,
+    accent: u32,
+    danger: bool,
+    light: bool,
+) -> Result<()> {
+    let r = h * 0.5;
+    let track = rect(x, y, w, h);
+    // 1. Soft recessed frosted glass track
+    fill_linear_rect(
+        target,
+        track,
+        r,
+        &[
+            (0., color(if light { 0x64748b } else { 0xffffff }, if light { 0.14 } else { 0.08 })),
+            (1., color(if light { 0x94a3b8 } else { 0xffffff }, if light { 0.10 } else { 0.12 })),
+        ],
+        false,
+    )?;
+
+    let pct = progress.clamp(0., 1.);
+    if pct <= 0. {
+        return Ok(());
+    }
+    let fill_w = (w * pct).max(h + 2.).min(w);
+    let fill = rect(x, y, fill_w, h);
+
+    // Harmonized 3-stop ColorOS fluid-light palette per accent hue
+    let (c_start, c_mid, c_tip, glow_rgb) = if danger {
+        (0xe11d48, 0xfb7185, 0xfde047, 0xfb7185)
+    } else {
+        match accent {
+            0x2dd4bf | 0x22d3ee => (0x0d9488, 0x2dd4bf, 0x99f6e4, 0x2dd4bf),
+            0x34d399 | 0x10b981 => (0x059669, 0x34d399, 0xa7f3d0, 0x34d399),
+            0xa78bfa | 0xc084fc => (0x7c3aed, 0xc084fc, 0xf5d0fe, 0xc084fc),
+            0xfbbf24 | 0xf59e0b => (0xd97706, 0xfbbf24, 0xfef08a, 0xfbbf24),
+            0xfb7185 | 0xf43f5e => (0xe11d48, 0xfb7185, 0xfda4af, 0xfb7185),
+            _ => (0x0284c7, 0x38bdf8, 0xbae6fd, 0x38bdf8),
+        }
+    };
+
+    // 2. Ambient diffused bloom beneath and around the active fill ("凝光弥散")
+    let glow_alpha = if light { 0.24 } else { 0.34 };
+    fill_radial_glow(
+        target,
+        rect(x - 4., y - 6., fill_w + 14., h + 10.),
+        6.,
+        (x + fill_w * 0.72, y + r),
+        ((fill_w * 0.58).max(24.), 8.5),
+        color(glow_rgb, glow_alpha),
+        color(glow_rgb, 0.),
+    )?;
+
+    // 3. Multi-stop luminous fluid gradient bar
+    fill_linear_rect(
+        target,
+        fill,
+        r,
+        &[
+            (0., color(c_start, 0.94)),
+            (0.62, color(c_mid, 1.)),
+            (1., color(c_tip, 1.)),
+        ],
+        false,
+    )?;
+
+    unsafe {
+        target.PushAxisAlignedClip(&fill, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+    // 4. Sweeping specular shimmer light wave ("流光追随") clipped inside active fill
+    let shimmer_result = if shimmer > 0. {
+        let band_w = (fill_w * 0.42).clamp(38., 84.);
+        let phase = shimmer.clamp(0., 1.);
+        let sweep_x = x - band_w + (fill_w + band_w * 1.35) * phase;
+        fill_linear_rect(
+            target,
+            rect(sweep_x, y, band_w, h),
+            r,
+            &[
+                (0., color(0xffffff, 0.)),
+                (0.32, color(c_tip, 0.42)),
+                (0.50, color(0xffffff, if light { 0.88 } else { 0.94 })),
+                (0.68, color(c_tip, 0.42)),
+                (1., color(0xffffff, 0.)),
+            ],
+            false,
+        )
+    } else {
+        Ok(())
+    };
+    // 5. Crisp top 1px glass specular sheen along filled track
+    let sheen_result = fill_linear_rect(
+        target,
+        rect(x + 1., y, (fill_w - 2.).max(1.), 1.1),
+        0.55,
+        &[
+            (0., color(0xffffff, 0.14)),
+            (0.5, color(0xffffff, 0.42)),
+            (1., color(0xffffff, 0.58)),
+        ],
+        false,
+    );
+    unsafe {
+        target.PopAxisAlignedClip();
+    }
+    shimmer_result?;
+    sheen_result?;
+
+    // 6. Luminous leading starlight orb ("凝光端头") at the active tip
+    let tip_x = (x + fill_w - 1.).min(x + w - 1.);
+    let tip_y = y + r;
+    fill_radial_glow(
+        target,
+        rect(tip_x - 14., tip_y - 7., 28., 14.),
+        7.,
+        (tip_x, tip_y),
+        (13., 6.5),
+        color(glow_rgb, if light { 0.45 } else { 0.62 }),
+        color(glow_rgb, 0.),
+    )?;
+    fill_radial_glow(
+        target,
+        rect(tip_x - 6., tip_y - 4.5, 12., 9.),
+        4.5,
+        (tip_x, tip_y),
+        (5.5, 4.0),
+        color(c_tip, 0.92),
+        color(c_tip, 0.),
+    )?;
+    fill_radial_glow(
+        target,
+        rect(tip_x - 2.4, tip_y - 2.4, 4.8, 4.8),
+        2.4,
+        (tip_x, tip_y),
+        (2.2, 2.2),
+        color(0xffffff, 0.98),
+        color(c_tip, 0.2),
+    )?;
+    Ok(())
+}
+
+fn fill_trend_area(
+    target: &ID2D1RenderTarget,
+    d2d: &ID2D1Factory,
+    points: &[(f32, f32)],
+    baseline_y: f32,
+    top_y: f32,
+    rgb: u32,
+    alpha: f32,
+) -> Result<()> {
+    if points.len() < 2 {
+        return Ok(());
+    }
+    let pt = |x, y| {
+        let mut p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default().startPoint;
+        p.X = x;
+        p.Y = y;
+        p
+    };
+    unsafe {
+        let geom = d2d.CreatePathGeometry()?;
+        let sink = geom.Open()?;
+        let first = points[0];
+        let last = points[points.len() - 1];
+        sink.BeginFigure(pt(first.0, baseline_y), D2D1_FIGURE_BEGIN_FILLED);
+        sink.AddLine(pt(first.0, first.1));
+        for &(px, py) in &points[1..] {
+            sink.AddLine(pt(px, py));
+        }
+        sink.AddLine(pt(last.0, baseline_y));
+        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink.Close()?;
+        let mut axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+        axis.startPoint.X = first.0;
+        axis.startPoint.Y = top_y;
+        axis.endPoint.X = first.0;
+        axis.endPoint.Y = baseline_y;
+        let stops = target.CreateGradientStopCollection(
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.,
+                    color: color(rgb, alpha),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.78,
+                    color: color(rgb, alpha * 0.22),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.,
+                    color: color(rgb, 0.),
+                },
+            ],
+            D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let brush = target.CreateLinearGradientBrush(&axis, None, &stops)?;
+        target.FillGeometry(&geom, &brush, None);
+    }
+    Ok(())
+}
+
 struct Apartment;
 impl Drop for Apartment {
     fn drop(&mut self) {
@@ -96,55 +423,101 @@ impl Drop for Apartment {
     }
 }
 
+struct PaintFactories {
+    // COM interfaces must drop before Apartment calls CoUninitialize().
+    wic: IWICImagingFactory,
+    d2d: ID2D1Factory,
+    write: IDWriteFactory,
+    _apartment: Option<Apartment>,
+}
+
+impl PaintFactories {
+    fn create() -> Result<Self> {
+        // All COM objects stay on this thread. Balance both S_OK and S_FALSE;
+        // an existing apartment of another type is usable without owning it.
+        unsafe {
+            let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let apartment = if hr == RPC_E_CHANGED_MODE {
+                None
+            } else {
+                hr.ok()?;
+                Some(Apartment)
+            };
+            let wic: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            Ok(Self {
+                wic,
+                d2d,
+                write,
+                _apartment: apartment,
+            })
+        }
+    }
+}
+
+thread_local! {
+    static FACTORIES: std::cell::RefCell<Option<PaintFactories>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn paint(frame: &Capsule) -> Result<Vec<u8>> {
     let (width, height) = (frame.width, frame.height);
     if !(1..=8192).contains(&width) || !(1..=2048).contains(&height) {
         return Err(E_INVALIDARG.into());
     }
-    // All COM objects stay on this thread. Balance both S_OK and S_FALSE;
-    // an existing apartment of another type is usable without owning it.
-    unsafe {
-        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let _apartment = if hr == RPC_E_CHANGED_MODE {
-            None
-        } else {
-            hr.ok()?;
-            Some(Apartment)
+    FACTORIES.with(|slot| {
+        let mut cache = slot.borrow_mut();
+        if cache.is_none() {
+            *cache = Some(PaintFactories::create()?);
+        }
+        let rendered = {
+            let factories = cache.as_ref().expect("paint factories initialized");
+            (|| -> Result<Vec<u8>> {
+                unsafe {
+                    let bitmap = factories.wic.CreateBitmap(
+                        width,
+                        height,
+                        &GUID_WICPixelFormat32bppPBGRA,
+                        WICBitmapCacheOnLoad,
+                    )?;
+                    let dpi = 96. * width as f32 / if frame.compact() { 44. } else { 484. };
+                    let target = factories.d2d.CreateWicBitmapRenderTarget(
+                        &bitmap,
+                        &D2D1_RENDER_TARGET_PROPERTIES {
+                            pixelFormat: D2D1_PIXEL_FORMAT {
+                                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                            },
+                            dpiX: dpi,
+                            dpiY: dpi,
+                            ..Default::default()
+                        },
+                    )?;
+                    target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                    target.BeginDraw();
+                    target.Clear(None);
+                    let result = header(
+                        &target,
+                        &factories.d2d,
+                        &factories.write,
+                        frame,
+                        height as f32 * 96. / dpi,
+                    );
+                    target.EndDraw(None, None)?;
+                    result?;
+                    drop(target);
+                    let mut pixels = vec![0; (4 * width * height) as usize];
+                    bitmap.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
+                    Ok(pixels)
+                }
+            })()
         };
-        let wic: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let bitmap = wic.CreateBitmap(
-            width,
-            height,
-            &GUID_WICPixelFormat32bppPBGRA,
-            WICBitmapCacheOnLoad,
-        )?;
-        let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-        let dpi = 96. * width as f32 / if frame.compact() { 44. } else { 484. };
-        let target = d2d.CreateWicBitmapRenderTarget(
-            &bitmap,
-            &D2D1_RENDER_TARGET_PROPERTIES {
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
-                dpiX: dpi,
-                dpiY: dpi,
-                ..Default::default()
-            },
-        )?;
-        let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        target.BeginDraw();
-        target.Clear(None);
-        let result = header(&target, &write, frame, height as f32 * 96. / dpi);
-        target.EndDraw(None, None)?;
-        result?;
-        drop(target);
-        let mut pixels = vec![0; (4 * width * height) as usize];
-        bitmap.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
-        Ok(pixels)
-    }
+        if rendered.is_err() {
+            *cache = None;
+        }
+        rendered
+    })
 }
 
 fn glass(target: &ID2D1RenderTarget, f: &Capsule, h: f32) -> Result<()> {
@@ -263,11 +636,52 @@ fn glass(target: &ID2D1RenderTarget, f: &Capsule, h: f32) -> Result<()> {
             1.,
             None,
         );
+        // Subtle ColorOS Fluid Cloud top specular refraction highlight along the upper glass rim
+        let rim_alpha = if f.theme == "light" { 0.92 } else { 0.34 };
+        let mut rim_axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+        rim_axis.startPoint.X = 36.;
+        rim_axis.startPoint.Y = 1.5;
+        rim_axis.endPoint.X = 448.;
+        rim_axis.endPoint.Y = 1.5;
+        let rim_stops = target.CreateGradientStopCollection(
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.,
+                    color: color(0xffffff, 0.),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.25,
+                    color: color(0xffffff, rim_alpha * 0.7),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.5,
+                    color: color(0xffffff, rim_alpha),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.75,
+                    color: color(0xffffff, rim_alpha * 0.7),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.,
+                    color: color(0xffffff, 0.),
+                },
+            ],
+            D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let rim_brush = target.CreateLinearGradientBrush(&rim_axis, None, &rim_stops)?;
+        target.FillRectangle(&rect(36., 1.0, 412., 1.1), &rim_brush);
     }
     Ok(())
 }
 
-fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f32) -> Result<()> {
+fn header(
+    target: &ID2D1RenderTarget,
+    d2d: &ID2D1Factory,
+    write: &IDWriteFactory,
+    f: &Capsule,
+    h: f32,
+) -> Result<()> {
     if !f.compact() {
         glass(target, f, h)?;
     }
@@ -378,7 +792,9 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         draw_drawer(
             &DrawerPaint {
                 target,
+                d2d,
                 h,
+                light,
                 pick: &pick,
                 panel: &panel,
                 solid: &solid,
@@ -488,7 +904,16 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         let area = rect(x, 11., 36., 15.);
         let selected = f.today == today;
         if selected {
-            solid(area, 7.5, pick(0x0ea5e9, 0x38bdf8))
+            fill_linear_rect(
+                target,
+                area,
+                7.5,
+                &[
+                    (0., color(pick(0x0284c7, 0x0ea5e9), 1.)),
+                    (1., color(pick(0x38bdf8, 0x7dd3fc), 1.)),
+                ],
+                false,
+            )?;
         }
         text(
             label,
@@ -543,12 +968,32 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         true,
     )?;
 
-    panel(
-        rect(15., 34., 32., 32.),
+    let emblem_tint = if f.scene == "beachcombing" {
+        pick(0x0d9488, 0x2dd4bf)
+    } else {
+        sky
+    };
+    let emblem_rect = rect(15., 34., 32., 32.);
+    fill_linear_rect(
+        target,
+        emblem_rect,
         11.,
-        color(sky, 0.15),
-        color(sky, 0.35),
-    );
+        &[
+            (0., color(emblem_tint, if light { 0.20 } else { 0.22 })),
+            (1., color(sky, if light { 0.08 } else { 0.09 })),
+        ],
+        true,
+    )?;
+    fill_radial_glow(
+        target,
+        emblem_rect,
+        11.,
+        (31., 44.),
+        (18., 16.),
+        color(emblem_tint, if light { 0.16 } else { 0.24 }),
+        color(emblem_tint, 0.),
+    )?;
+    panel(emblem_rect, 11., color(0, 0.), color(emblem_tint, 0.42));
     if f.scene == "beachcombing" {
         // Minimalist scallop shell emblem mirroring the fish glyph's crisp line-art style.
         line(
@@ -566,11 +1011,11 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 (28.0, 53.5),
                 (27.5, 55.5),
             ],
-            sky,
+            emblem_tint,
         );
-        line(&[(31.0, 53.5), (31.0, 44.0)], sky);
-        line(&[(30.2, 53.5), (27.2, 45.2)], sky);
-        line(&[(31.8, 53.5), (34.8, 45.2)], sky);
+        line(&[(31.0, 53.5), (31.0, 44.0)], emblem_tint);
+        line(&[(30.2, 53.5), (27.2, 45.2)], emblem_tint);
+        line(&[(31.8, 53.5), (34.8, 45.2)], emblem_tint);
     } else {
         line(
             &[
@@ -592,11 +1037,20 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         line(&[(33., 46.), (32., 50.), (33., 54.)], sky);
         solid(rect(34.5, 48.5, 1.5, 1.5), 0.75, sky);
     }
+    fill_radial_glow(
+        target,
+        rect(36., 55., 16., 16.),
+        8.,
+        (44., 63.),
+        (7., 7.),
+        color(f.accent, 0.45),
+        color(f.accent, 0.),
+    )?;
     panel(
         rect(40., 59., 8., 8.),
         4.,
         color(f.accent, 1.),
-        color(0xffffff, 0.55),
+        color(0xffffff, 0.65),
     );
     let lock_x = if f.show_dot { 405. } else { 431. };
     let col = (lock_x - 12. - 55.) / 4.;
@@ -697,16 +1151,29 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         line(&[(453., 48.), (457., 52.), (461., 48.)], muted);
     }
     let y = 72.;
-    let bar_h = (f.drawer.as_ref().map_or(h, |d| d.top as f32) - y - 11.).max(22.);
-    let mid = y + bar_h * 0.5;
+    let bar_h = (f.drawer.as_ref().map_or(h, |d| d.top as f32) - y - 10.).max(24.);
+    let has_prog = f.progress > 0.;
+    let mid = y + bar_h * 0.5 - if has_prog { 1.8 } else { 0. };
+    let status_rect = rect(15., y, 454., bar_h);
     let (bg, border) = if f.danger {
-        (color(0xf43f5e, 0.18), color(0xfb7185, 0.6))
+        (color(0xf43f5e, 0.18), color(0xfb7185, 0.65))
     } else if light {
-        (color(0xffffff, 0.55), color(muted, 0.25))
+        (color(0xffffff, 0.62), color(muted, 0.24))
     } else {
-        (color(0xffffff, 0.06), color(0xffffff, 0.12))
+        (color(0xffffff, 0.055), color(0xffffff, 0.13))
     };
-    panel(rect(15., y, 454., bar_h), 8., bg, border);
+    panel(status_rect, 10., bg, border);
+    if f.danger {
+        fill_radial_glow(
+            target,
+            status_rect,
+            10.,
+            (90., mid),
+            (160., 26.),
+            color(0xf43f5e, 0.18),
+            color(0xf43f5e, 0.),
+        )?;
+    }
     let badge = (f
         .status
         .chars()
@@ -714,16 +1181,31 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         .sum::<f32>()
         + 28.)
         .clamp(42., 160.);
-    panel(
-        rect(26., mid - 9., badge, 18.),
+    let badge_rect = rect(24., mid - 9., badge, 18.);
+    fill_linear_rect(
+        target,
+        badge_rect,
         9.,
-        color(f.accent, 0.14),
-        color(f.accent, 0.33),
-    );
-    solid(rect(35., mid - 3., 6., 6.), 3., f.accent);
+        &[
+            (0., color(f.accent, if light { 0.18 } else { 0.20 })),
+            (1., color(f.accent, if light { 0.08 } else { 0.10 })),
+        ],
+        false,
+    )?;
+    panel(badge_rect, 9., color(0, 0.), color(f.accent, 0.36));
+    fill_radial_glow(
+        target,
+        rect(30., mid - 6., 12., 12.),
+        6.,
+        (36., mid),
+        (5.5, 5.5),
+        color(f.accent, 0.45),
+        color(f.accent, 0.),
+    )?;
+    solid(rect(33., mid - 3., 6., 6.), 3., f.accent);
     text(
         &f.status,
-        rect(45., mid - 9., badge - 24., 18.),
+        rect(43., mid - 9., badge - 24., 18.),
         10.,
         bold,
         if light && !f.danger { ink } else { f.accent },
@@ -745,18 +1227,25 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
     )?;
     text(
         detail,
-        rect(34. + badge, mid - 10., 416. - badge - meta_width, 20.),
-        12.,
+        rect(32. + badge, mid - 10., 418. - badge - meta_width, 20.),
+        11.8,
         medium,
         pick(0x334155, 0xe2e8f0),
         false,
     )?;
-    if f.progress > 0. {
-        solid(
-            rect(21., y + bar_h - 2., 442. * f.progress.min(1.), 2.),
-            1.,
+    if has_prog {
+        draw_fluid_progress(
+            target,
+            23.,
+            y + bar_h - 4.6,
+            438.,
+            3.4,
+            f.progress,
+            f.shimmer,
             f.accent,
-        )
+            f.danger,
+            light,
+        )?;
     }
     Ok(())
 }
@@ -767,7 +1256,9 @@ type RightTextPainter<'a> =
     dyn Fn(&str, D2D_RECT_F, f32, DWRITE_FONT_WEIGHT, u32) -> Result<()> + 'a;
 struct DrawerPaint<'a> {
     target: &'a ID2D1RenderTarget,
+    d2d: &'a ID2D1Factory,
     h: f32,
+    light: bool,
     pick: &'a dyn Fn(u32, u32) -> u32,
     panel: &'a dyn Fn(D2D_RECT_F, f32, D2D1_COLOR_F, D2D1_COLOR_F),
     solid: &'a dyn Fn(D2D_RECT_F, f32, u32),
@@ -1423,7 +1914,9 @@ fn draw_species_panel(
     sp: &crate::SpeciesPanel,
 ) -> Result<()> {
     let DrawerPaint {
+        target,
         h,
+        light,
         pick,
         panel,
         solid,
@@ -1440,17 +1933,41 @@ fn draw_species_panel(
         y,
         ..
     } = *ctx;
-    let card = |a| (ctx.panel)(a, 13., color(surface, 0.45), border);
     let fuchsia = pick(0xc026d3, 0xe879f9);
+    let fuchsia_hi = pick(0xe879f9, 0xf5d0fe);
     let fuchsia_ink = pick(0x86198f, 0xf5d0fe);
+    let gold_hi = pick(0xfbbf24, 0xfef08a);
     let gold_ink = pick(0xb45309, 0xfde68a);
     let purple = pick(0x9333ea, 0xc084fc);
+    let purple_hi = pick(0xc084fc, 0xe9d5ff);
     let purple_ink = pick(0x6b21a8, 0xe9d5ff);
 
-    // Main structured species card
-    card(rect(15., y + 191., 454., 178.));
+    // Main frosted glass species card with subtle top glass specular edge
+    let card_rect = rect(15., y + 190., 454., 180.);
+    fill_linear_rect(
+        target,
+        card_rect,
+        13.,
+        &[
+            (0., color(surface, if light { 0.56 } else { 0.50 })),
+            (1., color(surface, if light { 0.40 } else { 0.36 })),
+        ],
+        true,
+    )?;
+    panel(card_rect, 13., color(0, 0.), border);
+    fill_linear_rect(
+        target,
+        rect(28., y + 190.8, 428., 1.0),
+        0.5,
+        &[
+            (0., color(0xffffff, 0.)),
+            (0.5, color(0xffffff, if light { 0.72 } else { 0.16 })),
+            (1., color(0xffffff, 0.)),
+        ],
+        false,
+    )?;
 
-    // Header: title + "(N 种 · M 只)" meta
+    // Header: title + soft pill badge for "(N 种 · M 条/只)"
     let title_w = (sp
         .title
         .chars()
@@ -1460,73 +1977,119 @@ fn draw_species_panel(
         .clamp(48., 118.);
     text(
         &sp.title,
-        rect(25., y + 197., title_w, 20.),
+        rect(25., y + 196., title_w, 20.),
         10.5,
         bold,
         ink,
         false,
     )?;
     if !sp.meta.is_empty() {
-        text(
-            &format!("({})", sp.meta),
-            rect(25. + title_w + 2., y + 198., 196. - title_w, 19.),
-            9.,
-            medium,
-            muted,
-            false,
-        )?;
+        let meta_w = (sp
+            .meta
+            .chars()
+            .map(|c| if c.is_ascii() { 5.2 } else { 9.2 })
+            .sum::<f32>()
+            + 12.)
+            .clamp(46., (192. - title_w).max(46.));
+        let meta_rect = rect(25. + title_w + 3., y + 198., meta_w, 16.);
+        panel(
+            meta_rect,
+            8.,
+            color(muted, if light { 0.11 } else { 0.13 }),
+            color(muted, 0.18),
+        );
+        text(&sp.meta, meta_rect, 8.6, medium, muted, true)?;
     }
 
-    // 4 rarity filter pills: 全部 | 焕彩 N | 金 N | 紫 N
+    // 4 rarity filter pills: 全部 | • 焕彩 N | • 金 N | • 紫 N
     let pill_specs = [
-        (224., 44., sky),
-        (271., 62., fuchsia),
-        (336., 58., amber),
-        (397., 62., purple),
+        (224., 44., sky, 0x7dd3fc),
+        (271., 62., fuchsia, fuchsia_hi),
+        (336., 58., amber, gold_hi),
+        (397., 62., purple, purple_hi),
     ];
-    for (i, (px, pw, rgb)) in pill_specs.into_iter().enumerate() {
+    for (i, (px, pw, rgb, hi)) in pill_specs.into_iter().enumerate() {
         let active = sp.filter as usize == i;
-        let area = rect(px, y + 198., pw, 18.);
+        let area = rect(px, y + 197., pw, 18.);
         if active {
-            panel(area, 9., color(rgb, 0.18), color(rgb, 0.42));
+            fill_linear_rect(
+                target,
+                area,
+                9.,
+                &[
+                    (0., color(rgb, if light { 0.22 } else { 0.24 })),
+                    (1., color(hi, if light { 0.14 } else { 0.12 })),
+                ],
+                false,
+            )?;
+            panel(area, 9., color(0, 0.), color(rgb, 0.52));
         } else {
-            panel(area, 9., color(muted, 0.08), color(0, 0.));
+            panel(
+                area,
+                9.,
+                color(muted, if light { 0.08 } else { 0.09 }),
+                color(muted, 0.13),
+            );
         }
         let label = sp.filters.get(i).map(String::as_str).unwrap_or_default();
-        let pill_font = if label.chars().count() > 6 { 7.8 } else { 9. };
-        text(
-            label,
-            area,
-            pill_font,
-            bold,
-            if active { rgb } else { muted },
-            true,
-        )?;
+        let pill_font = if label.chars().count() > 6 { 7.8 } else { 8.8 };
+        if i > 0 {
+            let dot_alpha = if active { 1.0 } else { 0.72 };
+            panel(
+                rect(px + 6., y + 203.75, 4.5, 4.5),
+                2.25,
+                color(rgb, dot_alpha),
+                color(0, 0.),
+            );
+            text(
+                label,
+                rect(px + 12., y + 197., pw - 14., 18.),
+                pill_font,
+                bold,
+                if active { rgb } else { muted },
+                true,
+            )?;
+        } else {
+            text(
+                label,
+                area,
+                pill_font,
+                bold,
+                if active { rgb } else { muted },
+                true,
+            )?;
+        }
     }
 
-    // Multi-segment rarity proportion bar (radiant / gold / purple / normal)
+    // Fluid 4-segment rarity proportion bar (6px luminous gradient segments + glass sheen)
     let bar_x = 25.;
-    let bar_y = y + 222.;
+    let bar_y = y + 221.;
     let bar_w = 434.;
+    let bar_h = 6.;
     panel(
-        rect(bar_x, bar_y, bar_w, 5.),
-        2.5,
-        color(muted, 0.16),
-        color(0, 0.),
+        rect(bar_x, bar_y, bar_w, bar_h),
+        3.,
+        color(muted, 0.14),
+        color(muted, 0.10),
     );
     let total_count: u64 = sp.counts.iter().sum();
     if total_count > 0 {
-        let seg_colors = [fuchsia, amber, purple, muted];
+        let seg_grads = [
+            (fuchsia, fuchsia_hi),
+            (amber, gold_hi),
+            (purple, purple_hi),
+            (pick(0x64748b, 0x475569), pick(0x94a3b8, 0x94a3b8)),
+        ];
         let mut widths = [0.0f32; 4];
         let mut active_indices = Vec::new();
         for (i, &c) in sp.counts.iter().enumerate() {
             if c > 0 {
-                let min_w = if i < 3 { 10.0 } else { 4.0 };
+                let min_w = if i < 3 { 12.0 } else { 6.0 };
                 widths[i] = (bar_w * c as f32 / total_count as f32).max(min_w);
                 active_indices.push(i);
             }
         }
-        let gap = 2.0;
+        let gap = 2.5;
         let avail_w = (bar_w - gap * active_indices.len().saturating_sub(1) as f32).max(4.);
         let sum_w: f32 = widths.iter().sum();
         if sum_w > 0. {
@@ -1541,18 +2104,27 @@ fn draw_species_panel(
             if pos + 1 == active_indices.len() {
                 w = (bar_x + bar_w - cursor).max(2.);
             }
-            let alpha = if i == 3 { 0.58 } else { 0.95 };
-            panel(
-                rect(cursor, bar_y, w, 5.),
-                2.5,
-                color(seg_colors[i], alpha),
-                color(0, 0.),
-            );
+            let alpha = if i == 3 { 0.68 } else { 0.96 };
+            let (c0, c1) = seg_grads[i];
+            fill_linear_rect(
+                target,
+                rect(cursor, bar_y, w, bar_h),
+                3.,
+                &[(0., color(c0, alpha)), (1., color(c1, alpha))],
+                false,
+            )?;
+            fill_linear_rect(
+                target,
+                rect(cursor + 1., bar_y + 0.5, (w - 2.).max(1.), 1.2),
+                0.6,
+                &[(0., color(0xffffff, 0.34)), (1., color(0xffffff, 0.14))],
+                false,
+            )?;
             cursor += w + gap;
         }
     }
 
-    // 2-column structured species grid (5 visible rows × 2 columns = 10 items)
+    // 2-column structured species cards (5 visible rows × 2 columns = 10 items)
     if sp.items.is_empty() {
         let msg = if total_count == 0 {
             &sp.empty
@@ -1563,52 +2135,100 @@ fn draw_species_panel(
     } else {
         let col_x = [25., 246.];
         let cell_w = 213.;
-        let cell_h = 22.;
+        let cell_h = 22.8;
         for (idx, item) in sp.items.iter().take(10).enumerate() {
             let row_idx = idx / 2;
             let col_idx = idx % 2;
             let cx = col_x[col_idx];
             let ry = y + 234. + row_idx as f32 * 25.4;
             let cy = ry + cell_h * 0.5;
-            let (cell_bg, cell_edge, dot_rgb, name_rgb) = if item.radiant {
-                (
-                    color(0xd946ef, pick(10, 15) as f32 / 100.),
-                    color(fuchsia, 0.42),
-                    fuchsia,
-                    fuchsia_ink,
-                )
-            } else if item.rarity == "gold" {
-                (
-                    color(0xf59e0b, pick(7, 9) as f32 / 100.),
-                    color(amber, 0.22),
-                    amber,
-                    gold_ink,
-                )
-            } else if item.rarity == "purple" {
-                (
-                    color(0xa855f7, pick(7, 9) as f32 / 100.),
-                    color(purple, 0.22),
-                    purple,
-                    purple_ink,
-                )
-            } else {
-                (
-                    color(muted, pick(7, 8) as f32 / 100.),
-                    color(muted, 0.12),
-                    sky,
-                    ink,
-                )
-            };
-            panel(rect(cx, ry, cell_w, cell_h), 7., cell_bg, cell_edge);
+            let cell = rect(cx, ry, cell_w, cell_h);
+
+            let (accent_bar, dot_rgb, name_rgb, bg_left, bg_right, edge_col, count_bg) =
+                if item.radiant {
+                    (
+                        fuchsia,
+                        fuchsia,
+                        fuchsia_ink,
+                        color(0xd946ef, if light { 0.15 } else { 0.20 }),
+                        color(0x38bdf8, if light { 0.08 } else { 0.10 }),
+                        color(fuchsia, 0.52),
+                        color(fuchsia, if light { 0.14 } else { 0.22 }),
+                    )
+                } else if item.rarity == "gold" {
+                    (
+                        amber,
+                        amber,
+                        gold_ink,
+                        color(0xf59e0b, if light { 0.12 } else { 0.14 }),
+                        color(0xf59e0b, if light { 0.03 } else { 0.04 }),
+                        color(amber, if light { 0.28 } else { 0.26 }),
+                        color(amber, if light { 0.12 } else { 0.14 }),
+                    )
+                } else if item.rarity == "purple" {
+                    (
+                        purple,
+                        purple,
+                        purple_ink,
+                        color(0xa855f7, if light { 0.11 } else { 0.14 }),
+                        color(0xa855f7, if light { 0.03 } else { 0.04 }),
+                        color(purple, if light { 0.24 } else { 0.28 }),
+                        color(purple, if light { 0.12 } else { 0.14 }),
+                    )
+                } else {
+                    (
+                        sky,
+                        sky,
+                        ink,
+                        color(muted, if light { 0.08 } else { 0.10 }),
+                        color(muted, if light { 0.03 } else { 0.05 }),
+                        color(muted, if light { 0.15 } else { 0.14 }),
+                        color(muted, if light { 0.10 } else { 0.14 }),
+                    )
+                };
+
+            fill_linear_rect(target, cell, 7.5, &[(0., bg_left), (1., bg_right)], false)?;
             if item.radiant {
-                panel(
-                    rect(cx + 5., cy - 5., 10., 10.),
-                    5.,
-                    color(fuchsia, 0.28),
-                    color(0, 0.),
-                );
+                // Iridescent holographic border for radiant catches
+                draw_linear_border(
+                    target,
+                    cell,
+                    7.5,
+                    &[
+                        (0., color(0xf0abfc, if light { 0.72 } else { 0.76 })),
+                        (0.5, color(0xc084fc, if light { 0.56 } else { 0.62 })),
+                        (1., color(0x38bdf8, if light { 0.60 } else { 0.68 })),
+                    ],
+                    1.15,
+                )?;
+            } else {
+                panel(cell, 7.5, color(0, 0.), edge_col);
             }
-            solid(rect(cx + 7., cy - 3., 6., 6.), 3., dot_rgb);
+
+            // Left 2.5px vertical rarity accent bar
+            fill_linear_rect(
+                target,
+                rect(cx + 3.5, ry + 4.5, 2.5, cell_h - 9.),
+                1.25,
+                &[
+                    (0., color(accent_bar, 0.95)),
+                    (1., color(if item.radiant { 0x38bdf8 } else { accent_bar }, 0.65)),
+                ],
+                true,
+            )?;
+
+            if item.radiant {
+                fill_radial_glow(
+                    target,
+                    rect(cx + 7., cy - 6., 12., 12.),
+                    6.,
+                    (cx + 13., cy),
+                    (5.5, 5.5),
+                    color(fuchsia, 0.45),
+                    color(fuchsia, 0.),
+                )?;
+            }
+            solid(rect(cx + 10., cy - 2.6, 5.2, 5.2), 2.6, dot_rgb);
 
             let badge_width = |tag: &str, min_w: f32, max_w: f32| {
                 (tag.chars()
@@ -1624,29 +2244,47 @@ fn draw_species_panel(
                     sp.radiant_badge.as_str()
                 };
                 let badge_w = badge_width(tag, 26., 44.);
-                let badge_rect = rect(cx + 17., ry + 4., badge_w, 14.5);
-                panel(badge_rect, 4., color(fuchsia, 0.24), color(fuchsia, 0.4));
+                let badge_rect = rect(cx + 18.5, ry + 4.2, badge_w, 14.4);
+                fill_linear_rect(
+                    target,
+                    badge_rect,
+                    4.5,
+                    &[
+                        (0., color(0xd946ef, if light { 0.24 } else { 0.34 })),
+                        (1., color(0x8b5cf6, if light { 0.18 } else { 0.26 })),
+                    ],
+                    false,
+                )?;
+                panel(badge_rect, 4.5, color(0, 0.), color(fuchsia_hi, 0.55));
                 text(tag, badge_rect, 7.6, bold, fuchsia_ink, true)?;
-                cx + 20. + badge_w
+                cx + 21.5 + badge_w
             } else {
-                cx + 17.
+                cx + 18.5
             };
-            let count_x = cx + 126.;
+
+            let chip_x = cx + 127.;
+            let chip_w = 29.;
             text(
                 &item.name,
-                rect(name_left, ry, (count_x - name_left - 2.).max(32.), cell_h),
-                9.8,
+                rect(name_left, ry, (chip_x - name_left - 3.).max(32.), cell_h),
+                9.6,
                 bold,
                 name_rgb,
                 false,
             )?;
-            text_right(
+
+            // Subtle structured count chip
+            let chip_rect = rect(chip_x, ry + 3.8, chip_w, 15.2);
+            panel(chip_rect, 4.8, count_bg, color(0, 0.));
+            text(
                 &format!("×{}", item.count),
-                rect(count_x, ry, 31., cell_h),
-                9.5,
+                chip_rect,
+                8.8,
                 bold,
                 if item.radiant { fuchsia_ink } else { ink },
+                true,
             )?;
+
             let priced = item.revenue.starts_with('≈');
             text_right(
                 &item.revenue,
@@ -1658,7 +2296,7 @@ fn draw_species_panel(
         }
     }
 
-    // Bottom summary bar: [最新] time [焕彩] name   |   catchRate summary   |   更多
+    // Subtle horizontal gradient hairline divider above bottom summary bar
     let badge_width = |tag: &str, min_w: f32, max_w: f32| {
         (tag.chars()
             .map(|c| if c.is_ascii() { 5.2 } else { 9.5 })
@@ -1667,6 +2305,20 @@ fn draw_species_panel(
             .clamp(min_w, max_w)
     };
     let fy = h - 29.;
+    fill_linear_rect(
+        target,
+        rect(24., fy - 3.5, 436., 1.0),
+        0.5,
+        &[
+            (0., color(muted, 0.)),
+            (0.2, color(muted, if light { 0.20 } else { 0.16 })),
+            (0.8, color(muted, if light { 0.20 } else { 0.16 })),
+            (1., color(muted, 0.)),
+        ],
+        false,
+    )?;
+
+    // Bottom summary bar: [最新] time [焕彩] name   |   catchRate summary   |   [更多]
     if !sp.latest_name.is_empty() {
         let latest_tag = if sp.latest_badge.is_empty() {
             "最新"
@@ -1675,11 +2327,21 @@ fn draw_species_panel(
         };
         let lb_w = badge_width(latest_tag, 28., 48.);
         let badge = rect(18., fy + 3., lb_w, 15.);
-        panel(badge, 4., color(amber, 0.18), color(amber, 0.34));
-        text(latest_tag, badge, 8.2, bold, amber, true)?;
+        fill_linear_rect(
+            target,
+            badge,
+            4.5,
+            &[
+                (0., color(amber, if light { 0.20 } else { 0.24 })),
+                (1., color(gold_hi, if light { 0.10 } else { 0.12 })),
+            ],
+            false,
+        )?;
+        panel(badge, 4.5, color(0, 0.), color(amber, 0.42));
+        text(latest_tag, badge, 8.0, bold, amber, true)?;
         let mut nx = 18. + lb_w + 4.;
         if !sp.latest_time.is_empty() {
-            text(&sp.latest_time, rect(nx, fy, 33., 21.), 9.2, medium, muted, false)?;
+            text(&sp.latest_time, rect(nx, fy, 33., 21.), 9.0, medium, muted, false)?;
             nx += 35.;
         }
         if sp.latest_radiant {
@@ -1690,7 +2352,17 @@ fn draw_species_panel(
             };
             let rb_w = badge_width(tag, 26., 44.);
             let rb = rect(nx, fy + 3., rb_w, 15.);
-            panel(rb, 4., color(fuchsia, 0.24), color(fuchsia, 0.4));
+            fill_linear_rect(
+                target,
+                rb,
+                4.5,
+                &[
+                    (0., color(0xd946ef, if light { 0.22 } else { 0.30 })),
+                    (1., color(0x8b5cf6, if light { 0.16 } else { 0.22 })),
+                ],
+                false,
+            )?;
+            panel(rb, 4.5, color(0, 0.), color(fuchsia_hi, 0.50));
             text(tag, rb, 7.6, bold, fuchsia_ink, true)?;
             nx += rb_w + 4.;
         }
@@ -1715,19 +2387,29 @@ fn draw_species_panel(
     if !sp.summary.is_empty() {
         text_right(
             &sp.summary,
-            rect(244., fy, 166., 21.),
-            9.2,
+            rect(244., fy, 168., 21.),
+            9.0,
             medium,
             muted,
         )?;
     }
-    text(&drawer.more, rect(416., fy, 52., 21.), 10., bold, sky, true)?;
+    let more_rect = rect(418., fy + 2., 48., 17.);
+    panel(
+        more_rect,
+        8.5,
+        color(sky, if light { 0.12 } else { 0.14 }),
+        color(sky, 0.30),
+    );
+    text(&drawer.more, more_rect, 9.2, bold, sky, true)?;
     Ok(())
 }
 
 fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<()> {
     let DrawerPaint {
+        target,
+        d2d,
         h,
+        light,
         panel,
         solid,
         line,
@@ -1758,7 +2440,29 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
         )?;
     }
     if trend {
-        card(rect(15., y + 44., 454., 142.));
+        let trend_card = rect(15., y + 44., 454., 140.);
+        fill_linear_rect(
+            target,
+            trend_card,
+            13.,
+            &[
+                (0., color(surface, if light { 0.56 } else { 0.50 })),
+                (1., color(surface, if light { 0.40 } else { 0.36 })),
+            ],
+            true,
+        )?;
+        panel(trend_card, 13., color(0, 0.), border);
+        fill_linear_rect(
+            target,
+            rect(28., y + 44.8, 428., 1.0),
+            0.5,
+            &[
+                (0., color(0xffffff, 0.)),
+                (0.5, color(0xffffff, if light { 0.72 } else { 0.16 })),
+                (1., color(0xffffff, 0.)),
+            ],
+            false,
+        )?;
         text(
             &drawer.trend_title,
             rect(29., y + 47., 105., 20.),
@@ -1771,10 +2475,23 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
         for (i, label) in drawer.trend_labels.iter().take(4).enumerate() {
             let x = 134. + 84. * i as f32;
             let active = drawer.hidden & (1 << i) == 0;
-            panel(rect(x, y + 49., 79., 17.), 8., color(surface, 0.6), border);
+            panel(
+                rect(x, y + 49., 79., 17.),
+                8.5,
+                if active {
+                    color(palette[i], if light { 0.10 } else { 0.12 })
+                } else {
+                    color(surface, 0.5)
+                },
+                if active {
+                    color(palette[i], 0.34)
+                } else {
+                    border
+                },
+            );
             solid(
-                rect(x + 6., y + 55., 6., 6.),
-                3.,
+                rect(x + 6., y + 54.8, 5.5, 5.5),
+                2.75,
                 if active { palette[i] } else { muted },
             );
             text(
@@ -1804,7 +2521,12 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
             for n in 0..=2 {
                 let a = n as f32 / 2.;
                 let gy = y + 153. - a * 75.;
-                panel(rect(61., gy, 362., 1.), 0., border, color(0, 0.));
+                panel(
+                    rect(61., gy, 362., 1.),
+                    0.,
+                    color(muted, if n == 0 { 0.24 } else { 0.13 }),
+                    color(0, 0.),
+                );
                 for (x, peak) in [(20., rate), (424., count)] {
                     text(
                         &format!("{:.0}", a * peak),
@@ -1837,21 +2559,52 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
                 if drawer.hidden & (1 << k) != 0 {
                     continue;
                 }
+                let mut curve = Vec::new();
                 let mut prev = None;
                 for (i, p) in pts.iter().enumerate() {
                     let x = px(i);
                     let v = y + 153. - 75. * p[k + 1] / if k < 2 { rate } else { count };
                     if let Some((a, b)) = prev {
-                        let mut last = (a, b);
                         for j in 1..=12 {
                             let t = j as f32 / 12.;
-                            let next = (a + (x - a) * t, b + (v - b) * t * t * (3. - 2. * t));
-                            line(&[last, next], rgb);
-                            last = next;
+                            curve.push((a + (x - a) * t, b + (v - b) * t * t * (3. - 2. * t)));
                         }
+                    } else {
+                        curve.push((x, v));
                     }
-                    solid(rect(x - 2., v - 2., 4., 4.), 2., rgb);
                     prev = Some((x, v));
+                }
+                if k < 2 && curve.len() >= 2 {
+                    fill_trend_area(
+                        target,
+                        d2d,
+                        &curve,
+                        y + 153.,
+                        y + 78.,
+                        rgb,
+                        if k == 0 {
+                            if light { 0.16 } else { 0.18 }
+                        } else if light {
+                            0.11
+                        } else {
+                            0.12
+                        },
+                    )?;
+                }
+                if curve.len() >= 2 {
+                    line(&curve, rgb);
+                }
+                for (i, p) in pts.iter().enumerate() {
+                    let x = px(i);
+                    let v = y + 153. - 75. * p[k + 1] / if k < 2 { rate } else { count };
+                    panel(
+                        rect(x - 4., v - 4., 8., 8.),
+                        4.,
+                        color(rgb, 0.24),
+                        color(0, 0.),
+                    );
+                    solid(rect(x - 2.2, v - 2.2, 4.4, 4.4), 2.2, rgb);
+                    solid(rect(x - 0.9, v - 0.9, 1.8, 1.8), 0.9, 0xffffff);
                 }
             }
             if let Some(i) = drawer.point.filter(|i| *i < pts.len()) {
@@ -2028,7 +2781,17 @@ fn draw_drawer(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer, f: &Capsule) -> Re
             22.,
         );
         if *selected {
-            panel(area, 10., color(pick(0xffffff, 0x334155), 0.96), border);
+            fill_linear_rect(
+                ctx.target,
+                area,
+                10.,
+                &[
+                    (0., color(pick(0xffffff, 0x3b4d66), 0.96)),
+                    (1., color(pick(0xf1f5f9, 0x283548), 0.96)),
+                ],
+                true,
+            )?;
+            panel(area, 10., color(0, 0.), color(sky, if ctx.light { 0.34 } else { 0.32 }));
         }
         let rgb = if *selected { sky } else { muted };
         if fish {

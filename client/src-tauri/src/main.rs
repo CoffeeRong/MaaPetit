@@ -5,6 +5,7 @@
 mod webview2;
 
 fn main() {
+    maapetit_web::publication::run_agent_store();
     #[cfg(target_os = "windows")]
     if let Some(code) = maapetit_platform::run_mouse_guard_cli() {
         std::process::exit(code);

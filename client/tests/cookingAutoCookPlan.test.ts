@@ -30,6 +30,7 @@ import {
   setReserveStars,
   totalStock,
   usableStock,
+  type AutoCookPlanEntry,
 } from '@/utils/cookingAutoCookPlan';
 
 const values = new Map<string, string>();
@@ -401,7 +402,7 @@ describe('the reserve per star level', () => {
     expect(estimateServings(soup, items, { reserve: { 41002: 4 } }, ['41002', '41002'])).toBe(1);
     const limits = { reserve: { 41002: 4 } };
     expect(materialShortages({ recipe: '时鱼汤', portions: 3, materials: ['41002', null] }, (id) => usableStock(items, id, limits)))
-      .toEqual([{ id: '41002', have: 2, need: 3 }]);
+      .toEqual([{ ids: ['41002'], have: 2, need: 3 }]);
   });
 });
 
@@ -409,7 +410,7 @@ describe('chosen ingredients and stock', () => {
   it('flags a chosen ingredient with less stock than the portions need', () => {
     const entry = { recipe: 'r', portions: 5, materials: ['a', 'b', 'a'] };
     const stock: Record<string, number> = { a: 9, b: 5 };
-    expect(materialShortages(entry, (id) => stock[id] ?? 0)).toEqual([{ id: 'a', have: 9, need: 10 }]);
+    expect(materialShortages(entry, (id) => stock[id] ?? 0)).toEqual([{ ids: ['a'], have: 9, need: 10 }]);
     expect(materialShortages({ ...entry, portions: 0 }, (id) => stock[id] ?? 0)).toEqual([]);
     expect(materialShortages({ ...entry, materials: [null, null, null] }, () => 0)).toEqual([]);
   });
@@ -473,5 +474,44 @@ describe('chosen ingredients and stock', () => {
       ['蔬菜类', 'purple'],
       ['小麦', 'normal'],
     ]);
+  });
+
+  it('counts several ingredients chosen for a slot together, and slots that share them too', () => {
+    const stock: Record<string, number> = { a: 3, b: 4 };
+    const short = (portions: number, materials: AutoCookPlanEntry['materials']) =>
+      materialShortages({ recipe: 'r', portions, materials }, (id) => stock[id] ?? 0);
+    expect(short(7, [['a', 'b'], null])).toEqual([]);
+    expect(short(8, [['a', 'b'], null])).toEqual([{ ids: ['a', 'b'], have: 7, need: 8 }]);
+    // Each slot has enough on its own, both together do not.
+    expect(short(4, [['a', 'b'], ['a', 'b']])).toEqual([{ ids: ['a', 'b'], have: 7, need: 8 }]);
+    expect(short(3, [['a', 'b'], 'a'])).toEqual([]);
+    // Slot 1 is short on its own and slot 2 has nothing to do with it: said once (review of #1408).
+    const apart: Record<string, number> = { a: 3, b: 4, c: 5 };
+    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['b', 'c']] }, (id) => apart[id] ?? 0))
+      .toEqual([{ ids: ['a'], have: 3, need: 5 }]);
+    // Sharing the short one, slot 2 is short because of it too.
+    expect(materialShortages({ recipe: 'r', portions: 5, materials: ['a', ['a', 'b']] }, (id) => apart[id] ?? 0))
+      .toEqual([{ ids: ['a'], have: 3, need: 5 }, { ids: ['a', 'b'], have: 7, need: 10 }]);
+  });
+
+  it('keeps one id as before, a list for several, and drops what the slot does not take', () => {
+    const [first, second] = slotCandidates(recipe('时鱼汤'))[0];
+    const materials = (value: unknown) =>
+      sanitizePlan({ entries: [{ recipe: '时鱼汤', portions: 5, materials: [value, null] }] }).entries[0].materials[0];
+    expect(materials(first)).toBe(first);
+    expect(materials([first])).toBe(first);
+    expect(materials([first, second, first, 'x', 7])).toEqual([first, second]);
+    expect([materials([]), materials(['x']), materials({})]).toEqual([null, null, null]);
+    const plan = sanitizePlan({ entries: [{ recipe: '时鱼汤', portions: 5, materials: [[first, second], null] }] });
+    expect(autoCookParams(plan).plan).toEqual([{ recipe: '时鱼汤', portions: 5, materials: [[first, second], null] }]);
+  });
+
+  it('estimates the servings from every ingredient chosen for a slot', () => {
+    const soup = recipe('时鱼汤');
+    const items = stock({ 41002: [6], 41006: [0, 0, 4] });
+    const [slot] = slotCandidates(soup);
+    expect(slot).toEqual(expect.arrayContaining(['41002', '41006']));
+    expect(estimateServings(soup, items, {}, [['41002', '41006'], null])).toBe(estimateServings(soup, items));
+    expect(estimateServings(soup, items, {}, [['41002', '41006'], '41002'])).toBe(5);
   });
 });

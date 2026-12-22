@@ -14,6 +14,7 @@ mod notification_revisions;
 pub use notification_revisions::{bot_commands_enabled, preference as notification_preference};
 mod config_secrets;
 mod credential;
+pub use config_secrets::publication::PublicationFile;
 
 pub use app_config::{
     AppConfigState, CommitReceipt, ConfigRecoveryNotice, NotificationGuard, NotificationHost, Project,

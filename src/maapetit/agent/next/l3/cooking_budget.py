@@ -229,6 +229,19 @@ def portions_from_stock(stocks: Iterable[tuple[int | None, int]]) -> int:
     return min(((usable or 0) // max(1, uses) for usable, uses in stocks), default=0)
 
 
+def slots_out(slots: Iterable[tuple[int, str]], left: Mapping[str, int]) -> tuple[int, ...]:
+    """The slots that need another ingredient, from (slot, ingredient chosen for it) and the units
+    ``left`` of the ingredients to look at. None left: every slot chosen for it. Some left, but not
+    a unit for each of them: only the last one, so that the others go on with what is left."""
+    using: dict[str, list[int]] = {name: [] for name in left}
+    for index, name in slots:
+        if name in using:
+            using[name].append(index)
+    out = [index for name, indexes in using.items() if left[name] < len(indexes)
+           for index in (sorted(indexes) if left[name] <= 0 else [max(indexes)])]
+    return tuple(sorted(out))
+
+
 def portions_left(*, target: int, done: int, stock_limit: int | None = None, cooked: int = 0) -> int | None:
     """Portions still to cook: what is left of ``target`` (> 0), else of the portions the stock
     allowed when it was read (``stock_limit``), else None (no limit)."""

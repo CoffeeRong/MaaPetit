@@ -29,6 +29,7 @@ import { DialogFrame } from '../ui/DialogFrame';
 import { PageHeaderTabs } from '../ui/PageFrame';
 import { SelectDropdown } from '../ui/SelectDropdown';
 import { CollectIconHint } from '../handbook/CollectIcon';
+import { AlbumControls } from '../handbook/AlbumControls';
 import { HandbookBatchMarkButton } from '../handbook/HandbookBatchMarkButton';
 import { NeighborGiftSelect } from '../handbook/NeighborGiftSelect';
 import {
@@ -128,6 +129,7 @@ export function LivingHandbook({
       context={isPage ? (
         <HandbookProgressPill label={pillLabel} current={owned.size} total={catalog.items.length} />
       ) : undefined}
+      actions={isPage ? <AlbumControls section={catalog.id} /> : undefined}
     >
       {!isPage && detail ? detail : (
         extraTabs.find(({ id }) => id === tab)?.content
@@ -230,7 +232,12 @@ function LivingBrowser({ catalog, owned, onToggle, onMark, onOpen }: {
           />
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <HandbookBatchMarkButton ids={visible.map((item) => String(item.id))} owned={owned} onApply={onMark} />
+          <HandbookBatchMarkButton
+            ids={visible.map((item) => String(item.id))}
+            owned={owned}
+            onApply={onMark}
+            pending={query !== filters.query}
+          />
           <HandbookLayoutToggle value={layout} onChange={setLayout} />
         </div>
       </div>

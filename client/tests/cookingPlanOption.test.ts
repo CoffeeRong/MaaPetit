@@ -98,6 +98,7 @@ describe('option validation', () => {
       '[{"recipe": "时鱼汤", "portions": 1000}]',
       '[{"recipe": "时鱼汤", "portions": 1.5}]',
       '[{"recipe": "时鱼汤", "portions": 1, "materials": "鲑鱼"}]',
+      '[{"recipe": "时鱼汤", "portions": 1, "materials": [["41002", 7]]}]',
       '[{"recipe": "时鱼汤", "portions": 1, "target": "later"}]',
     ]) {
       expect(bad(planInput, value), value).toBe(true);

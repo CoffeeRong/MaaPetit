@@ -6,6 +6,12 @@ import { furnitureCatalog } from '@/utils/furnitureCatalog';
 import type { LivingCatalog } from '@/utils/livingCatalog';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
+/** What useDeferredValue still gives, when set. */
+const lag = vi.hoisted(() => ({ shown: undefined as string | undefined }));
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
+  useDeferredValue: (value: unknown) => lag.shown ?? value,
+}));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
@@ -16,6 +22,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 
 import { LivingCard } from '@/components/living/LivingCard';
+import { LivingHandbook } from '@/components/living/LivingHandbook';
 import { LivingDetail } from '@/components/living/LivingDetail';
 
 const byName = (catalog: LivingCatalog, name: string) => catalog.items.find((item) => item.name === name)!;
@@ -31,6 +38,7 @@ beforeEach(async () => {
   root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
 });
 afterEach(async () => {
+  lag.shown = undefined;
   await React.act(async () => root.unmount());
   vi.unstubAllGlobals();
 });
@@ -76,6 +84,20 @@ describe('the detail of an item', () => {
     await click(neighbors.elements('button')[0]);
     expect(calls.onJumpToNeighbor).toHaveBeenCalledTimes(1);
   });
+});
+
+it('marks nothing in bulk while the list has not caught up with the search box', async () => {
+  // Review of #1479: the results lag behind the typing, and the button acts on the results.
+  lag.shown = '';
+  await render(React.createElement(LivingHandbook, { catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page' }));
+  const batch = () => elements().find((element) => element.getAttribute('data-testid') === 'handbook-batch-mark-btn')!;
+  const search = (text: string) => React.act(async () => elements().find((element) => element.localName === 'input')!.input(text));
+  expect(batch().getAttribute('disabled')).toBeNull();
+  await search('椅');
+  expect(batch().getAttribute('disabled')).not.toBeNull();
+  lag.shown = '椅子';
+  await search('椅子');
+  expect(batch().getAttribute('disabled')).toBeNull();
 });
 
 it('a card toggles by its icon and opens by its name', async () => {

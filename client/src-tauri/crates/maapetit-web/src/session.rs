@@ -14,10 +14,19 @@ use tokio::{sync::watch, time::Instant};
 /// Revocation interrupts live sockets and outstanding preparations.
 #[derive(Clone)]
 pub(super) struct Lease {
+    device_id: String,
     revoked: watch::Receiver<()>,
     renewal: watch::Sender<Option<(String, Instant)>>,
 }
 impl Lease {
+    pub(super) fn active(&self) -> bool {
+        matches!(self.revoked.has_changed(), Ok(false))
+    }
+
+    pub(super) fn publication_scope(&self) -> String {
+        format!("web/{}", self.device_id)
+    }
+
     pub fn renew(&self, run: String) {
         self.renewal.send_replace(Some((run, Instant::now())));
     }
@@ -333,9 +342,17 @@ impl Sessions {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let active = state.active.get(&verifier(key))?;
         Some(Lease {
+            device_id: active.id.clone(),
             revoked: active.tx.subscribe(),
             renewal: active.renewal.clone(),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn issue_test_lease(&self, device: &str) -> Lease {
+        let code = self.issue();
+        let key = self.redeem(&code, device).unwrap();
+        self.lease(&key).unwrap()
     }
 }
 

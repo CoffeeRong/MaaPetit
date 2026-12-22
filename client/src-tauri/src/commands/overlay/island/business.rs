@@ -166,6 +166,16 @@ pub(in crate::commands::overlay) fn tick(
         host.apply_collapse(&mut f, &o.island_collapse_mode, o.island_auto_collapse_sec);
     }
     let allow_hover_expand = o.island_collapse_mode == "pinned-header";
+    f.shimmer = if !host.basic && f.progress > 0. && f.progress < 1. && !f.compact() && f.drawer.is_none() {
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let ms = EPOCH
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as u64;
+        shimmer_phase(f.progress, false, false, ms)
+    } else {
+        0.0
+    };
     if host
         .show(
             f,
@@ -183,6 +193,16 @@ pub(in crate::commands::overlay) fn tick(
     }
     host.send(app, false, o.is_desktop_mode(), rect);
     Some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
+}
+
+pub(super) fn shimmer_phase(progress: f32, compact: bool, expanded: bool, elapsed_ms: u64) -> f32 {
+    if progress > 0. && progress < 1. && !compact && !expanded {
+        // Quantized 2.2s ColorOS-style flowing shimmer phase (~11fps),
+        // stopped at 0%/100%, in compact mode, and when the drawer is expanded (static glow).
+        ((elapsed_ms % 2200) * 24 / 2200) as f32 / 24.0
+    } else {
+        0.0
+    }
 }
 
 pub(super) fn desktop_avoid(

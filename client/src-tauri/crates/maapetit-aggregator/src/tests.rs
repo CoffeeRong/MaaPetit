@@ -1879,3 +1879,41 @@ fn gameta_shop_item_catalog_searches_embedded_names_without_network() {
         );
     });
 }
+
+#[test]
+fn queued_mutate_authorized_aborts_after_revocation_without_upstream_call() {
+    runtime(async {
+        let (s, m) = fixture(None).await;
+        let p1 = s.upstream_semaphore.acquire().await.unwrap();
+        let p2 = s.upstream_semaphore.acquire().await.unwrap();
+        let allowed = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let started = Arc::new(tokio::sync::Notify::new());
+
+        let s_task = Arc::clone(&s);
+        let allowed_task = Arc::clone(&allowed);
+        let started_task = Arc::clone(&started);
+        let handle = tokio::spawn(async move {
+            started_task.notify_one();
+            s_task
+                .mutate_authorized(
+                    AggregatorMutateRequest {
+                        action: AggregatorAction::TrackShopHotKeyword,
+                        id: None,
+                        data: json!({"keyword": "apple", "type": "search"}),
+                    },
+                    move || allowed_task.load(Ordering::SeqCst),
+                )
+                .await
+        });
+
+        started.notified().await;
+        tokio::task::yield_now().await;
+        allowed.store(false, Ordering::SeqCst);
+        drop((p1, p2));
+
+        let err = handle.await.unwrap().unwrap_err();
+        assert_eq!(err.code, "INVALID_REQUEST");
+        assert!(err.message.contains("expired"));
+        assert_eq!(m.calls.load(Ordering::Relaxed), 0);
+    });
+}

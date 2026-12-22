@@ -4,7 +4,7 @@
  *
  * 选项值是 JSON 文本，形状和工作台「自动做菜」页签交给智能体的 `plan`、`reserve` 参数相同
  * （见 cookingAutoCookPlan.ts 的 autoCookParams），智能体用同一套解析：
- * - 菜谱清单：`[{"recipe": 菜谱 id, "portions": 0～999, "materials": [每格的材料 id 或 null], "target": "unlock"}]`，
+ * - 菜谱清单：`[{"recipe": 菜谱 id, "portions": 0～999, "materials": [每格的材料 id、几种食材的 id 数组或 null], "target": "unlock"}]`，
  *   portions 为 0 表示做到食材用完，target 只在「自动探索」页签发起时出现（另带 explore: true）。
  *   任务选项里旧版留下的 target 'unlock'、0 份的条目，智能体去掉不做，编辑器和摘要也不算；
  * - 保留数量：`{"材料 id": {"stars": [1], "keep": {"1": 4, "2": 0, "3": 6}}}`，按星级填：
@@ -26,7 +26,7 @@ export type CookingOptionKind = 'plan' | 'reserve';
 export interface PlanOptionItem {
   recipe: string;
   portions: number;
-  materials?: (string | null)[];
+  materials?: (string | string[] | null)[];
   target?: 'cook' | 'unlock';
 }
 
@@ -54,7 +54,8 @@ function isPlanItem(item: unknown): item is PlanOptionItem {
     typeof recipe === 'string' &&
     isCount(portions) &&
     (materials === undefined ||
-      (Array.isArray(materials) && materials.every((id) => id === null || typeof id === 'string'))) &&
+      (Array.isArray(materials) &&
+        materials.every((slot) => slot === null || [slot].flat().every((id) => typeof id === 'string')))) &&
     (target === undefined || target === 'cook' || target === 'unlock')
   );
 }

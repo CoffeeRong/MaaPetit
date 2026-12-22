@@ -630,13 +630,22 @@ class NoBatchControlTest(unittest.TestCase):
         self.assertEqual(rt.adjustments(), [])
 
     def test_chosen_ingredients_fill_one_per_slot_without_controls(self):
+        """Such a dish also shows no count under its slots (realtest 2026-12-21: 番茄炸鱼披萨)."""
         kitchen = CookWithChoicesTest().kitchen(20)
-        kitchen.no_bar = True
+        kitchen.no_bar, kitchen.slot, kitchen.other = True, [ChooseIngredientTest.BLUE], [ChooseIngredientTest.PERCH]
         macros = KitchenMacros(kitchen)
         run = macros.cook(max_portions=3, wait_for_menu=False, choices=[ChooseIngredientTest.CHOICE])
         self.assertEqual((run.stop_reason, run.portions, macros.batches), ("portions_reached", 3, [1, 1, 1]))
         self.assertEqual(kitchen.opened, 1)
         self.assertEqual(kitchen.stacks[ChooseIngredientTest.SALMON1][3], 17)
+        self.assertEqual(kitchen.stacks[ChooseIngredientTest.BLUE][3], 20)
+
+    def test_chosen_ingredients_cook_a_single_portion_without_controls(self):
+        kitchen = CookWithChoicesTest().kitchen(20)
+        kitchen.no_bar, kitchen.slot, kitchen.other = True, [ChooseIngredientTest.BLUE], [ChooseIngredientTest.PERCH]
+        macros = KitchenMacros(kitchen)
+        run = macros.cook(max_portions=1, wait_for_menu=False, choices=[ChooseIngredientTest.CHOICE])
+        self.assertEqual((run.stop_reason, macros.batches), ("portions_reached", [1]))
 
 
 class ProficiencyPriorTest(unittest.TestCase):
@@ -1070,9 +1079,13 @@ class FakeKitchen:
 
     def slot_counts(self, observation, center):
         units = self.slot if center == self.SLOT else self.other
-        if not units:
-            return None  # an empty slot shows no count
+        if not units or self.no_bar:
+            return None  # an empty slot shows no count, nor does any slot of a dish below 掌握
         return (len(units), min(len(self.slot), len(self.other)) if self.other else len(self.slot))
+
+    def most(self):
+        """Units a slot takes: a batch, 1 without the batch control."""
+        return 1 if self.no_bar else 5
 
     def slot_empty(self, observation, center):
         return not (self.slot if center == self.SLOT else self.other)
@@ -1170,11 +1183,11 @@ class FakeKitchen:
                     if center in units:
                         units.remove(center)
                         return SENT
-            if point == center and self.free(center) > 0 and len(active) < 5:
+            if point == center and self.free(center) > 0 and len(active) < self.most():
                 active.append(center)
                 self.popup_at = center
                 return SENT
-        if point == self.PLUS and self.popup_at and self.free(self.popup_at) > 0 and len(active) < 5:
+        if point == self.PLUS and self.popup_at and self.free(self.popup_at) > 0 and len(active) < self.most():
             active.append(self.popup_at)
         return SENT
 
@@ -1234,6 +1247,39 @@ class ChooseIngredientTest(unittest.TestCase):
 
     def prepare(self, kitchen, want, need=None, max_rank=1, choice=None, max_stars=3):
         return SlotMacros(kitchen, kitchen).prepare(SlotPlan(choice or self.CHOICE), want, max_rank, need, max_stars)
+
+    def test_a_filled_slot_without_a_count_holds_one_only_without_the_batch_control(self):
+        kitchen = self.kitchen(slot=[self.BLUE], other=[self.PERCH])
+        kitchen.slot_counts = lambda observation, center: None
+        macros = SlotMacros(kitchen, kitchen)
+        placed, problem = macros.prepare(SlotPlan(self.CHOICE), 1, 1)
+        self.assertEqual((placed, kitchen.clicks), (0, []))  # a count that did not read: nothing is clicked
+        self.assertIn("读不到第 1 个槽位的数量", problem)
+        kitchen.no_bar = True
+        self.assertEqual(macros.prepare(SlotPlan(self.CHOICE), 1, 1), (1, None))
+        self.assertEqual((kitchen.slot, kitchen.other, kitchen.runs), ([self.SALMON1], [self.PERCH], []))
+
+    def test_an_empty_slot_of_a_dish_without_the_batch_control_is_filled(self):
+        kitchen = self.kitchen(slot=[], other=[self.PERCH])
+        kitchen.no_bar = True
+        self.assertEqual(self.prepare(kitchen, 1), (1, None))
+        self.assertEqual(kitchen.slot, [self.SALMON1])
+
+    def test_without_counts_a_badge_that_empties_another_slot_is_still_noticed(self):
+        kitchen = self.kitchen(slot=[self.BLUE], other=[self.BLUE])
+        kitchen.no_bar = True
+        click = kitchen.click
+
+        def click_other(observation, point, *, delay=0.18):
+            if point == (self.BLUE[0] + 13, self.BLUE[1] - 24):
+                kitchen.active = kitchen.other  # the badge gives back the other slot's unit
+            return click(observation, point, delay=delay)
+
+        kitchen.click = click_other
+        choice = SlotChoice(0, "鲑鱼", self.CHOICE.candidates)  # no tabs: 全部 is the only list walked
+        placed, problem = SlotMacros(kitchen, kitchen).prepare(SlotPlan(choice), 1, 1)
+        self.assertEqual(placed, 0)
+        self.assertIn("减少的是别的槽位", problem)
 
     def test_takes_the_game_choice_out_although_the_cursor_hides_its_badge(self):
         kitchen = self.kitchen()
@@ -2546,8 +2592,8 @@ class TaskEndingTest(unittest.TestCase):
     """One place decides the task's result for the selected dish and a plan alike."""
 
     ENDINGS = {
-        "done": ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "daily_proficiency_full",
-                 "backpack_full"),
+        "done": ("portions_reached", "max_rounds_reached", "ingredients_exhausted", "reserve_held",
+                 "daily_proficiency_full", "backpack_full"),
         "skipped": ("hq_warning_modal", "blue_slot", "purple_slot", "gold_slot", "no_slots", "unknown_slot",
                     "ingredient_choice_failed", "free_cook_skipped"),
         "failed": ("missing_templates", "cooking_ui_not_found", "cooking_ui_closed", "quantity_not_set",

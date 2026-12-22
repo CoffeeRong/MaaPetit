@@ -171,6 +171,14 @@ impl Host {
         }
     }
 
+    pub(super) fn sanitize_basic(frame: &mut Capsule) {
+        frame.height = 44;
+        frame.width = 484;
+        frame.drawer = None;
+        frame.locked = true;
+        frame.shimmer = 0.0;
+    }
+
     pub(super) fn show(
         &mut self,
         mut frame: Capsule,
@@ -181,10 +189,7 @@ impl Host {
         position: impl Fn(i32, i32, f64) -> (i32, i32),
     ) -> Result<()> {
         if self.basic {
-            frame.height = 44;
-            frame.width = 484;
-            frame.drawer = None;
-            frame.locked = true;
+            Self::sanitize_basic(&mut frame);
         }
         let logical_width = if frame.compact() { 44 } else { 484 };
         // Transient tiny or zero game rects during fullscreen/windowed transitions

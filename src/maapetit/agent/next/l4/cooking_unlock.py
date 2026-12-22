@@ -148,8 +148,8 @@ class UnlockData:
     def dish(self, name: str, tab: Callable[[str], int], max_rank: int, choices: Sequence[SlotChoice] = (),
              keep: Mapping[str, Reserve] | None = None, *,
              slot_limit: int = SLOT_LIMIT) -> tuple[FreeDish | None, str]:
-        """What free cooking needs to make ``name``, or None and why it cannot. A slot with an
-        ingredient chosen in the plan takes only that one; ``keep`` is the reserve by name (per
+        """What free cooking needs to make ``name``, or None and why it cannot. A slot with
+        ingredients chosen in the plan takes only those; ``keep`` is the reserve by name (per
         star level, with a star range of its own), honoured by every slot here, since the task
         picks every ingredient in free cooking."""
         recipe = self.recipes.get(name)
@@ -160,7 +160,7 @@ class UnlockData:
             return None, "缺少这道菜的厨具资料"
         if len(groups) > slot_limit:
             return None, f"最多放 {slot_limit} 份食材，这道菜要 {len(groups)} 格"
-        chosen = {choice.index: choice.name for choice in choices}
+        chosen = {choice.index: choice.names for choice in choices}
         free_slots = []
         for index, (slot, group) in enumerate(zip(recipe.slots, groups)):
             requirement = str(slot.quality)
@@ -168,7 +168,7 @@ class UnlockData:
             if not ranks:
                 color = SLOT_QUALITY_NAMES.get(requirement, requirement)
                 return None, f"第 {index + 1} 格要{color}食材，超出「食材品质范围」"
-            candidates = (chosen[index],) if index in chosen else tuple(dict.fromkeys(group))
+            candidates = chosen[index] if index in chosen else tuple(dict.fromkeys(group))
             free_slots.append(FreeSlot(slot.label or f"第 {index + 1} 格", candidates, ranks))
         names = sorted({candidate for slot in free_slots for candidate in slot.candidates})
         reserve = {name: kept for name, kept in (keep or {}).items() if not kept.empty}  # an empty one would hide a choice's

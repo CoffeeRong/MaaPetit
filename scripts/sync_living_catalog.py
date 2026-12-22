@@ -308,7 +308,8 @@ class Labels:
 
 
 def _drop_empty(item: dict[str, Json]) -> dict[str, Json]:
-    return {key: value for key, value in item.items() if value not in (None, "", [], {}, False)}
+    """``item`` without its empty fields; a 0 is a value and stays (``0 == False``)."""
+    return {key: value for key, value in item.items() if value is not False and value not in (None, "", [], {})}
 
 
 def build_furniture(chunks: dict[str, str], ids: Ids) -> tuple[dict[str, Json], dict[str, FurniturePage]]:

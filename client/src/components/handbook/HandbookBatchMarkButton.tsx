@@ -9,6 +9,8 @@ export interface HandbookBatchMarkButtonProps {
   onApply: (ids: readonly string[], checked: boolean) => void;
   className?: string;
   showWhenEmpty?: boolean;
+  /** ids 还没跟上屏幕上的筛选条件（搜索结果还在更新）时不能点 */
+  pending?: boolean;
 }
 
 export function HandbookBatchMarkButton({
@@ -17,6 +19,7 @@ export function HandbookBatchMarkButton({
   onApply,
   className,
   showWhenEmpty = false,
+  pending = false,
 }: HandbookBatchMarkButtonProps) {
   const { t } = useTranslation();
   const [pendingClearIds, setPendingClearIds] = useState<string[] | null>(null);
@@ -122,7 +125,7 @@ export function HandbookBatchMarkButton({
           type="button"
           data-testid="handbook-batch-mark-btn"
           data-batch-action={allOwned ? 'clear' : 'mark'}
-          disabled={uniqueIds.length === 0}
+          disabled={pending || uniqueIds.length === 0}
           data-mp-tooltip={
             uniqueIds.length > 0
               ? t(allOwned ? 'handbook.unmarkAllTip' : 'handbook.markAllTip', {

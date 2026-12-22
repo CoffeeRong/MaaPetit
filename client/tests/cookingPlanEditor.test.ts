@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
+import type { CookingSlotIngredientsProps } from '@/components/CookingSlotIngredients';
 import type { CuisineRecord } from '@/services/cuisineRecordService';
 import {
   estimateServings,
@@ -11,7 +12,7 @@ import {
   slotCandidates,
   type AutoCookPlanEntry,
 } from '@/utils/cookingAutoCookPlan';
-import { CUISINE_RECIPES, getSlotLabel } from '@/utils/cuisineRecipes';
+import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, getSlotLabel } from '@/utils/cuisineRecipes';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
@@ -36,6 +37,27 @@ vi.mock('@/components/ui/SelectDropdown', () => ({
       { 'data-select': props.ariaLabel, 'data-value': props.value, 'data-disabled': String(!!props.disabled) },
       props.options.map((option) =>
         React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => props.onChange(option.value) }, option.label),
+      ),
+    ),
+}));
+// The slot picker (tested in cookingSlotIngredients.test.ts) likewise: an option is a toggle.
+vi.mock('@/components/CookingSlotIngredients', () => ({
+  CookingSlotIngredients: ({ value, options, autoLabel, ariaLabel, onChange, disabled }: CookingSlotIngredientsProps) =>
+    React.createElement(
+      'div',
+      { 'data-select': ariaLabel, 'data-value': value.join(), 'data-disabled': String(!!disabled) },
+      React.createElement('button', { type: 'button', 'data-option': '', onClick: () => onChange([]) }, autoLabel),
+      options.map(({ id, name, stock }) =>
+        React.createElement(
+          'button',
+          {
+            key: id,
+            type: 'button',
+            'data-option': id,
+            onClick: () => onChange(value.includes(id) ? value.filter((other) => other !== id) : [...value, id]),
+          },
+          stock === undefined ? name : `${name}(${stock})`,
+        ),
       ),
     ),
 }));
@@ -125,7 +147,7 @@ describe('the plan list as a controlled component', () => {
       [['菌菇汤', 0, null, 'cook']],
       [['菌菇汤', 0, null, 'cook'], ['时鱼汤', 5, fish, 'cook']],
       [['时鱼汤', 12, fish, 'cook'], ['菌菇汤', 0, null, 'cook']],
-      [['时鱼汤', 5, otherFish, 'cook'], ['菌菇汤', 0, null, 'cook']],
+      [['时鱼汤', 5, [fish, otherFish], 'cook'], ['菌菇汤', 0, null, 'cook']],
     ]);
     // Not learned: the agent skips it; the task options have no auto-explore to send it to.
     expect(find('data-autocook-unlearned', '菌菇汤').textContent).toBe('cookingWorkbench.autoCookUnlearnedSkip');
@@ -350,6 +372,28 @@ describe('the task option editor', () => {
       await render(React.createElement(CookingPlanOptionEditor, { ...props(value), key: String(collection) }));
       expect(marked(), String(collection)).toBe(count);
     }
+  });
+
+  it('does not call an assorted dish "not applicable": it says free cooking, or only that it is not learned', async () => {
+    const [cooked, unseen] = ['家常什锦砂锅', '梦幻什锦烧烤'];
+    const name = (id: string) => getRecipeName(CUISINE_RECIPES.find((recipe) => recipe.id === id)!);
+    const free = getCategoryLabel('free');
+    const statuses = new Map([...statusById, [cooked, info('na')], [unseen, info('na')]]);
+    const collected = new Set([cooked]);
+    await render(React.createElement(AutoCookAddRecipe, { entries: [], statusById: statuses, collected, onChange: vi.fn(), onUnlearned: vi.fn() }));
+    await click(find('data-autocook-browse'));
+    expect(find('data-autocook-result', cooked).textContent).toBe(name(cooked) + free);
+    expect(find('data-autocook-result', unseen).textContent).toBe(`${name(unseen)}cookingWorkbench.autoCookUnlearned`);
+    // A dish of the recipe list still shows both.
+    expect(find('data-autocook-result', '菌菇汤').textContent).toBe(`${name('菌菇汤')}cookingWorkbench.statusLocked· cookingWorkbench.autoCookUnlearned`);
+
+    const planned = sanitizePlan({ entries: [{ recipe: cooked, portions: 1 }, { recipe: '时鱼汤', portions: 1 }] }).entries;
+    await render(React.createElement(AutoCookPlanList, {
+      entries: planned, statusById: statuses, collected, inventory: null, limits: {}, onChange: vi.fn(), emptyText: 'empty',
+    }));
+    expect(find('data-autocook-entry', cooked).textContent).toContain(name(cooked) + free);
+    expect(find('data-autocook-entry', cooked).textContent).not.toContain('·');
+    expect(html()).not.toContain('statusNotApplicable');
   });
 
   it('estimates the servings from the record within the ranges and the reserve the task sends', async () => {

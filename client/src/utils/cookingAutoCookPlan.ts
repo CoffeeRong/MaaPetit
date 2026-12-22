@@ -37,12 +37,18 @@ export interface ReserveEntry {
  */
 export type ReserveValue = ReserveEntry | number;
 
+/**
+ * 一格用什么食材：null 用默认的（游戏自动放，或自动选最便宜的）；一种写材料 id；几种写 id 数组，
+ * 智能体每轮只用其中一种，用完换下一种（先品质低的，再库存多的）。
+ */
+export type SlotMaterials = string | string[] | null;
+
 export interface AutoCookPlanEntry {
   recipe: string;
   /** 这道菜做几份；智能体按每轮最多 5 份分轮，最后一轮调成剩下的份数。0 表示做到食材用完 */
   portions: number;
-  /** 每个槽位指定的食材（材料 id），null 表示用游戏自动放的 */
-  materials: (string | null)[];
+  /** 每个槽位指定的食材，见 SlotMaterials */
+  materials: SlotMaterials[];
   /** 'unlock' 只用在「自动探索」的清单：先探索，0 份；自动做菜只做学会了的菜，都是 'cook' */
   target?: AutoCookTarget;
 }
@@ -225,6 +231,17 @@ export function recipeRounds(recipe: CuisineRecipe, portions: number): number | 
   return portions > 0 ? portions : null;
 }
 
+/** 一格选了哪些食材（没选是空的） */
+export function chosenMaterials(value: SlotMaterials | undefined): string[] {
+  return value === null || value === undefined ? [] : [value].flat();
+}
+
+/** 选的食材按 SlotMaterials 的写法存：没有是 null，一种只写 id（和以前一样），几种写数组 */
+export function slotMaterials(ids: readonly string[]): SlotMaterials {
+  const unique = [...new Set(ids)];
+  return unique.length === 0 ? null : unique.length === 1 ? unique[0] : unique;
+}
+
 /** 某道菜每个槽位可选的食材（材料 id），来自图鉴的槽位资料 */
 export function slotCandidates(recipe: CuisineRecipe): string[][] {
   return (cookingDetails[recipe.name]?.slotItems ?? []).map((slot) => [...new Set(slot)]);
@@ -234,17 +251,31 @@ export function slotCandidates(recipe: CuisineRecipe): string[][] {
  * 指定了食材的菜要做的份数超过可用库存（`stockOf`，范围内、扣掉保留数量后）时，列出不够的食材
  * （同一种食材用在两格要两倍）。智能体开始做这道菜时会按游戏里的实际库存拒绝；
  * 份数填 0 时做到指定食材用完，不算不够。
+ * 选了几种的格子按这几种的合计算；几格选的有重叠时，要合起来也够（和 estimateServings 同一个道理），
+ * 只报格数最少的那一组。已经单独报了不够的一种食材，和不用它的格子合起来当然也不够，不再报一次。
  */
 export function materialShortages(
   entry: AutoCookPlanEntry,
   stockOf: (id: string) => number,
-): { id: string; have: number; need: number }[] {
+): { ids: string[]; have: number; need: number }[] {
   if (entry.portions <= 0) return [];
+  const slots = entry.materials.map(chosenMaterials).filter((ids) => ids.length > 0);
   const uses = new Map<string, number>();
-  for (const id of entry.materials) if (id) uses.set(id, (uses.get(id) ?? 0) + 1);
-  return [...uses]
-    .map(([id, count]) => ({ id, have: stockOf(id), need: entry.portions * count }))
-    .filter((short) => short.have < short.need);
+  for (const ids of slots) if (ids.length === 1) uses.set(ids[0], (uses.get(ids[0]) ?? 0) + 1);
+  const short = [...uses]
+    .map(([id, count]) => ({ ids: [id], have: stockOf(id), need: entry.portions * count }))
+    .filter(({ have, need }) => have < need);
+  const groups = Array.from({ length: (1 << slots.length) - 1 }, (_, index) => slots.filter((_ids, slot) => (index + 1) & (1 << slot)))
+    .filter((group) => group.some((ids) => ids.length > 1))
+    .filter((group) => !short.some(({ ids: [id] }) => group.every((ids) => !ids.includes(id) || ids.length === 1) && group.flat().includes(id)))
+    .sort((a, b) => a.length - b.length);
+  for (const group of groups) {
+    const ids = [...new Set(group.flat())];
+    const have = ids.reduce((sum, id) => sum + stockOf(id), 0);
+    const need = entry.portions * group.length;
+    if (have < need) return [...short, { ids, have, need }];
+  }
+  return short;
 }
 
 function clampReserve(raw: unknown): number | null {
@@ -286,13 +317,11 @@ export function sanitizeReserve(value: unknown): Record<string, ReserveValue> {
   return reserve;
 }
 
-function sanitizeMaterials(recipe: CuisineRecipe, value: unknown): (string | null)[] {
+function sanitizeMaterials(recipe: CuisineRecipe, value: unknown): SlotMaterials[] {
   const slots = slotCandidates(recipe);
   const raw = Array.isArray(value) ? value : [];
-  return slots.map((candidates, index) => {
-    const id = raw[index];
-    return typeof id === 'string' && candidates.includes(id) ? id : null;
-  });
+  return slots.map((candidates, index) =>
+    slotMaterials([raw[index]].flat().filter((id): id is string => typeof id === 'string' && candidates.includes(id))));
 }
 
 /** 校验从本机读回或外部传入的方案：去掉不认识或找不到的菜、重复的菜和越界的轮数 */
@@ -395,7 +424,7 @@ export function autoCookParams(plan: AutoCookPlan, explore = false): Record<stri
 /**
  * 按库存记录估算最多能做几份：每份给每个槽位各取一个候选食材。
  * 只算品质和星级范围内、这次读到的、扣掉保留数量后的库存（见 usableStock：每种食材按它自己的星级范围，
- * 每个星级不碰保留线）；指定了食材的槽位只用那一种。
+ * 每个星级不碰保留线）；指定了食材的槽位只用选的那几种。
  * 没有库存记录或没有槽位资料时返回 null。
  *
  * 做 k 份就是每格要 k 个、每种食材最多给出它的库存，这是一个小规模的流量问题。按 Hall 定理，
@@ -408,7 +437,7 @@ export function estimateServings(
   recipe: CuisineRecipe,
   inventory: CuisineInventory | null,
   limits: StockLimits = {},
-  materials: readonly (string | null)[] = [],
+  materials: readonly SlotMaterials[] = [],
   cap = 999,
 ): number | null {
   if (!inventory) return null;
@@ -424,8 +453,8 @@ export function estimateServings(
     return count;
   };
   const slots = detail.map((candidates, index) => {
-    const chosen = materials[index];
-    return [...new Set(chosen ? [chosen] : candidates)].filter((id) => usable(id) > 0);
+    const chosen = chosenMaterials(materials[index]);
+    return [...new Set(chosen.length ? chosen : candidates)].filter((id) => usable(id) > 0);
   });
   if (slots.some((slot) => slot.length === 0)) return 0;
   let servings = cap;
@@ -576,7 +605,7 @@ export function setPlanMaterial(
   entries: readonly AutoCookPlanEntry[],
   recipe: string,
   slot: number,
-  material: string | null,
+  material: SlotMaterials,
 ): AutoCookPlanEntry[] {
   return updateEntry(entries, recipe, (entry) => {
     const materials = [...entry.materials];

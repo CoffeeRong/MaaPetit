@@ -325,6 +325,7 @@ fn run(cli: &Cli, dirs: &RuntimeDirs) -> Result<(), String> {
 
 /// 进程入口：Windows 下优先拦截鼠标守护子进程命令，随后解析 CLI 并启动无头守护进程。
 fn main() -> ExitCode {
+    maapetit_web::publication::run_agent_store();
     #[cfg(target_os = "windows")]
     if let Some(code) = maapetit_platform::run_mouse_guard_cli() {
         std::process::exit(code);
