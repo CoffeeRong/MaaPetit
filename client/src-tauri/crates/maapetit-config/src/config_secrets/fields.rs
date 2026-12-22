@@ -1,6 +1,8 @@
 //! Traverse the persisted schema separately from the cipher and lock reconciliation.
 use super::{
-    decrypt_legacy_secret, legacy_key, proxy, ConfigCipher,
+    crypto::{decrypt_legacy_secret, legacy_key, ConfigCipher},
+    locations::{input_aad, notification_aad, special_task_field, PRE_ACTION_ARGS_AAD},
+    proxy,
     Operation::{MigrateStored, Open},
     SecretError,
     SecretErrorKind::MalformedCiphertext,
@@ -56,7 +58,7 @@ impl ConfigCipher<'_> {
                                 }
                                 self.field(
                                     secret,
-                                    &format!("notification:{id}:{field}"),
+                                    &notification_aad(&id, field),
                                     &field_path,
                                 )?;
                             }
@@ -90,7 +92,7 @@ impl ConfigCipher<'_> {
                                     )?);
                             }
                         }
-                        self.field(secret, &format!("input:{parent}:{name}"), &field_path)?;
+                        self.field(secret, &input_aad(parent, name), &field_path)?;
                         if self.operation == Open {
                             let values =
                                 map.entry("values").or_insert_with(|| serde_json::json!({}));
@@ -105,12 +107,7 @@ impl ConfigCipher<'_> {
                         map.insert("encryptedValues".into(), Object(inputs));
                     }
                 }
-                let special = match parent {
-                    "__MXU_WEBHOOK_OPTION__" => Some("url"),
-                    "__MXU_LAUNCH_OPTION__" => Some("args"),
-                    _ => None,
-                };
-                if let Some(name) = special {
+                if let Some(name) = special_task_field(parent) {
                     let field_path = format!("{path}/values/{name}");
                     if let Some(field) = map.get_mut("values").and_then(|v| v.get_mut(name)) {
                         self.field(field, parent, &field_path)?;
@@ -120,7 +117,7 @@ impl ConfigCipher<'_> {
                     let child_path = format!("{path}/{name}");
                     match name.as_str() {
                         "args" if matches!(parent, "preAction" | "preActions") => {
-                            self.field(child, "preActions:args", &child_path)?
+                            self.field(child, PRE_ACTION_ARGS_AAD, &child_path)?
                         }
                         "externalNotification" | "encryptedValues" => (),
                         _ => self.walk(child, name, &child_path)?,

@@ -170,7 +170,7 @@ pub(super) fn protect_inputs(
                 }
                 let mut text = saved["values"][name].take();
                 cipher
-                    .field(&mut text, &format!("input:{key}:{name}"), "")
+                    .field(&mut text, &super::locations::input_aad(key, name), "")
                     .map_err(|err| Invalid(err.kind.as_code()))?;
                 saved["values"][name] = JsonString(String::new());
                 if !saved["encryptedValues"].is_null() && !saved["encryptedValues"].is_object() {

@@ -5,7 +5,13 @@ import { apiPut } from '@/utils/backendApi';
 import type { Instance, OptionDefinition } from '@/types/interface';
 import { buildTabConfigExportText, importTabConfigFromText } from '@/utils/tabExportImport';
 import { decryptPasswordOptionValues, preparePasswordOptionValues } from '@/utils/passwordOptionValues';
-import { encryptSecret } from '@/utils/secretCrypto';
+
+function encodeLegacySecret(plaintext: string, keyMaterial: string): string {
+  const key = new TextEncoder().encode(keyMaterial);
+  const bytes = new TextEncoder().encode(plaintext);
+  const xored = bytes.map((byte, index) => byte ^ key[index % key.length]);
+  return btoa(String.fromCharCode(...xored));
+}
 
 vi.mock('@/utils/backendApi', () => ({
   apiPut: vi.fn().mockRejectedValue(new Error('offline')),
@@ -85,7 +91,7 @@ describe('config secret boundaries', () => {
   });
 
   it('migrates legacy passwords and preserves opaque WebUI values', () => {
-    const pin = encryptSecret('unsafe', 'MXU-INPUT-project-field-pin');
+    const pin = encodeLegacySecret('unsafe', 'MXU-INPUT-project-field-pin');
     const load = (value: string) => decryptPasswordOptionValues({
       field: { type: 'input', values: { pin: '' }, encryptedValues: { pin: value } },
     }, options, 'project');

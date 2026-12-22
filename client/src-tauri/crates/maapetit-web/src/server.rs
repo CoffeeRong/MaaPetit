@@ -163,7 +163,7 @@ impl ServerHandle {
             display(self.pair());
             tokio::select! {
                 result=&mut self.task=>return result.map_err(io::Error::other)?,
-                ()=self.sessions.redeemed.notified()=>{},
+                ()=self.sessions.wait_redeemed()=>{},
                 ()=tokio::time::sleep(std::time::Duration::from_secs(600))=>{},
             }
         }
