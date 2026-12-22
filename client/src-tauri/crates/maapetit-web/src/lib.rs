@@ -33,6 +33,7 @@ use maapetit_maa::{
 
 mod account;
 mod aggregator;
+pub use aggregator::publication;
 mod assets;
 mod credentials;
 mod diagnostics;
@@ -697,6 +698,7 @@ macro_rules! protected_routes {
 mod maa;
 protected_routes! {
     fn business_routes;
+    post "/aggregator/prepare" => aggregator::aggregator_prepare,
     post "/aggregator/fetch" => aggregator::aggregator_fetch,
     get "/aggregator/icon" => aggregator::aggregator_icon,
     post "/aggregator/mutate" => aggregator::aggregator_mutate,

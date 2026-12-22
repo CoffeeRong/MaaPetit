@@ -1,3 +1,4 @@
+import { preparePublicationStore } from '@/services/publicationStore';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Segmented } from './ui/Segmented';
 import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame';
@@ -73,6 +74,19 @@ type Overlay = { type: 'identity' } | { type: 'my_posts' } | { type: 'publish' }
 type AggregatorPanel = 'channel' | 'favorites' | 'subscriptions' | 'priceSubscriptions';
 const activeStatus = (item: AggregatorItem) => !['closed', 'fulfilled', 'sold_out', 'sold', 'completed'].includes(String(item.status ?? 'active'));
 const EMPTY_OWNERS: Record<string, string> = {};
+
+export function AggregatorRoute() {
+  const { t } = useTranslation();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    preparePublicationStore().catch(() => {
+      if (active) toast.error(t('aggregator.publicationUnavailable'));
+    }).finally(() => { if (active) setReady(true); });
+    return () => { active = false; };
+  }, [t]);
+  return ready ? <AggregatorPage /> : null;
+}
 
 export default function AggregatorPage() {
   const { t, i18n } = useTranslation();

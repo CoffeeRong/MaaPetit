@@ -1,6 +1,7 @@
 //! Desktop-only plaintext boundary. The OS store holds one verified 256-bit key per
 //! project, so large templates and old snapshots don't need separate credentials.
 mod seal;
+pub(crate) mod publication;
 use crate::keychain::{normalize_project, CredentialStore};
 use crate::redact::remove_legacy_webhooks;
 use aes_gcm::{

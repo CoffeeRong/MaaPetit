@@ -1,4 +1,5 @@
 //! Aggregator HTTP endpoints.
+pub mod publication;
 use super::*;
 
 fn aggregator_http_error(error: AggregatorError) -> axum::response::Response {
@@ -9,11 +10,18 @@ fn aggregator_http_error(error: AggregatorError) -> axum::response::Response {
         .into_response()
 }
 pub(super) async fn aggregator_fetch(
+    axum::Extension(lease): axum::Extension<session::Lease>,
     State(state): State<WebState>,
     payload: Result<Json<AggregatorFetchRequest>, axum::extract::rejection::JsonRejection>,
 ) -> axum::response::Response {
     let request = match payload {Ok(Json(r))=>r,Err(_)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid aggregator request","retryAfterMs":0}}))).into_response()};
-    match state.aggregator.fetch(request).await {
+    let source = lease.publication_scope();
+    let response = tokio::select! {
+        biased;
+        _ = lease.expired() => return StatusCode::UNAUTHORIZED.into_response(),
+        value = publication::fetch(&state.aggregator, &source, request) => value,
+    };
+    match response {
         Ok(r) => Json(r).into_response(),
         Err(e) => aggregator_http_error(e),
     }
@@ -47,6 +55,7 @@ pub(super) async fn aggregator_icon(
     }
 }
 pub(super) async fn aggregator_mutate(
+    axum::Extension(lease): axum::Extension<session::Lease>,
     State(state): State<WebState>,
     headers: HeaderMap,
     payload: Result<Json<AggregatorMutateRequest>, axum::extract::rejection::JsonRejection>,
@@ -55,11 +64,25 @@ pub(super) async fn aggregator_mutate(
         return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":{"code":"INVALID_ORIGIN","message":"Cross-origin mutation rejected","retryAfterMs":0}}))).into_response();
     }
     let request=match payload {Ok(Json(r))=>r,Err(_)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid mutation request","retryAfterMs":0}}))).into_response()};
-    match state.aggregator.mutate(request).await {
+    if !lease.active() {return StatusCode::UNAUTHORIZED.into_response();}
+    match publication::mutate(&state.aggregator, &lease.publication_scope(),request, || lease.active()).await {
         Ok(r) => Json(r).into_response(),
         Err(e) => aggregator_http_error(e),
     }
 }
+pub(super) async fn aggregator_prepare(
+    axum::Extension(lease): axum::Extension<session::Lease>,
+    headers: HeaderMap,
+    Json(legacy): Json<publication::Snapshot>,
+) -> axum::response::Response {
+    if !aggregator_mutation_origin_allowed(&headers) { return StatusCode::FORBIDDEN.into_response(); }
+    if !lease.active() {return StatusCode::UNAUTHORIZED.into_response();}
+    match publication::prepare(&lease.publication_scope(),legacy) {
+        Ok(r)=>Json(r).into_response(),
+        Err(e)=>aggregator_http_error(e),
+    }
+}
+
 fn aggregator_mutation_origin_allowed(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
         return true;

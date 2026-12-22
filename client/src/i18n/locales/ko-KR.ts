@@ -390,6 +390,8 @@ export default {
       "retry": "다시 불러오기"
   },
   aggregator: {
+    publicationUnavailable: "시스템 자격 증명과 보안 연결을 확인해 주세요.",
+    publicationAccepted: "요청이 수락되었지만 관리 기록이 불완전합니다. 다시 보내기 전에 게시물을 확인해 주세요.",
     retrySync: "동기화 재시도",
     viewSellers: "스타 코드 보기",
     publishExternalHint: "브라우저에서 gameta.gg 게시 페이지를 엽니다",
@@ -591,13 +593,13 @@ export default {
     "identityTitle": "이 기기의 프로필",
     "myPosts": {
         "title": "내 게시물",
-        "hint": "이 기기에서 게시했고 관리 정보가 아직 이 기기에 남아 있는 게시물만 표시됩니다. 컴퓨터를 바꾸거나 새 폴더에 다시 설치하거나 브라우저 데이터를 지우면 이전 게시물은 여기에 나타나지 않습니다.",
+        "hint": "현재 데이터 폴더와 기기에 허가된 게시물만 표시합니다. 다시 페어링하면 이전 권한을 이어받지 않습니다.",
         "empty": "이 기기에서 관리할 게시물이 없습니다.",
         "pending": "검토 중",
         "cannotDelist": "특색 꽃은 내릴 수 없습니다",
         "delisted": "'{{name}}' 게시물을 내렸습니다"
     },
-    "identityHint": "게시 정보 자동 입력을 위해 이 기기에만 저장됩니다. 게시물 관리 정보도 이 기기에만 보관됩니다.",
+    "identityHint": "자동 입력 정보는 기기에 저장하며 관리 자격 증명은 호스트에 보관합니다.",
     "identitySaved": "프로필을 저장했습니다",
     "identityLabel": "라벨 (선택)",
     "identityLabelPlaceholder": "예: 본캐 / 부캐",

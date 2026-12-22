@@ -390,6 +390,8 @@ export default {
       "retry": "重新加载"
   },
   aggregator: {
+    publicationUnavailable: "发布凭证不可用，请检查系统凭据库与安全连接。",
+    publicationAccepted: "聚合站已受理，但管理记录保存不完整。请先核对记录，勿重复提交。",
     retrySync: "重试同步",
     viewSellers: "查看星空码",
     publishExternalHint: "将在浏览器中打开 gameta.gg 发布页面",
@@ -591,13 +593,13 @@ export default {
     "identityTitle": "本机常用身份",
     "myPosts": {
         "title": "我的发布",
-        "hint": "只显示在本设备发布、且本设备仍保存着管理凭证的内容。换电脑、重装到新目录或清除浏览器数据后，之前的发布不会出现在这里。",
+        "hint": "仅显示当前数据目录和设备获授权的发布。重新配对不会继承原设备权限。",
         "empty": "本设备上没有可管理的发布。",
         "pending": "审核中",
         "cannotDelist": "特色花卉无法下架",
         "delisted": "已下架「{{name}}」"
     },
-    "identityHint": "仅保存在此设备，用于自动填写发布信息。本人管理凭证也只保存在此设备。",
+    "identityHint": "在此设备保存身份资料用于自动填写。管理凭证由宿主保管。",
     "identitySaved": "常用身份已保存",
     "identityLabel": "身份备注（选填）",
     "identityLabelPlaceholder": "例如：大号 / 小号",

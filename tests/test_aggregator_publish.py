@@ -1,7 +1,7 @@
 """Offline tests for automatic aggregator shop-item publishing.
 
-All HTTP calls are replaced by fake request_json callables and state files live in
-temporary directories, so these tests never touch the real aggregator or config/.
+All HTTP calls are replaced by fake request_json callables and the credential host
+is mocked, so these tests never touch the real aggregator or config/.
 Coverage: identity normalization, owner-token extraction, catalog filtering, the
 50-item batch split, and the daily 06:00 UTC+8 shop-window token reset.
 Star-code values in these tests are synthetic test fixtures and do not correspond
@@ -9,8 +9,6 @@ to real accounts.
 """
 from __future__ import annotations
 
-import json
-import tempfile
 import threading
 import time
 import unittest
@@ -125,6 +123,7 @@ def _fake_request_factory(calls, catalog_valid):
                 },
             }
         if url == f"{ORIGIN}/api/shop/shop/items/batch":
+            assert isinstance(body, dict)
             names = list(body["itemNames"])
             items = []
             for name in names:
@@ -143,183 +142,87 @@ def _fake_request_factory(calls, catalog_valid):
     return request_json
 
 
-class ShopPublishStateTests(unittest.TestCase):
-    """Exercise overlapping requests through the public entry point, without a live service."""
+class HostStoreTests(unittest.TestCase):
+    def test_no_host_and_bad_readback_do_not_fall_back(self):
+        from maapetit.agent.aggregator_publish import _host_store
 
-    before = _ms(2026, 12, 15, 5, 59)
-    after = _ms(2026, 12, 15, 6)
-    existing = b'{"clientToken":"existing-client-token"}'
-
-    def setUp(self):
-        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state.json"
-
-    def publish(self, items, request, *, when=before, stop_check=None):
-        return publish_shop_items(
-            items, star_code="TEST1234", catalog_check=False, state_path=self.path,
-            request_json=request, now_ms=when, stop_check=stop_check,
-        )
-
-    def test_overlapping_first_publish_cannot_create_a_second_client_identity(self):
-        sent = []
-
-        def post(method, url, body):
-            sent.append(body["authorClientToken"])
-            name = body["itemNames"][0]
-            if name == "A":
-                with self.assertRaises(AggregatorPublishError):
-                    self.publish(["B"], post)
-                self.assertFalse(self.path.exists())
-            return {"id": name, "ownerToken": "test-" + name}
-
-        self.publish(["A"], post)
-        self.publish(["B"], post)
-        saved = json.loads(self.path.read_bytes())
-        self.assertEqual(sent, [saved["clientToken"]] * 2)
-        self.assertEqual(saved["owners"]["shop_items"]["tokens"], {"A": "test-A", "B": "test-B"})
-
-    def test_late_receipt_keeps_concurrent_items_and_never_rewinds_the_window(self):
-        for other_time in (self.before, self.after):
-            with self.subTest(other_time=other_time):
-                self.path.write_bytes(self.existing)
-
-                def delayed(*_):
-                    # B commits after A was sent but before A receives its reply.
-                    self.publish(["B"], lambda *_: {"id": "b", "ownerToken": "second"}, when=other_time)
-                    return {"id": "a", "ownerToken": "first"}
-
-                self.publish(["A"], delayed)
-                shop = json.loads(self.path.read_bytes())["owners"]["shop_items"]
-                self.assertEqual(shop["windowKey"], shop_window_key(other_time))
-                expected = {"b": "second"}
-                if other_time == self.before:
-                    expected["a"] = "first"
-                self.assertEqual(shop["tokens"], expected)
-
-    def test_late_receipt_does_not_restore_a_removed_identity(self):
-        self.path.write_bytes(self.existing)
-
-        def reset_and_reply(*_):
-            self.path.unlink()
-            return {"id": "a", "ownerToken": "test-owner"}
-
-        with self.assertRaises(AggregatorPublishError):
-            self.publish(["A"], reset_and_reply)
-        self.assertFalse(self.path.exists())
-
-    def test_publish_does_not_switch_client_between_batches(self):
-        changed = b'{"clientToken":"different-client-token"}'
-        posts = []
-
-        def post(method, url, body):
-            posts.append(body["itemNames"])
-            return {"id": "a", "ownerToken": "test-owner"}
-
-        def check_stop():
-            if posts:
-                self.path.write_bytes(changed)
-            return False
-
-        names = [str(i) for i in range(51)]
-        with self.assertRaises(AggregatorPublishError):
-            self.publish(names, post, stop_check=check_stop)
-        self.assertEqual(posts, [names[:50]])
-        self.assertEqual(self.path.read_bytes(), changed)
-
-    def test_window_behind_saved_state_stops_before_upload(self):
-        saved = b'{"clientToken":"existing-client-token","owners":{"shop_items":{"windowKey":"2026-12-15"}}}'
-        self.path.write_bytes(saved)
-        with self.assertRaises(AggregatorPublishError):
-            self.publish(["A"], lambda *_: self.fail("unexpected upload"))
-        self.assertEqual(self.path.read_bytes(), saved)
-
-    def test_unreadable_state_never_becomes_an_empty_publish_history(self):
-        damaged = b'{"clientToken":"local-only",'
-        for during_request in (False, True):
-            with self.subTest(during_request=during_request):
-                self.path.write_bytes(self.existing if during_request else damaged)
-                posts = []
-
-                def reply(*_):
-                    posts.append(True)
-                    self.path.write_bytes(damaged)
-                    return {"id": "a", "ownerToken": "test-owner"}
-
-                with self.assertRaises(AggregatorPublishError) as error:
-                    self.publish(["A"], reply)
-                self.assertEqual(len(posts), int(during_request))
-                self.assertEqual(self.path.read_bytes(), damaged)
-                self.assertNotIn("local-only", str(error.exception))
-                self.assertNotIn("test-owner", str(error.exception))
+        with patch.dict("os.environ", {"MAAPETIT_PUBLISH_HOST": ""}):
+            with self.assertRaises(AggregatorPublishError):
+                _host_store("2026-12-15")
+        with patch.dict("os.environ", {"MAAPETIT_PUBLISH_HOST": str(Path(__file__).resolve())}), patch(
+            "subprocess.run"
+        ) as run:
+            run.return_value.stdout = b"different-client-1234"
+            with self.assertRaises(AggregatorPublishError):
+                _host_store("2026-12-15", "existing-client-token-1234", {"id": "fixture-secret"})
+            self.assertNotIn("fixture-secret", str(run.call_args.args))
+            self.assertIn(b"fixture-secret", run.call_args.kwargs["input"])
 
 
 class ShopPublishTests(unittest.TestCase):
-    """End-to-end publish flow tests using a temporary publish_state.json file."""
+    """The host owns storage. The Agent submits only the current batch."""
+
+    def setUp(self):
+        self.store = self.enterContext(patch("maapetit.agent.aggregator_publish._host_store",
+                                             return_value="existing-client-token-1234"))
 
     def test_unavailable_store_stops_before_post(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "state.json"
-            path.write_text("broken", encoding="utf-8")
-            calls = []
-
-            def publish():
-                publish_shop_items(["商品"], star_code="test1234", catalog_check=False,
-                                   state_path=path, request_json=_fake_request_factory(calls, set()))
-
-            with self.assertRaises(AggregatorPublishError):
-                publish()
-            with patch.object(Path, "read_text", side_effect=PermissionError("private")):
-                with self.assertRaises(AggregatorPublishError):
-                    publish()
-            with patch("maapetit.agent.aggregator_publish._load_state",
-                       side_effect=AggregatorPublishError("locked")):
-                with self.assertRaises(AggregatorPublishError):
-                    publish()
-            for data in ({"clientToken": 1}, {"owners": []},
-                         {"owners": {"shop_items": {"windowKey": "2026-02-30", "tokens": {"id": "old"}}}},
-                         {"owners": {"shop_items": {"windowKey": "2026-12-14", "tokens": []}}}):
-                original = json.dumps(data).encode()
-                path.write_bytes(original)
-                with self.assertRaises(AggregatorPublishError):
-                    publish()
-                self.assertEqual(path.read_bytes(), original)
-            self.assertEqual(calls, [])
+        calls = []
+        self.store.side_effect = AggregatorPublishError("locked")
+        with self.assertRaises(AggregatorPublishError):
+            publish_shop_items(["商品"], star_code="test1234", catalog_check=False,
+                               request_json=_fake_request_factory(calls, set()))
+        self.assertEqual(calls, [])
 
     def test_save_failure_after_acceptance_stops_before_next_batch(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            calls = []
-            path = Path(tmp) / "state.json"
-            path.write_text("{}", encoding="utf-8")
-            with patch("maapetit.agent.aggregator_publish.write_json", side_effect=OSError("private")):
-                with self.assertRaisesRegex(AggregatorPublishError, "已受理") as error:
-                    publish_shop_items([f"商品{i}" for i in range(51)], star_code="test1234",
-                                       catalog_check=False, state_path=path,
-                                       request_json=_fake_request_factory(calls, set()))
-            self.assertNotIn("private", str(error.exception))
-            self.assertEqual(len(calls), 1)
-            self.assertEqual(len(calls[0][2]["itemNames"]), 50)
-            self.assertEqual(path.read_text(encoding="utf-8"), "{}")
+        calls = []
+        self.store.side_effect = ["existing-client-token-1234", AggregatorPublishError("private")]
+        with self.assertRaisesRegex(AggregatorPublishError, "已受理") as error:
+            publish_shop_items([f"商品{i}" for i in range(51)], star_code="test1234",
+                               catalog_check=False, request_json=_fake_request_factory(calls, set()))
+        self.assertNotIn("private", str(error.exception))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls[0][2]["itemNames"]), 50)
+
+    def test_publish_does_not_switch_client_between_batches(self):
+        calls = []
+        self.store.side_effect = [
+            "existing-client-token-1234",
+            "existing-client-token-1234",
+            "different-client-token-5678",
+        ]
+        with self.assertRaisesRegex(AggregatorPublishError, "发布身份已变化"):
+            publish_shop_items([f"商品{i}" for i in range(51)], star_code="test1234",
+                               catalog_check=False, request_json=_fake_request_factory(calls, set()))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls[0][2]["itemNames"]), 50)
+
+    def test_partial_receipt_is_recorded_before_stopping(self):
+        def partial(method, url, body):
+            return {"data": {"items": [{"id": "a", "ownerToken": "valid"}, {"id": "b"}]}}
+
+        with self.assertRaisesRegex(AggregatorPublishError, "已受理"):
+            publish_shop_items(["商品甲", "商品乙"], star_code="test1234", catalog_check=False,
+                               request_json=partial)
+        self.assertEqual(self.store.call_args.args[2], {"a": "valid"})
 
     def test_filters_catalog_and_long_names_and_saves_owner_tokens(self):
         """Filters long/unknown names and persists ownerTokens after publishing."""
         calls = []
-        with tempfile.TemporaryDirectory() as tmp:
-            state_path = Path(tmp) / "state.json"
-            result = publish_shop_items(
-                ["测试商品A", "测试商品B", "超长名称" * 5],
-                star_code="test1234",
-                author_uid="123456789",
-                author_name="昵称",
-                state_path=state_path,
-                request_json=_fake_request_factory(calls, {"测试商品A"}),
-                now_ms=_ms(2026, 12, 15, 13, 22),
-            )
-            state = json.loads(state_path.read_text(encoding="utf-8"))
+        result = publish_shop_items(
+            ["测试商品A", "测试商品B", "超长名称" * 5],
+            star_code="test1234",
+            author_uid="123456789",
+            author_name="昵称",
+            request_json=_fake_request_factory(calls, {"测试商品A"}),
+            now_ms=_ms(2026, 12, 15, 13, 22),
+        )
         self.assertEqual(result.published_items, ["测试商品A"])
         self.assertIn("测试商品B", result.skipped_items)
         self.assertTrue(any(name.startswith("超长名称") for name in result.skipped_items))
         self.assertEqual(
             result.entries,
-            [{"id": "id-0", "ownerToken": "token-0"}],
+            [{"id": "id-0"}],
         )
         batch_calls = [
             call for call in calls if call[1].endswith("/shop/shop/items/batch")
@@ -331,31 +234,18 @@ class ShopPublishTests(unittest.TestCase):
         self.assertEqual(body["authorUid"], "123456789")
         self.assertEqual(body["itemNames"], ["测试商品A"])
         self.assertTrue(body["authorClientToken"])
-        self.assertEqual(
-            state["owners"]["shop_items"],
-            {
-                "windowKey": "2026-12-15",
-                "tokens": {"id-0": "token-0"},
-            },
-        )
-        self.assertTrue(state["clientToken"])
-        self.assertNotIn("shopItems", state)
-        self.assertNotIn("itemNames", json.dumps(state))
+        self.store.assert_called_with("2026-12-15", body["authorClientToken"], {"id-0": "token-0"})
 
     def test_splits_more_than_50_items_into_batches(self):
         """Splits more than 50 valid item names across multiple batch requests."""
         calls = []
         names = [f"商品{i:02d}" for i in range(51)]
-        with tempfile.TemporaryDirectory() as tmp:
-            state_path = Path(tmp) / "state.json"
-            result = publish_shop_items(
-                names,
-                star_code="TEST1234",
-                catalog_check=False,
-                state_path=state_path,
-                request_json=_fake_request_factory(calls, set()),
-            )
-            state = json.loads(state_path.read_text(encoding="utf-8"))
+        result = publish_shop_items(
+            names,
+            star_code="TEST1234",
+            catalog_check=False,
+            request_json=_fake_request_factory(calls, set()),
+        )
         batches = [
             call[2]
             for call in calls
@@ -366,7 +256,7 @@ class ShopPublishTests(unittest.TestCase):
         self.assertEqual(batches[1]["itemNames"], [names[-1]])
         self.assertEqual(len(result.published_items), 51)
         self.assertEqual(len(result.entries), 51)
-        self.assertEqual(len(state["owners"]["shop_items"]["tokens"]), 51)
+        self.assertEqual([len(call.args[2]) for call in self.store.call_args_list[1::2]], [50, 1])
 
     def test_first_batch_failure_aborts_subsequent_batches(self):
         """Stops after the first failed batch instead of retrying later batches."""
@@ -379,15 +269,13 @@ class ShopPublishTests(unittest.TestCase):
                 raise AggregatorConnectionError("offline")
             raise AssertionError(f"unexpected request: {method} {url}")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(AggregatorConnectionError):
-                publish_shop_items(
-                    names,
-                    star_code="TEST1234",
-                    catalog_check=False,
-                    state_path=Path(tmp) / "state.json",
-                    request_json=request_json,
-                )
+        with self.assertRaises(AggregatorConnectionError):
+            publish_shop_items(
+                names,
+                star_code="TEST1234",
+                catalog_check=False,
+                request_json=request_json,
+            )
         self.assertEqual(len(calls), 1)
 
     def test_shop_window_resets_at_06_utc8(self):
@@ -395,53 +283,14 @@ class ShopPublishTests(unittest.TestCase):
         self.assertEqual(shop_window_key(_ms(2026, 12, 15, 5, 59)), "2026-12-14")
         self.assertEqual(shop_window_key(_ms(2026, 12, 15, 6, 0)), "2026-12-15")
 
-    def test_discards_owner_tokens_from_previous_shop_window(self):
-        """Discards ownerTokens when the persisted window key is outdated."""
-        calls = []
-        with tempfile.TemporaryDirectory() as tmp:
-            state_path = Path(tmp) / "state.json"
-            state_path.write_text(
-                json.dumps(
-                    {
-                        "clientToken": "existing-client-token-1234",
-                        "owners": {
-                            "shop_items": {
-                                "windowKey": "2026-12-14",
-                                "tokens": {"old-id": "old-token"},
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            publish_shop_items(
-                ["测试商品A"],
-                star_code="TEST1234",
-                catalog_check=False,
-                state_path=state_path,
-                request_json=_fake_request_factory(calls, set()),
-                now_ms=_ms(2026, 12, 15, 13, 22),
-            )
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            state["owners"]["shop_items"],
-            {
-                "windowKey": "2026-12-15",
-                "tokens": {"id-0": "token-0"},
-            },
-        )
-        self.assertEqual(state["clientToken"], "existing-client-token-1234")
-
     def test_skips_publish_when_no_valid_item_remains(self):
         """Returns skipped items without posting when no valid item remains."""
         calls = []
-        with tempfile.TemporaryDirectory() as tmp:
-            result = publish_shop_items(
-                ["不存在商品"],
-                star_code="TEST1234",
-                state_path=Path(tmp) / "state.json",
-                request_json=_fake_request_factory(calls, set()),
-            )
+        result = publish_shop_items(
+            ["不存在商品"],
+            star_code="TEST1234",
+            request_json=_fake_request_factory(calls, set()),
+        )
         self.assertEqual(result.published_items, [])
         self.assertEqual(result.skipped_items, ["不存在商品"])
         self.assertFalse(
@@ -502,16 +351,14 @@ class ShopPublishTests(unittest.TestCase):
         from maapetit.agent.task_control import TaskStopped
 
         calls = []
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(TaskStopped):
-                publish_shop_items(
-                    ["测试商品A"],
-                    star_code="TEST1234",
-                    catalog_check=False,
-                    state_path=Path(tmp) / "state.json",
-                    request_json=lambda *args, **kwargs: calls.append(args) or {},
-                    stop_check=lambda: True,
-                )
+        with self.assertRaises(TaskStopped):
+            publish_shop_items(
+                ["测试商品A"],
+                star_code="TEST1234",
+                catalog_check=False,
+                request_json=lambda *args, **kwargs: calls.append(args) or {},
+                stop_check=lambda: True,
+            )
         self.assertEqual(calls, [])
 
     def test_catalog_check_stops_promptly_while_network_request_hangs(self):
@@ -560,43 +407,10 @@ class ShopPublishTests(unittest.TestCase):
             calls.append((method, url, body))
             raise AggregatorConnectionError("timed out")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            # Case 1: no prior state file -> must not create publish_state.json.
-            new_state_path = Path(tmp) / "new_state.json"
-            with self.assertRaises(AggregatorConnectionError):
-                publish_shop_items(
-                    ["测试商品A"],
-                    star_code="TEST1234",
-                    catalog_check=True,
-                    state_path=new_state_path,
-                    request_json=request_json,
-                )
-            self.assertFalse(new_state_path.exists())
-
-            # Case 2: existing state file from prior window -> must stay untouched.
-            existing_state_path = Path(tmp) / "existing_state.json"
-            original_content = json.dumps(
-                {
-                    "clientToken": "existing-client-token-1234",
-                    "owners": {
-                        "shop_items": {
-                            "windowKey": "2026-12-14",
-                            "tokens": {"old-id": "old-token"},
-                        }
-                    },
-                }
-            )
-            existing_state_path.write_text(original_content, encoding="utf-8")
-            with self.assertRaises(AggregatorConnectionError):
-                publish_shop_items(
-                    ["测试商品A"],
-                    star_code="TEST1234",
-                    catalog_check=True,
-                    state_path=existing_state_path,
-                    request_json=request_json,
-                    now_ms=_ms(2026, 12, 15, 13, 22),
-                )
-            self.assertEqual(existing_state_path.read_text(encoding="utf-8"), original_content)
+        with self.assertRaises(AggregatorConnectionError):
+            publish_shop_items(["测试商品A"], star_code="TEST1234", catalog_check=True,
+                               request_json=request_json)
+        self.store.assert_not_called()
 
         self.assertFalse(any(call[1].endswith("/shop/shop/items/batch") for call in calls))
 
@@ -613,34 +427,29 @@ class ShopPublishTests(unittest.TestCase):
                 "data": {"items": [{"id": "id-0", "itemName": "测试商品A", "ownerToken": "tok-0"}]},
             }
 
-        with tempfile.TemporaryDirectory() as tmp:
-            ok_state_path = Path(tmp) / "ok_state.json"
-            result = publish_shop_items(
+        result = publish_shop_items(
+            ["测试商品A"],
+            star_code="TEST1234",
+            catalog_check=True,
+            request_json=catalog_503_then_ok,
+            now_ms=_ms(2026, 12, 15, 13, 22),
+        )
+        self.assertEqual(result.published_items, ["测试商品A"])
+        self.assertEqual(self.store.call_count, 2)
+
+        # When first batch fails offline, state file must not be created.
+
+        def batch_offline(method, url, body=None):
+            raise AggregatorConnectionError("offline")
+
+        with self.assertRaises(AggregatorConnectionError):
+            publish_shop_items(
                 ["测试商品A"],
                 star_code="TEST1234",
-                catalog_check=True,
-                state_path=ok_state_path,
-                request_json=catalog_503_then_ok,
-                now_ms=_ms(2026, 12, 15, 13, 22),
+                catalog_check=False,
+                request_json=batch_offline,
             )
-            self.assertEqual(result.published_items, ["测试商品A"])
-            self.assertTrue(ok_state_path.is_file())
-
-            # When first batch fails offline, state file must not be created.
-            fail_state_path = Path(tmp) / "fail_state.json"
-
-            def batch_offline(method, url, body=None):
-                raise AggregatorConnectionError("offline")
-
-            with self.assertRaises(AggregatorConnectionError):
-                publish_shop_items(
-                    ["测试商品A"],
-                    star_code="TEST1234",
-                    catalog_check=False,
-                    state_path=fail_state_path,
-                    request_json=batch_offline,
-                )
-            self.assertFalse(fail_state_path.exists())
+        self.assertEqual(self.store.call_count, 3)
 
     def test_catalog_concurrent_connection_failure_preserves_connection_error_type(self):
         """Queued checks aborted by a connection failure propagate AggregatorConnectionError."""

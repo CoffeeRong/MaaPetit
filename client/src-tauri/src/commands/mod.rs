@@ -21,6 +21,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         crate::resize::set_main_canvas,
         core_bridge::aggregator_fetch,
         core_bridge::aggregator_mutate,
+        core_bridge::aggregator_prepare,
         core_bridge::aggregator_get_icon,
         core_bridge::aggregator_cache_status,
         core_bridge::aggregator_clear_cache,

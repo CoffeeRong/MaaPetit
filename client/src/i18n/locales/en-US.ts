@@ -390,6 +390,8 @@ export default {
       "retry": "Reload"
   },
   aggregator: {
+    publicationUnavailable: "Check the system keychain and secure connection before publishing.",
+    publicationAccepted: "The site accepted the request but management records are incomplete. Check your posts before retrying.",
     retrySync: "Retry sync",
     viewSellers: "View Star Codes",
     publishExternalHint: "Opens gameta.gg in your browser to post",
@@ -591,13 +593,13 @@ export default {
     "identityTitle": "Saved identity",
     "myPosts": {
         "title": "My posts",
-        "hint": "Only posts published on this device, with their ownership credential still saved here, are listed. After switching computers, reinstalling to a new folder or clearing browser data, earlier posts no longer show up here.",
+        "hint": "Only posts authorized for this data directory and device appear here. Pairing again does not restore previous access.",
         "empty": "No posts from this device to manage.",
         "pending": "Under review",
         "cannotDelist": "Featured flowers can't be taken down",
         "delisted": "Took down “{{name}}”"
     },
-    "identityHint": "Saved on this device to prefill posts. Ownership credentials also stay on this device.",
+    "identityHint": "Profiles stay on this device for autofill. The host holds management credentials.",
     "identitySaved": "Identity saved",
     "identityLabel": "Label (optional)",
     "identityLabelPlaceholder": "e.g. Main / Alt",

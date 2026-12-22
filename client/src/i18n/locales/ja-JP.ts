@@ -390,6 +390,8 @@ export default {
       "retry": "再読み込み"
   },
   aggregator: {
+    publicationUnavailable: "認証情報と安全な接続を確認してください。",
+    publicationAccepted: "受付は完了しましたが、管理情報が不足しています。再送信の前に投稿を確認してください。",
     retrySync: "同期を再試行",
     viewSellers: "スターコードを見る",
     publishExternalHint: "ブラウザで gameta.gg の投稿ページを開きます",
@@ -591,13 +593,13 @@ export default {
     "identityTitle": "この端末のプロフィール",
     "myPosts": {
         "title": "自分の投稿",
-        "hint": "この端末で投稿し、管理情報がまだこの端末に残っている投稿だけを表示します。PC を変えたり、新しいフォルダーに再インストールしたり、ブラウザーのデータを消したりすると、それまでの投稿はここに表示されません。",
+        "hint": "現在のデータフォルダーと端末で管理できる投稿のみ表示されます。再ペアリングで以前の権限は引き継がれません。",
         "empty": "この端末で管理できる投稿はありません。",
         "pending": "審査中",
         "cannotDelist": "特色の花は取り下げできません",
         "delisted": "「{{name}}」を取り下げました"
     },
-    "identityHint": "投稿用の情報はこの端末にのみ保存します。管理用の認証情報も端末内に保存します。",
+    "identityHint": "投稿用プロフィールは端末に、管理用の認証情報はホストに保存します。",
     "identitySaved": "プロフィールを保存しました",
     "identityLabel": "ラベル（任意）",
     "identityLabelPlaceholder": "例：メイン / サブ",

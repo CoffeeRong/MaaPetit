@@ -390,6 +390,8 @@ export default {
       "retry": "重新載入"
   },
   aggregator: {
+    publicationUnavailable: "發佈憑證無法使用，請檢查系統憑證庫與安全連線。",
+    publicationAccepted: "聚合站已受理，但管理記錄儲存不完整。請先核對，勿重複提交。",
     retrySync: "重試同步",
     viewSellers: "查看星空碼",
     publishExternalHint: "將在瀏覽器中開啟 gameta.gg 發佈頁面",
@@ -591,13 +593,13 @@ export default {
     "identityTitle": "本機常用身分",
     "myPosts": {
         "title": "我的發佈",
-        "hint": "只顯示在本裝置發佈、且本裝置仍保存著管理憑證的內容。換電腦、重新安裝到新目錄或清除瀏覽器資料後，先前的發佈不會出現在這裡。",
+        "hint": "僅顯示目前資料目錄和裝置獲授權的發佈。重新配對不會繼承原裝置權限。",
         "empty": "本裝置上沒有可管理的發佈。",
         "pending": "審核中",
         "cannotDelist": "特色花卉無法下架",
         "delisted": "已下架「{{name}}」"
     },
-    "identityHint": "僅儲存在此裝置，用於自動填寫發佈資訊。本人管理憑證也只儲存在此裝置。",
+    "identityHint": "在此裝置儲存身分資料用於自動填寫。管理憑證由主機保管。",
     "identitySaved": "常用身分已儲存",
     "identityLabel": "身分備註（選填）",
     "identityLabelPlaceholder": "例如：主帳 / 分身",

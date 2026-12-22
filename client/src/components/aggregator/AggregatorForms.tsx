@@ -501,6 +501,16 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
       clearPublishDraft(channel); setRestoredFromDraft(false);
       toast.success(t('aggregator.published')); onPublished(matches);
     } catch (cause) {
+      if (getAggregatorErrorKey(cause) === 'aggregator.publicationAccepted') {
+        completed++;
+        if (channel !== 'vegetable_price' || completed === vegetables.length) {
+          publishedRef.current = true;
+          clearPublishDraft(channel);
+          toast.warning(t('aggregator.publicationAccepted'));
+          onPublished([]);
+          return;
+        }
+      }
       // Retain only unsent/failed rows so a retry cannot duplicate successful friends.
       if (channel === 'vegetable_price' && completed) setVegetables(rows => retainUnsentVegetableRows(rows, completed));
       setError(`${completed ? `${t('aggregator.partialPublished', { count: completed })} ` : ''}${t(getAggregatorErrorKey(cause))}`);

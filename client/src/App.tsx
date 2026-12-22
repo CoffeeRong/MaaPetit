@@ -36,7 +36,7 @@ const LazyTaskStatsPage = lazy(async () => {
   const module = await import('@/components/TaskStatsPage');
   return { default: module.TaskStatsPage };
 });
-const LazyAggregatorPage = lazy(() => import('@/components/AggregatorPage'));
+const LazyAggregatorPage = lazy(async () => ({ default: (await import('@/components/AggregatorPage')).AggregatorRoute }));
 
 const LazyAutoWelcomeDialog = lazy(async () => {
   const module = await import('@/components/WelcomeDialog');

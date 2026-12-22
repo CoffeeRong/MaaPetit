@@ -35,8 +35,7 @@ pub async fn aggregator_fetch(
     state: State<'_, Arc<AggregatorState>>,
     request: AggregatorFetchRequest,
 ) -> Result<AggregatorFetchResponse, String> {
-    state
-        .fetch(request)
+    maapetit_web::publication::fetch(&state, "desktop", request)
         .await
         .map_err(|error| serde_json::json!({"error": error}).to_string())
 }
@@ -46,7 +45,12 @@ pub async fn aggregator_mutate(
     state: State<'_, Arc<AggregatorState>>,
     request: AggregatorMutateRequest,
 ) -> Result<AggregatorMutateResponse, AggregatorError> {
-    state.mutate(request).await
+    maapetit_web::publication::mutate(&state, "desktop", request, || true).await
+}
+
+#[tauri::command]
+pub fn aggregator_prepare(legacy: maapetit_web::publication::Snapshot) -> Result<maapetit_web::publication::Snapshot, AggregatorError> {
+    maapetit_web::publication::prepare("desktop",legacy)
 }
 
 /// JSON representation of an icon for the desktop IPC transport.

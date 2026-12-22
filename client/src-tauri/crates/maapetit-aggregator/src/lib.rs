@@ -48,7 +48,7 @@ pub enum AggregatorEndpoint {
     MyPosts,
 }
 impl AggregatorEndpoint {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::ShopItems => "shop_items",
             Self::ShopHot => "shop_hot",
@@ -419,6 +419,24 @@ fn normalize(r: &AggregatorFetchRequest) -> Result<Normalized, AggregatorError> 
 
 fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
+}
+/// Reject damaged legacy windows before deciding whether their receipts have expired.
+pub fn valid_publication_window(endpoint: AggregatorEndpoint, window: &str) -> bool {
+    let day = match endpoint {
+        AggregatorEndpoint::ShopItems => window,
+        AggregatorEndpoint::VegetablePrices => match window.split_once('#') {
+            Some((day, "12" | "20")) => day,
+            _ => return false,
+        },
+        _ => return window.is_empty(),
+    };
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .is_ok_and(|date| date.to_string() == day)
+}
+
+/// Host-side validity window for receipts and management operations.
+pub fn publication_window(endpoint: AggregatorEndpoint) -> String {
+    window_key(endpoint, now_ms())
 }
 fn window_key(e: AggregatorEndpoint, now: i64) -> String {
     let start = window_start_ms(e, now);
@@ -1478,8 +1496,17 @@ impl AggregatorState {
         &self,
         request: AggregatorMutateRequest,
     ) -> Result<AggregatorMutateResponse, AggregatorError> {
+        self.mutate_authorized(request, || true).await
+    }
+
+    pub async fn mutate_authorized(
+        &self,
+        request: AggregatorMutateRequest,
+        authorized: impl FnOnce() -> bool,
+    ) -> Result<AggregatorMutateResponse, AggregatorError> {
         let mutation = normalize_mutation(&request)?;
         let _permit = self.upstream_semaphore.acquire().await.map_err(|_| AggregatorError::upstream(503, 0))?;
+        if !authorized() {return Err(AggregatorError::invalid("Publication authorization expired"));}
         // No automatic mutation retries. Never log bodies, tokens, or upstream URLs.
         let response = self
             .client
