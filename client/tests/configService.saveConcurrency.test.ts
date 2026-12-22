@@ -45,7 +45,7 @@ describe('configuration commit queue', () => {
 it('does not save Telegram credentials in browser storage on a failed development write', async () => {
   const setItem = vi.fn();
   transport.desktop = false;
-  vi.stubGlobal('window', { location: { host: 'localhost' } });
+  vi.stubGlobal('window', { location: { protocol: 'http:', hostname: 'localhost', host: 'localhost' } });
   vi.stubGlobal('localStorage', { setItem });
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
   try {
