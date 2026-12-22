@@ -899,9 +899,9 @@ mod tests {
 
     // In-process requests skip the listener. Model the same loopback peer as the test host.
     fn router(host: WebState) -> Router {
-        super::router(host).layer(axum::extract::connect_info::MockConnectInfo(
+        super::router(host).layer(axum::Extension(axum::extract::ConnectInfo(
             SocketAddr::from(([127, 0, 0, 1], 12701)),
-        ))
+        )))
     }
 
     fn state(sessions: Arc<Sessions>) -> WebState {
