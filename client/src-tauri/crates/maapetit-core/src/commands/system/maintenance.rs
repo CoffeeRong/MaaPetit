@@ -29,6 +29,7 @@ const MAINTENANCE_FLAGS: &[&str] = &[
     "--uninstall-cleanup",
     "--delete-schtasks-elevated",
     "--clear-credentials",
+    "--preview-credential-cleanup",
 ];
 
 #[derive(Debug, Parser)]
@@ -48,6 +49,10 @@ struct MaintenanceCli {
     /// Clear OS credential store entries (all entries standalone, or scoped to --project)
     #[arg(long)]
     clear_credentials: bool,
+
+    /// Inspect the matching scope without changing any local or remote credentials
+    #[arg(long, conflicts_with_all = ["clear_credentials","uninstall_cleanup","delete_schtasks_elevated"])]
+    preview_credential_cleanup: bool,
 
     /// Target installation directory (required for --uninstall-cleanup and --delete-schtasks-elevated)
     #[arg(long)]
@@ -172,7 +177,7 @@ fn execute_maintenance_cli(cli: &MaintenanceCli) -> i32 {
         );
     }
 
-    if cli.clear_credentials {
+    if cli.clear_credentials || cli.preview_credential_cleanup {
         if let Some(raw) = cli.project.as_deref() {
             let project = raw.trim();
             if project.is_empty() {
@@ -181,7 +186,7 @@ fn execute_maintenance_cli(cli: &MaintenanceCli) -> i32 {
                 );
                 return EXIT_CLI_USAGE;
             }
-            return run_clear_credentials(Some(project));
+            return credential_action(Some(project), cli.preview_credential_cleanup);
         }
         if let Some(install_dir) = cli.install_dir.as_deref() {
             if install_dir.to_string_lossy().trim().is_empty() || is_unsafe_install_dir(install_dir)
@@ -197,15 +202,36 @@ fn execute_maintenance_cli(cli: &MaintenanceCli) -> i32 {
                 );
                 return EXIT_CLI_USAGE;
             };
-            return run_clear_credentials(Some(&project));
+            return credential_action(Some(&project), cli.preview_credential_cleanup);
         }
-        return run_clear_credentials(None);
+        return credential_action(None, cli.preview_credential_cleanup);
     }
 
     EXIT_CLI_USAGE
 }
 
-fn run_clear_credentials(project: Option<&str>) -> i32 {
+fn credential_action(project: Option<&str>, preview: bool) -> i32 {
+    let scope = if project.is_some() {
+        "the selected project across all installations"
+    } else {
+        "ALL projects and directory bindings under this service"
+    };
+    maintenance_note!("Scope: {scope} for the current OS user. Removing config keys can lock other copies and historical backups. Remote tokens and paired devices are not revoked.");
+    if preview {
+        maintenance_note!("Preview only. Nothing will be removed.");
+        return match maapetit_config::preview_os_credentials(project) {
+            Ok((matched, fallback)) => {
+                maintenance_note!("Matched {matched} stored entries. Cleanup also attempts {fallback} known keys not listed. Other installations cannot be counted.");
+                EXIT_OK
+            }
+            Err(_) => {
+                maintenance_note!(
+                    "Credential inventory unavailable. Counts unknown. Nothing removed."
+                );
+                EXIT_RUNTIME_ERROR
+            }
+        };
+    }
     match maapetit_config::clear_os_credentials(project) {
         Ok(report) => {
             maintenance_note!(
@@ -299,5 +325,27 @@ fn run_delete_schtasks_elevated(install_dir: &Path) -> i32 {
     {
         let _ = install_dir;
         EXIT_OK
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::MaintenanceCli;
+    use clap::{error::ErrorKind, Parser};
+
+    #[test]
+    fn preview_refuses_every_destructive_mode_at_parse_time() {
+        for switch in [
+            "--clear-credentials",
+            "--uninstall-cleanup",
+            "--delete-schtasks-elevated",
+        ] {
+            let result = MaintenanceCli::try_parse_from([
+                "MaaPetit",
+                "--preview-credential-cleanup",
+                switch,
+            ]);
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::ArgumentConflict);
+        }
     }
 }

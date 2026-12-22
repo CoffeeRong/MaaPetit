@@ -103,90 +103,94 @@ pub struct ClearCredentialsReport {
     pub failed: Vec<(String, String)>,
 }
 
-/// 清理系统凭据库中的 MaaPetit 凭据条目。
-///
-/// - `project == None`：枚举 `com.maapetit.mxu` 下全部账户并逐项删除。
-/// - `project == Some(p)`：按 `:{normalize_project(p)}` 精确匹配枚举项，并合并已知兜底键
-///   （`mirrorchyan-cdk`、`github-pat`、`config-v2`）；即使 `list_accounts()` 失败也不短路，
-///   继续尝试删除已知兜底键，最后汇总所有错误。
+/// Both preview and execution use the same account selection. Only counts cross the CLI boundary.
+struct CleanupPlan {
+    enumerated: std::collections::BTreeSet<String>,
+    fallback: Vec<String>,
+    list_error: Option<String>,
+}
+
+impl CleanupPlan {
+    fn inspect(store: &dyn CredentialStore, project: Option<&str>) -> Self {
+        let project = project.map(normalize_project);
+        let (accounts, list_error) = match store.list_accounts() {
+            Ok(items) => (items, None),
+            Err(error) => (Vec::new(), Some(error)),
+        };
+        let enumerated: std::collections::BTreeSet<_> = accounts
+            .into_iter()
+            .filter(|account| {
+                project.as_ref().is_none_or(|name| {
+                    account
+                        .split_once(':')
+                        .is_some_and(|(_, scope)| scope == name)
+                })
+            })
+            .collect();
+        let fallback = project
+            .into_iter()
+            .flat_map(|name| {
+                [
+                    format!("mirrorchyan-cdk:{name}"),
+                    format!("github-pat:{name}"),
+                    format!("config-v2:{name}"),
+                ]
+            })
+            .filter(|account| !enumerated.contains(account))
+            .collect();
+        Self {
+            enumerated,
+            fallback,
+            list_error,
+        }
+    }
+
+    fn apply(self, store: &dyn CredentialStore) -> Result<ClearCredentialsReport, String> {
+        let mut report = ClearCredentialsReport::default();
+        let mut errors: Vec<_> = self
+            .list_error
+            .map(|e| format!("list_accounts: {e}"))
+            .into_iter()
+            .collect();
+        for (accounts, completed) in [
+            (
+                self.enumerated.into_iter().collect::<Vec<_>>(),
+                &mut report.enumerated_deleted,
+            ),
+            (self.fallback, &mut report.fallback_attempted),
+        ] {
+            for account in accounts {
+                match store.delete(&account) {
+                    Ok(()) => completed.push(account),
+                    Err(err) => {
+                        errors.push(format!("{account}: {err}"));
+                        report.failed.push((account, err));
+                    }
+                }
+            }
+        }
+        if errors.is_empty() {
+            Ok(report)
+        } else {
+            Err(format!("清理系统凭据失败：{}", errors.join("；")))
+        }
+    }
+}
+
+/// Counts are advisory. A failed enumeration never means there are no matching entries.
+pub fn preview_os_credentials(project: Option<&str>) -> Result<(usize, usize), String> {
+    let plan = CleanupPlan::inspect(&OsCredentialStore, project);
+    if plan.list_error.is_some() {
+        return Err("Credential inventory unavailable".into());
+    }
+    Ok((plan.enumerated.len(), plan.fallback.len()))
+}
+
 pub(crate) fn clear_credentials(
     store: &dyn CredentialStore,
     project: Option<&str>,
 ) -> Result<ClearCredentialsReport, String> {
-    use std::collections::BTreeSet;
-
-    let mut report = ClearCredentialsReport::default();
-    let mut errors: Vec<String> = Vec::new();
-
-    match project {
-        None => {
-            let accounts = store.list_accounts()?;
-            let unique: BTreeSet<String> = accounts.into_iter().collect();
-            for account in unique {
-                match store.delete(&account) {
-                    Ok(()) => report.enumerated_deleted.push(account),
-                    Err(err) => {
-                        errors.push(format!("{account}: {err}"));
-                        report.failed.push((account, err));
-                    }
-                }
-            }
-        }
-        Some(raw_project) => {
-            let norm = normalize_project(raw_project);
-            let mut enumerated = BTreeSet::new();
-            match store.list_accounts() {
-                Ok(accounts) => {
-                    for account in accounts {
-                        if account
-                            .split_once(':')
-                            .is_some_and(|(_, proj)| proj == norm)
-                        {
-                            enumerated.insert(account);
-                        }
-                    }
-                }
-                Err(err) => {
-                    errors.push(format!("list_accounts: {err}"));
-                }
-            }
-
-            let fallback_keys = [
-                format!("mirrorchyan-cdk:{norm}"),
-                format!("github-pat:{norm}"),
-                format!("config-v2:{norm}"),
-            ];
-
-            for account in &enumerated {
-                match store.delete(account) {
-                    Ok(()) => report.enumerated_deleted.push(account.clone()),
-                    Err(err) => {
-                        errors.push(format!("{account}: {err}"));
-                        report.failed.push((account.clone(), err));
-                    }
-                }
-            }
-
-            for account in fallback_keys {
-                if enumerated.contains(&account) {
-                    continue;
-                }
-                match store.delete(&account) {
-                    Ok(()) => report.fallback_attempted.push(account),
-                    Err(err) => {
-                        errors.push(format!("{account}: {err}"));
-                        report.failed.push((account, err));
-                    }
-                }
-            }
-        }
-    }
-
-    if errors.is_empty() {
-        Ok(report)
-    } else {
-        Err(format!("清理系统凭据失败：{}", errors.join("；")))
-    }
+    CleanupPlan::inspect(store, project).apply(store)
 }
 
 /// 使用操作系统原生凭据库清理凭据条目。
@@ -1129,6 +1133,35 @@ pub(super) mod tests {
         assert_eq!(mirror["githubPatConfigured"], false);
         assert!(mirror.get("cdk").is_none());
     }
+    #[test]
+    fn preview_matches_execution_without_reading_or_deleting_values() {
+        let store = MemoryStore {
+            fail_get: true,
+            ..Default::default()
+        };
+        for key in [
+            "config-v2:MaaPetit",
+            "github-pat:MaaPetit",
+            "config-v2:Other",
+            "clawbot:v1:fixture",
+            "config-v2:MaaPetit-publication-fixture",
+        ] {
+            store.set(key, "synthetic").unwrap();
+        }
+        let before = store.list_accounts().unwrap();
+        let plan = CleanupPlan::inspect(&store, Some(" MaaPetit "));
+        assert_eq!(plan.enumerated.len(), 2);
+        assert_eq!(plan.fallback, ["mirrorchyan-cdk:MaaPetit"]);
+        assert_eq!(
+            CleanupPlan::inspect(&store, None).enumerated.len(),
+            before.len()
+        );
+        assert_eq!(store.list_accounts().unwrap(), before);
+        let expected = plan.enumerated.iter().cloned().collect::<Vec<_>>();
+        assert_eq!(plan.apply(&store).unwrap().enumerated_deleted, expected);
+        assert_eq!(store.list_accounts().unwrap().len(), 3);
+    }
+
     #[test]
     fn clear_credentials_for_project_removes_v2_key_and_preserves_other_projects() {
         let store = MemoryStore::default();
