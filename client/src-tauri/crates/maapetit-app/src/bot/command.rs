@@ -5,6 +5,8 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, Duration, Utc};
+use maapetit_account::{read_today_fishing_summary, TodayFishingSummary};
 use maapetit_config::AppConfigState;
 use maapetit_maa::{self as maa, MaaState};
 use serde_json::{json, Value};
@@ -248,7 +250,35 @@ fn menu_text(config: &AppConfigState, maa_state: &MaaState, lang: Lang) -> Strin
     lines.join("\n")
 }
 
-fn status_text(config: &AppConfigState, maa_state: &MaaState, lang: Lang) -> String {
+fn current_game_day(config: &AppConfigState, now: DateTime<Utc>) -> String {
+    let snapshot = config.snapshot();
+    let offset_hours = match maapetit_config::game_server(&snapshot.value) {
+        "us" => -5,
+        "eu" => 1,
+        _ => 8,
+    };
+    (now + Duration::hours(offset_hours - 6))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+fn format_today_fishing_line(summary: TodayFishingSummary, lang: Lang) -> String {
+    match summary {
+        TodayFishingSummary::Count(count) => lang.status_today_fishing_count(count),
+        TodayFishingSummary::NoRecords | TodayFishingSummary::NoAccount => {
+            lang.status_today_fishing_none().to_string()
+        }
+        TodayFishingSummary::MultipleAccounts => lang.status_today_fishing_multiple().to_string(),
+        TodayFishingSummary::Unavailable => lang.status_today_fishing_unavailable().to_string(),
+    }
+}
+
+fn status_text_at(
+    config: &AppConfigState,
+    maa_state: &MaaState,
+    lang: Lang,
+    now: DateTime<Utc>,
+) -> String {
     let mut lines = vec![lang.status_header().to_string()];
     for (index, (id, name)) in instances(config).iter().enumerate() {
         lines.push(format!(
@@ -258,7 +288,15 @@ fn status_text(config: &AppConfigState, maa_state: &MaaState, lang: Lang) -> Str
             running_label(maa_state, id, lang)
         ));
     }
+    let today = current_game_day(config, now);
+    let summary = read_today_fishing_summary(config.data(), None, &today);
+    lines.push(String::new());
+    lines.push(format_today_fishing_line(summary, lang));
     lines.join("\n")
+}
+
+fn status_text(config: &AppConfigState, maa_state: &MaaState, lang: Lang) -> String {
+    status_text_at(config, maa_state, lang, Utc::now())
 }
 
 /// Be conservative when the controller or project is missing: a permission
@@ -562,5 +600,87 @@ mod tests {
         assert!(!kb.contains("/停止自动流"), "{kb}");
         assert!(kb.contains("/钓鱼小结"), "{kb}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn status_text_includes_today_fishing_count_empty_and_error_states() {
+        use chrono::TimeZone;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(AppConfigState::open(dir.path(), dir.path()));
+        store
+            .save_config(
+                0,
+                json!({
+                    "version": "1.0",
+                    "instances": [{"id": "inst-1", "name": "日常钓鱼"}],
+                    "settings": {
+                        "language": "zh-CN",
+                        "gameServer": "cn",
+                        "externalNotification": {
+                            "delivery": {"enable": true, "botCommands": true},
+                            "configs": []
+                        }
+                    }
+                }),
+            )
+            .unwrap();
+        let maa_state = Arc::new(MaaState::default());
+        // 2026-12-16 04:00 UTC == 2026-12-16 12:00 UTC+8 -> game day 2026-12-16
+        let now = Utc.with_ymd_and_hms(2026, 12, 16, 4, 0, 0).unwrap();
+
+        // 1. No account / no records yet
+        let empty_zh = status_text_at(&store, &maa_state, Lang::ZhCn, now);
+        assert!(empty_zh.contains("今日钓鱼：暂无记录"), "{empty_zh}");
+        let empty_en = status_text_at(&store, &maa_state, Lang::En, now);
+        assert!(empty_en.contains("Today's fishing: no records yet"), "{empty_en}");
+
+        // 2. Single account with today's catches across two sessions (and yesterday ignored)
+        let uid = "100000001";
+        let ledger_path = dir.path().join("config/fishing_stats/CN").join(format!("{uid}.json"));
+        std::fs::create_dir_all(ledger_path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &ledger_path,
+            json!({
+                "schema_version": 1,
+                "scope": "fishing_stats",
+                "account_key": format!("CN:{uid}"),
+                "days": {
+                    "2026-12-15": {"sessions": [{"catches": 99}]},
+                    "2026-12-16": {"sessions": [{"catches": 12}, {"catches": 7}]}
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let with_count = status_text_at(&store, &maa_state, Lang::ZhCn, now);
+        assert!(with_count.contains("今日钓鱼：19 条"), "{with_count}");
+        let with_count_ja = status_text_at(&store, &maa_state, Lang::Ja, now);
+        assert!(with_count_ja.contains("本日の釣果：19 匹"), "{with_count_ja}");
+
+        // 3. Before 06:00 server time (2026-12-15 21:00 UTC == 2026-12-16 05:00 UTC+8 -> game day 2026-12-15)
+        let before_reset = Utc.with_ymd_and_hms(2026, 12, 15, 21, 0, 0).unwrap();
+        let prev_day = status_text_at(&store, &maa_state, Lang::ZhCn, before_reset);
+        assert!(prev_day.contains("今日钓鱼：99 条"), "{prev_day}");
+
+        // 4. Corrupt ledger -> read failure wording (distinct from no records)
+        std::fs::write(&ledger_path, "{broken-json").unwrap();
+        let failed = status_text_at(&store, &maa_state, Lang::ZhCn, now);
+        assert!(failed.contains("今日钓鱼：读取失败"), "{failed}");
+
+        // 5. Multiple accounts without active selection -> multiple accounts hint
+        std::fs::write(
+            &ledger_path,
+            json!({"schema_version": 1, "account_key": format!("CN:{uid}"), "days": {}}).to_string(),
+        )
+        .unwrap();
+        let uid2 = "100000002";
+        std::fs::write(
+            dir.path().join("config/fishing_stats/CN").join(format!("{uid2}.json")),
+            json!({"schema_version": 1, "account_key": format!("CN:{uid2}"), "days": {}}).to_string(),
+        )
+        .unwrap();
+        let multi = status_text_at(&store, &maa_state, Lang::ZhCn, now);
+        assert!(multi.contains("存在多个账号"), "{multi}");
     }
 }
