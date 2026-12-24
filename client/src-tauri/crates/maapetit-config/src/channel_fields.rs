@@ -2,6 +2,10 @@
 //! permits and Weixin sessions belong to their runtime adapters.
 use serde_json::Value;
 
+/// Hard cap on persisted notification channels to prevent connection storms and
+/// oversized configs while remaining comfortably above the 64-channel history view.
+pub const MAX_NOTIFICATION_CHANNELS: usize = 128;
+
 pub(crate) const SECRET_FIELDS: [&str; 9] = [
     "url",
     "headers",

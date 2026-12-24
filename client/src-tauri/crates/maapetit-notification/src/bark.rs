@@ -6,10 +6,12 @@
 //! disabled and HTTP 5xx or ambiguous replies remain `unknown`.
 
 use super::submission::{
-    before_deadline, delivery_client, request_deadline, send_request, Deadline, Failure, Progress,
+    before_deadline, request_deadline, send_request, shared_fixed_client, Deadline, Failure,
+    Progress,
 };
 use super::{
     report_reqwest_error, DeliveryCode, DeliveryPhase, NotificationOperation, RequestStage,
+    MAX_SEGMENTS_PER_CHANNEL,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -114,7 +116,10 @@ impl Bark {
         }
         let segments = build_segments(title, body);
         let total = segments.len();
-        let client = delivery_client(reqwest::Client::builder(), OPERATION)?;
+        if total > MAX_SEGMENTS_PER_CHANNEL {
+            return Err(invalid());
+        }
+        let client = shared_fixed_client(OPERATION)?;
         let url = format!("{api}/push");
 
         for (offset, (heading, part)) in segments.into_iter().enumerate() {

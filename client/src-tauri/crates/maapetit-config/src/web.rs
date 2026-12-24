@@ -222,6 +222,9 @@ fn notification_inputs<'a>(
     let mut slots = HashSet::new();
     let mut inputs = Vec::new();
     let items = incoming.as_array().ok_or(Invalid("缺少列表"))?;
+    if items.len() > crate::MAX_NOTIFICATION_CHANNELS {
+        return Err(Invalid("通知渠道数量超出上限"));
+    }
     for (index, item) in items.iter().enumerate() {
         // A placeholder carries no editable data. Only the checked host
         // revision can supply its contents when the channels are merged.

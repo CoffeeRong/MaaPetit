@@ -30,36 +30,14 @@ fn invalid_destination() -> Failure {
 }
 
 fn check_addresses(addresses: &[SocketAddr], private_access: bool) -> Result<(), Failure> {
-    if addresses.is_empty() {
-        return Err(invalid_destination());
-    }
-    let mut needs_consent = false;
-    for address in addresses {
-        let ip = address.ip().to_canonical();
-        if public_ip(ip) {
-            continue;
-        }
-        let local = match ip {
-            IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
-            // The EC2 metadata endpoint is itself a ULA.
-            IpAddr::V6(v6) => {
-                v6.is_loopback()
-                    || (v6.is_unique_local()
-                        && v6.segments() != [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254])
-            }
-        };
-        if !local {
-            return Err(invalid_destination());
-        }
-        needs_consent = true;
-    }
-    if needs_consent && !private_access {
-        return Err((
+    use maapetit_config::webhook_safety::{check_webhook_addresses, WebhookAddressError};
+    check_webhook_addresses(addresses, private_access).map_err(|err| match err {
+        WebhookAddressError::Invalid => invalid_destination(),
+        WebhookAddressError::PrivateDenied => (
             DeliveryCode::PrivateWebhookDenied,
             "此 Webhook 需要本机内网授权".into(),
-        ));
-    }
-    Ok(())
+        ),
+    })
 }
 
 fn direct_connection(host: &str, addresses: &[SocketAddr]) -> reqwest::ClientBuilder {
@@ -68,36 +46,6 @@ fn direct_connection(host: &str, addresses: &[SocketAddr]) -> reqwest::ClientBui
     reqwest::Client::builder()
         .no_proxy()
         .resolve_to_addrs(host, addresses)
-}
-
-// Conservative subset of global unicast. Exclude special-purpose networks
-// (IANA IPv4/IPv6 registries), transition prefixes and Azure's platform VIP.
-fn public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            !v4.is_private()
-                && !v4.is_loopback()
-                && !v4.is_link_local()
-                && !v4.is_documentation()
-                && !matches!(
-                    v4.octets(),
-                    [0 | 224..=255, ..]
-                        | [100, 64..=127, ..]
-                        | [168, 63, 129, 16]
-                        | [192, 0, 0, _]
-                        | [192, 88, 99, _]
-                        | [198, 18 | 19, ..]
-                )
-        }
-        IpAddr::V6(v6) => {
-            let [first, second, ..] = v6.segments();
-            matches!(first, 0x2000..=0x3fff)
-                && !matches!(
-                    (first, second),
-                    (0x2001, 0..=0x1ff | 0xdb8) | (0x2002, _) | (0x3fff, 0..=0xfff)
-                )
-        }
-    }
 }
 
 #[cfg(test)]

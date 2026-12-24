@@ -1,9 +1,10 @@
 //! Outbound-only Telegram Bot API. The token belongs in the fixed HTTPS path,
 //! never in diagnostics. See https://core.telegram.org/bots/api#sendmessage.
 use super::submission::{
-    before_deadline, delivery_client, request_deadline, send_request, Deadline, Failure, Progress,
+    before_deadline, request_deadline, send_request, shared_fixed_client, Deadline, Failure,
+    Progress,
 };
-use super::{DeliveryCode, DeliveryPhase, NotificationOperation};
+use super::{DeliveryCode, DeliveryPhase, NotificationOperation, MAX_SEGMENTS_PER_CHANNEL};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashSet;
@@ -90,10 +91,10 @@ impl Telegram {
         end: Deadline,
         progress: &Progress,
     ) -> Result<(), Failure> {
-        let client = delivery_client(reqwest::Client::builder(), OPERATION)?;
+        let client = shared_fixed_client(OPERATION)?;
         let url = format!("{api}/bot{}/sendMessage", self.token);
         let parts = split_text(text);
-        if parts.is_empty() {
+        if parts.is_empty() || parts.len() > MAX_SEGMENTS_PER_CHANNEL {
             return Err(invalid());
         }
         // Message IDs are unique within one chat. A replay cannot confirm a later part.

@@ -67,7 +67,7 @@ fn qq_mock_covers_receipt_and_stops_on_ambiguous_response() {
             b"{\"id\":\"\xff\",\"timestamp\":\"1710000000\"}",
             DeliveryStatus::Unknown,
         ),
-        ("url", 400, br#"{"code":40054010}"#, DeliveryStatus::Unknown),
+        ("url", 400, br#"{"code":40054010}"#, DeliveryStatus::Failed),
         (
             "duplicate_id",
             401,
@@ -220,7 +220,11 @@ fn qq_mock_covers_receipt_and_stops_on_ambiguous_response() {
                 | "server_auth"
                 | "timeout_auth"
         ) {
-            assert!(!qq::has_cached_token());
+            assert!(!qq::has_cached_token_for(
+                service.token_url,
+                config.app_id.as_deref().unwrap(),
+                "mock-secret",
+            ));
         }
     }
 }
@@ -404,7 +408,8 @@ fn qq_rotation_and_manual_checks_are_isolated() {
         qq_bot_invalidate_token(&old);
         assert!(std::sync::Arc::ptr_eq(&new, &get("new", false).await.unwrap()));
         qq_bot_invalidate_token(&new);
-        assert!(!qq::has_cached_token());
+        assert!(!qq::has_cached_token_for(&url, "one", "old"));
+        assert!(!qq::has_cached_token_for(&url, "one", "new"));
     });
     server.join().unwrap();
 }
@@ -480,4 +485,97 @@ fn command_reply_only_allows_recovery_with_clear_evidence() {
         };
         assert_eq!(actual, expected, "HTTP {http} {body}");
     }
+}
+
+#[tokio::test]
+async fn qq_token_cache_is_multi_slot_and_coalesces_concurrent_fetches() {
+    use crate::qq::qq_access_token;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/token", listener.local_addr().unwrap());
+    let server_hits = Arc::clone(&hits);
+    let server = tokio::spawn(async move {
+        for index in 0..2 {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await;
+            server_hits.fetch_add(1, Ordering::SeqCst);
+            // Small delay so concurrent callers hit the singleflight lock.
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            let body = format!(
+                r#"{{"access_token":"tok-slot-{index}","expires_in":3600}}"#
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    // 1) Two concurrent fetches for App A must coalesce into a single HTTP request.
+    let (a1, a2) = tokio::join!(
+        qq_access_token(&client, &url, "app-a-sf", "secret-a", false),
+        qq_access_token(&client, &url, "app-a-sf", "secret-a", false),
+    );
+    let a1 = a1.unwrap();
+    let a2 = a2.unwrap();
+    assert_eq!(a1, a2);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // 2) Fetching App B populates a second slot without evicting App A.
+    let b1 = qq_access_token(&client, &url, "app-b-sf", "secret-b", false)
+        .await
+        .unwrap();
+    assert_ne!(a1, b1);
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    // 3) App A is still cached (no 3rd HTTP request).
+    let a3 = qq_access_token(&client, &url, "app-a-sf", "secret-a", false)
+        .await
+        .unwrap();
+    assert_eq!(a3, a1);
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn batch_enforces_payload_and_channel_limits() {
+    let oversized_body = "x".repeat(crate::MAX_NOTIFICATION_CONTENT_BYTES + 1);
+    let cfg: NotificationConfig = serde_json::from_value(serde_json::json!({
+        "id": "hook-1",
+        "type": "customWebhook",
+        "url": "https://1.1.1.1/notify",
+        "body": "{}"
+    }))
+    .unwrap();
+    let results = crate::send_external_notifications_v2(
+        vec![cfg.clone()],
+        "title".into(),
+        oversized_body,
+    )
+    .await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].safe_error_code, Some(DeliveryCode::InvalidConfig));
+
+    let too_many: Vec<NotificationConfig> = (0..crate::MAX_CHANNELS_PER_BATCH + 2)
+        .map(|i| {
+            let mut c = cfg.clone();
+            c.id = format!("hook-{i}");
+            c.url = Some("invalid-url".into());
+            c
+        })
+        .collect();
+    let results =
+        crate::send_external_notifications_v2(too_many, "title".into(), "ok".into()).await;
+    assert_eq!(results.len(), crate::MAX_CHANNELS_PER_BATCH + 2);
+    assert_eq!(
+        results[crate::MAX_CHANNELS_PER_BATCH].safe_error_code,
+        Some(DeliveryCode::InvalidConfig)
+    );
 }

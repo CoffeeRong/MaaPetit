@@ -1265,12 +1265,55 @@ fn check_notification_window(
     window: &tauri::WebviewWindow,
     configs: &[NotificationConfig],
 ) -> Result<(), &'static str> {
+    if window.label() != "main" {
+        return Err("Notification command requires the main window");
+    }
     if configs.iter().any(|c| c.kind == "systemNotification") {
         return Err("Desktop command required");
     }
     if configs.iter().any(|c| c.kind == "clawbotLive") {
         check_weixin(window).map_err(weixin::Fault::hint)?;
     }
+    Ok(())
+}
+
+/// Sliding-window rate limiter and size guard for direct notification IPC entrypoints.
+fn check_direct_notification_request(
+    configs_len: usize,
+    title: &str,
+    content: &str,
+) -> Result<(), &'static str> {
+    use std::collections::VecDeque;
+    use std::sync::{LazyLock, Mutex};
+    use std::time::{Duration, Instant};
+
+    const WINDOW: Duration = Duration::from_secs(10);
+    const MAX_CALLS_PER_WINDOW: usize = 10;
+    static CALL_STAMPS: LazyLock<Mutex<VecDeque<Instant>>> =
+        LazyLock::new(|| Mutex::new(VecDeque::new()));
+
+    if configs_len > maapetit_notification::MAX_CHANNELS_PER_DIRECT_BATCH {
+        return Err("Too many notification channels in one request");
+    }
+    if title.len() > maapetit_notification::MAX_NOTIFICATION_TITLE_BYTES
+        || content.len() > maapetit_notification::MAX_NOTIFICATION_CONTENT_BYTES
+    {
+        return Err("Notification payload exceeds size limit");
+    }
+    let now = Instant::now();
+    let mut stamps = CALL_STAMPS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    while stamps
+        .front()
+        .is_some_and(|t| now.saturating_duration_since(*t) >= WINDOW)
+    {
+        stamps.pop_front();
+    }
+    if stamps.len() >= MAX_CALLS_PER_WINDOW {
+        return Err("Too many notification requests, try again later");
+    }
+    stamps.push_back(now);
     Ok(())
 }
 
@@ -1369,6 +1412,7 @@ pub async fn send_external_notifications(
     content: String,
 ) -> Result<Vec<NotificationChannelResult>, &'static str> {
     check_notification_window(&window, &configs)?;
+    check_direct_notification_request(configs.len(), &title, &content)?;
     Ok(maapetit_notification::send_external_notifications(configs, title, content).await)
 }
 
@@ -1380,18 +1424,31 @@ pub async fn send_external_notifications_v2(
     content: String,
 ) -> Result<Vec<ChannelDeliveryResult>, &'static str> {
     check_notification_window(&window, &configs)?;
+    check_direct_notification_request(configs.len(), &title, &content)?;
     Ok(maapetit_notification::send_external_notifications_v2(configs, title, content).await)
 }
 
 #[tauri::command]
 pub async fn test_external_notification(
     window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppConfigState>>,
     config: NotificationConfig,
-    title: String,
-    content: String,
+    _title: String,
+    _content: String,
 ) -> Result<(), String> {
     check_notification_window(&window, std::slice::from_ref(&config))?;
-    maapetit_notification::test_external_notification(config, title, content).await
+    check_direct_notification_request(1, "", "")?;
+    // Legacy test entrypoint is restricted to the fixed host test sample so
+    // callers cannot use it to send arbitrary text to arbitrary endpoints.
+    let result = maapetit_app::test_notification(&state, config, None).await;
+    if result.accepted() {
+        Ok(())
+    } else {
+        Err(result
+            .error_message()
+            .unwrap_or("测试通知发送失败")
+            .to_owned())
+    }
 }
 
 #[tauri::command]

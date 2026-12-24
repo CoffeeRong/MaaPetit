@@ -384,6 +384,15 @@ fn mxu_webhook_action_fn(
 }
 
 fn send_webhook(param_str: &str) -> bool {
+    send_webhook_with_access(param_str, false)
+}
+
+fn send_webhook_with_access(param_str: &str, private_access: bool) -> bool {
+    use maapetit_config::webhook_safety::{
+        check_webhook_addresses, validate_http_url_syntax, WebhookAddressError,
+    };
+    use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+
     let json: serde_json::Value = match serde_json::from_str(param_str) {
         Ok(v) => v,
         Err(_) => {
@@ -392,23 +401,72 @@ fn send_webhook(param_str: &str) -> bool {
         }
     };
 
-    let url = match json.get("url").and_then(|v| v.as_str()) {
-        Some(u) if !u.trim().is_empty() => u.to_string(),
+    let raw_url = match json.get("url").and_then(|v| v.as_str()) {
+        Some(u) if !u.trim().is_empty() => u,
         _ => {
             warn!("[MXU_WEBHOOK] Missing or empty 'url' parameter");
             return false;
         }
     };
 
-    if maapetit_config::has_sealed_prefix(&url) {
+    if maapetit_config::has_sealed_prefix(raw_url) {
         warn!("[MXU_WEBHOOK] Refusing to send request with sealed enc:v2: url");
         return false;
+    }
+
+    let trimmed = match validate_http_url_syntax(raw_url) {
+        Ok(u) => u,
+        Err(_) => {
+            warn!("[MXU_WEBHOOK] Refusing invalid or non-HTTP webhook URL");
+            return false;
+        }
+    };
+
+    let parsed = match reqwest::Url::parse(trimmed) {
+        Ok(u) if u.has_host() => u,
+        _ => {
+            warn!("[MXU_WEBHOOK] Failed to parse webhook URL");
+            return false;
+        }
+    };
+
+    let Some(host) = parsed.host_str() else {
+        warn!("[MXU_WEBHOOK] Webhook URL missing host");
+        return false;
+    };
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    let host_clean = host.trim_matches(['[', ']']);
+    let addresses: Vec<SocketAddr> = if let Ok(ip) = host_clean.parse::<IpAddr>() {
+        vec![SocketAddr::new(ip, port)]
+    } else {
+        match (host_clean, port).to_socket_addrs() {
+            Ok(iter) => iter.collect(),
+            Err(_) => {
+                warn!("[MXU_WEBHOOK] Failed to resolve webhook host");
+                return false;
+            }
+        }
+    };
+
+    match check_webhook_addresses(&addresses, private_access) {
+        Ok(()) => {}
+        Err(WebhookAddressError::PrivateDenied) => {
+            warn!("[MXU_WEBHOOK] Refusing private/loopback webhook destination without local consent");
+            return false;
+        }
+        Err(WebhookAddressError::Invalid) => {
+            warn!("[MXU_WEBHOOK] Refusing disallowed or metadata webhook destination");
+            return false;
+        }
     }
 
     info!("[MXU_WEBHOOK] Sending GET request");
 
     let client = match reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(host, &addresses)
         .build()
     {
         Ok(c) => c,
@@ -418,7 +476,7 @@ fn send_webhook(param_str: &str) -> bool {
         }
     };
 
-    match client.get(&url).send() {
+    match client.get(parsed).send() {
         Ok(resp) => {
             let status = resp.status();
             info!("[MXU_WEBHOOK] Response status: {}", status);
@@ -426,7 +484,7 @@ fn send_webhook(param_str: &str) -> bool {
                 true
             } else {
                 warn!("[MXU_WEBHOOK] Non-success status code: {}", status);
-                true // 仍然返回成功，只要请求发出去了
+                false
             }
         }
         Err(_) => {
@@ -553,14 +611,73 @@ fn queue_actions_keep_payload_out_of_logs() {
             .write_all(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n")
             .unwrap();
     });
-    assert!(send_webhook(
-        &serde_json::json!({"url":format!("http://{addr}/private-marker-url")}).to_string()
+    assert!(!send_webhook_with_access(
+        &serde_json::json!({"url":format!("http://{addr}/private-marker-url")}).to_string(),
+        true,
     ));
     server.join().unwrap();
     let logs = LOG.0.lock().unwrap().join("\n");
     assert!(logs.contains("503") && logs.contains("Failed to send notification"));
     assert!(!logs.contains("private-marker"));
     println!("{CHILD_OK}");
+}
+
+#[test]
+fn queue_webhook_enforces_ssrf_no_redirect_and_2xx_status() {
+    use std::io::{BufRead, BufReader, Write};
+
+    // Default queue webhook rejects loopback, RFC1918, cloud metadata, and non-HTTP schemes.
+    for blocked in [
+        "http://127.0.0.1:8080/hook",
+        "http://192.168.1.1/admin",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[fd00:ec2::254]/latest/meta-data/",
+        "file:///etc/passwd",
+        "enc:v2:sealed",
+    ] {
+        assert!(
+            !send_webhook(&serde_json::json!({"url": blocked}).to_string()),
+            "should block {blocked}"
+        );
+    }
+
+    // Even when private access is enabled for local test server:
+    // 1) 200 succeeds; 2) 302 redirect is NOT followed and fails; 3) 500 fails.
+    let sink = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let sink_addr = sink.local_addr().unwrap();
+    sink.set_nonblocking(true).unwrap();
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        for response in [
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_string(),
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://{sink_addr}/ssrf\r\nContent-Length: 0\r\n\r\n"
+            ),
+            "HTTP/1.1 500 Error\r\nContent-Length: 0\r\n\r\n".to_string(),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(&stream).lines();
+            let _ = lines.next();
+            for line in lines {
+                if line.unwrap_or_default().is_empty() {
+                    break;
+                }
+            }
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+
+    let payload = serde_json::json!({"url": format!("http://{addr}/hook")}).to_string();
+    assert!(send_webhook_with_access(&payload, true));
+    assert!(!send_webhook_with_access(&payload, true));
+    assert!(!send_webhook_with_access(&payload, true));
+    server.join().unwrap();
+    assert!(
+        sink.accept().is_err(),
+        "302 redirect must not be followed to internal sink"
+    );
 }
 
 // ============================================================================

@@ -4,17 +4,60 @@
 //! Retry and fallback decisions belong to the inbound command gateway.
 
 use super::qq_protocol::{messages_url, MessageResponse, ReceiptDecision, API_BASE};
+use super::submission::{read_bounded_timeout, BoundedReadError};
 use super::QQ_USER_AGENT;
+use std::sync::LazyLock;
 use std::time::Duration;
 
-fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
+const MAX_QQ_GATEWAY_BODY_BYTES: usize = 16 * 1024;
+const MAX_QQ_REPLY_BODY_BYTES: usize = 64 * 1024;
+const QQ_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+
+static QQ_COMMAND_CLIENT: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
+    let builder = reqwest::Client::builder()
+        .timeout(QQ_COMMAND_TIMEOUT)
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(QQ_USER_AGENT)
+        .user_agent(QQ_USER_AGENT);
+    #[cfg(test)]
+    let builder = builder.no_proxy();
+    builder
         .build()
         .map_err(|_| "创建 QQ 请求客户端失败".to_string())
+});
+
+fn client() -> Result<reqwest::Client, String> {
+    QQ_COMMAND_CLIENT.clone()
+}
+
+/// Validate a QQ WebSocket gateway URL before attaching bot credentials.
+///
+/// Only `wss://` URLs targeting official Tencent QQ Bot gateway domains
+/// (`api.sgroup.qq.com`, `sandbox.api.sgroup.qq.com`, or subdomains of
+/// `sgroup.qq.com`) without embedded userinfo or control characters are allowed.
+pub fn validate_qq_gateway_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b.is_ascii_control()) {
+        return Err("无效的 QQ 网关地址".to_string());
+    }
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "无效的 QQ 网关地址".to_string())?;
+    if parsed.scheme() != "wss" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("QQ 网关地址必须使用受信任的 wss 协议".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "QQ 网关地址缺少主机名".to_string())?
+        .to_ascii_lowercase();
+    if host.ends_with('.') || host.parse::<std::net::IpAddr>().is_ok() {
+        return Err("QQ 网关地址不在官方白名单内".to_string());
+    }
+    let allowed = host == "api.sgroup.qq.com"
+        || host == "sandbox.api.sgroup.qq.com"
+        || host.ends_with(".sgroup.qq.com");
+    if !allowed {
+        return Err("QQ 网关地址不在官方白名单内".to_string());
+    }
+    Ok(parsed.into())
 }
 
 /// Whether the caller can retry with a simpler message format after a failure.
@@ -83,10 +126,14 @@ pub async fn pairing_token(app_id: &str, app_secret: &str) -> Result<std::sync::
     })
 }
 
-/// Resolve the WebSocket gateway URL for the bot.
+/// Resolve and validate the WebSocket gateway URL for the bot.
 pub async fn qq_gateway_url(token: &std::sync::Arc<str>) -> Result<String, String> {
+    qq_gateway_url_from(API_BASE, token).await
+}
+
+async fn qq_gateway_url_from(base: &str, token: &std::sync::Arc<str>) -> Result<String, String> {
     let response = client()?
-        .get(format!("{API_BASE}/gateway"))
+        .get(format!("{base}/gateway"))
         .header("Authorization", format!("QQBot {token}"))
         .send()
         .await
@@ -101,16 +148,17 @@ pub async fn qq_gateway_url(token: &std::sync::Arc<str>) -> Result<String, Strin
     if !status.is_success() {
         return Err(format!("获取 QQ 网关地址失败（HTTP {}）", status.as_u16()));
     }
-    let value: serde_json::Value = response
-        .json()
+    let body = read_bounded_timeout(response, MAX_QQ_GATEWAY_BODY_BYTES, QQ_COMMAND_TIMEOUT)
         .await
-        .map_err(|_| "解析 QQ 网关响应失败".to_string())?;
-    value
+        .map_err(|_| "读取 QQ 网关响应失败".to_string())?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|_| "解析 QQ 网关响应失败".to_string())?;
+    let raw = value
         .get("url")
         .and_then(|v| v.as_str())
         .filter(|u| !u.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| format!("获取 QQ 网关地址失败（HTTP {}）", status.as_u16()))
+        .ok_or_else(|| format!("获取 QQ 网关地址失败（HTTP {}）", status.as_u16()))?;
+    validate_qq_gateway_url(raw)
 }
 
 /// Send one C2C reply segment.
@@ -184,11 +232,31 @@ pub(super) async fn send_reply_to(
     })?;
     let status = response.status();
     let http = status.as_u16();
-    let body = response.bytes().await.map_err(|_| QqSendFailure::Unknown {
-        http: Some(http),
-        reason: "读取响应失败",
-    })?;
-    match MessageResponse::parse(status, &body).decision {
+    let body = read_bounded_timeout(response, MAX_QQ_REPLY_BODY_BYTES, QQ_COMMAND_TIMEOUT)
+        .await
+        .map_err(|err| QqSendFailure::Unknown {
+            http: Some(http),
+            reason: match err {
+                BoundedReadError::Timeout => "读取响应超时",
+                BoundedReadError::LimitExceeded => "响应体超出上限",
+                BoundedReadError::Io(_) => "读取响应失败",
+            },
+        })?;
+    classify_reply_response(token, status, &body)
+}
+
+/// Shared wire-receipt classification for QQ C2C command replies.
+pub(super) fn classify_reply_response(
+    token: &std::sync::Arc<str>,
+    status: reqwest::StatusCode,
+    body: &[u8],
+) -> Result<(), QqSendFailure> {
+    let http = status.as_u16();
+    let evidence = MessageResponse::parse(status, body);
+    if evidence.token_hint {
+        crate::qq_bot_invalidate_token(token);
+    }
+    match evidence.decision {
         ReceiptDecision::Accepted => Ok(()),
         ReceiptDecision::Auth(code) => {
             crate::qq_bot_invalidate_token(token);
@@ -211,6 +279,8 @@ pub(super) async fn send_reply_to(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn shared_chunk_helpers_do_not_drop_text() {
         let text = "a".repeat(9000);
@@ -221,5 +291,54 @@ mod tests {
         let chunks = crate::qq_bot_markdown_chunks(&markdown).unwrap();
         assert!(chunks.len() > 1);
         assert!(chunks.iter().all(|chunk| !chunk.is_empty()));
+    }
+
+    #[test]
+    fn gateway_url_allowlist_blocks_non_official_and_non_wss_targets() {
+        for ok in [
+            "wss://api.sgroup.qq.com/websocket",
+            "wss://sandbox.api.sgroup.qq.com/websocket",
+            "wss://gw1.sgroup.qq.com/websocket",
+        ] {
+            assert!(validate_qq_gateway_url(ok).is_ok(), "{ok}");
+        }
+        for blocked in [
+            "",
+            "ws://api.sgroup.qq.com/websocket",
+            "ws://127.0.0.1:8080/ws",
+            "wss://127.0.0.1/websocket",
+            "wss://evil.example.com/websocket",
+            "wss://api.sgroup.qq.com.evil.com/websocket",
+            "wss://user:pass@api.sgroup.qq.com/websocket",
+            "wss://api.sgroup.qq.com./websocket",
+            "https://api.sgroup.qq.com/websocket",
+        ] {
+            assert!(validate_qq_gateway_url(blocked).is_err(), "{blocked}");
+        }
+    }
+
+    #[tokio::test]
+    async fn gateway_and_reply_reject_oversized_responses() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await;
+            let oversized = "x".repeat(MAX_QQ_GATEWAY_BODY_BYTES + 1024);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                oversized.len(),
+                oversized
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+        });
+        let token: std::sync::Arc<str> = "tok".into();
+        let err = qq_gateway_url_from(&format!("http://{addr}"), &token)
+            .await
+            .unwrap_err();
+        assert!(err.contains("读取 QQ 网关响应失败"), "{err}");
+        server.await.unwrap();
     }
 }

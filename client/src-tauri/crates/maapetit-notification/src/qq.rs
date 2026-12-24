@@ -1,12 +1,17 @@
 use super::submission::{
-    before_deadline, delivery_client, request_deadline, send_request, Deadline, Failure, Progress,
+    before_deadline, read_bounded, request_deadline, send_request, shared_fixed_client,
+    BoundedReadError, Deadline, Failure, Progress,
 };
-use super::{report_reqwest_error, DeliveryCode, NotificationOperation, RequestStage, QQ_USER_AGENT};
+use super::{
+    report_reqwest_error, DeliveryCode, NotificationOperation, RequestStage,
+    MAX_SEGMENTS_PER_CHANNEL, QQ_USER_AGENT,
+};
 use super::qq_protocol::{messages_url, MessageResponse, ReceiptDecision, API_BASE};
 use std::{
+    collections::HashMap,
     sync::{
         atomic::{AtomicU64, Ordering},
-        LazyLock, Mutex,
+        Arc, LazyLock, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -19,22 +24,39 @@ pub(super) struct Qq {
 }
 
 const QQ_TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
+const MAX_CACHED_TOKENS: usize = 16;
+const MAX_QQ_TOKEN_BODY_BYTES: usize = 16 * 1024;
+const MAX_QQ_REPLY_BODY_BYTES: usize = 64 * 1024;
 pub(super) const QQ_TEXT_CHUNK_LIMIT: usize = 3800;
 static QQ_MSG_SEQ: AtomicU64 = AtomicU64::new(0);
-use std::sync::Arc;
 
 struct CachedToken {
-    key: [u8; 32],
     token: Arc<str>,
     expires_at: Instant,
 }
 
-static QQ_TOKEN_CACHE: LazyLock<Mutex<Option<CachedToken>>> =
-    LazyLock::new(|| Mutex::new(None));
+static QQ_TOKEN_CACHE: LazyLock<Mutex<HashMap<[u8; 32], CachedToken>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+type TokenInflightMap = HashMap<[u8; 32], Arc<tokio::sync::Mutex<()>>>;
+
+static QQ_TOKEN_INFLIGHT: LazyLock<Mutex<TokenInflightMap>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn token_cache_key(token_url: &str, app_id: &str, app_secret: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for part in [token_url, app_id, app_secret] {
+        hash.update(part.len().to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    hash.finalize().into()
+}
 
 #[cfg(test)]
-pub(super) fn has_cached_token() -> bool {
-    QQ_TOKEN_CACHE.lock().unwrap().is_some()
+pub(super) fn has_cached_token_for(token_url: &str, app_id: &str, app_secret: &str) -> bool {
+    let key = token_cache_key(token_url, app_id, app_secret);
+    QQ_TOKEN_CACHE.lock().unwrap().contains_key(&key)
 }
 
 fn next_qq_msg_seq() -> u64 {
@@ -47,7 +69,56 @@ pub(super) struct TokenError {
     pub(super) message: String,
 }
 
-/// 换取并缓存 access_token（按 expires_in 缓存，提前 60 秒失效）。
+fn lookup_cached_token(key: &[u8; 32]) -> Option<Arc<str>> {
+    let mut cache = QQ_TOKEN_CACHE.lock().ok()?;
+    let now = Instant::now();
+    cache.retain(|_, entry| entry.expires_at > now);
+    cache
+        .get(key)
+        .filter(|entry| entry.expires_at > now + Duration::from_secs(60))
+        .map(|entry| Arc::clone(&entry.token))
+}
+
+fn store_cached_token(key: [u8; 32], token: Arc<str>, expires_in: u64) {
+    if let Ok(mut cache) = QQ_TOKEN_CACHE.lock() {
+        let now = Instant::now();
+        cache.retain(|_, entry| entry.expires_at > now);
+        if cache.len() >= MAX_CACHED_TOKENS && !cache.contains_key(&key) {
+            if let Some(oldest_key) = cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.expires_at)
+                .map(|(k, _)| *k)
+            {
+                cache.remove(&oldest_key);
+            }
+        }
+        cache.insert(
+            key,
+            CachedToken {
+                token,
+                expires_at: now
+                    .checked_add(Duration::from_secs(expires_in))
+                    .unwrap_or(now),
+            },
+        );
+    }
+}
+
+fn token_slot_lock(key: [u8; 32]) -> Arc<tokio::sync::Mutex<()>> {
+    let mut inflight = QQ_TOKEN_INFLIGHT
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    if inflight.len() >= MAX_CACHED_TOKENS * 2 && !inflight.contains_key(&key) {
+        inflight.retain(|_, mutex| Arc::strong_count(mutex) > 1);
+    }
+    Arc::clone(
+        inflight
+            .entry(key)
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+    )
+}
+
+/// 换取并缓存 access_token（按 `(token_url, app_id, app_secret)` 多槽缓存 + 单飞互斥，提前 60 秒失效）。
 pub(super) async fn qq_access_token(
     client: &reqwest::Client,
     token_url: &str,
@@ -55,22 +126,26 @@ pub(super) async fn qq_access_token(
     app_secret: &str,
     manual: bool,
 ) -> Result<Arc<str>, TokenError> {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    for part in [token_url, app_id, app_secret] {
-        hash.update(part.len().to_be_bytes());
-        hash.update(part.as_bytes());
-    }
-    let key: [u8; 32] = hash.finalize().into();
+    let key = token_cache_key(token_url, app_id, app_secret);
     if !manual {
-        if let Ok(cache) = QQ_TOKEN_CACHE.lock() {
-            if let Some(entry) = cache.as_ref().filter(|entry| {
-                entry.key == key && entry.expires_at > Instant::now() + Duration::from_secs(60)
-            }) {
-                return Ok(entry.token.clone());
-            }
+        if let Some(token) = lookup_cached_token(&key) {
+            return Ok(token);
         }
     }
+    // Singleflight per credential tuple so concurrent automatic deliveries and
+    // Bot replies for the same QQ app coalesce into a single token exchange,
+    // while distinct QQ apps never evict or block each other.
+    let _singleflight = if !manual {
+        let lock = token_slot_lock(key);
+        let guard = lock.lock_owned().await;
+        if let Some(token) = lookup_cached_token(&key) {
+            return Ok(token);
+        }
+        Some(guard)
+    } else {
+        None
+    };
+
     let response = client
         .post(token_url)
         .header("User-Agent", QQ_USER_AGENT)
@@ -88,14 +163,29 @@ pub(super) async fn qq_access_token(
             ),
         })?;
     let status = response.status().as_u16();
-    let value: serde_json::Value = response.json().await.map_err(|error| TokenError {
+    let body = read_bounded(
+        response,
+        MAX_QQ_TOKEN_BODY_BYTES,
+        Deadline::now() + Duration::from_secs(15),
+    )
+    .await
+    .map_err(|error| TokenError {
         rejected: false,
-        message: report_reqwest_error(
-            NotificationOperation::QqToken,
-            RequestStage::ResponseRead,
-            &error,
-            Some(status),
-        ),
+        message: match error {
+            BoundedReadError::Io(err) => report_reqwest_error(
+                NotificationOperation::QqToken,
+                RequestStage::ResponseRead,
+                &err,
+                Some(status),
+            ),
+            BoundedReadError::Timeout | BoundedReadError::LimitExceeded => {
+                "读取 QQ 令牌响应失败或响应过大".into()
+            }
+        },
+    })?;
+    let value: serde_json::Value = serde_json::from_slice(&body).map_err(|_| TokenError {
+        rejected: false,
+        message: "解析 QQ 令牌响应失败".into(),
     })?;
     if let Some(token) = value
         .get("access_token")
@@ -108,15 +198,7 @@ pub(super) async fn qq_access_token(
             .unwrap_or(7200);
         let token: Arc<str> = token.into();
         if !manual {
-            if let Ok(mut cache) = QQ_TOKEN_CACHE.lock() {
-                *cache = Some(CachedToken {
-                    key,
-                    token: token.clone(),
-                    expires_at: Instant::now()
-                        .checked_add(Duration::from_secs(expires_in))
-                        .unwrap_or_else(Instant::now),
-                });
-            }
+            store_cached_token(key, Arc::clone(&token), expires_in);
         }
         return Ok(token);
     }
@@ -162,22 +244,15 @@ pub(super) const QQ_SERVICE: QqService<'static> = QqService {
 /// Evict only the rejected issuance, even if QQ reuses the same token bytes.
 pub fn qq_bot_invalidate_token(token: &Arc<str>) {
     if let Ok(mut cache) = QQ_TOKEN_CACHE.lock() {
-        if cache.as_ref().is_some_and(|entry| Arc::ptr_eq(&entry.token, token)) {
-            *cache = None;
-        }
+        cache.retain(|_, entry| !Arc::ptr_eq(&entry.token, token));
     }
 }
 
 /// Shared QQ Bot access token lookup for notification delivery and the command gateway.
-/// Uses the same cache and expiry handling as automatic notifications.
+/// Uses the same multi-slot singleflight cache and expiry handling as automatic notifications.
 pub async fn qq_bot_access_token(app_id: &str, app_secret: &str) -> Result<Arc<str>, String> {
-    let client = reqwest::Client::builder()
-        .retry(reqwest::retry::never())
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15))
-        .user_agent(QQ_USER_AGENT)
-        .build()
-        .map_err(|_| "无法初始化 QQ 请求客户端".to_string())?;
+    let client = shared_fixed_client(NotificationOperation::QqToken)
+        .map_err(|(_, msg)| msg)?;
     qq_access_token(&client, QQ_TOKEN_URL, app_id, app_secret, false)
         .await
         .map_err(|error| error.message)
@@ -295,7 +370,7 @@ pub(super) async fn send_qq_bot(
             "QQ 机器人尚未绑定，请先扫码绑定".into(),
         ));
     }
-    let client = delivery_client(reqwest::Client::builder(), NotificationOperation::QqSend)?;
+    let client = shared_fixed_client(NotificationOperation::QqSend)?;
     let markdown = config.markdown.is_some();
     let chunks = if markdown {
         markdown_chunks(config.markdown.as_deref().unwrap_or_default())?
@@ -303,6 +378,12 @@ pub(super) async fn send_qq_bot(
         chunk_text(&format!("{title}\n{content}"), QQ_TEXT_CHUNK_LIMIT - 16)
     };
     let total = chunks.len();
+    if total > MAX_SEGMENTS_PER_CHANNEL {
+        return Err((
+            DeliveryCode::InvalidConfig,
+            "QQ 消息分段数超出上限".into(),
+        ));
+    }
     let url = messages_url(service.api_url, openid);
     for (offset, chunk) in chunks.into_iter().enumerate() {
         let index = offset + 1;
@@ -351,42 +432,72 @@ pub(super) async fn send_qq_bot(
         ) {
             qq_bot_invalidate_token(&token);
         }
-        let body = before_deadline(request_end, response.bytes())
-            .await?
-            .map_err(|error| {
-                report_reqwest_error(
-                    NotificationOperation::QqSend,
-                    RequestStage::ResponseRead,
-                    &error,
-                    Some(status.as_u16()),
-                );
-                (DeliveryCode::ResponseReadFailed, "无法读取 QQ 响应".into())
+        let body = read_bounded(response, MAX_QQ_REPLY_BODY_BYTES, request_end)
+            .await
+            .map_err(|error| match error {
+                BoundedReadError::Timeout => {
+                    (DeliveryCode::Deadline, "通知投递超时".into())
+                }
+                BoundedReadError::LimitExceeded => {
+                    log::warn!(
+                        "QQ automatic delivery response exceeded limit http={}",
+                        status.as_u16()
+                    );
+                    (DeliveryCode::ResponseReadFailed, "QQ 响应体超出大小上限".into())
+                }
+                BoundedReadError::Io(err) => {
+                    report_reqwest_error(
+                        NotificationOperation::QqSend,
+                        RequestStage::ResponseRead,
+                        &err,
+                        Some(status.as_u16()),
+                    );
+                    (DeliveryCode::ResponseReadFailed, "无法读取 QQ 响应".into())
+                }
             })?;
         let evidence = MessageResponse::parse(status, &body);
         if evidence.token_hint {
             qq_bot_invalidate_token(&token);
         }
-        // Automatic delivery never replays a segment. Keep its existing
-        // allowlist of actionable, non-sensitive diagnostic messages.
+        let http = status.as_u16();
+        // Automatic delivery never replays a segment. Keep an allowlist of
+        // actionable, non-sensitive diagnostic messages and log sanitized codes.
         match evidence.decision {
             ReceiptDecision::Accepted => {}
             ReceiptDecision::Rejected(Some(40054004)) => {
+                log::warn!("QQ automatic delivery rejected http={http} qq_code=Some(40054004)");
                 return Err((
                     DeliveryCode::QqRejected,
                     "QQ 拒收通知，请先在 QQ 中添加机器人为好友。".into(),
                 ));
             }
-            ReceiptDecision::Auth(Some(_)) => {
+            ReceiptDecision::Rejected(Some(code)) => {
+                log::warn!("QQ automatic delivery rejected http={http} qq_code=Some({code})");
+                return Err((
+                    DeliveryCode::QqRejected,
+                    format!("QQ 拒收通知（错误码 {code}），请检查机器人配置或发送权限。"),
+                ));
+            }
+            ReceiptDecision::Auth(code) => {
+                log::warn!("QQ automatic delivery auth failed http={http} qq_code={code:?}");
                 return Err((
                     DeliveryCode::QqRejected,
                     "QQ 拒收通知，机器人令牌无效。若再次失败，请检查扫码绑定。".into(),
                 ));
             }
-            _ => {
+            ReceiptDecision::Rejected(None) => {
+                log::warn!("QQ automatic delivery rejected without code http={http}");
                 return Err((
                     DeliveryCode::QqResponseUnconfirmed,
                     "未能确认 QQ 已受理".into(),
-                ))
+                ));
+            }
+            ReceiptDecision::Unknown(reason) => {
+                log::warn!("QQ automatic delivery unconfirmed http={http} reason={reason}");
+                return Err((
+                    DeliveryCode::QqResponseUnconfirmed,
+                    "未能确认 QQ 已受理".into(),
+                ));
             }
         }
         progress.lock().unwrap().accept();

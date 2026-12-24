@@ -131,6 +131,8 @@ struct Message {
     manual: bool,
 }
 
+const MAX_CONCURRENT_CHANNELS: usize = 8;
+
 pub(super) async fn deliver_batch(
     configs: impl IntoIterator<Item = (NotificationConfig, Option<NotificationGuard>)>,
     title: String,
@@ -138,30 +140,45 @@ pub(super) async fn deliver_batch(
     manual: bool,
     deadline: Deadline,
 ) -> Vec<ChannelDeliveryResult> {
+    let payload_too_large = title.len() > super::MAX_NOTIFICATION_TITLE_BYTES
+        || content.len() > super::MAX_NOTIFICATION_CONTENT_BYTES;
     let message = Arc::new(Message {
         title,
         content,
         manual,
     });
-    let jobs = configs.into_iter().map(|(config, guard)| {
-        let message = Arc::clone(&message);
-        let id = config.id.clone();
-        let kind = config.kind.clone();
-        // Direct IPC batches carry caller-supplied text and no host grant.
-        let target = if matches!(kind.as_str(), "telegram" | "bark") && !manual && guard.is_none() {
-            Err(super::submission::interrupted())
-        } else {
-            Target::prepare(config)
-        };
-        Job {
-            id,
-            kind,
-            guard,
-            send: move |progress: Progress| async move {
-                target?.send(&message, deadline, &progress).await
-            },
-        }
-    });
+    let jobs = configs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (config, guard))| {
+            let message = Arc::clone(&message);
+            let id = config.id.clone();
+            let kind = config.kind.clone();
+            // Direct IPC batches carry caller-supplied text and no host grant.
+            let target = if index >= super::MAX_CHANNELS_PER_BATCH {
+                Err((
+                    DeliveryCode::InvalidConfig,
+                    "通知渠道数量超出单批上限".into(),
+                ))
+            } else if payload_too_large {
+                Err((
+                    DeliveryCode::InvalidConfig,
+                    "通知标题或正文超出长度上限".into(),
+                ))
+            } else if matches!(kind.as_str(), "telegram" | "bark") && !manual && guard.is_none() {
+                Err(super::submission::interrupted())
+            } else {
+                Target::prepare(config)
+            };
+            Job {
+                id,
+                kind,
+                guard,
+                send: move |progress: Progress| async move {
+                    target?.send(&message, deadline, &progress).await
+                },
+            }
+        });
     execute(jobs, deadline).await
 }
 
@@ -181,6 +198,7 @@ where
     Fut: Future<Output = Result<(), Failure>> + Send + 'static,
 {
     let started = Deadline::now();
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CHANNELS));
     let mut tasks = tokio::task::JoinSet::new();
     let entries: Vec<_> = jobs
         .into_iter()
@@ -193,11 +211,22 @@ where
              }| {
                 let progress = DeliveryProgress::shared(guard);
                 let task = progress.clone();
+                let limit = Arc::clone(&semaphore);
                 tasks.spawn(async move {
                     let outcome = if Deadline::now() >= deadline {
                         Err((DeliveryCode::Deadline, "通知发送总超时".into()))
                     } else {
-                        send(task.clone()).await
+                        match before_deadline(deadline, limit.acquire_owned()).await {
+                            Ok(Ok(_permit)) => {
+                                if Deadline::now() >= deadline {
+                                    Err((DeliveryCode::Deadline, "通知发送总超时".into()))
+                                } else {
+                                    send(task.clone()).await
+                                }
+                            }
+                            Ok(Err(_)) => Err(super::submission::interrupted()),
+                            Err(err) => Err(err),
+                        }
                     };
                     task.lock().unwrap().finish(outcome);
                 });

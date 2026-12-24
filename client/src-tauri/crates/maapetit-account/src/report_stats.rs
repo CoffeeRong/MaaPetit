@@ -33,7 +33,7 @@ impl FishingMetric {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FishingStop {
     CatchLimit { count: std::num::NonZeroU64 },
     Manual,
@@ -42,6 +42,7 @@ pub enum FishingStop {
     FoodUnassigned,
     CoopEnergy,
     TimeLimit { minutes: std::num::NonZeroU64 },
+    NoCatchTimeout { minutes: std::num::NonZeroU64 },
 }
 
 #[derive(Debug)]
@@ -244,7 +245,7 @@ fn confirmed_stop(stats: &SessionStats<'_>) -> Option<FishingStop> {
     {
         let parameter = || std::num::NonZeroU64::new(stats.agreed("reason_value")?.as_u64()?);
         let code = stats.agreed("reason_code")?.as_str()?;
-        if !matches!(code, "catch_limit" | "time_limit")
+        if !matches!(code, "catch_limit" | "time_limit" | "no_catch_timeout")
             && stats.copies.iter().any(|copy| copy.get("reason_value").is_some())
         {
             return None;
@@ -261,6 +262,9 @@ fn confirmed_stop(stats: &SessionStats<'_>) -> Option<FishingStop> {
             "time_limit" => FishingStop::TimeLimit {
                 minutes: parameter()?,
             },
+            "no_catch_timeout" => FishingStop::NoCatchTimeout {
+                minutes: parameter()?,
+            },
             _ => return None,
         };
         return Some(reason);
@@ -272,13 +276,24 @@ fn confirmed_stop(stats: &SessionStats<'_>) -> Option<FishingStop> {
         "快捷栏未配置食物" => FishingStop::FoodUnassigned,
         "联机生机值已耗尽" => FishingStop::CoopEnergy,
         reason => {
-            // FishingStopController records this fixed label with the policy's integer minutes.
-            let minutes = reason.strip_prefix("已达到 ")?.strip_suffix(" 分钟")?;
-            if !minutes.bytes().all(|byte| byte.is_ascii_digit()) {
-                return None;
-            }
-            FishingStop::TimeLimit {
-                minutes: minutes.parse().ok()?,
+            // FishingStopController records these fixed labels with integer minutes.
+            if let Some(minutes) = reason.strip_prefix("已达到 ").and_then(|s| s.strip_suffix(" 分钟")) {
+                if !minutes.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return None;
+                }
+                FishingStop::TimeLimit {
+                    minutes: minutes.parse().ok()?,
+                }
+            } else {
+                let minutes = reason
+                    .strip_prefix("连续 ")
+                    .and_then(|s| s.strip_suffix(" 分钟未有鱼获"))?;
+                if !minutes.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return None;
+                }
+                FishingStop::NoCatchTimeout {
+                    minutes: minutes.parse().ok()?,
+                }
             }
         }
     };
@@ -387,5 +402,36 @@ mod tests {
         assert_eq!(stats.metric(FishingMetric::Eats), Some((2, 1)));
         assert_eq!(stats.metric(FishingMetric::Radiant), Some((1, 1)));
         assert_eq!(stats.rare_names(FishingMetric::Radiant), vec![("金鳟", 1)]);
+    }
+
+    #[test]
+    fn no_catch_timeout_stop_reason_supports_structured_and_legacy_labels() {
+        let structured = json!({
+            "status": "completed",
+            "ended_at": "2026-12-24T10:00:00Z",
+            "reason_code": "no_catch_timeout",
+            "reason_value": 5
+        });
+        assert!(matches!(
+            final_reason([&SessionStats::new(&structured)]),
+            Some(FishingStop::NoCatchTimeout { minutes }) if minutes.get() == 5
+        ));
+
+        let legacy = json!({
+            "status": "completed",
+            "ended_at": "2026-12-24T10:00:00Z",
+            "stop_reason": "连续 10 分钟未有鱼获"
+        });
+        assert!(matches!(
+            final_reason([&SessionStats::new(&legacy)]),
+            Some(FishingStop::NoCatchTimeout { minutes }) if minutes.get() == 10
+        ));
+
+        let invalid = json!({
+            "status": "completed",
+            "ended_at": "2026-12-24T10:00:00Z",
+            "stop_reason": "连续 0 分钟未有鱼获"
+        });
+        assert!(final_reason([&SessionStats::new(&invalid)]).is_none());
     }
 }

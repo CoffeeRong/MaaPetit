@@ -2,6 +2,7 @@
 mod app_config;
 mod market_region;
 mod channel_fields;
+pub use channel_fields::MAX_NOTIFICATION_CHANNELS;
 mod channel_index;
 pub use channel_index::{ChannelGrant, NotificationChannels};
 mod error;
@@ -9,6 +10,7 @@ mod future_channels;
 mod keychain;
 mod redact;
 mod renamed_tasks;
+pub mod webhook_safety;
 pub use error::CommitError;
 mod progress;
 pub use progress::{notification_task, progress_interval, progress_options, FishingScene, ProgressKind};

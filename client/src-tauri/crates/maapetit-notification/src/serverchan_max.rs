@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use super::submission::{
-    before_deadline, delivery_client, send_request, Deadline, Failure, Progress,
+    before_deadline, send_request, Deadline, Failure, Progress,
 };
 use super::{
     report_reqwest_error, DeliveryCode, DeliveryPhase, NotificationOperation, RequestStage,
@@ -254,8 +254,14 @@ impl ServerChanMaxDelivery<'_> {
             title = title.trim_start();
         }
         let total = parts.len();
+        if total > super::MAX_SEGMENTS_PER_CHANNEL {
+            return Err((
+                DeliveryCode::InvalidConfig,
+                "Server酱 Max 消息分段数超出上限".to_string(),
+            ));
+        }
         let operation = NotificationOperation::ServerChanMax;
-        let client = delivery_client(reqwest::Client::builder(), operation)?;
+        let client = super::submission::shared_fixed_client(operation)?;
         for (offset, part) in parts.into_iter().enumerate() {
             let index = offset + 1;
             self.progress

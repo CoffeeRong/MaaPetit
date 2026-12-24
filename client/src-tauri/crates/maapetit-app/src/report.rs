@@ -63,6 +63,37 @@ impl ReportOutcome {
     }
 }
 
+/// Standalone rendered fishing summary reusable by automatic reports and Bot queries.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FishingSummaryRender {
+    pub plain: String,
+    pub qq_markdown: Option<String>,
+}
+
+/// Render a standalone fishing statistics block (progress or daily summary) with
+/// the exact same formatting and Markdown escaping used by automatic reports.
+pub fn render_fishing_summary(
+    stats: &FishingReportStats,
+    title: &str,
+    progress: bool,
+    language: Option<&str>,
+    detailed: bool,
+    qq_markdown: bool,
+) -> FishingSummaryRender {
+    let text = Text {
+        zh: report_locale(language, sys_locale::get_locale) == "zh-CN",
+    };
+    let mut lines = ReportLines {
+        plain: vec![title.to_owned()],
+        qq: qq_markdown.then(|| vec![format!("**{}**", esc(title))]),
+    };
+    text.fishing(stats, progress, detailed, &mut lines);
+    FishingSummaryRender {
+        plain: lines.plain.join("\n"),
+        qq_markdown: lines.qq.map(|qq| qq.join("\n")),
+    }
+}
+
 /// Safe inputs for outbound notification and future on-demand reports.
 pub struct RunReport {
     outcome: ReportOutcome,
@@ -706,6 +737,12 @@ impl Text {
                 }
                 FishingStop::TimeLimit { minutes } if self.zh => format!("已达到 {minutes} 分钟"),
                 FishingStop::TimeLimit { minutes } => format!("Time limit reached ({minutes} min)"),
+                FishingStop::NoCatchTimeout { minutes } if self.zh => {
+                    format!("连续 {minutes} 分钟未有鱼获")
+                }
+                FishingStop::NoCatchTimeout { minutes } => {
+                    format!("No catch for {minutes} min")
+                }
             };
             let line = format!("{} · {reason}", self.get("停止原因", "Stop reason"));
             details.push((line.clone(), format!("⏹️ {}", esc(&line))));
@@ -1289,5 +1326,50 @@ mod tests {
             compact_qq.unwrap(),
             "**⚠️ Start failed** · Scheduled\n\n> 12-16 23:55\n\nRegards, MaaPetit"
         );
+    }
+
+    #[tokio::test]
+    async fn standalone_fishing_summary_renders_no_catch_stop_and_keeps_parentheses_unescaped() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = dir.path().join("config/fishing_stats");
+        std::fs::create_dir_all(&ledger).unwrap();
+        std::fs::write(ledger.join("store.lock"), "").unwrap();
+        std::fs::write(
+            ledger.join("default.json"),
+            json!({
+                "schema_version": 1,
+                "days": {
+                    "2026-12-24": {
+                        "sessions": [{
+                            "session_id": "s1",
+                            "mode": "coastal",
+                            "status": "completed",
+                            "ended_at": "2026-12-24T10:00:00Z",
+                            "casts": 12,
+                            "catches": 8,
+                            "duration_secs": 600,
+                            "reason_code": "no_catch_timeout",
+                            "reason_value": 5,
+                            "meta": { "maa_run_id": "run-x", "maa_task_id": 1 }
+                        }]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let stats = maapetit_account::fishing_report_stats(dir.path(), "run-x", &[1], None)
+            .await
+            .unwrap();
+        let zh = render_fishing_summary(&stats, "今日钓鱼小结 (12-24)", false, Some("zh-CN"), true, true);
+        assert!(zh.plain.contains("连续 5 分钟未有鱼获"), "{}", zh.plain);
+        assert!(zh.plain.contains("渔获 8 / 抛竿 12"), "{}", zh.plain);
+        let qq_zh = zh.qq_markdown.unwrap();
+        assert!(qq_zh.starts_with("**今日钓鱼小结 (12-24)**"), "{qq_zh}");
+        assert!(qq_zh.contains("连续 5 分钟未有鱼获"), "{qq_zh}");
+
+        let en = render_fishing_summary(&stats, "Today's Fishing", false, Some("en-US"), true, false);
+        assert!(en.plain.contains("No catch for 5 min"), "{}", en.plain);
+        assert!(en.qq_markdown.is_none());
     }
 }

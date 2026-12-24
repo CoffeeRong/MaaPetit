@@ -306,6 +306,10 @@ pub(super) fn delivery_client(
     #[cfg(test)]
     let builder = builder.no_proxy();
     // One submission covers one destination, even for a manual test.
+    // Fixed official endpoints deliberately retain system proxy support in
+    // production (e.g. mainland Telegram access), whereas custom Webhooks pin
+    // validated DNS addresses with `.no_proxy()`. Redirects and retries are
+    // always disabled across every channel.
     let builder = builder
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none());
@@ -315,4 +319,68 @@ pub(super) fn delivery_client(
             report_reqwest_error(operation, RequestStage::ClientBuild, &error, None),
         )
     })
+}
+
+static SHARED_FIXED_CLIENT: std::sync::LazyLock<Result<reqwest::Client, String>> =
+    std::sync::LazyLock::new(|| {
+        let builder = reqwest::Client::builder()
+            .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none());
+        #[cfg(test)]
+        let builder = builder.no_proxy();
+        builder.build().map_err(|error| error.to_string())
+    });
+
+/// Shared connection-pooling HTTP client for fixed official notification endpoints
+/// (Telegram, Bark, ServerChan Max, QQ). Custom Webhooks must not use this helper
+/// because they pin DNS resolution per destination via `resolve_to_addrs`.
+pub(super) fn shared_fixed_client(
+    operation: NotificationOperation,
+) -> Result<reqwest::Client, Failure> {
+    match &*SHARED_FIXED_CLIENT {
+        Ok(client) => Ok(client.clone()),
+        Err(_) => delivery_client(reqwest::Client::builder(), operation),
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum BoundedReadError {
+    Timeout,
+    LimitExceeded,
+    Io(reqwest::Error),
+}
+
+/// Read an HTTP response body into memory with a strict byte ceiling and deadline,
+/// defending against oversized chunked replies or compressed payload bombs.
+pub(super) async fn read_bounded(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+    deadline: Deadline,
+) -> Result<Vec<u8>, BoundedReadError> {
+    if response
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return Err(BoundedReadError::LimitExceeded);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = before_deadline(deadline, response.chunk())
+        .await
+        .map_err(|_| BoundedReadError::Timeout)?
+        .map_err(BoundedReadError::Io)?
+    {
+        if chunk.len() > max_bytes.saturating_sub(bytes.len()) {
+            return Err(BoundedReadError::LimitExceeded);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+pub(super) async fn read_bounded_timeout(
+    response: reqwest::Response,
+    max_bytes: usize,
+    timeout: Duration,
+) -> Result<Vec<u8>, BoundedReadError> {
+    read_bounded(response, max_bytes, Deadline::now() + timeout).await
 }
