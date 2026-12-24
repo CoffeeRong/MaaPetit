@@ -192,6 +192,7 @@ export default {
     botCommandsHint: "Let bound QQ / WeChat bots answer read-only private-chat commands such as /menu, /status, /fish, and /summary. Off by default and requires explicit opt-in. When off, the QQ gateway disconnects and WeChat command polling pauses. If several QQ channels are enabled, only the first is used.",
     botControl: 'Allow Bot remote start/stop',
     botControlHint: "Allow private-chat /start and /stop commands to start or stop local auto-flows. Off by default and requires Bot command queries to be enabled. Starting tasks requires running MaaPetit as administrator.",
+    botRemoteLocalOnlyHint: 'Enabling Bot commands or remote start/stop requires the desktop app or a local loopback browser session. LAN web sessions can only turn them off.',
     botStatsTitleProgress: "MaaPetit · Current auto-flow fishing progress",
     botStatsTitleSummary: "MaaPetit · Today's fishing summary (from 06:00)",
     botStatsReadFailed: "Failed to load fishing statistics. Please try again later.",

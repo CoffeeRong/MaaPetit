@@ -192,6 +192,7 @@ export default {
     botCommandsHint: "バインド済みの QQ / WeChat ボットのプライベートチャットで /menu などの読み取り専用コマンド（状態・釣り進捗・小結）を受け付けます。既定で無効で、手動で有効化する必要があります。無効時は QQ ゲートウェイを切断し、WeChat のポーリングを停止します。有効な QQ チャネルが複数ある場合は最初の一つだけを使用します。",
     botControl: 'Bot のリモート開始/停止を許可',
     botControlHint: "プライベートチャットから /start・/stop でローカルの自動フローを開始・停止できるようにします。既定で無効で、「Bot コマンド照会」が有効なときのみ使用できます。タスクの開始には MaaPetit の管理者権限が必要です。",
+    botRemoteLocalOnlyHint: 'Bot コマンドとリモート開始/停止の有効化はデスクトップ版またはローカルループバックの Web 画面からのみ操作できます。LAN 経由の Web からは無効化のみ可能です。',
     botStatsTitleProgress: "MaaPetit · 現在の自動フローの釣り進捗",
     botStatsTitleSummary: "MaaPetit · 本日の釣り小結（06:00 以降）",
     botStatsReadFailed: "釣り統計の読み込みに失敗しました。しばらくしてから再試行してください。",

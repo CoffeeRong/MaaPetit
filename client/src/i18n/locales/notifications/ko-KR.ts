@@ -192,6 +192,7 @@ export default {
     botCommandsHint: "바인딩된 QQ / WeChat 봇의 개인 채팅에서 /menu 같은 읽기 전용 조회 명령(상태, 낚시 진행, 요약)을 받습니다. 기본으로 꺼져 있으며 직접 켜야 합니다. 끄면 QQ 게이트웨이 연결을 끊고 WeChat 명령 폴링을 중지합니다. 활성 QQ 채널이 여러 개면 첫 번째만 사용합니다.",
     botControl: 'Bot 원격 시작/중지 허용',
     botControlHint: "개인 채팅에서 /start, /stop 명령으로 로컬 자동 흐름을 시작하거나 중지할 수 있도록 허용합니다. 기본으로 꺼져 있으며 「Bot 명령 조회」를 먼저 켜야 합니다. 작업 시작에는 MaaPetit 관리자 권한이 필요합니다.",
+    botRemoteLocalOnlyHint: 'Bot 명령 및 원격 시작/중지 활성화는 데스크톱 앱 또는 로컬 루프백 웹 화면에서만 할 수 있습니다. LAN 웹에서는 끄기만 가능합니다.',
     botStatsTitleProgress: "MaaPetit · 현재 자동 흐름 낚시 진행",
     botStatsTitleSummary: "MaaPetit · 오늘의 낚시 요약(06:00 이후)",
     botStatsReadFailed: "낚시 통계를 불러오지 못했습니다. 잠시 후 다시 시도하세요.",

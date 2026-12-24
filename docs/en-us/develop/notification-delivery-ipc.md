@@ -19,7 +19,7 @@ The legacy batch command `send_external_notifications` returns only `id`, `type`
 
 ### QQ BotKey pairing
 
-Web clients use authenticated POST requests under `/api/notifications/qq/botkey/`. Desktop commands and web requests share the same JSON arguments.
+Web clients use authenticated local loopback management POST requests under `/api/notifications/qq/botkey/` (non-loopback or forwarded requests return HTTP 403). Desktop commands and web requests share the same JSON arguments. Enabling `botCommands` or `botControl` over Web also requires local loopback management access; non-loopback paired sessions may only keep existing values or turn them off.
 
 | Desktop command | Web suffix | Arguments and result |
 | --- | --- | --- |

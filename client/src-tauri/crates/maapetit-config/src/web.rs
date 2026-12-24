@@ -644,6 +644,9 @@ impl ConfigChange {
         if !manage && !access::unchanged(previous_config, &config, project) {
             return Err(Invalid("请在宿主或通过本机回环管理凭证"));
         }
+        if !manage && access::bot_privileges_escalated(previous_config, &config) {
+            return Err(Invalid("请在宿主或通过本机回环开启 Bot 指令或远程控制"));
+        }
         Ok(config)
     }
 }
@@ -1397,5 +1400,92 @@ mod tests {
             "300"
         );
         remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn non_loopback_web_can_only_disable_or_preserve_bot_command_and_control_switches() {
+        let dir = temp_dir().join(format!(
+            "maapetit-bot-access-web-{}-{}",
+            process_id(),
+            Local::now().timestamp_micros()
+        ));
+        let store = AppConfigState::open(&dir, &dir);
+        let save = |revision: u64, delivery: Value, manage: bool| {
+            store.apply_web_with_access(
+                from_value(json!({
+                    "revision": revision,
+                    "config": {
+                        "settings": {
+                            "externalNotification": {
+                                "delivery": delivery,
+                                "configs": []
+                            }
+                        },
+                        "instances": []
+                    }
+                }))
+                .unwrap(),
+                manage,
+            )
+        };
+
+        // Non-loopback cannot turn on botCommands, legacy qqCommands, or botControl.
+        for delivery in [
+            json!({"botCommands": true, "botControl": false}),
+            json!({"qqCommands": true}),
+            json!({"botCommands": false, "botControl": true}),
+        ] {
+            assert!(matches!(save(0, delivery, false), Err(CommitError::Invalid(_))));
+        }
+        assert_eq!(store.snapshot().revision, 0);
+
+        // Loopback can turn on botCommands only.
+        let rev = save(0, json!({"botCommands": true, "botControl": false}), true)
+            .unwrap()
+            .revision;
+        assert_eq!(rev, 1);
+
+        // Non-loopback still cannot escalate botControl from false to true.
+        assert!(matches!(
+            save(rev, json!({"botCommands": true, "botControl": true}), false),
+            Err(CommitError::Invalid(_))
+        ));
+
+        // Loopback turns on botControl too.
+        let rev = save(rev, json!({"botCommands": true, "botControl": true}), true)
+            .unwrap()
+            .revision;
+        assert_eq!(rev, 2);
+
+        // Non-loopback may keep both enabled during unrelated edits.
+        let rev = save(
+            rev,
+            json!({"botCommands": true, "botControl": true, "detailLevel": "compact"}),
+            false,
+        )
+        .unwrap()
+        .revision;
+        assert_eq!(rev, 3);
+
+        // Non-loopback may disable botControl and botCommands.
+        let rev = save(rev, json!({"botCommands": true, "botControl": false}), false)
+            .unwrap()
+            .revision;
+        assert_eq!(rev, 4);
+        assert_eq!(
+            store.snapshot().value["settings"]["externalNotification"]["delivery"]["botControl"],
+            false
+        );
+
+        let rev = save(rev, json!({"botCommands": false, "botControl": false}), false)
+            .unwrap()
+            .revision;
+        assert_eq!(rev, 5);
+        assert_eq!(
+            store.snapshot().value["settings"]["externalNotification"]["delivery"]["botCommands"],
+            false
+        );
+
+        remove_dir_all(dir).unwrap();
     }
 }

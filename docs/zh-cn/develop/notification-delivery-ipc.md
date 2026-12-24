@@ -19,7 +19,7 @@
 
 ### QQ BotKey 配对
 
-下表的 Web 入口均为已授权的 POST 请求，路径前缀为 `/api/notifications/qq/botkey/`。桌面命令和 Web 请求使用相同的 JSON 参数。
+下表的 Web 入口均为已授权的本机回环管理 POST 请求（非回环或带转发头的请求返回 HTTP 403），路径前缀为 `/api/notifications/qq/botkey/`。桌面命令和 Web 请求使用相同的 JSON 参数。通过 Web 开启 `botCommands` 或 `botControl` 同样要求本机回环管理权限，非回环已配对会话仅可保持原状或关闭。
 
 | 桌面命令 | Web 后缀 | 参数和响应 |
 | --- | --- | --- |

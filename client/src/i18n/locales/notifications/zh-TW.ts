@@ -192,6 +192,7 @@ export default {
     botCommandsHint: "允許透過已綁定的 QQ / 微信機器人私聊傳送 /選單、/狀態、/釣魚進度、/釣魚小結 等唯讀查詢指令；預設關閉，需手動開啟。關閉時會中斷 QQ 閘道並停止微信指令輪詢；多個已啟用的 QQ 渠道只使用第一個。",
     botControl: '允許 Bot 遠端啟停',
     botControlHint: "開啟後允許透過私聊傳送 /開始自動流、/停止自動流 遠端啟停本機自動流；預設關閉，需先開啟「Bot 指令查詢」。啟動任務需以管理員身分執行 MaaPetit。",
+    botRemoteLocalOnlyHint: '開啟 Bot 指令與遠端啟停需在桌面端或本機回環頁面操作；區域網路網頁僅可關閉。',
     botStatsTitleProgress: "MaaPetit · 目前自動流釣魚進度",
     botStatsTitleSummary: "MaaPetit · 今日釣魚小結（06:00 起）",
     botStatsReadFailed: "釣魚統計讀取失敗，請稍後重試。",

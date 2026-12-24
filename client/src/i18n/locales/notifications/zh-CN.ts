@@ -192,6 +192,7 @@ export default {
     botCommandsHint: "允许通过已绑定的 QQ / 微信机器人私聊发送 /菜单、/状态、/钓鱼进度、/钓鱼小结 等只读查询指令；默认关闭，需手动开启。关闭时会断开 QQ 网关并停止微信指令轮询；多个已启用的 QQ 渠道只使用第一个。",
     botControl: '允许 Bot 远程启停',
     botControlHint: "开启后允许通过私聊发送 /开始自动流、/停止自动流 远程启停本机自动流；默认关闭，需先开启「Bot 指令查询」。启动任务需以管理员身份运行 MaaPetit。",
+    botRemoteLocalOnlyHint: '开启 Bot 指令与远程启停需在桌面端或本机回环页面操作；局域网网页仅可关闭。',
     botStatsTitleProgress: "MaaPetit · 当前自动流钓鱼进度",
     botStatsTitleSummary: "MaaPetit · 今日钓鱼小结（06:00 起）",
     botStatsReadFailed: "钓鱼统计读取失败，请稍后重试。",

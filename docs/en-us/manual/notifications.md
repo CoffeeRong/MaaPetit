@@ -36,7 +36,7 @@ For a headless host, stop any host using the same data directory. Run `maapetitd
 
 The web client sends the AppSecret to the host. Use a trusted network or pair directly on the desktop when using a public network.
 
-1. On desktop or in an authorized web session, expand **QQ Bot** and choose **Bind with BotKey**. Enter the AppID and AppSecret from the QQ bot console separately, or paste `AppID:AppSecret` into either field.
+1. On desktop or in a local loopback web session, expand **QQ Bot** and choose **Bind with BotKey**. Enter the AppID and AppSecret from the QQ bot console separately, or paste `AppID:AppSecret` into either field.
 2. Select **Start pairing**. When connected, use the receiving QQ account to send the bot a direct message containing only the eight digits shown, including any leading zeros, within five minutes. Keep the card open until the recipient appears.
 3. Select **Send test**. Pairing verifies incoming direct messages. Proactive notifications also require QQ to allow the bot to initiate direct messages. If delivery fails, check delivery history and the bot’s permissions.
 

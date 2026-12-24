@@ -228,6 +228,7 @@ export default {
     botCommandsHint: 'Cho phép bot QQ / WeChat đã liên kết trả lời các lệnh chỉ đọc trong trò chuyện riêng như /menu, /status, /fish và /summary. Mặc định tắt và cần bật thủ công. Khi tắt, gateway QQ sẽ ngắt kết nối và dừng thăm dò lệnh WeChat. Nếu có nhiều kênh QQ đang bật, chỉ dùng kênh đầu tiên.',
     botControl: 'Cho phép Bot bắt đầu/dừng từ xa',
     botControlHint: 'Cho phép dùng lệnh /start và /stop trong trò chuyện riêng để bắt đầu hoặc dừng luồng tự động cục bộ. Mặc định tắt và cần bật "Truy vấn bằng lệnh Bot" trước. Bắt đầu tác vụ cần chạy MaaPetit với quyền quản trị.',
+    botRemoteLocalOnlyHint: 'Việc bật lệnh Bot hoặc điều khiển bắt đầu/dừng từ xa chỉ thực hiện được trên ứng dụng máy tính hoặc phiên web loopback cục bộ. Phiên web qua mạng LAN chỉ có thể tắt.',
     botStatsTitleProgress: "MaaPetit · Tiến độ câu cá của luồng tự động hiện tại",
     botStatsTitleSummary: "MaaPetit · Tóm tắt câu cá hôm nay (từ 06:00)",
     botStatsReadFailed: "Không thể đọc thống kê câu cá. Vui lòng thử lại sau.",
