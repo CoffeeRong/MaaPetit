@@ -316,3 +316,77 @@ pub(super) fn delivery_client(
         )
     })
 }
+
+pub(super) enum BoundedReadError {
+    Timeout(Failure),
+    Read(reqwest::Error),
+    Oversized,
+}
+
+/// Stream a response body up to `max_bytes` under the caller's absolute deadline.
+/// Does not trust `Content-Length`, so chunked or inflated responses obey the same bound.
+pub(super) async fn read_bounded(
+    response: &mut reqwest::Response,
+    end: Deadline,
+    max_bytes: usize,
+) -> Result<Vec<u8>, BoundedReadError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = before_deadline(end, response.chunk())
+        .await
+        .map_err(BoundedReadError::Timeout)?
+        .map_err(BoundedReadError::Read)?
+    {
+        if chunk.len() > max_bytes.saturating_sub(bytes.len()) {
+            return Err(BoundedReadError::Oversized);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod bounded_read_tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    async fn fetch_from_raw(raw_http: &'static [u8], max_bytes: usize) -> Result<Vec<u8>, BoundedReadError> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut line = String::new();
+            while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                if line == "\r\n" || line == "\n" {
+                    break;
+                }
+                line.clear();
+            }
+            let _ = socket.write_all(raw_http).await;
+            let _ = socket.shutdown().await;
+        });
+        let client = delivery_client(reqwest::Client::builder(), NotificationOperation::Bark).unwrap();
+        let mut resp = client.get(format!("http://{addr}/")).send().await.unwrap();
+        let out = read_bounded(&mut resp, Deadline::now() + Duration::from_secs(5), max_bytes).await;
+        let _ = server.await;
+        out
+    }
+
+    #[tokio::test]
+    async fn read_bounded_accepts_exact_limit_and_rejects_oversized_chunked_body() {
+        let exact = fetch_from_raw(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n4\r\nefgh\r\n0\r\n\r\n",
+            8,
+        )
+        .await;
+        assert_eq!(exact.ok().as_deref(), Some(b"abcdefgh".as_slice()));
+
+        let oversized = fetch_from_raw(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n5\r\nefghi\r\n0\r\n\r\n",
+            8,
+        )
+        .await;
+        assert!(matches!(oversized, Err(BoundedReadError::Oversized)));
+    }
+}
