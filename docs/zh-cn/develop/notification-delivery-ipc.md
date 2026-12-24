@@ -49,6 +49,8 @@
 
 `NotificationConfig` 使用字符串 `id` 和 `type` 标识目标，其余字段按类型读取。包含尚未解密的密文字段时，投递层会在发送前拒绝请求。
 
+所有网络渠道均禁止 HTTP 重定向与自动重试（包括 QQ 扫码绑定请求，且强制 HTTPS）。Custom Webhook 固定解析后的地址直连、不使用系统代理；其余固定官方端点渠道（QQ 机器人、QQ 扫码绑定、Telegram、Bark、Server酱 Max、微信 ClawBot）遵循系统与环境变量代理设置，以保持受限网络环境（如本机代理访问 Telegram）的连通性。
+
 桌面能力状态为 `unsupported`、`unregistered`、`pending`、`denied`、`unavailable` 或 `ready`。申请开启时，系统可能返回 `[false, "denied", null]`，未执行写入。客户端应显示权限提示。关闭时先撤销进程内许可，再保存偏好，保存失败要保留重试入口。
 
 | `type` | 输入 | 判定 |

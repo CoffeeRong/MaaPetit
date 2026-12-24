@@ -49,6 +49,8 @@ Automatic plans hold a host-only reference to the current grant. Disabling deliv
 
 `NotificationConfig` identifies the target with string fields `id` and `type`. The remaining fields depend on the type. The transport rejects requests that still contain sealed credentials before sending.
 
+All network transports forbid HTTP redirects and automatic retries, including the QQ scan-to-bind portal (which also enforces HTTPS). Custom Webhook pins resolved addresses and connects directly without system proxies. Other fixed official endpoints (QQ Bot, QQ scan-to-bind, Telegram, Bark, ServerChan Max and WeChat ClawBot) follow OS and environment proxy settings so environments that reach services such as Telegram through a local proxy keep working.
+
 Desktop capability is `unsupported`, `unregistered`, `pending`, `denied`, `unavailable` or `ready`. An enable request can return `[false, "denied", null]` without a preference write. Show the permission notice in this case. Disabling revokes the in-process grant before persistence. Keep a retry action if saving fails.
 
 | `type` | Input | Acceptance rule |
