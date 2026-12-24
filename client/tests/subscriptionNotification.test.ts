@@ -208,3 +208,23 @@ it.each(['shopping', 'vegetablePrice', 'starOrder'] as const)(
     expect(finish).not.toHaveBeenCalled();
   },
 );
+
+it('logs sanitized diagnostic counters when any subscription channel fails', async () => {
+  const { loggers } = await import('@/utils/logger');
+  const warn = vi.spyOn(loggers.app, 'warn').mockImplementation(() => {});
+  const qq = { id: 'qq-1', type: 'qqBot' };
+  const ipc = vi.fn()
+    .mockResolvedValueOnce({ token: 'plan', requestId: 'req-fail', recipients: [qq] })
+    .mockResolvedValueOnce([{ ...qq, success: false, status: 'failed', safeErrorCode: 'qq_rejected' }]);
+  const plan = await createSubscriptionService(ipc)('shopping');
+  const result = await plan?.submit('title', 'body');
+  expect(result?.outcome).toBe('notAccepted');
+  expect(warn).toHaveBeenCalledWith('notification_batch', {
+    accepted: 0,
+    failed: 1,
+    partial: 0,
+    unknown: 0,
+    not_attempted: 0,
+  });
+  warn.mockRestore();
+});

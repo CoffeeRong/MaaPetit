@@ -366,27 +366,45 @@ pub(super) async fn send_qq_bot(
         if evidence.token_hint {
             qq_bot_invalidate_token(&token);
         }
-        // Automatic delivery never replays a segment. Keep its existing
-        // allowlist of actionable, non-sensitive diagnostic messages.
+        // Automatic delivery never replays a segment. Classify confirmed rejections
+        // distinctly from ambiguous/transient replies and log sanitized codes only.
+        let http = status.as_u16();
         match evidence.decision {
             ReceiptDecision::Accepted => {}
             ReceiptDecision::Rejected(Some(40054004)) => {
+                log::warn!("notification_qq_send decision=rejected http={http} qq_code=Some(40054004)");
                 return Err((
                     DeliveryCode::QqRejected,
                     "QQ 拒收通知，请先在 QQ 中添加机器人为好友。".into(),
                 ));
             }
-            ReceiptDecision::Auth(Some(_)) => {
+            ReceiptDecision::Rejected(Some(code)) => {
+                log::warn!("notification_qq_send decision=rejected http={http} qq_code=Some({code})");
+                return Err((
+                    DeliveryCode::QqRejected,
+                    format!("QQ 拒收通知（错误码 {code}），请检查机器人权限与消息内容。"),
+                ));
+            }
+            ReceiptDecision::Rejected(None) => {
+                log::warn!("notification_qq_send decision=rejected http={http} qq_code=None");
+                return Err((
+                    DeliveryCode::QqRejected,
+                    format!("QQ 拒收通知（HTTP {http}），请检查机器人权限或绑定状态。"),
+                ));
+            }
+            ReceiptDecision::Auth(code) => {
+                log::warn!("notification_qq_send decision=auth http={http} qq_code={code:?}");
                 return Err((
                     DeliveryCode::QqRejected,
                     "QQ 拒收通知，机器人令牌无效。若再次失败，请检查扫码绑定。".into(),
                 ));
             }
-            _ => {
+            ReceiptDecision::Unknown(reason) => {
+                log::warn!("notification_qq_send decision=unknown http={http} qq_code=None reason={reason}");
                 return Err((
                     DeliveryCode::QqResponseUnconfirmed,
                     "未能确认 QQ 已受理".into(),
-                ))
+                ));
             }
         }
         progress.lock().unwrap().accept();
