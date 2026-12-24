@@ -36,13 +36,25 @@ pub(super) fn strip_credential_fields(value: &mut Value) -> usize {
     remove_legacy_webhooks(value) + scrub_fields(value, "")
 }
 
-// Keep authenticated envelopes for local rollback. Legacy XOR and plaintext never go into backups.
+// Keep authenticated envelopes for local rollback. Legacy XOR, plaintext secrets,
+// channel identifiers and unknown/future channel fields never go into backups.
 fn scrub_fields(value: &mut Value, parent: &str) -> usize {
     match value {
         Value::Object(map) => {
+            if parent == "configs"
+                || (parent.is_empty()
+                    && map
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .and_then(crate::channel_fields::stored_kind)
+                        .is_some())
+            {
+                return scrub_notification_channel(map);
+            }
+            if parent == "delivery" {
+                return scrub_notification_delivery(map);
+            }
             let mut removed = 0;
-            let had_topic = map.get("type").and_then(Value::as_str) == Some("telegram")
-                && map.contains_key("messageThreadId");
             map.retain(|key, child| {
                 let text = child.as_str().unwrap_or_default();
                 let empty_string = child.as_str().is_some_and(str::is_empty);
@@ -60,15 +72,65 @@ fn scrub_fields(value: &mut Value, parent: &str) -> usize {
                 removed += scrub_fields(child, key);
                 true
             });
-            // Losing a topic must not broaden the audience after a restore.
-            if had_topic && !map.contains_key("messageThreadId") {
-                map.insert("enabled".into(), Value::Bool(false));
-            }
             removed
         }
         Value::Array(items) => items.iter_mut().map(|v| scrub_fields(v, parent)).sum(),
         _ => 0,
     }
+}
+
+/// Positive whitelist projection for notification channels in backups:
+/// - Known channels keep only whitelisted non-sensitive metadata and authenticated `enc:v2:`
+///   envelopes for their own secret fields.
+/// - Identifiers (`appId`, `userOpenid`, `group`, `name`) and unknown/future channel fields
+///   are always removed.
+/// - Any channel that loses fields (including a Telegram topic or unknown fields) is forced
+///   to `enabled: false` so restoring the backup requires explicit review/rebinding.
+fn scrub_notification_channel(map: &mut serde_json::Map<String, Value>) -> usize {
+    let kind = map
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let had_enabled = map.contains_key("enabled");
+    let was_enabled = map.get("enabled").and_then(Value::as_bool) == Some(true);
+    let mut removed = 0usize;
+    let mut stripped_sensitive = false;
+
+    map.retain(|key, child| {
+        if crate::channel_fields::backup_allowed_plain(&kind, key, child) {
+            return true;
+        }
+        let sealed = child.as_str().is_some_and(|s| s.starts_with("enc:v2:"));
+        if sealed && crate::channel_fields::backup_allowed_sealed(&kind, key) {
+            return true;
+        }
+        removed += 1;
+        let empty_string = child.as_str().is_some_and(str::is_empty);
+        if !empty_string || (kind == "telegram" && key == "messageThreadId") {
+            stripped_sensitive = true;
+        }
+        false
+    });
+
+    if stripped_sensitive && (was_enabled || had_enabled || crate::channel_fields::stored_kind(&kind).is_none()) {
+        map.insert("enabled".into(), Value::Bool(false));
+    }
+    removed
+}
+
+/// Positive whitelist projection for `settings.externalNotification.delivery` in backups.
+fn scrub_notification_delivery(map: &mut serde_json::Map<String, Value>) -> usize {
+    let mut removed = 0usize;
+    map.retain(|key, _| {
+        let allowed = key == "qqCommands"
+            || crate::channel_fields::DELIVERY_FIELDS.contains(&key.as_str());
+        if !allowed {
+            removed += 1;
+        }
+        allowed
+    });
+    removed
 }
 
 fn is_credential_key(key: &str) -> bool {
@@ -88,4 +150,103 @@ fn is_credential_key(key: &str) -> bool {
             | "githubpatlast4"
             | "githubpatconfigured"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_credential_fields;
+    use serde_json::json;
+
+    #[test]
+    fn backup_redaction_projects_unknown_and_known_channels_by_whitelist() {
+        let mut config = json!({
+            "version": "1.0",
+            "instances": [],
+            "settings": {
+                "externalNotification": {
+                    "delivery": {
+                        "enable": true,
+                        "sendWhenComplete": true,
+                        "futureSecret": "plain-delivery-secret"
+                    },
+                    "configs": [
+                        {
+                            "id": "future-1",
+                            "type": "future",
+                            "enabled": true,
+                            "token": "plain-future-token",
+                            "apiKey": "plain-api-key",
+                            "sealed": "enc:v2:opaque-future"
+                        },
+                        {
+                            "id": "qq-1",
+                            "type": "qqBot",
+                            "name": "My QQ",
+                            "enabled": true,
+                            "format": "markdown",
+                            "appId": "102938475",
+                            "appSecret": "enc:v2:qq-secret",
+                            "userOpenid": "OPENID_PRIVATE_123"
+                        },
+                        {
+                            "id": "bk-1",
+                            "type": "bark",
+                            "name": "Phone",
+                            "enabled": true,
+                            "deviceKey": "enc:v2:bark-key",
+                            "group": "PrivateGroup",
+                            "level": "timeSensitive"
+                        },
+                        {
+                            "id": "wh-1",
+                            "type": "customWebhook",
+                            "enabled": true,
+                            "url": "enc:v2:wh-url",
+                            "headers": "enc:v2:wh-headers",
+                            "body": "enc:v2:wh-body"
+                        }
+                    ]
+                }
+            }
+        });
+
+        assert!(strip_credential_fields(&mut config) > 0);
+        let serialized = config.to_string();
+        for forbidden in [
+            "plain-delivery-secret",
+            "plain-future-token",
+            "plain-api-key",
+            "opaque-future",
+            "My QQ",
+            "102938475",
+            "OPENID_PRIVATE_123",
+            "Phone",
+            "PrivateGroup",
+        ] {
+            assert!(!serialized.contains(forbidden), "leaked: {forbidden}");
+        }
+
+        let configs = &config["settings"]["externalNotification"]["configs"];
+        assert_eq!(
+            configs[0],
+            json!({"id": "future-1", "type": "future", "enabled": false})
+        );
+        assert_eq!(
+            configs[1],
+            json!({"id": "qq-1", "type": "qqBot", "enabled": false, "format": "markdown", "appSecret": "enc:v2:qq-secret"})
+        );
+        assert_eq!(
+            configs[2],
+            json!({"id": "bk-1", "type": "bark", "enabled": false, "deviceKey": "enc:v2:bark-key", "level": "timeSensitive"})
+        );
+        // Unmodified sealed webhook retains enabled=true and its local enc:v2 envelopes.
+        assert_eq!(
+            configs[3],
+            json!({"id": "wh-1", "type": "customWebhook", "enabled": true, "url": "enc:v2:wh-url", "headers": "enc:v2:wh-headers", "body": "enc:v2:wh-body"})
+        );
+        assert_eq!(
+            config["settings"]["externalNotification"]["delivery"],
+            json!({"enable": true, "sendWhenComplete": true})
+        );
+    }
 }
