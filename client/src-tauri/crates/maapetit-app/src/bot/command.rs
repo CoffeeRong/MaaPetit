@@ -182,36 +182,47 @@ pub fn keyboard(config: &AppConfigState) -> Value {
     let allow_control = super::channel::control_enabled(config);
     let list = instances(config);
     let mut rows = Vec::new();
-    if allow_control {
-        let mut row_buttons = Vec::new();
-        for index in 0..list.len().min(6) {
-            row_buttons.push(button(
-                lang,
-                &lang.button_start(index + 1),
-                &format!("/开始自动流 {}", index + 1),
-            ));
-        }
-        for chunk in row_buttons.chunks(3) {
+    let count = list.len().min(6);
+    if allow_control && count > 0 {
+        let start_buttons: Vec<_> = (0..count)
+            .map(|index| {
+                button(
+                    lang,
+                    &lang.button_start(index + 1),
+                    &format!("/开始自动流 {}", index + 1),
+                )
+            })
+            .collect();
+        for chunk in start_buttons.chunks(3) {
             rows.push(json!({"buttons": chunk}));
         }
-        if !rows.is_empty() {
-            rows.push(json!({"buttons": [
-                button(lang, lang.button_stop(), "/停止自动流"),
-                button(lang, lang.button_status(), "/状态"),
-                button(lang, lang.button_menu(), "/菜单"),
-            ]}));
-        } else {
-            rows.push(json!({"buttons": [
-                button(lang, lang.button_status(), "/状态"),
-                button(lang, lang.button_menu(), "/菜单"),
-            ]}));
+        let stop_buttons: Vec<_> = (0..count)
+            .map(|index| {
+                button(
+                    lang,
+                    &lang.button_stop_index(index + 1),
+                    &format!("/停止自动流 {}", index + 1),
+                )
+            })
+            .collect();
+        for chunk in stop_buttons.chunks(3) {
+            rows.push(json!({"buttons": chunk}));
         }
-    } else {
-        rows.push(json!({"buttons": [
-            button(lang, lang.button_status(), "/状态"),
-            button(lang, lang.button_menu(), "/菜单"),
-        ]}));
+        // QQ keyboards allow at most 5 rows; pack query + stats on one row when 4..=6 flows use 4 control rows.
+        if count > 3 {
+            rows.push(json!({"buttons": [
+                button(lang, lang.button_status(), "/状态"),
+                button(lang, lang.button_menu(), "/菜单"),
+                button(lang, lang.button_progress(), "/钓鱼进度"),
+                button(lang, lang.button_summary(), "/钓鱼小结"),
+            ]}));
+            return Value::Array(rows);
+        }
     }
+    rows.push(json!({"buttons": [
+        button(lang, lang.button_status(), "/状态"),
+        button(lang, lang.button_menu(), "/菜单"),
+    ]}));
     rows.push(json!({"buttons": [
         button(lang, lang.button_progress(), "/钓鱼进度"),
         button(lang, lang.button_summary(), "/钓鱼小结"),
@@ -287,22 +298,82 @@ fn needs_admin(config: &AppConfigState, instance_id: &str) -> bool {
     controller["permission_required"] == true
 }
 
-fn stop_instance(arg: &str, config: &AppConfigState, maa_state: &MaaState, lang: Lang) -> String {
+fn denial_text(denial: Denial, lang: Lang) -> String {
+    match denial {
+        Denial::ControlDisabled => lang.control_disabled(),
+        _ => lang.authorization_changed(),
+    }
+    .into()
+}
+
+enum ActiveRunLookup {
+    ReadFailed,
+    Uninitialized,
+    Idle,
+    Running(String),
+}
+
+fn lookup_active_run(maa_state: &MaaState, id: &str) -> ActiveRunLookup {
+    let Ok(states) = maa::get_all_states(maa_state) else {
+        return ActiveRunLookup::ReadFailed;
+    };
+    let Some(state) = states.instances.get(id) else {
+        return ActiveRunLookup::Uninitialized;
+    };
+    match &state.active_run {
+        Some(active) => ActiveRunLookup::Running(active.id.clone()),
+        None => ActiveRunLookup::Idle,
+    }
+}
+
+fn stop_instance(
+    arg: &str,
+    config: &AppConfigState,
+    maa_state: &MaaState,
+    lang: Lang,
+    authorize_control: &impl Fn() -> Result<(), Denial>,
+) -> String {
+    stop_instance_with(
+        arg,
+        config,
+        lang,
+        authorize_control,
+        |id| lookup_active_run(maa_state, id),
+        |id, run_id| maa::stop_task(maa_state, id, run_id).map(|_| ()),
+    )
+}
+
+fn stop_instance_with(
+    arg: &str,
+    config: &AppConfigState,
+    lang: Lang,
+    authorize_control: &impl Fn() -> Result<(), Denial>,
+    lookup_active: impl FnOnce(&str) -> ActiveRunLookup,
+    stop_fn: impl FnOnce(&str, &str) -> Result<(), String>,
+) -> String {
+    let revision = config.snapshot().revision;
     let (id, name) = match pick_instance(config, arg, lang) {
         Ok(found) => found,
         Err(error) => return format!("❌ {error}"),
     };
-    let Ok(states) = maa::get_all_states(maa_state) else {
-        return lang.read_state_failed().to_string();
+    let run_id = match lookup_active(&id) {
+        ActiveRunLookup::ReadFailed => return lang.read_state_failed().to_string(),
+        ActiveRunLookup::Uninitialized => return lang.instance_not_initialized(&name),
+        ActiveRunLookup::Idle => return lang.not_running(&name),
+        ActiveRunLookup::Running(run_id) => run_id,
     };
-    let Some(state) = states.instances.get(&id) else {
-        return lang.instance_not_initialized(&name);
-    };
-    let Some(active) = &state.active_run else {
-        return lang.not_running(&name);
-    };
-    match maa::stop_task(maa_state, &id, &active.id) {
-        Ok(_) => lang.stop_sent(&name),
+    // Recheck authorization and instance existence right before issuing stop,
+    // mirroring the start path's revalidation window.
+    if let Err(denial) = authorize_control() {
+        return denial_text(denial, lang);
+    }
+    if config.snapshot().revision != revision
+        && !instances(config).iter().any(|(cur_id, _)| cur_id == &id)
+    {
+        return format!("❌ {}", lang.instance_not_found(&name));
+    }
+    match stop_fn(&id, &run_id) {
+        Ok(()) => lang.stop_sent(&name),
         Err(error) => {
             note(&format!("stop command failed: {error}"));
             lang.stop_failed(&name)
@@ -316,18 +387,17 @@ pub(super) fn plan(
     content: &str,
     config: &Arc<AppConfigState>,
     maa_state: &Arc<MaaState>,
-    authorize_control: impl FnOnce() -> Result<(), Denial>,
+    authorize_control: impl Fn() -> Result<(), Denial>,
 ) -> CommandAction {
     let lang = Lang::from_config(config);
     let (name, arg) = split_command(content);
     let command = parse_name(&name);
     if matches!(command, Command::Start | Command::Stop) {
         if let Err(denial) = authorize_control() {
-            let text = match denial {
-                Denial::ControlDisabled => lang.control_disabled(),
-                _ => lang.authorization_changed(),
+            return CommandAction::Reply {
+                text: denial_text(denial, lang),
+                keyboard: false,
             };
-            return CommandAction::Reply { text: text.into(), keyboard: false };
         }
     }
     match command {
@@ -361,7 +431,7 @@ pub(super) fn plan(
             }
         },
         Command::Stop => CommandAction::Reply {
-            text: stop_instance(&arg, config, maa_state, lang),
+            text: stop_instance(&arg, config, maa_state, lang, &authorize_control),
             keyboard: false,
         },
         Command::StatsProgress => CommandAction::Stats(StatsKind::Progress),
@@ -562,5 +632,132 @@ mod tests {
         assert!(!kb.contains("/停止自动流"), "{kb}");
         assert!(kb.contains("/钓鱼小结"), "{kb}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn keyboard_numbers_stop_buttons_per_instance_within_five_rows() {
+        for count in [1usize, 2, 6] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = AppConfigState::open(dir.path(), dir.path());
+            let instances: Vec<_> = (1..=count)
+                .map(|idx| json!({"id": format!("inst-{idx}"), "name": format!("Flow {idx}")}))
+                .collect();
+            store
+                .save_config(
+                    0,
+                    json!({
+                        "version": "1.0",
+                        "instances": instances,
+                        "settings": {
+                            "language": "zh-CN",
+                            "externalNotification": {
+                                "delivery": {"botCommands": true, "botControl": true},
+                                "configs": []
+                            }
+                        }
+                    }),
+                )
+                .unwrap();
+            let kb = keyboard(&store);
+            let rows = kb.as_array().unwrap();
+            assert!(rows.len() <= 5, "count={count} rows={}", rows.len());
+            let buttons: Vec<_> = rows
+                .iter()
+                .flat_map(|row| row["buttons"].as_array().unwrap().iter())
+                .collect();
+            for idx in 1..=count {
+                let start_cmd = format!("/开始自动流 {idx}");
+                let stop_cmd = format!("/停止自动流 {idx}");
+                assert!(
+                    buttons.iter().any(|b| b["action"]["data"] == start_cmd),
+                    "missing {start_cmd}"
+                );
+                assert!(
+                    buttons.iter().any(|b| b["action"]["data"] == stop_cmd),
+                    "missing {stop_cmd}"
+                );
+            }
+            // No unnumbered bare stop button that could stop an unintended flow.
+            assert!(
+                !buttons.iter().any(|b| b["action"]["data"] == "/停止自动流"),
+                "unexpected unnumbered stop button"
+            );
+        }
+    }
+
+    #[test]
+    fn stop_rechecks_control_authorization_before_calling_stop_task() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(AppConfigState::open(dir.path(), dir.path()));
+        store
+            .save_config(
+                0,
+                json!({
+                    "version": "1.0",
+                    "instances": [
+                        {"id": "inst-1", "name": "Flow 1"},
+                        {"id": "inst-2", "name": "Flow 2"}
+                    ],
+                    "settings": {
+                        "language": "en-US",
+                        "externalNotification": {
+                            "delivery": {"botCommands": true, "botControl": true},
+                            "configs": []
+                        }
+                    }
+                }),
+            )
+            .unwrap();
+
+        // Simulate revocation happening between initial plan check and stop execution.
+        let calls = AtomicUsize::new(0);
+        let stopped = AtomicBool::new(false);
+        let auth = || {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(())
+            } else {
+                Err(Denial::ControlDisabled)
+            }
+        };
+        // First call succeeds (plan entry check), second call fails (pre-stop recheck).
+        assert!(auth().is_ok());
+        let reply = stop_instance_with(
+            "2",
+            &store,
+            Lang::En,
+            &auth,
+            |id| {
+                assert_eq!(id, "inst-2");
+                ActiveRunLookup::Running("run-42".into())
+            },
+            |_, _| {
+                stopped.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        );
+        assert!(!stopped.load(Ordering::SeqCst), "revoked stop must not run");
+        assert_eq!(reply, Lang::En.control_disabled());
+
+        // When still authorized, numbered stop targets the exact requested instance.
+        let mut stopped_target = None;
+        let ok_auth = || Ok(());
+        let reply = stop_instance_with(
+            "2",
+            &store,
+            Lang::En,
+            &ok_auth,
+            |_| ActiveRunLookup::Running("run-42".into()),
+            |id, run| {
+                stopped_target = Some((id.to_owned(), run.to_owned()));
+                Ok(())
+            },
+        );
+        assert_eq!(
+            stopped_target,
+            Some(("inst-2".to_owned(), "run-42".to_owned()))
+        );
+        assert_eq!(reply, Lang::En.stop_sent("Flow 2"));
     }
 }

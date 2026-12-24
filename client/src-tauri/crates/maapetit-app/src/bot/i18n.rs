@@ -639,15 +639,15 @@ impl Lang {
         }
     }
 
-    pub fn button_stop(self) -> &'static str {
-        self.pick(
-            "■ 停止当前",
-            "■ 停止目前",
-            "■ Stop current",
-            "■ 現在の停止",
-            "■ 현재 중지",
-            "■ Dừng hiện tại",
-        )
+    pub fn button_stop_index(self, index: usize) -> String {
+        match self {
+            Self::ZhCn => format!("停止 {index}"),
+            Self::ZhTw => format!("停止 {index}"),
+            Self::En => format!("Stop {index}"),
+            Self::Ja => format!("停止 {index}"),
+            Self::Ko => format!("중지 {index}"),
+            Self::Vi => format!("Dừng {index}"),
+        }
     }
 
     pub fn button_status(self) -> &'static str {
