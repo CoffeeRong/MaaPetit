@@ -26,6 +26,7 @@ mod webhook;
 pub use qq::{
     qq_bot_access_token, qq_bot_invalidate_token, qq_bot_markdown_chunks, qq_bot_text_chunks,
 };
+pub use webhook::{send_queue_webhook_get, QueueWebhookError};
 use executor::deliver_batch;
 use submission::{Deadline, DeliveryProgress};
 
@@ -57,6 +58,7 @@ enum NotificationOperation {
     QqToken,
     QqSend,
     CustomWebhook,
+    QueueWebhook,
     ServerChanMax,
     Telegram,
     Bark,
@@ -70,6 +72,7 @@ impl NotificationOperation {
             Self::QqToken => "qq_token",
             Self::QqSend => "qq_send",
             Self::CustomWebhook => "custom_webhook",
+            Self::QueueWebhook => "queue_webhook",
             Self::Telegram => "telegram",
             Self::Bark => "bark",
             Self::ServerChanMax => "serverchan_max",

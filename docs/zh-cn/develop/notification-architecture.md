@@ -39,7 +39,7 @@ Bot 指令 → 回复发起私聊的会话
 
 以下两类入口保持独立。
 
-- 队列中的 `系统通知` 和 `Webhook` 由 `maapetit-maa/src/mxu_actions.rs` 在指定位置执行。前者调用 `notify_rust`，后者请求配置的 GET 地址。两者沿用队列动作的结果语义。
+- 队列中的 `系统通知` 和 `Webhook` 由 `maapetit-maa/src/mxu_actions.rs` 在指定位置执行。前者调用 `notify_rust`，后者通过 `maapetit-notification` 复用目标地址 SSRF 校验并发送 GET 请求：仅允许公网 `http://` 或 `https://` 地址，DNS 校验后固定目标地址直连，不使用系统代理，不跟随重定向且不自动重试，拒绝本机、内网与云元数据地址，且仅在收到 `2xx` 响应时视为成功。两者沿用队列动作的结果语义。
 - 「设置 → 通知与互联 → 远程与外部接入」中的 Bot 指令由 `maapetit-app/src/bot/` 处理。查询优先读取 `botCommands`，兼容旧键 `qqCommands`，远程启停还要求 `botControl`。缺省均关闭。私聊回复只回到原会话。启用自动推送不会授予控制权限。
 
 ## QQ BotKey 绑定

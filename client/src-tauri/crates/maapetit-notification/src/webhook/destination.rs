@@ -62,7 +62,7 @@ fn check_addresses(addresses: &[SocketAddr], private_access: bool) -> Result<(),
     Ok(())
 }
 
-fn direct_connection(host: &str, addresses: &[SocketAddr]) -> reqwest::ClientBuilder {
+pub(super) fn direct_connection(host: &str, addresses: &[SocketAddr]) -> reqwest::ClientBuilder {
     // Keep the URL for Host and TLS. Neither the connector nor a system proxy
     // may perform a second lookup after the address check.
     reqwest::Client::builder()

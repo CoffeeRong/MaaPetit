@@ -39,7 +39,7 @@ Optional automatic checks open the order list only between casts on inland and c
 
 Two other entry points have their own delivery rules.
 
-- The `System Notification` and `Webhook` queue actions run at their position in the queue. `maapetit-maa/src/mxu_actions.rs` calls `notify_rust` or requests the configured URL with GET. Both retain the outcome semantics of queue actions.
+- The `System Notification` and `Webhook` queue actions run at their position in the queue. `maapetit-maa/src/mxu_actions.rs` calls `notify_rust` or dispatches a GET request through `maapetit-notification` using the shared webhook destination SSRF validation: public `http://` and `https://` destinations only, DNS-pinned direct connections without system proxies, redirects and retries disabled, loopback/private/cloud-metadata addresses rejected, and a `2xx` response required for success. Both retain the outcome semantics of queue actions.
 - Bot commands under "Settings > Notifications & Connections > Remote Access" run through `maapetit-app/src/bot/`. Queries use `botCommands` with a fallback to the legacy `qqCommands` key. Remote start and stop also require `botControl`. Both permissions default to off. Replies go only to the originating private chat. Automatic delivery grants no control permissions.
 
 ## QQ BotKey pairing
