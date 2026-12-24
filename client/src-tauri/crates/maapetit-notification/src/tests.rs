@@ -197,6 +197,122 @@ fn legacy_test_cannot_supply_arbitrary_weixin_content() {
 }
 
 #[test]
+fn qq_token_send_and_portal_reject_oversized_chunked_responses() {
+    use std::io::{Read, Write};
+
+    fn chunked(pieces: &[&[u8]]) -> Vec<u8> {
+        let mut out = Vec::from(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n".as_slice(),
+        );
+        for piece in pieces {
+            out.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
+            out.extend_from_slice(piece);
+            out.extend_from_slice(b"\r\n");
+        }
+        out.extend_from_slice(b"0\r\n\r\n");
+        out
+    }
+
+    // 1. QQ portal request rejects both oversized Content-Length and oversized chunked body.
+    for response in [
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            QQ_PORTAL_MAX_BYTES + 1
+        )
+        .into_bytes(),
+        chunked(&[&vec![b'a'; 32 * 1024], &vec![b'b'; 32 * 1024], b"x"]),
+    ] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(&response);
+        });
+        let err = run_async(qq_portal_request_to(
+            &base,
+            NotificationOperation::QqBindStart,
+            "/lite/create_bind_task",
+            serde_json::json!({}),
+            None,
+        ))
+        .unwrap_err();
+        assert!(err.contains("响应过大"), "{err}");
+        server.join().unwrap();
+    }
+
+    // 2. QQ access token rejects oversized chunked response without marking credentials rejected.
+    {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let token_url = format!("http://{}/token", listener.local_addr().unwrap());
+        let response = chunked(&[&vec![b' '; 8 * 1024], &vec![b' '; 8 * 1024], b"x"]);
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(&response);
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let err = run_async(qq::qq_access_token(&client, &token_url, "1", "s", true)).unwrap_err();
+        assert!(!err.rejected);
+        assert!(err.message.contains("响应过大"));
+        server.join().unwrap();
+    }
+
+    // 3. QQ send receipt exceeding 64 KiB stays Unknown (QqResponseUnconfirmed) with no retry.
+    {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let oversized = chunked(&[&vec![b' '; 32 * 1024], &vec![b' '; 32 * 1024], b"x"]);
+        let server = std::thread::spawn(move || {
+            let mut token = accept_with_timeout(listener.try_clone().unwrap()).unwrap();
+            let _ = read_full_http_request(&mut token);
+            let body = r#"{"access_token":"tok","expires_in":3600}"#;
+            write!(
+                token,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            drop(token);
+
+            let mut msg = accept_with_timeout(listener.try_clone().unwrap()).unwrap();
+            let _ = read_full_http_request(&mut msg);
+            let _ = msg.write_all(&oversized);
+        });
+        let progress = DeliveryProgress::shared(None);
+        let cfg = qq::Qq {
+            app_id: "1".into(),
+            app_secret: "s".into(),
+            user_openid: "u".into(),
+            markdown: None,
+        };
+        let service = qq::QqService {
+            token_url: &format!("{base}/token"),
+            api_url: &base,
+        };
+        let outcome = run_async(qq::send_qq_bot(
+            &cfg,
+            "t",
+            "c",
+            Deadline::now() + Duration::from_secs(10),
+            &progress,
+            true,
+            service,
+        ));
+        progress.lock().unwrap().finish(outcome);
+        let receipt = progress.lock().unwrap().snapshot("qq", "qqBot", false);
+        assert_eq!(receipt.status, DeliveryStatus::Unknown);
+        assert_eq!(
+            receipt.safe_error_code,
+            Some(DeliveryCode::QqResponseUnconfirmed)
+        );
+        server.join().unwrap();
+    }
+}
+
+#[test]
 fn clawbot_offline_cases_never_claim_delivery() {
     let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/clawbot/delivery.json"

@@ -316,3 +316,43 @@ pub(super) fn delivery_client(
         )
     })
 }
+
+#[derive(Debug)]
+pub(crate) enum BoundedReadError {
+    Timeout,
+    TooLarge,
+    Transport(reqwest::Error),
+}
+
+/// Stream a response body up to `limit` bytes, bounding both declared
+/// Content-Length and chunked/decompressed streams.
+pub(crate) async fn read_bounded(
+    mut response: reqwest::Response,
+    limit: usize,
+    deadline: Option<Deadline>,
+) -> Result<Vec<u8>, BoundedReadError> {
+    if response.content_length().is_some_and(|len| len > limit as u64) {
+        return Err(BoundedReadError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    loop {
+        let chunk = match deadline {
+            Some(end) => before_deadline(end, response.chunk())
+                .await
+                .map_err(|_| BoundedReadError::Timeout)?
+                .map_err(BoundedReadError::Transport)?,
+            None => response
+                .chunk()
+                .await
+                .map_err(BoundedReadError::Transport)?,
+        };
+        let Some(chunk) = chunk else {
+            break;
+        };
+        if chunk.len() > limit.saturating_sub(bytes.len()) {
+            return Err(BoundedReadError::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}

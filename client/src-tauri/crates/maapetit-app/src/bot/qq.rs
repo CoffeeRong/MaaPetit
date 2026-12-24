@@ -145,6 +145,22 @@ pub async fn run(
     }
 }
 
+fn build_gateway_request(
+    gateway: &str,
+    token: &str,
+) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, String> {
+    let validated = qq_command_api::validate_qq_gateway_url(gateway)?;
+    let mut request = validated
+        .as_str()
+        .into_client_request()
+        .map_err(|_| "无效的 QQ 网关地址".to_string())?;
+    let mut header = HeaderValue::from_str(&format!("QQBot {token}"))
+        .map_err(|_| "无效的 QQ Authorization 头".to_string())?;
+    header.set_sensitive(true);
+    request.headers_mut().insert("Authorization", header);
+    Ok(request)
+}
+
 async fn run_gateway(
     config: &Arc<AppConfigState>,
     maa_state: &Arc<MaaState>,
@@ -156,16 +172,7 @@ async fn run_gateway(
         .ok_or("QQ 网关正在配对，稍后重试")?;
     let token = channel::token_for(target).await?;
     let gateway = qq_command_api::qq_gateway_url(&token).await?;
-
-    let mut request = gateway
-        .as_str()
-        .into_client_request()
-        .map_err(|_| "无效的 QQ 网关地址".to_string())?;
-    request.headers_mut().insert(
-        "Authorization",
-        HeaderValue::from_str(&format!("QQBot {token}"))
-            .map_err(|_| "无效的 QQ Authorization 头".to_string())?,
-    );
+    let request = build_gateway_request(&gateway, &token)?;
     let mut config_tick = tokio::time::interval(CONFIG_CHECK_INTERVAL);
     config_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let connect = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(request));
@@ -361,5 +368,28 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap().msg_id, "a");
         assert_eq!(rx.try_recv().unwrap().msg_id, "b");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn gateway_request_rejects_untrusted_urls_before_attaching_token() {
+        let ok = build_gateway_request("wss://api.sgroup.qq.com/websocket", "secret-token")
+            .expect("official gateway should pass");
+        let auth = ok.headers().get("Authorization").unwrap();
+        assert!(auth.is_sensitive());
+        assert_eq!(auth.to_str().unwrap(), "QQBot secret-token");
+
+        for rejected in [
+            "ws://127.0.0.1:8080/ws",
+            "wss://127.0.0.1/ws",
+            "wss://evil.example/ws",
+            "wss://api.sgroup.qq.com@evil.example/ws",
+            "wss://api.sgroup.qq.com.evil.example/ws",
+            "wss://api.sgroup.qq.com:8443/websocket",
+        ] {
+            assert!(
+                build_gateway_request(rejected, "secret-token").is_err(),
+                "{rejected}"
+            );
+        }
     }
 }

@@ -1,5 +1,6 @@
 use super::submission::{
-    before_deadline, delivery_client, request_deadline, send_request, Deadline, Failure, Progress,
+    before_deadline, delivery_client, read_bounded, request_deadline, send_request,
+    BoundedReadError, Deadline, Failure, Progress,
 };
 use super::{report_reqwest_error, DeliveryCode, NotificationOperation, RequestStage, QQ_USER_AGENT};
 use super::qq_protocol::{messages_url, MessageResponse, ReceiptDecision, API_BASE};
@@ -19,6 +20,8 @@ pub(super) struct Qq {
 }
 
 const QQ_TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
+const QQ_TOKEN_MAX_BYTES: usize = 16 * 1024;
+const QQ_RECEIPT_MAX_BYTES: usize = 64 * 1024;
 pub(super) const QQ_TEXT_CHUNK_LIMIT: usize = 3800;
 static QQ_MSG_SEQ: AtomicU64 = AtomicU64::new(0);
 use std::sync::Arc;
@@ -88,14 +91,33 @@ pub(super) async fn qq_access_token(
             ),
         })?;
     let status = response.status().as_u16();
-    let value: serde_json::Value = response.json().await.map_err(|error| TokenError {
+    let bytes = read_bounded(response, QQ_TOKEN_MAX_BYTES, None)
+        .await
+        .map_err(|error| match error {
+            BoundedReadError::TooLarge => {
+                log::warn!("QQ token response exceeded {QQ_TOKEN_MAX_BYTES} bytes (http={status})");
+                TokenError {
+                    rejected: false,
+                    message: "QQ 令牌响应过大，请稍后重试。".into(),
+                }
+            }
+            BoundedReadError::Timeout => TokenError {
+                rejected: false,
+                message: "请求超时，请检查网络后重试。".into(),
+            },
+            BoundedReadError::Transport(error) => TokenError {
+                rejected: false,
+                message: report_reqwest_error(
+                    NotificationOperation::QqToken,
+                    RequestStage::ResponseRead,
+                    &error,
+                    Some(status),
+                ),
+            },
+        })?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| TokenError {
         rejected: false,
-        message: report_reqwest_error(
-            NotificationOperation::QqToken,
-            RequestStage::ResponseRead,
-            &error,
-            Some(status),
-        ),
+        message: "读取服务响应失败，具体诊断信息已记录到日志。".into(),
     })?;
     if let Some(token) = value
         .get("access_token")
@@ -351,17 +373,31 @@ pub(super) async fn send_qq_bot(
         ) {
             qq_bot_invalidate_token(&token);
         }
-        let body = before_deadline(request_end, response.bytes())
-            .await?
-            .map_err(|error| {
+        let body = match read_bounded(response, QQ_RECEIPT_MAX_BYTES, Some(request_end)).await {
+            Ok(body) => body,
+            Err(BoundedReadError::Timeout) => {
+                return Err((DeliveryCode::Deadline, "通知投递超时".into()));
+            }
+            Err(BoundedReadError::TooLarge) => {
+                log::warn!(
+                    "QQ message receipt exceeded {QQ_RECEIPT_MAX_BYTES} bytes (http={})",
+                    status.as_u16()
+                );
+                return Err((
+                    DeliveryCode::QqResponseUnconfirmed,
+                    "未能确认 QQ 已受理".into(),
+                ));
+            }
+            Err(BoundedReadError::Transport(error)) => {
                 report_reqwest_error(
                     NotificationOperation::QqSend,
                     RequestStage::ResponseRead,
                     &error,
                     Some(status.as_u16()),
                 );
-                (DeliveryCode::ResponseReadFailed, "无法读取 QQ 响应".into())
-            })?;
+                return Err((DeliveryCode::ResponseReadFailed, "无法读取 QQ 响应".into()));
+            }
+        };
         let evidence = MessageResponse::parse(status, &body);
         if evidence.token_hint {
             qq_bot_invalidate_token(&token);

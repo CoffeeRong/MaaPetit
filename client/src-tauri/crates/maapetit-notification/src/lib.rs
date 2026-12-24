@@ -314,12 +314,16 @@ pub struct NotificationChannelResult {
     pub error: Option<String>,
 }
 
+const QQ_PORTAL_MAX_BYTES: usize = 64 * 1024;
+
 fn http_client(
     operation: NotificationOperation,
     timeout_secs: u64,
 ) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
+    let builder = reqwest::Client::builder().timeout(Duration::from_secs(timeout_secs));
+    #[cfg(test)]
+    let builder = builder.no_proxy();
+    builder
         .build()
         .map_err(|error| report_reqwest_error(operation, RequestStage::ClientBuild, &error, None))
 }
@@ -434,8 +438,18 @@ async fn qq_portal_request(
     body: serde_json::Value,
     poll_log_throttle: Option<Arc<Mutex<PollErrorLogThrottle>>>,
 ) -> Result<serde_json::Value, String> {
+    qq_portal_request_to(QQ_PORTAL_BASE_URL, operation, path, body, poll_log_throttle).await
+}
+
+async fn qq_portal_request_to(
+    base_url: &str,
+    operation: NotificationOperation,
+    path: &str,
+    body: serde_json::Value,
+    poll_log_throttle: Option<Arc<Mutex<PollErrorLogThrottle>>>,
+) -> Result<serde_json::Value, String> {
     let response = http_client(operation, CHANNEL_TIMEOUT_SECS)?
-        .post(format!("{QQ_PORTAL_BASE_URL}{path}"))
+        .post(format!("{base_url}{path}"))
         .header("User-Agent", QQ_USER_AGENT)
         .json(&body)
         .send()
@@ -454,22 +468,41 @@ async fn qq_portal_request(
     if operation == NotificationOperation::QqBindPoll && matches!(status.as_u16(), 401 | 403) {
         return Ok(serde_json::json!({ "code": status.as_u16() }));
     }
-    let text = response.text().await.map_err(|error| {
-        let http_status = Some(status.as_u16());
-        match poll_log_throttle.as_deref() {
-            Some(throttle) => report_reqwest_error_throttled(
-                operation,
-                RequestStage::ResponseRead,
-                &error,
-                http_status,
-                throttle,
-            ),
-            None => {
-                report_reqwest_error(operation, RequestStage::ResponseRead, &error, http_status)
+    let bytes = submission::read_bounded(response, QQ_PORTAL_MAX_BYTES, None)
+        .await
+        .map_err(|error| {
+            let http_status = Some(status.as_u16());
+            match error {
+                submission::BoundedReadError::TooLarge => {
+                    log::warn!(
+                        "notification_response_too_large operation={} http_status={}",
+                        operation.as_str(),
+                        status.as_u16()
+                    );
+                    "QQ 服务响应过大，请稍后重试".to_string()
+                }
+                submission::BoundedReadError::Timeout => "请求超时，请检查网络后重试。".to_string(),
+                submission::BoundedReadError::Transport(error) => {
+                    match poll_log_throttle.as_deref() {
+                        Some(throttle) => report_reqwest_error_throttled(
+                            operation,
+                            RequestStage::ResponseRead,
+                            &error,
+                            http_status,
+                            throttle,
+                        ),
+                        None => report_reqwest_error(
+                            operation,
+                            RequestStage::ResponseRead,
+                            &error,
+                            http_status,
+                        ),
+                    }
+                }
             }
-        }
-    })?;
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|_| status_error(status))?;
+        })?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| status_error(status))?;
     if !status.is_success() {
         return Err(match qq_business_code(&value) {
             Some(code) => qq_binding_error("QQ 服务请求", code),
