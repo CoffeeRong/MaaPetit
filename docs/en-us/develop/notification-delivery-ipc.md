@@ -6,16 +6,16 @@ The delivery API returns one result per channel. Use `status` to determine accep
 
 | Desktop command | Arguments and result | Scope |
 | --- | --- | --- |
-| `send_external_notifications_v2` | Pass `configs`, `title` and `content`. Returns `ChannelDeliveryResult[]` in input order | Sends directly to the supplied targets. The call itself does not create an automatic plan or history entry |
-| `test_external_notification_v2` | Pass `config` and an optional `locale`. Returns one `ChannelDeliveryResult` | The host generates a fixed sample, defaulting to Simplified Chinese. The host test entry point records it in `tests` |
+| `send_external_notifications_v2` | Pass `configs`, `title` and `content`. Returns `ChannelDeliveryResult[]` in input order | Main desktop window only. Caps each batch at 64 channels, titles at 1 KiB and content at 64 KiB, shares the IPC rate limit (12 requests per 60 seconds), and bounds concurrent execution to 8 channels. The call itself does not create an automatic plan or history entry |
+| `test_external_notification_v2` | Pass `config` and an optional `locale`. Returns one `ChannelDeliveryResult` | Main desktop window only, sharing the IPC rate limit (except purely local `clawbotOffline` fixtures). The host generates a fixed sample, defaulting to Simplified Chinese. The host test entry point records it in `tests` |
 | `notification_delivery_history` | No arguments. Returns `NotificationHistorySnapshot` | Only the main desktop window can call this command. Results are scoped to the current data directory |
 | `desktop_notification` | Required `test`, optional `enabled` and `locale`. Returns `[enabled, capability, receipt]` | Main desktop window only. Omit the switch when querying. A request with `test=true` cannot also change the switch. Only a test returns a receipt, otherwise it is `null` |
 
-The command handlers and window checks are in `client/src-tauri/src/commands/core_bridge.rs`. Calls involving `clawbotLive` require the main desktop window and a build without `VITE_CLAWBOT_LAB=1`. A failed window check rejects the command before any per-channel result is returned.
+The command handlers and window checks are in `client/src-tauri/src/commands/core_bridge.rs`. All send and test commands require the main desktop window, and calls involving `clawbotLive` also require a build without `VITE_CLAWBOT_LAB=1`. A failed window, size or rate check rejects the command before any per-channel result is returned.
 
 Authorized web clients can read sanitized history with `GET /api/notifications/history` and test a complete configuration using `POST /api/notifications/test`. The test endpoint never fills in saved secrets. It returns HTTP 403 for `clawbotLive` and `systemNotification`. See `maapetit-web/src/notifications.rs`.
 
-The legacy batch command `send_external_notifications` returns only `id`, `type`, `success` and `error`. The legacy test command `test_external_notification` accepts custom titles and bodies, returns success or an error and rejects `clawbotLive`, `telegram` and `bark`. Use the fixed v2 sample for WeChat, Telegram and Bark tests. Automatic Telegram and Bark delivery require a host grant. Direct batch commands return `not_attempted` for both channels.
+The legacy batch command `send_external_notifications` returns only `id`, `type`, `success` and `error` and shares the main-window, channel-count, payload-size and rate limits. The legacy test command `test_external_notification` enforces the same main-window and rate limits, ignores caller-supplied titles and bodies in favor of the host-generated fixed sample, returns success or an error and rejects `clawbotLive`, `telegram`, `bark` and `systemNotification`. Use the fixed v2 sample for WeChat, Telegram and Bark tests. Automatic Telegram and Bark delivery require a host grant. Direct batch commands return `not_attempted` for both channels.
 
 ### QQ BotKey pairing
 
@@ -35,7 +35,7 @@ Cancellation waits for the temporary connection to close so the same AppID can r
 
 Only the main desktop window can call `private_webhook_access`. Supply `spec` (channel ID, URL, headers and body template). Omit `allow` to check permission or pass a boolean to grant or revoke access. Approval requires an exact match with one unique saved channel. Headless operators use the [local command](../manual/notifications.md). The host stores digests separately in `config/*.webhooks.local.json` under the data directory. Web configuration, imports and backup recovery cannot grant permission.
 
-Fixed-sample v2 tests (including Web) and automatic delivery share this permission. Web tests still require the complete configuration. Legacy tests with arbitrary text and direct batch sends remain public-only. All resolved addresses must pass validation. The client pins them for a direct connection without proxies or redirects. Approval adds loopback, private IPv4 and IPv6 ULA destinations. Link-local and listed cloud platform addresses remain blocked. Permission is rechecked at submission. Reapproval cannot revive a request bound to a revoked permit.
+Fixed-sample v2 tests (including Web) and automatic delivery share this permission. Web tests still require the complete configuration. Legacy tests and direct batch sends remain public-only. All resolved addresses must pass validation. The client pins them for a direct connection without proxies or redirects. Approval adds loopback, private IPv4 and IPv6 ULA destinations. Link-local and listed cloud platform addresses remain blocked. Permission is rechecked at submission. Reapproval cannot revive a request bound to a revoked permit.
 
 ### WeChat binding state and permission
 

@@ -197,6 +197,49 @@ fn legacy_test_cannot_supply_arbitrary_weixin_content() {
 }
 
 #[test]
+fn legacy_test_always_uses_fixed_sample_and_strips_caller_markdown() {
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+    for kind in ["customWebhook", "qqBot", "serverChanMax"] {
+        let mut cfg = delivery_config(kind);
+        cfg.qq_markdown = Some("attacker-supplied-markdown".into());
+        let (prepared, title, content) = prepare_legacy_test(cfg, date).unwrap();
+        assert_eq!(title, "12-24：测试通知");
+        assert!(content.contains("这是一条示意通知"));
+        assert!(prepared.qq_markdown.is_none());
+    }
+    let mut qq_md = delivery_config("qqBot");
+    qq_md.format = Some("markdown".into());
+    qq_md.qq_markdown = Some("attacker-supplied-markdown".into());
+    let (prepared, _, _) = prepare_legacy_test(qq_md, date).unwrap();
+    let md = prepared.qq_markdown.expect("fixed markdown sample");
+    assert!(md.contains("测试样例") && !md.contains("attacker-supplied-markdown"));
+
+    assert_eq!(
+        run_async(test_external_notification(
+            delivery_config("systemNotification"),
+            "attacker-title".into(),
+            "attacker-body".into(),
+        ))
+        .unwrap_err(),
+        "Desktop command required"
+    );
+
+    // Legacy test still never grants private webhook access.
+    let private_hook = NotificationConfig {
+        url: Some("http://127.0.0.1/private".into()),
+        body: Some("{}".into()),
+        ..delivery_config("customWebhook")
+    };
+    let err = run_async(test_external_notification(
+        private_hook,
+        "attacker-title".into(),
+        "attacker-body".into(),
+    ))
+    .unwrap_err();
+    assert!(!err.contains("attacker") && !err.contains("127.0.0.1"));
+}
+
+#[test]
 fn clawbot_offline_cases_never_claim_delivery() {
     let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
         "../../../../../tests/fixtures/clawbot/delivery.json"

@@ -172,6 +172,10 @@ pub(super) struct Job<F> {
     pub(super) send: F,
 }
 
+/// Cap simultaneously executing channel transports per batch so large channel
+/// lists cannot exhaust sockets or TLS handshakes at once.
+const MAX_CONCURRENT_CHANNELS: usize = 8;
+
 pub(super) async fn execute<F, Fut>(
     jobs: impl IntoIterator<Item = Job<F>>,
     deadline: Deadline,
@@ -180,7 +184,20 @@ where
     F: FnOnce(Progress) -> Fut + Send + 'static,
     Fut: Future<Output = Result<(), Failure>> + Send + 'static,
 {
+    execute_with_limit(jobs, deadline, MAX_CONCURRENT_CHANNELS).await
+}
+
+async fn execute_with_limit<F, Fut>(
+    jobs: impl IntoIterator<Item = Job<F>>,
+    deadline: Deadline,
+    max_concurrent: usize,
+) -> Vec<ChannelDeliveryResult>
+where
+    F: FnOnce(Progress) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<(), Failure>> + Send + 'static,
+{
     let started = Deadline::now();
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(max_concurrent.max(1)));
     let mut tasks = tokio::task::JoinSet::new();
     let entries: Vec<_> = jobs
         .into_iter()
@@ -193,13 +210,25 @@ where
              }| {
                 let progress = DeliveryProgress::shared(guard);
                 let task = progress.clone();
+                let permits = Arc::clone(&semaphore);
                 tasks.spawn(async move {
                     let outcome = if Deadline::now() >= deadline {
                         Err((DeliveryCode::Deadline, "通知发送总超时".into()))
                     } else {
-                        send(task.clone()).await
+                        match before_deadline(deadline, permits.acquire_owned()).await {
+                            Ok(Ok(_permit)) => {
+                                if Deadline::now() >= deadline {
+                                    Err((DeliveryCode::Deadline, "通知发送总超时".into()))
+                                } else {
+                                    send(task.clone()).await
+                                }
+                            }
+                            Ok(Err(_)) | Err(_) => {
+                                Err((DeliveryCode::Deadline, "通知发送总超时".into()))
+                            }
+                        }
                     };
-                    task.lock().unwrap().finish(outcome);
+                    task.lock().unwrap_or_else(|error| error.into_inner()).finish(outcome);
                 });
                 (id, kind, progress)
             },
@@ -269,5 +298,84 @@ mod tests {
         assert_eq!(results[1].legacy.id, "accepted");
         assert_eq!(results[1].status, DeliveryStatus::Accepted);
         assert_eq!(results[1].accepted_segments, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn execute_bounds_concurrent_channels_and_preserves_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let deadline = Deadline::now() + Duration::from_secs(60);
+        let jobs = (0..24usize).map(|idx| {
+            let active = Arc::clone(&active);
+            let peak = Arc::clone(&peak);
+            Job {
+                id: format!("ch-{idx}"),
+                kind: "fixture".into(),
+                guard: None,
+                send: move |progress: Progress| async move {
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    progress
+                        .lock()
+                        .unwrap()
+                        .prepare(1, 1, DeliveryPhase::Connect);
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    progress.lock().unwrap().accept();
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            }
+        });
+        let results = execute_with_limit(jobs, deadline, 4).await;
+        assert_eq!(results.len(), 24);
+        assert_eq!(peak.load(Ordering::SeqCst), 4);
+        for (idx, result) in results.iter().enumerate() {
+            assert_eq!(result.legacy.id, format!("ch-{idx}"));
+            assert_eq!(result.status, DeliveryStatus::Accepted);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_channels_past_deadline_report_not_attempted_without_starting() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let started = Arc::new(AtomicUsize::new(0));
+        let deadline = Deadline::now() + Duration::from_secs(5);
+        let jobs = (0..6usize).map(|idx| {
+            let started = Arc::clone(&started);
+            Job {
+                id: format!("ch-{idx}"),
+                kind: "fixture".into(),
+                guard: None,
+                send: move |progress: Progress| async move {
+                    started.fetch_add(1, Ordering::SeqCst);
+                    progress
+                        .lock()
+                        .unwrap()
+                        .prepare(1, 1, DeliveryPhase::Connect);
+                    submit(
+                        &progress,
+                        deadline,
+                        || true,
+                        || async {
+                            std::future::pending::<()>().await;
+                        },
+                    )
+                    .await?;
+                    Ok(())
+                },
+            }
+        });
+        let results = execute_with_limit(jobs, deadline, 2).await;
+        assert_eq!(started.load(Ordering::SeqCst), 2);
+        for result in &results[..2] {
+            assert_eq!(result.status, DeliveryStatus::Unknown);
+        }
+        for result in &results[2..] {
+            assert_eq!(result.status, DeliveryStatus::NotAttempted);
+            assert_eq!(result.safe_error_code, Some(DeliveryCode::Deadline));
+        }
     }
 }

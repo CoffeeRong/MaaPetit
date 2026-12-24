@@ -954,14 +954,16 @@ fn test_message(
             "### 🎣 {}\n\n{sample}\n\n{sign_off}",
             markdown_escape(&title)
         ));
+    } else {
+        config.qq_markdown = None;
     }
     (title, format!("{content}\n\n{sign_off}"))
 }
-pub async fn test_external_notification(
-    config: NotificationConfig,
-    title: String,
-    content: String,
-) -> Result<(), String> {
+
+fn prepare_legacy_test(
+    mut config: NotificationConfig,
+    date: chrono::NaiveDate,
+) -> Result<(NotificationConfig, String, String), String> {
     // Only V2 generates the fixed sample for these channels.
     if config.kind == "telegram" {
         return Err("请使用 Telegram 渠道的发送测试按钮。".into());
@@ -972,6 +974,21 @@ pub async fn test_external_notification(
     if config.kind == "clawbotLive" {
         return Err("请使用微信渠道的发送测试按钮。".into());
     }
+    if config.kind == "systemNotification" {
+        return Err("Desktop command required".into());
+    }
+    // Legacy test entry also uses the host-generated fixed sample and never grants private access.
+    let (title, content) = test_message(&mut config, None, date);
+    Ok((config, title, content))
+}
+
+pub async fn test_external_notification(
+    config: NotificationConfig,
+    _title: String,
+    _content: String,
+) -> Result<(), String> {
+    let (config, title, content) =
+        prepare_legacy_test(config, chrono::Local::now().date_naive())?;
     deliver_test(config, title, content, None)
         .await
         .legacy

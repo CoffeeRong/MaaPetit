@@ -6,16 +6,16 @@
 
 | 桌面命令 | 参数与返回值 | 调用边界 |
 | --- | --- | --- |
-| `send_external_notifications_v2` | 传入 `configs`、`title`、`content`，按输入数组顺序返回 `ChannelDeliveryResult[]` | 直接投递指定渠道。调用本身不会创建自动通知计划或历史记录 |
-| `test_external_notification_v2` | 传入 `config` 和可选的 `locale`，返回一个 `ChannelDeliveryResult` | 宿主生成固定测试文本，缺省使用简体中文。通过宿主测试入口写入 `tests` 列表 |
+| `send_external_notifications_v2` | 传入 `configs`、`title`、`content`，按输入数组顺序返回 `ChannelDeliveryResult[]` | 仅桌面主窗口可调用。单批最多 64 个渠道，标题上限 1 KiB、正文上限 64 KiB，受共享 IPC 速率限制（每 60 秒 12 次），执行器并发上限为 8。调用本身不会创建自动通知计划或历史记录 |
+| `test_external_notification_v2` | 传入 `config` 和可选的 `locale`，返回一个 `ChannelDeliveryResult` | 仅桌面主窗口可调用，受共享 IPC 速率限制（纯本地 `clawbotOffline` 除外）。宿主生成固定测试文本，缺省使用简体中文。通过宿主测试入口写入 `tests` 列表 |
 | `notification_delivery_history` | 无参数，返回 `NotificationHistorySnapshot` | 仅桌面主窗口可调用。查询当前数据目录的宿主记录 |
 | `desktop_notification` | 必填 `test`，可选 `enabled` 和 `locale`。返回 `[enabled, capability, receipt]` | 仅桌面主窗口。查询不传开关。`test=true` 与写入开关互斥，手测返回单独回执，其他请求的回执为 `null` |
 
-命令注册和窗口校验见 `client/src-tauri/src/commands/core_bridge.rs`。涉及 `clawbotLive` 的调用要求桌面主窗口且未启用 `VITE_CLAWBOT_LAB=1`。窗口检查失败时命令直接报错，调用方不会收到逐渠道结果。
+命令注册和窗口校验见 `client/src-tauri/src/commands/core_bridge.rs`。发送与测试命令均要求桌面主窗口，涉及 `clawbotLive` 还要求未启用 `VITE_CLAWBOT_LAB=1`。窗口、大小或速率检查失败时命令直接报错，调用方不会收到逐渠道结果。
 
 已授权的 Web 客户端可通过 `GET /api/notifications/history` 查询脱敏历史，通过 `POST /api/notifications/test` 测试请求中提供的完整配置。测试接口不补入已保存的凭据，传入 `clawbotLive` 或 `systemNotification` 返回 HTTP 403。见 `maapetit-web/src/notifications.rs`。
 
-旧批量命令 `send_external_notifications` 只返回 `id`、`type`、`success` 和 `error`。旧测试命令 `test_external_notification` 接受自定义标题和正文，返回成功或错误，拒绝 `clawbotLive`、`telegram` 和 `bark`。微信、Telegram 和 Bark 测试使用固定样例的 v2 命令。Telegram 和 Bark 自动投递必须持有宿主授权，直接批量命令对这两个渠道返回 `not_attempted`。
+旧批量命令 `send_external_notifications` 只返回 `id`、`type`、`success` 和 `error`，与 v2 共用主窗口、数量、正文大小和速率边界。旧测试命令 `test_external_notification` 同样限定主窗口与速率限制，忽略调用方传入的标题与正文并统一改用宿主生成的固定测试样例，返回成功或错误，并拒绝 `clawbotLive`、`telegram`、`bark` 和 `systemNotification`。微信、Telegram 和 Bark 测试使用固定样例的 v2 命令。Telegram 和 Bark 自动投递必须持有宿主授权，直接批量命令对这两个渠道返回 `not_attempted`。
 
 ### QQ BotKey 配对
 
@@ -35,7 +35,7 @@
 
 仅桌面主窗口可调用 `private_webhook_access`。传入 `spec`（渠道 ID、URL、请求头、正文模板），省略 `allow` 查询授权，传入布尔值授权或撤销。授权要求与唯一已保存渠道完全匹配。无头主机提供[本地命令](../manual/notifications.md)。宿主在数据目录的 `config/*.webhooks.local.json` 独立保存摘要，Web 配置、导入及恢复备份均不能创建授权。
 
-固定样例的 v2 测试（含 Web）和自动通知共用此授权。Web 测试仍须提供完整配置。旧版自定义文本测试和直接批量投递仅支持公网。所有解析结果均须通过检查，连接固定使用本次解析的地址，不走系统代理、不跟随跳转。内网许可只增加回环、IPv4 私网和 IPv6 ULA，仍拒绝链路本地和已列出的云平台保留地址。发送前复核授权，撤销再授权不会恢复已绑定旧许可的请求。
+固定样例的 v2 测试（含 Web）和自动通知共用此授权。Web 测试仍须提供完整配置。旧版测试和直接批量投递仅支持公网。所有解析结果均须通过检查，连接固定使用本次解析的地址，不走系统代理、不跟随跳转。内网许可只增加回环、IPv4 私网和 IPv6 ULA，仍拒绝链路本地和已列出的云平台保留地址。发送前复核授权，撤销再授权不会恢复已绑定旧许可的请求。
 
 ### 微信绑定状态与授权
 
