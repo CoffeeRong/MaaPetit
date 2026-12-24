@@ -131,7 +131,7 @@ The main window calls `subscription_notification_available` to check for eligibl
 
 ## Delivery history and diagnostics
 
-`NotificationHistorySnapshot` contains `automatic` and `tests`. Each list holds up to 100 requests in the host process. Queries filter by data directory. History stores up to 64 channels per request and puts the remaining count in `omittedChannels`. This limit only affects history. Restarting the host clears it.
+`NotificationHistorySnapshot` contains `automatic` and `tests`. Each data directory retains up to 100 automatic and 100 test requests independently in the host process. History stores up to 64 channels per request and puts the remaining count in `omittedChannels`. This limit only affects history. Restarting the host clears it.
 
 - `requestId` links the start and completion of the request. `runId` can be `null`. See [Notification Architecture](notification-architecture.md) for `source` values. `startedAt` and `finishedAt` use Unix milliseconds. While a request is pending, `finishedAt` is `null`.
 - Each entry in `channels` includes a process-local hash as `id`, a `type` and any available delivery evidence. Unrecognized types become `other`. History excludes titles, bodies, raw responses, `success` and `error`. Pending entries can omit `status`.

@@ -20,8 +20,27 @@ pub(super) struct Qq {
 
 const QQ_TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
 pub(super) const QQ_TEXT_CHUNK_LIMIT: usize = 3800;
-static QQ_MSG_SEQ: AtomicU64 = AtomicU64::new(0);
+const QQ_MSG_SEQ_MODULUS: u64 = 0x7FFF_FFFE;
+static QQ_MSG_SEQ: LazyLock<AtomicU64> = LazyLock::new(|| {
+    AtomicU64::new(seed_qq_msg_seq(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(1),
+        random_u32(),
+    ))
+});
 use std::sync::Arc;
+
+fn random_u32() -> u32 {
+    let mut bytes = [0u8; 4];
+    let _ = getrandom::getrandom(&mut bytes);
+    u32::from_le_bytes(bytes)
+}
+
+fn seed_qq_msg_seq(epoch_ms: u64, entropy: u32) -> u64 {
+    (epoch_ms ^ u64::from(entropy)) % QQ_MSG_SEQ_MODULUS
+}
 
 struct CachedToken {
     key: [u8; 32],
@@ -37,8 +56,10 @@ pub(super) fn has_cached_token() -> bool {
     QQ_TOKEN_CACHE.lock().unwrap().is_some()
 }
 
-fn next_qq_msg_seq() -> u64 {
-    (QQ_MSG_SEQ.fetch_add(1, Ordering::SeqCst) % 0xFFFF_FFFF) + 1
+/// Process-wide monotonic, restart-safe positive 31-bit `msg_seq` generator
+/// shared by QQ notifications and Bot replies.
+pub fn next_qq_msg_seq() -> u64 {
+    (QQ_MSG_SEQ.fetch_add(1, Ordering::Relaxed) % QQ_MSG_SEQ_MODULUS) + 1
 }
 
 #[derive(Debug)]
@@ -392,4 +413,26 @@ pub(super) async fn send_qq_bot(
         progress.lock().unwrap().accept();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod seq_tests {
+    use super::*;
+
+    #[test]
+    fn qq_msg_seq_is_monotonic_positive_and_seeded_differently_across_restarts() {
+        let first = next_qq_msg_seq();
+        let second = next_qq_msg_seq();
+        assert!((1..=QQ_MSG_SEQ_MODULUS).contains(&first));
+        assert!((1..=QQ_MSG_SEQ_MODULUS).contains(&second));
+        assert_ne!(first, second);
+        let expected_second = (first % QQ_MSG_SEQ_MODULUS) + 1;
+        assert_eq!(second, expected_second);
+
+        let seed_a = seed_qq_msg_seq(1_700_000_000_000, 0x1234_5678);
+        let seed_b = seed_qq_msg_seq(1_700_000_005_000, 0x9abc_def0);
+        assert_ne!(seed_a, seed_b);
+        assert!(seed_a < QQ_MSG_SEQ_MODULUS);
+        assert!(seed_b < QQ_MSG_SEQ_MODULUS);
+    }
 }

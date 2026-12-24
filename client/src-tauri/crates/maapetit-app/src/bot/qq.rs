@@ -61,7 +61,6 @@ async fn run_reply_worker(
     target: Target,
     mut token: std::sync::Arc<str>,
 ) {
-    let mut seq = 0u64;
     while let Some(job) = rx.recv().await {
         let QqReplyJob {
             msg_id,
@@ -74,7 +73,6 @@ async fn run_reply_worker(
             token: &mut token,
             target: &target,
             msg_id: &msg_id,
-            seq: &mut seq,
             text: &text,
             markdown_override: None,
             keyboard,

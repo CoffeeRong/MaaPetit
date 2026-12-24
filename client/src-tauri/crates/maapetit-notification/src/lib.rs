@@ -24,7 +24,8 @@ mod submission;
 mod telegram;
 mod webhook;
 pub use qq::{
-    qq_bot_access_token, qq_bot_invalidate_token, qq_bot_markdown_chunks, qq_bot_text_chunks,
+    next_qq_msg_seq, qq_bot_access_token, qq_bot_invalidate_token, qq_bot_markdown_chunks,
+    qq_bot_text_chunks,
 };
 use executor::deliver_batch;
 use submission::{Deadline, DeliveryProgress};

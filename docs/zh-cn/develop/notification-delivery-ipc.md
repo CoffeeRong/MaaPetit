@@ -131,7 +131,7 @@ HTTP 400、401、403 表示明确拒绝。429 按 `Retry-After` 整数秒提示�
 
 ## 投递历史与故障定位
 
-`NotificationHistorySnapshot` 包含 `automatic` 和 `tests` 两个列表。每个列表在宿主进程中最多保留 100 个请求，查询时按数据目录过滤。每个请求最多记录 64 个渠道，超出的数量写入 `omittedChannels`，不限制实际发送数量。宿主重启后历史清空。
+`NotificationHistorySnapshot` 包含 `automatic` 和 `tests` 两个列表。每个数据目录在宿主进程中各自保留最多 100 个自动投递和 100 个测试请求，互不挤占。每个请求最多记录 64 个渠道，超出的数量写入 `omittedChannels`，不限制实际发送数量。宿主重启后历史清空。
 
 - 通过 `requestId` 关联开始和结束。`runId` 可以为 `null`。`source` 的取值见[通知系统架构](notification-architecture.md)。`startedAt` 和 `finishedAt` 使用 Unix 毫秒时间戳，进行中的 `finishedAt` 为 `null`。
 - `channels` 的每一项包含进程内散列的 `id`、`type` 及已有的投递证据。未知类型归为 `other`。历史不保存标题、正文、原始响应、`success` 或 `error`。尚未收到证据时可以没有 `status`。
