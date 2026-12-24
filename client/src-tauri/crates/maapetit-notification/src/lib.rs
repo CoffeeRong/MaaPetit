@@ -43,6 +43,16 @@ const CHANNEL_TIMEOUT_SECS: u64 = 15;
 const TOTAL_TIMEOUT_SECS: u64 = 60;
 /// QQ 分段发送的渠道内部截止（秒）：须小于批量总超时，超限的分段直接放弃
 const QQ_SEND_DEADLINE_SECS: u64 = 45;
+/// 单次批量投递的渠道上限（与 64 个持久化渠道 + 系统通知 + 微信运行时渠道对齐）
+pub const MAX_BATCH_CHANNELS: usize = 66;
+/// 批量投递时单批次允许的最大并发渠道数
+pub const MAX_CONCURRENT_CHANNELS: usize = 8;
+/// 单次通知标题字节上限（4 KiB）
+pub const MAX_TITLE_BYTES: usize = 4 * 1024;
+/// 单次通知正文字节上限（512 KiB，对应 16 段 × 32 KiB）
+pub const MAX_CONTENT_BYTES: usize = 512 * 1024;
+/// 单条消息在单一渠道内允许的最大分段发送次数
+pub const MAX_SEGMENTS_PER_MESSAGE: usize = 16;
 /// 绑定轮询失败日志的最小间隔（秒）：轮询每 2.5 秒一次，持续失败时只保留首条与
 /// 周期性摘要，避免刷屏；恢复或重新发起绑定会重置，保证后续失败仍可诊断。
 const QQ_BIND_POLL_ERROR_LOG_INTERVAL: Duration = Duration::from_secs(30);

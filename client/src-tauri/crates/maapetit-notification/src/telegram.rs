@@ -96,6 +96,12 @@ impl Telegram {
         if parts.is_empty() {
             return Err(invalid());
         }
+        if parts.len() > super::MAX_SEGMENTS_PER_MESSAGE {
+            return Err((
+                DeliveryCode::InvalidConfig,
+                "通知内容过长，分段数超过上限".into(),
+            ));
+        }
         // Message IDs are unique within one chat. A replay cannot confirm a later part.
         let mut accepted_ids = HashSet::new();
         for (index, part) in parts.iter().enumerate() {

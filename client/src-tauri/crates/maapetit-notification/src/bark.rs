@@ -114,6 +114,12 @@ impl Bark {
         }
         let segments = build_segments(title, body);
         let total = segments.len();
+        if total > super::MAX_SEGMENTS_PER_MESSAGE {
+            return Err((
+                DeliveryCode::InvalidConfig,
+                "通知内容过长，分段数超过上限".into(),
+            ));
+        }
         let client = delivery_client(reqwest::Client::builder(), OPERATION)?;
         let url = format!("{api}/push");
 

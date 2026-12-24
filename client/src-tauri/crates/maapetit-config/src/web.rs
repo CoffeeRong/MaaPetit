@@ -222,6 +222,9 @@ fn notification_inputs<'a>(
     let mut slots = HashSet::new();
     let mut inputs = Vec::new();
     let items = incoming.as_array().ok_or(Invalid("缺少列表"))?;
+    if items.len() > crate::MAX_NOTIFICATION_CHANNELS {
+        return Err(Invalid("通知渠道数量超过上限（最多 64 个）"));
+    }
     for (index, item) in items.iter().enumerate() {
         // A placeholder carries no editable data. Only the checked host
         // revision can supply its contents when the channels are merged.
@@ -1397,5 +1400,72 @@ mod tests {
             "300"
         );
         remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn web_save_rejects_notification_channels_over_limit_and_accepts_exact_limit() {
+        let dir = temp_dir().join(format!(
+            "maapetit-channel-limit-web-{}-{}",
+            process_id(),
+            Local::now().timestamp_micros()
+        ));
+        let store = AppConfigState::open(&dir, &dir);
+        let make_channels = |count: usize| -> Vec<Value> {
+            (0..count)
+                .map(|i| {
+                    json!({
+                        "id": format!("ch-{i}"),
+                        "type": "customWebhook",
+                        "enabled": true,
+                        "url": format!("https://example.com/hook/{i}"),
+                        "headers": "",
+                        "body": "{\"text\":\"{{content}}\"}"
+                    })
+                })
+                .collect()
+        };
+
+        let over = store.apply_web(
+            from_value(json!({
+                "revision": 0,
+                "config": {
+                    "settings": {
+                        "externalNotification": {
+                            "delivery": {"enable": true},
+                            "configs": make_channels(crate::MAX_NOTIFICATION_CHANNELS + 1)
+                        }
+                    },
+                    "instances": []
+                }
+            }))
+            .unwrap(),
+        );
+        assert!(matches!(over, Err(CommitError::Invalid(_))));
+        assert_eq!(store.snapshot().revision, 0);
+
+        let exact = store.apply_web(
+            from_value(json!({
+                "revision": 0,
+                "config": {
+                    "settings": {
+                        "externalNotification": {
+                            "delivery": {"enable": true},
+                            "configs": make_channels(crate::MAX_NOTIFICATION_CHANNELS)
+                        }
+                    },
+                    "instances": []
+                }
+            }))
+            .unwrap(),
+        );
+        assert!(exact.is_ok());
+        assert_eq!(
+            store.snapshot().value["settings"]["externalNotification"]["configs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            crate::MAX_NOTIFICATION_CHANNELS
+        );
+        remove_dir_all(dir).unwrap();
     }
 }

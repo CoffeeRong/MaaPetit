@@ -303,6 +303,12 @@ pub(super) async fn send_qq_bot(
         chunk_text(&format!("{title}\n{content}"), QQ_TEXT_CHUNK_LIMIT - 16)
     };
     let total = chunks.len();
+    if total > super::MAX_SEGMENTS_PER_MESSAGE {
+        return Err((
+            DeliveryCode::InvalidConfig,
+            "通知内容过长，分段数超过上限".into(),
+        ));
+    }
     let url = messages_url(service.api_url, openid);
     for (offset, chunk) in chunks.into_iter().enumerate() {
         let index = offset + 1;

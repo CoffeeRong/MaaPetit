@@ -6,6 +6,7 @@ import {
   reconcileTests,
 } from '@/utils/notificationDeliveryHistory';
 import { defaultExternalNotificationSettings } from '@/types/config';
+import { MAX_NOTIFICATION_CHANNELS } from '@/utils/notificationConfig';
 import type { AppState } from '../types';
 import type { AppStore } from './storeTypes';
 
@@ -20,12 +21,15 @@ export function createNotificationsSlice(set: AppStore['setState'], get: AppStor
         },
       })),
     addExternalNotificationConfig: (config) =>
-      set((state) => ({
-        externalNotification: {
-          ...state.externalNotification,
-          configs: [...state.externalNotification.configs, config],
-        },
-      })),
+      set((state) => {
+        if (state.externalNotification.configs.length >= MAX_NOTIFICATION_CHANNELS) return {};
+        return {
+          externalNotification: {
+            ...state.externalNotification,
+            configs: [...state.externalNotification.configs, config],
+          },
+        };
+      }),
     updateExternalNotificationConfig: (id, config) => {
       if (!id || get().externalNotification.configs.filter(c => c.id === id).length !== 1) return;
       set((state) => ({

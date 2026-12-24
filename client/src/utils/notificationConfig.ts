@@ -19,6 +19,15 @@ import { explicitChannelId, makeLegacyChannelId, parseLegacyChannelIndex, stored
 const ENC_PREFIX = 'enc:v1:';
 const BASE_KEY = 'MXU-NOTIFICATION';
 
+/** 与宿主配置和投递历史对齐的持久化通知渠道数量上限。 */
+export const MAX_NOTIFICATION_CHANNELS = 64;
+
+export function exceedsNotificationChannelLimit(
+  configs: readonly unknown[] | undefined,
+): boolean {
+  return Array.isArray(configs) && configs.length > MAX_NOTIFICATION_CHANNELS;
+}
+
 function buildKey(projectName?: string): string {
   return projectName ? `${BASE_KEY}-${projectName}` : BASE_KEY;
 }

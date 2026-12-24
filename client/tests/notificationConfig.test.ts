@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { defaultExternalNotificationSettings, type AppSettings, type ExternalNotificationSettings } from '@/types/config';
 import { sanitizeCredentialBackup } from '@/services/configService';
 import { duplicateChannelIds } from '@/notifications/channel';
-import { loadExternalNotificationSettings, serializeExternalNotificationSettings } from '@/utils/notificationConfig';
+import {
+  MAX_NOTIFICATION_CHANNELS,
+  exceedsNotificationChannelLimit,
+  loadExternalNotificationSettings,
+  serializeExternalNotificationSettings,
+} from '@/utils/notificationConfig';
 
 function encodeLegacySecret(plaintext: string, keyMaterial: string): string {
   const key = new TextEncoder().encode(keyMaterial);
@@ -406,4 +411,20 @@ it.each(preferences)('shares host preference defaults for $input', ({ input, exp
   const { delivery } = loadExternalNotificationSettings(settings);
   expect(delivery).toMatchObject(expected);
   expect(delivery).not.toHaveProperty('futureFlag');
+});
+
+it('flags oversized channel lists without silently truncating imported entries', () => {
+  const configs = Array.from({ length: MAX_NOTIFICATION_CHANNELS + 1 }, (_, i) => ({
+    id: `ch-${i}`,
+    type: 'customWebhook' as const,
+    url: `https://example.org/${i}`,
+    headers: '',
+    body: '{}',
+  }));
+  expect(exceedsNotificationChannelLimit(configs)).toBe(true);
+  expect(exceedsNotificationChannelLimit(configs.slice(0, MAX_NOTIFICATION_CHANNELS))).toBe(false);
+  const loaded = loadExternalNotificationSettings({
+    externalNotification: { delivery: defaultExternalNotificationSettings.delivery, configs },
+  });
+  expect(loaded.configs).toHaveLength(MAX_NOTIFICATION_CHANNELS + 1);
 });
