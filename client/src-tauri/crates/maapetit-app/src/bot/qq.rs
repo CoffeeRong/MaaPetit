@@ -252,22 +252,34 @@ async fn run_gateway(
                                     continue;
                                 }
                                 let msg_id = event["id"].as_str().unwrap_or("");
-                                if !seen::claim_inbound("qq", msg_id) {
+                                let Some(claim) = seen::claim_inbound(
+                                    config.data(),
+                                    "qq",
+                                    msg_id,
+                                    &target.openid,
+                                    content,
+                                ) else {
                                     log::debug!("QQ command gateway: duplicate message ignored");
                                     continue;
-                                }
+                                };
                                 note(&format!("received command: {}", command::command_kind(content)));
                                 let reply_target = ReplyTarget::from_qq(&authorized, msg_id);
                                 let authorize = || channel::control_permission(config, &reply_target);
+                                let is_stop = command::command_kind(content) == "stop";
                                 match command::plan(content, config, maa_state, authorize) {
                                     CommandAction::Reply { text, keyboard } => {
                                         let keyboard = keyboard.then(|| command::keyboard(config));
-                                        enqueue_reply(&reply_tx, QqReplyJob {
+                                        let queued = enqueue_reply(&reply_tx, QqReplyJob {
                                             msg_id: msg_id.to_string(),
                                             text,
                                             keyboard,
                                             label: "reply",
                                         });
+                                        if queued || is_stop {
+                                            claim.commit();
+                                        } else {
+                                            claim.release();
+                                        }
                                     }
                                     CommandAction::Start { id, name } => {
                                         let reply = start::queue_start(
@@ -278,6 +290,7 @@ async fn run_gateway(
                                             &name,
                                             on_start,
                                         ).await;
+                                        claim.commit();
                                         enqueue_reply(&reply_tx, QqReplyJob {
                                             msg_id: msg_id.to_string(),
                                             text: reply,
@@ -286,6 +299,7 @@ async fn run_gateway(
                                         });
                                     }
                                     CommandAction::Stats(kind) => {
+                                        claim.commit();
                                         stats::request_stats(
                                             Arc::clone(config),
                                             kind.as_str(),
