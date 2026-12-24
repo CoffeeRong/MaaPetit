@@ -316,3 +316,80 @@ pub(super) fn delivery_client(
         )
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_accepted_snapshots_always_carry_typed_ascii_error_codes() {
+        let mut failed = DeliveryProgress::default();
+        failed.finish(Err((DeliveryCode::InvalidConfig, "配置错误".into())));
+        let snap = failed.snapshot("id", "customWebhook", false);
+        assert_eq!(snap.status, DeliveryStatus::Failed);
+        assert_eq!(snap.safe_error_code, Some(DeliveryCode::InvalidConfig));
+
+        let not_attempted = DeliveryProgress::default().snapshot("id", "customWebhook", true);
+        assert_eq!(not_attempted.status, DeliveryStatus::NotAttempted);
+        assert_eq!(not_attempted.safe_error_code, Some(DeliveryCode::Deadline));
+
+        let unknown = DeliveryProgress::simulated_response().snapshot("id", "clawbotLive", false);
+        assert_eq!(unknown.status, DeliveryStatus::Unknown);
+        assert_eq!(unknown.safe_error_code, Some(DeliveryCode::Interrupted));
+
+        let mut accepted = DeliveryProgress::default();
+        accepted.prepare(1, 1, DeliveryPhase::Connect);
+        accepted.accept();
+        let ok = accepted.snapshot("id", "customWebhook", false);
+        assert_eq!(ok.status, DeliveryStatus::Accepted);
+        assert_eq!(ok.safe_error_code, None);
+    }
+
+    #[test]
+    fn delivery_codes_serialize_as_ascii_snake_case() {
+        let all = [
+            DeliveryCode::PrivateWebhookDenied,
+            DeliveryCode::InvalidConfig,
+            DeliveryCode::InvalidUrl,
+            DeliveryCode::ClientInit,
+            DeliveryCode::TokenFailed,
+            DeliveryCode::Deadline,
+            DeliveryCode::RequestFailed,
+            DeliveryCode::WebhookHttpError,
+            DeliveryCode::TelegramRejected,
+            DeliveryCode::TelegramRateLimited,
+            DeliveryCode::TelegramUnconfirmed,
+            DeliveryCode::BarkRejected,
+            DeliveryCode::BarkRateLimited,
+            DeliveryCode::BarkUnavailable,
+            DeliveryCode::BarkUnconfirmed,
+            DeliveryCode::ServerChanMaxRejected,
+            DeliveryCode::ServerChanMaxRateLimited,
+            DeliveryCode::ServerChanMaxUnavailable,
+            DeliveryCode::ServerChanMaxUnconfirmed,
+            DeliveryCode::QqRejected,
+            DeliveryCode::QqResponseUnconfirmed,
+            DeliveryCode::WeixinCandidate,
+            DeliveryCode::WeixinTooLong,
+            DeliveryCode::WeixinRevoked,
+            DeliveryCode::WeixinChanged,
+            DeliveryCode::WeixinRejected,
+            DeliveryCode::DesktopUnavailable,
+            DeliveryCode::DesktopUnconfirmed,
+            DeliveryCode::WeixinUnconfirmed,
+            DeliveryCode::ResponseReadFailed,
+            DeliveryCode::Interrupted,
+        ];
+        for code in all {
+            let serialized = serde_json::to_value(code).unwrap();
+            let text = serialized.as_str().unwrap();
+            assert!(
+                !text.is_empty()
+                    && text
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                "invalid serialized DeliveryCode: {text}"
+            );
+        }
+    }
+}
