@@ -4091,6 +4091,14 @@ export default {
     zSourceNavmesh: 'NavMesh',
     zSourceInferredTier: '地形推定',
     zSourceNone: '不明',
+    switchToCacheLayer: 'キャッシュ地形ベースに切替',
+    switchToScanLayer: 'スキャン地図ベースに戻す',
+    showGpsTrail: 'GPS 軌跡と観測補正を表示',
+    hideGpsTrail: 'GPS 軌跡と観測補正を非表示',
+    clearGpsTrail: '現在の GPS 軌跡表示をクリア',
+    trailCleared: 'GPS 軌跡をクリアしました',
+    cycleElevationLayer: '標高レイヤーフィルタを切替',
+    layerAll: '全層',
   },
   stats: {
     page: {

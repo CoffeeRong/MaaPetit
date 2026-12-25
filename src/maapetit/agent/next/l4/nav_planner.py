@@ -1,0 +1,636 @@
+"""L4 Navigation V2 规划与策略内核：AnchorPolicy、SessionObstacleOverlay、TimeCostSearch、SegmentCompiler 与 RecoveryPolicy。
+
+严格遵循 ``agent/next/`` 分层约束：本模块属于 L4，仅导入 L3 (``nav_twin``) 与纯数据契约，不接触 ``Runtime``。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import heapq
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from maapetit.agent.file_io import read_json, write_json
+from maapetit.agent.navigation.v2_contracts import (
+    CellId,
+    CollisionAssessment,
+    CollisionState,
+    FixReason,
+    GridPoint,
+    KeyMask,
+    NavEdge,
+    NavGoal,
+    NavGridSnapshot,
+    NavPlanError,
+    ObstacleView,
+    PlannedFix,
+    RecoveryAction,
+    RecoveryDecision,
+    Region,
+    RoutePlan,
+    RoutePolicy,
+    RouteRequest,
+    RouteSegment,
+    SegmentKind,
+    Suppression,
+    Surface,
+    TracePoint,
+    TravelMode,
+    TwinState,
+    bearing_deg,
+    cell_distance,
+    wrap_180,
+)
+from maapetit.agent.next.l3.nav_twin import MotionModel, MotionProfile
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorPermit:
+    permit_id: int
+    reason: FixReason
+    uses_map: bool
+
+
+class AnchorPolicy:
+    """单会话严格 M 图锚点门控（对齐 BPP AnchorPolicy）。
+
+    硬不变量：转向、可逆镜头事务、单/双台阶跳跃、窄台地或未停稳时绝不签发开图许可。
+    """
+
+    def __init__(self, *, uses_map: bool, threshold_meters: float = 25.0, anchored: bool = False) -> None:
+        if not math.isfinite(threshold_meters) or threshold_meters <= 0.0:
+            raise ValueError("threshold_meters must be positive finite")
+        self._threshold = float(threshold_meters)
+        self._uses_map = bool(uses_map)
+        self.anchored = bool(anchored)
+        self.distance_m: float = 0.0
+        self.map_opens: int = 0
+        self.failures: int = 0
+        self._targets: set[CellId] = set()
+        self._pending_targets: set[CellId] = set()
+        self._pending: FixReason | None = None
+        self._active: AnchorPermit | None = None
+        self._issued: int = 0
+        self._opened: bool = False
+
+    @property
+    def threshold_meters(self) -> float:
+        return self._threshold
+
+    @property
+    def next_reason_label(self) -> str:
+        if not self.anchored:
+            return "Start"
+        if self._pending is not None:
+            return self._pending.name
+        return f"LongDistance({self.distance_m:.1f}/{self._threshold:.0f}m)"
+
+    def queue_layer_change(self) -> None:
+        self._queue(FixReason.RECOVERY)
+
+    def evaluate(
+        self,
+        traveled_m: float,
+        *,
+        safe_stop: bool,
+        suppressed: Suppression = Suppression.NONE,
+        key_target: CellId | None = None,
+        confirmed_fault: bool = False,
+        north_and_pitch_ready: bool = True,
+    ) -> AnchorPermit | None:
+        if traveled_m < 0.0 or not math.isfinite(traveled_m):
+            raise ValueError("traveled_m must be non-negative finite")
+        if self._active is not None:
+            raise RuntimeError("Anchor permit already outstanding")
+        self.distance_m += float(traveled_m)
+        if self.distance_m >= self._threshold:
+            self._queue(FixReason.LONG_DISTANCE)
+        if key_target is not None and key_target not in self._targets:
+            self._pending_targets.add(key_target)
+            self._queue(FixReason.KEY_TARGET)
+        if confirmed_fault:
+            self._queue(FixReason.RECOVERY)
+        if not safe_stop or not north_and_pitch_ready or suppressed != Suppression.NONE:
+            return None
+        if self.anchored and self._pending is None:
+            return None
+        self._opened = False
+        self._issued += 1
+        reason = self._pending if self.anchored and self._pending is not None else FixReason.START
+        self._active = AnchorPermit(self._issued, reason, self._uses_map)
+        return self._active
+
+    def map_opened(self, permit: AnchorPermit) -> None:
+        self._check(permit)
+        if not self._uses_map or self._opened:
+            raise RuntimeError("Map open not authorized for this permit")
+        self._opened = True
+        self.map_opens += 1
+
+    def complete(self, permit: AnchorPermit, *, accepted: bool) -> None:
+        self._check(permit)
+        self._active = None
+        if not accepted:
+            self.failures += 1
+            return
+        self.distance_m = 0.0
+        self.anchored = True
+        self._targets.update(self._pending_targets)
+        self._pending_targets.clear()
+        self._pending = None
+
+    def _check(self, permit: AnchorPermit) -> None:
+        if permit is None or permit is not self._active:
+            raise RuntimeError("Expired or foreign anchor permit")
+
+    def _queue(self, reason: FixReason) -> None:
+        if self._pending is None or reason.value > self._pending.value:
+            self._pending = reason
+
+
+class SessionObstacleOverlay:
+    """会话级动态障碍与跨会话学习障碍叠加层（软障碍 → 连续确认升级硬障碍）。"""
+
+    def __init__(
+        self,
+        grid: NavGridSnapshot,
+        *,
+        persistence_path: Path | str | None = None,
+        confirmation_count: int = 2,
+        soft_penalty_s: float = 4.5,
+    ) -> None:
+        self.grid = grid
+        self.persistence_path = Path(persistence_path) if persistence_path is not None else None
+        self.confirmation_count = max(1, int(confirmation_count))
+        self.soft_penalty_s = max(0.5, float(soft_penalty_s))
+        self._version: int = 1
+        self._blocked: set[CellId] = set()
+        self._risk: dict[CellId, float] = {}
+        self._hit_counts: dict[CellId, int] = {}
+        self._blocked_steps: set[tuple[CellId, CellId]] = set()
+        self._load_persisted()
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    def snapshot(self) -> ObstacleView:
+        return ObstacleView(
+            version=self._version,
+            blocked=frozenset(self._blocked),
+            risk_seconds=dict(self._risk),
+            blocked_steps=frozenset(self._blocked_steps),
+        )
+
+    def report_contact(self, cell: CellId) -> ObstacleView:
+        """首次碰撞记为软障碍（高代价绕行），累计达到 ``confirmation_count`` 升格硬障碍并落盘。"""
+        hits = self._hit_counts.get(cell, 0) + 1
+        self._hit_counts[cell] = hits
+        if hits >= self.confirmation_count:
+            self._blocked.add(cell)
+            self._risk.pop(cell, None)
+            self._save_persisted()
+        else:
+            self._risk[cell] = max(self._risk.get(cell, 0.0), self.soft_penalty_s * hits)
+        self._version += 1
+        return self.snapshot()
+
+    def block_hard(self, cell: CellId) -> ObstacleView:
+        if cell not in self._blocked:
+            self._blocked.add(cell)
+            self._risk.pop(cell, None)
+            self._version += 1
+            self._save_persisted()
+        return self.snapshot()
+
+    def block_step(self, edge: NavEdge) -> ObstacleView:
+        pair = (edge.src, edge.dst)
+        if pair not in self._blocked_steps:
+            self._blocked_steps.add(pair)
+            self._version += 1
+        return self.snapshot()
+
+    def _load_persisted(self) -> None:
+        if self.persistence_path is None or not self.persistence_path.is_file():
+            return
+        raw = read_json(self.persistence_path, default=None)
+        if not isinstance(raw, dict):
+            return
+        map_key = self.grid.metadata.map_id
+        entries = raw.get(map_key)
+        if not isinstance(entries, list):
+            return
+        for item in entries:
+            if isinstance(item, (list, tuple)) and len(item) == 3:
+                try:
+                    cid = CellId(int(item[0]), int(item[1]), int(item[2]))
+                except (TypeError, ValueError):
+                    continue
+                if self.grid.get(cid) is not None:
+                    self._blocked.add(cid)
+
+    def _save_persisted(self) -> None:
+        if self.persistence_path is None:
+            return
+        try:
+            existing = read_json(self.persistence_path, default={})
+            payload: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
+            payload[self.grid.metadata.map_id] = sorted(
+                [[c.col, c.row, c.layer] for c in self._blocked]
+            )
+            write_json(self.persistence_path, payload)
+        except (OSError, TypeError, ValueError):
+            pass
+
+
+class TimeCostSearch:
+    """多高程时间代价 A* 搜索（单位：秒），严格遵守动态障碍、步态与台阶边。"""
+
+    def __init__(self, profile: MotionProfile) -> None:
+        self.profile = profile
+
+    def search(
+        self,
+        grid: NavGridSnapshot,
+        overlay: ObstacleView,
+        policy: RoutePolicy,
+        start: CellId,
+        goal: CellId,
+    ) -> tuple[tuple[NavEdge, ...], float]:
+        if start == goal:
+            return ((), 0.0)
+        if not grid.has_walkable(start) or start in overlay.blocked or start in policy.forbidden:
+            raise NavPlanError("UnsupportedStart", f"Start cell {start} is blocked or unwalkable")
+        if not grid.has_walkable(goal) or goal in overlay.blocked or goal in policy.forbidden:
+            raise NavPlanError("UnsafeEndpoint", f"Goal cell {goal} is blocked or unwalkable")
+
+        speed = self._speed_for_mode(policy.travel_mode)
+        meters_per_cell = grid.metadata.spec.meters_per_cell
+        inv_speed = 1.0 / max(0.1, speed)
+
+        def heuristic(a: CellId) -> float:
+            d = cell_distance(a.col - goal.col, a.row - goal.row) * meters_per_cell
+            dz = abs(a.layer - goal.layer)
+            return d * inv_speed + dz * 0.45
+
+        open_heap: list[tuple[float, float, int, CellId]] = [(heuristic(start), 0.0, 0, start)]
+        g_score: dict[CellId, float] = {start: 0.0}
+        came_from: dict[CellId, NavEdge] = {}
+        seq = 0
+
+        while open_heap:
+            _f, cur_g, _tie, cur = heapq.heappop(open_heap)
+            if cur == goal:
+                edges: list[NavEdge] = []
+                node = goal
+                while node != start:
+                    e = came_from[node]
+                    edges.append(e)
+                    node = e.src
+                edges.reverse()
+                return (tuple(edges), cur_g)
+            if cur_g > g_score.get(cur, float("inf")) + 1e-9:
+                continue
+
+            for edge in grid.edges_by_src.get(cur, ()):
+                if not policy.allow_diagonal and edge.kind is SegmentKind.DIAGONAL45:
+                    continue
+                nxt = edge.dst
+                if nxt in overlay.blocked or nxt in policy.forbidden:
+                    continue
+                if (edge.src, edge.dst) in overlay.blocked_steps:
+                    continue
+                step_s = self._edge_seconds(edge, inv_speed, overlay, policy)
+                ng = cur_g + step_s
+                if ng + 1e-9 < g_score.get(nxt, float("inf")):
+                    g_score[nxt] = ng
+                    came_from[nxt] = edge
+                    seq += 1
+                    heapq.heappush(open_heap, (ng + heuristic(nxt), ng, seq, nxt))
+
+        raise NavPlanError("NoPath", f"No path from {start} to {goal}")
+
+    def _speed_for_mode(self, mode: TravelMode) -> float:
+        if mode is TravelMode.SPRINT:
+            return self.profile.sprint_mps
+        if mode is TravelMode.SLOW:
+            return self.profile.slow_mps
+        return self.profile.walk_mps
+
+    def _edge_seconds(
+        self, edge: NavEdge, inv_speed: float, overlay: ObstacleView, policy: RoutePolicy,
+    ) -> float:
+        if edge.kind is SegmentKind.SINGLE_STEP:
+            base = self.profile.jump_duration(1, up=(edge.dst.layer >= edge.src.layer))
+        else:
+            base = edge.length_m * inv_speed
+            if edge.kind is SegmentKind.DIAGONAL45:
+                base += self.profile.diagonal_penalty_seconds
+        risk = overlay.risk_seconds.get(edge.dst, 0.0) + policy.risk_seconds.get(edge.dst, 0.0)
+        return max(0.01, base + edge.extra_cost_s + risk)
+
+
+class RoutePreRehearsalPlanner:
+    """分段编译 + 数字孪生前向预演规划器（支持离线 Rehearse 与实机 Live 共用）。"""
+
+    def __init__(self, profile: MotionProfile | None = None) -> None:
+        self.profile = profile or MotionProfile()
+        self._search = TimeCostSearch(self.profile)
+
+    def rehearse(
+        self,
+        grid: NavGridSnapshot,
+        overlay: ObstacleView,
+        request: RouteRequest,
+    ) -> RoutePlan:
+        if not request.goals:
+            raise NavPlanError("NoGoalsProvided", "RouteRequest requires at least one goal")
+        if not request.start.position_valid:
+            raise NavPlanError("UnsupportedStart", "Start frame position is invalid")
+
+        model = MotionModel(self.profile, meters_per_cell=grid.metadata.spec.meters_per_cell)
+        gait_mask = self._gait_mask(request.policy.travel_mode)
+        anchor_sim = AnchorPolicy(
+            uses_map=grid.metadata.supports_map_ui,
+            threshold_meters=self.profile.anchor_meters,
+            anchored=True,
+        )
+        anchor_sim.distance_m = max(0.0, float(request.distance_since_fix_m))
+
+        pose = request.start.state
+        start_cell = grid.metadata.spec.clamp_cell(pose.col, pose.row, pose.layer)
+        blocked_all = overlay.blocked | request.policy.forbidden
+        if not grid.has_walkable(start_cell) or start_cell in blocked_all:
+            snapped = grid.nearest_walkable(GridPoint(pose.col, pose.row), pose.layer, max_radius=3, blocked=blocked_all)
+            if snapped is None or snapped in blocked_all:
+                raise NavPlanError("UnsupportedStart", f"Start ({pose.col:.1f},{pose.row:.1f}) unsupported")
+            start_cell = snapped
+
+        segments: list[RouteSegment] = []
+        trajectory: list[TracePoint] = [TracePoint(0.0, pose)]
+        goal_end_indices: list[int] = []
+        planned_fixes: list[PlannedFix] = []
+        elapsed_s = 0.0
+        total_cost_s = 0.0
+        cur_cell = start_cell
+
+        for goal in request.goals:
+            if cur_cell == goal.cell:
+                goal_end_indices.append(len(segments) - 1)
+                continue
+            raw_edges, leg_cost = self._search.search(grid, overlay, request.policy, cur_cell, goal.cell)
+            total_cost_s += leg_cost
+            grouped = self._group_edges(raw_edges, pose.camera_yaw_deg, gait_mask)
+
+            for kind, keys, edge_group in grouped:
+                seg_dist_m = sum(e.length_m for e in edge_group)
+                end_cell = edge_group[-1].dst
+                end_nav = grid.get(end_cell)
+                end_elev = end_nav.elevation_m if (end_nav and end_nav.elevation_m is not None) else pose.elevation_m
+                can_anchor = bool(
+                    end_nav is not None
+                    and not end_nav.narrow
+                    and not end_nav.step_seam
+                    and kind not in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP, SegmentKind.TURN, SegmentKind.RESTORE)
+                )
+
+                if kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
+                    step_count = 2 if kind is SegmentKind.DOUBLE_STEP else 1
+                    up = end_cell.layer >= edge_group[0].src.layer
+                    dur_s = self.profile.jump_duration(step_count, up=up)
+                    pose = model.advance_jump_to(pose, end_cell, end_elev)
+                    elapsed_s += dur_s
+                    seg = RouteSegment(
+                        kind=kind,
+                        keys=keys.direction_only,
+                        edges=edge_group,
+                        pre_turn_ms=0.0,
+                        hold_ms=dur_s * 1000.0,
+                        expected_seconds=dur_s,
+                        expected_end=pose,
+                        drift_after_cells=pose.estimated_drift_cells,
+                        can_anchor_after=False,
+                    )
+                    segments.append(seg)
+                    trajectory.append(TracePoint(elapsed_s, pose))
+                    anchor_sim.evaluate(
+                        seg_dist_m,
+                        safe_stop=False,
+                        suppressed=Suppression.DOUBLE_STEP if step_count == 2 else Suppression.SINGLE_STEP,
+                    )
+                else:
+                    target_heading = model.heading_deg(keys, pose.camera_yaw_deg) or pose.body_yaw_deg
+                    pre_ms = self.profile.pre_turn_ms(pose.body_yaw_deg, target_heading)
+                    hold_s = model.hold_seconds_for_distance(
+                        seg_dist_m, keys, from_body_deg=pose.body_yaw_deg, camera_yaw_deg=pose.camera_yaw_deg,
+                    )
+                    # 预演按中点 + 终点写入轨迹，保证折线平滑可读
+                    pose = model.advance_ground(pose, keys, hold_s, include_turn_loss=True)
+                    pose = replace(
+                        pose,
+                        col=float(end_cell.col),
+                        row=float(end_cell.row),
+                        layer=int(end_cell.layer),
+                        elevation_m=float(end_elev),
+                        speed_mps=0.0,
+                        active_keys=KeyMask.NONE,
+                    )
+                    dur_s = hold_s + pre_ms / 1000.0
+                    elapsed_s += dur_s
+                    seg = RouteSegment(
+                        kind=kind,
+                        keys=keys,
+                        edges=edge_group,
+                        pre_turn_ms=pre_ms,
+                        hold_ms=hold_s * 1000.0,
+                        expected_seconds=dur_s,
+                        expected_end=pose,
+                        drift_after_cells=pose.estimated_drift_cells,
+                        can_anchor_after=can_anchor,
+                    )
+                    segments.append(seg)
+                    trajectory.append(TracePoint(elapsed_s, pose))
+
+                    permit = anchor_sim.evaluate(
+                        seg_dist_m,
+                        safe_stop=can_anchor,
+                        suppressed=Suppression.NONE if can_anchor else Suppression.NARROW_LANDING,
+                        key_target=goal.cell if (goal.key_target and end_cell == goal.cell) else None,
+                    )
+                    if permit is not None:
+                        planned_fixes.append(
+                            PlannedFix(
+                                after_segment=len(segments) - 1,
+                                reason=permit.reason,
+                                point=GridPoint(pose.col, pose.row),
+                                layer=pose.layer,
+                            )
+                        )
+                        anchor_sim.complete(permit, accepted=True)
+                        pose = replace(pose, estimated_drift_cells=0.15)
+
+            if goal.facing_deg is not None and abs(wrap_180(goal.facing_deg - pose.body_yaw_deg)) > self.profile.turn_tolerance_deg:
+                face_keys = MotionModel.keys_for_world_bearing(goal.facing_deg, pose.camera_yaw_deg)
+                pose = replace(pose, body_yaw_deg=goal.facing_deg, speed_mps=0.0, active_keys=KeyMask.NONE)
+                face_s = self.profile.pulse_ms / 1000.0
+                elapsed_s += face_s
+                segments.append(
+                    RouteSegment(
+                        kind=SegmentKind.FACE,
+                        keys=face_keys,
+                        edges=(),
+                        pre_turn_ms=0.0,
+                        hold_ms=self.profile.pulse_ms,
+                        expected_seconds=face_s,
+                        expected_end=pose,
+                        drift_after_cells=pose.estimated_drift_cells,
+                        can_anchor_after=False,
+                    )
+                )
+
+            goal_end_indices.append(len(segments) - 1)
+            cur_cell = goal.cell
+
+        return RoutePlan(
+            map_id=grid.metadata.map_id,
+            map_revision=grid.metadata.map_revision,
+            overlay_version=overlay.version,
+            start_seq=request.start.seq,
+            profile_id=request.profile_id,
+            segments=tuple(segments),
+            trajectory=tuple(trajectory),
+            goal_end_indices=tuple(goal_end_indices),
+            anchors=tuple(planned_fixes),
+            total_seconds=elapsed_s,
+            cost_seconds=total_cost_s,
+            calibrated=True,
+        )
+
+    @staticmethod
+    def _gait_mask(mode: TravelMode) -> KeyMask:
+        # 游戏内 LShift（toggle_run）为切换开关而非按住生效；首版 V2 仅使用 walk / slow 保证孪生速度与实机严格一致。
+        if mode is TravelMode.SLOW:
+            return KeyMask.CTRL
+        return KeyMask.NONE
+
+    @staticmethod
+    def _group_edges(
+        edges: tuple[NavEdge, ...], camera_yaw_deg: float, gait_mask: KeyMask,
+    ) -> list[tuple[SegmentKind, KeyMask, tuple[NavEdge, ...]]]:
+        """将连续同向地面边合并为单段，并将相邻同向双台阶合并为 ``DOUBLE_STEP``。"""
+        out: list[tuple[SegmentKind, KeyMask, list[NavEdge]]] = []
+        for edge in edges:
+            b = bearing_deg(edge.src.col, edge.src.row, edge.dst.col, edge.dst.row)
+            dir_keys = MotionModel.keys_for_world_bearing(b, camera_yaw_deg)
+            full_keys = dir_keys if edge.kind is SegmentKind.SINGLE_STEP else (dir_keys | gait_mask)
+            if out:
+                prev_kind, prev_keys, prev_edges = out[-1]
+                # 合并同向地面段（Axis / Diagonal45 / Stair）
+                if prev_kind is edge.kind and prev_keys == full_keys and edge.kind in (
+                    SegmentKind.AXIS,
+                    SegmentKind.DIAGONAL45,
+                    SegmentKind.STAIR,
+                ):
+                    prev_edges.append(edge)
+                    continue
+                # 相邻两个同向单台阶合并为 DoubleStep
+                if (
+                    prev_kind is SegmentKind.SINGLE_STEP
+                    and edge.kind is SegmentKind.SINGLE_STEP
+                    and len(prev_edges) == 1
+                    and prev_keys.direction_only == dir_keys
+                ):
+                    prev_edges.append(edge)
+                    out[-1] = (SegmentKind.DOUBLE_STEP, dir_keys, prev_edges)
+                    continue
+            out.append((edge.kind, full_keys, [edge]))
+        return [(k, m, tuple(es)) for k, m, es in out]
+
+
+class RecoveryPolicy:
+    """碰撞与受困分级恢复策略（对齐 BPP RecoveryPolicy）。"""
+
+    def __init__(self, *, max_leg_recoveries: int = 5, max_rescues_per_leg: int = 1) -> None:
+        self.max_leg_recoveries = max(1, int(max_leg_recoveries))
+        self.max_rescues_per_leg = max(0, int(max_rescues_per_leg))
+        self._leg_recoveries = 0
+        self._leg_rescues = 0
+
+    def begin_new_leg(self) -> None:
+        self._leg_recoveries = 0
+        self._leg_rescues = 0
+
+    @staticmethod
+    def is_safe_dry_standing_cell(grid: NavGridSnapshot, cell: CellId, *, allow_perimeter: bool = False) -> bool:
+        nav = grid.get(cell)
+        if nav is None or nav.surface is Surface.BLOCKED:
+            return False
+        if (nav.region & (Region.WATER | Region.OCEAN)) != 0 and (nav.region & Region.BRIDGE) == 0:
+            return False
+        if not allow_perimeter and nav.narrow:
+            return False
+        return True
+
+    def decide(
+        self,
+        grid: NavGridSnapshot,
+        assessment: CollisionAssessment,
+        *,
+        contact_cell: CellId | None,
+        recent_verified: list[CellId],
+        overlay: SessionObstacleOverlay,
+        supports_rescue: bool,
+    ) -> RecoveryDecision:
+        self._leg_recoveries += 1
+        if self._leg_recoveries > self.max_leg_recoveries:
+            return RecoveryDecision(
+                action=RecoveryAction.ABORT,
+                reason="RecoveryBudgetExhausted",
+                contact_cell=contact_cell,
+                overlay_version=overlay.version,
+            )
+
+        if contact_cell is not None:
+            overlay.report_contact(contact_cell)
+
+        retreat = next(
+            (c for c in reversed(recent_verified) if c != contact_cell and self.is_safe_dry_standing_cell(grid, c)),
+            None,
+        )
+
+        if assessment.state is CollisionState.STUCK and self._leg_recoveries >= 3 and supports_rescue and self._leg_rescues < self.max_rescues_per_leg:
+            self._leg_rescues += 1
+            return RecoveryDecision(
+                action=RecoveryAction.UNSTUCK_NEARBY,
+                reason=f"StuckRecovery:{assessment.evidence}",
+                contact_cell=contact_cell,
+                retreat_cell=retreat,
+                overlay_version=overlay.version,
+            )
+
+        if retreat is not None:
+            return RecoveryDecision(
+                action=RecoveryAction.RETREAT_AND_REPLAN,
+                reason=f"{assessment.state.value}:{assessment.evidence}",
+                contact_cell=contact_cell,
+                retreat_cell=retreat,
+                overlay_version=overlay.version,
+            )
+
+        return RecoveryDecision(
+            action=RecoveryAction.BLOCK_AND_REPLAN,
+            reason=f"{assessment.state.value}:NoRetreatCell",
+            contact_cell=contact_cell,
+            overlay_version=overlay.version,
+        )
+
+
+__all__ = [
+    "AnchorPermit",
+    "AnchorPolicy",
+    "RecoveryPolicy",
+    "RoutePreRehearsalPlanner",
+    "SessionObstacleOverlay",
+    "TimeCostSearch",
+]

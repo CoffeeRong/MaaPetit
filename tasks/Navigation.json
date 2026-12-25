@@ -50,6 +50,66 @@
           }
         }
       ]
+    },
+    "NavV2_Mode": {
+      "type": "select",
+      "label": "$option.NavV2_Mode.label",
+      "description": "$option.NavV2_Mode.description",
+      "default_case": "Live",
+      "cases": [
+        {
+          "name": "Live",
+          "label": "$option.NavV2_Mode.case.Live",
+          "pipeline_override": {
+            "MaaPetit_NavV2Goto": {
+              "custom_action_param": {
+                "mode": "live"
+              }
+            }
+          }
+        },
+        {
+          "name": "Rehearse",
+          "label": "$option.NavV2_Mode.case.Rehearse",
+          "pipeline_override": {
+            "MaaPetit_NavV2Goto": {
+              "custom_action_param": {
+                "mode": "rehearse"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "NavV2_NorthReset": {
+      "type": "switch",
+      "label": "$option.NavV2_NorthReset.label",
+      "description": "$option.NavV2_NorthReset.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on",
+          "pipeline_override": {
+            "MaaPetit_NavV2Goto": {
+              "custom_action_param": {
+                "north_reset": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_NavV2Goto": {
+              "custom_action_param": {
+                "north_reset": false
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "task": [
@@ -91,6 +151,27 @@
         "petit_macos"
       ],
       "option": []
+    },
+    {
+      "name": "nav_v2_goto",
+      "label": "$task.nav_v2_goto.label",
+      "description": "$task.nav_v2_goto.description",
+      "group": [
+        "developer"
+      ],
+      "developer_only": true,
+      "default_check": false,
+      "entry": "MaaPetit_NavV2Goto",
+      "controller": [
+        "petit_windows",
+        "petit_linux_gamescope",
+        "petit_linux_portal",
+        "petit_macos"
+      ],
+      "option": [
+        "NavV2_Mode",
+        "NavV2_NorthReset"
+      ]
     },
     {
       "name": "coastal_route_test",

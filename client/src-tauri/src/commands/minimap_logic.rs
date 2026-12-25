@@ -51,6 +51,19 @@ pub struct MinimapSyncedSettings {
     pub window_mode: Option<String>,
     #[serde(default)]
     pub allow_capture: Option<bool>,
+    #[serde(default)]
+    pub base_layer: Option<String>,
+    #[serde(default)]
+    pub show_trail: Option<bool>,
+}
+
+/// 校验并规范化小地图底图源（仅接受 `"scan"` 或 `"cache"`）。
+pub fn normalize_base_layer(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "scan" => Ok("scan".to_string()),
+        "cache" => Ok("cache".to_string()),
+        other => Err(format!("不支持的小地图底图层: {other}")),
+    }
 }
 
 /// 校验并规范化小地图窗口模式（仅接受 `"overlay"` 或 `"windowed"`）。
@@ -343,6 +356,9 @@ mod tests {
         assert_eq!(normalize_window_mode("overlay").unwrap(), "overlay");
         assert_eq!(normalize_window_mode(" WINDOWED ").unwrap(), "windowed");
         assert!(normalize_window_mode("popup").is_err());
+        assert_eq!(normalize_base_layer("scan").unwrap(), "scan");
+        assert_eq!(normalize_base_layer(" CACHE ").unwrap(), "cache");
+        assert!(normalize_base_layer("satellite").is_err());
 
         assert_eq!(validate_png_data_url("data:image/png;base64,iVBORw0KGgo=", 1024).unwrap(), "iVBORw0KGgo=");
         assert!(validate_png_data_url("data:image/jpeg;base64,AAAA", 1024).is_err());

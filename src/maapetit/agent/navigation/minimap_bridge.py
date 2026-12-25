@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import math
 from pathlib import Path
 import time
 from typing import Any
@@ -53,6 +54,8 @@ def read_minimap_nav_target(cache_root: Path | str | None = None) -> dict[str, A
         y = float(raw["y"])
         seq = int(raw.get("seq", 0) or 0)
     except (KeyError, TypeError, ValueError):
+        return None
+    if not (math.isfinite(x) and math.isfinite(y)):
         return None
     return {
         "seq": seq,
@@ -201,6 +204,82 @@ def _serialize_progress(progress: dict[str, Any] | None) -> dict[str, int]:
     }
 
 
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return default
+    return f if math.isfinite(f) else default
+
+
+def _serialize_gps(gps: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(gps, dict):
+        return None
+    out: dict[str, Any] = {
+        "run_id": str(gps.get("run_id") or ""),
+        "mode": str(gps.get("mode") or "live"),
+        "coordinator_state": str(gps.get("coordinator_state") or "Idle"),
+        "motion_phase": str(gps.get("motion_phase") or "Idle"),
+        "display_layer": int(gps.get("display_layer", 0) or 0),
+        "available_layers": [int(v) for v in (gps.get("available_layers") or (0,))],
+        "camera_yaw_deg": round(_safe_float(gps.get("camera_yaw_deg", 0.0)), 2),
+        "body_yaw_deg": round(_safe_float(gps.get("body_yaw_deg", 0.0)), 2),
+        "drift_cells": round(max(0.0, _safe_float(gps.get("drift_cells", 0.0))), 3),
+        "map_opens": max(0, int(gps.get("map_opens", 0) or 0)),
+        "next_anchor_reason": str(gps.get("next_anchor_reason") or "None"),
+        "segment_index": max(0, int(gps.get("segment_index", 0) or 0)),
+        "segment_total": max(0, int(gps.get("segment_total", 0) or 0)),
+        "segment_kind": str(gps.get("segment_kind") or ""),
+        "base_layer_available": [str(v) for v in (gps.get("base_layer_available") or ("scan",))],
+        "predicted_trail": [
+            [round(_safe_float(pt[0]), 2), round(_safe_float(pt[1]), 2), int(pt[2]) if len(pt) >= 3 else 0]
+            for pt in (gps.get("predicted_trail") or ())
+            if isinstance(pt, (list, tuple)) and len(pt) >= 2 and math.isfinite(_safe_float(pt[0], float("nan"))) and math.isfinite(_safe_float(pt[1], float("nan")))
+        ][-600:],
+        "observed_fixes": [
+            {
+                "seq": int(fx.get("seq", 0) or 0),
+                "pred": (
+                    [round(_safe_float(fx["pred"][0]), 2), round(_safe_float(fx["pred"][1]), 2)]
+                    if isinstance(fx.get("pred"), (list, tuple)) and len(fx["pred"]) >= 2
+                    and math.isfinite(_safe_float(fx["pred"][0], float("nan")))
+                    and math.isfinite(_safe_float(fx["pred"][1], float("nan")))
+                    else None
+                ),
+                "obs": [round(_safe_float(fx["obs"][0]), 2), round(_safe_float(fx["obs"][1]), 2)],
+                "layer": int(fx.get("layer", 0) or 0),
+                "error_cells": round(max(0.0, _safe_float(fx.get("error_cells", 0.0))), 3),
+                "reason": str(fx.get("reason") or ""),
+            }
+            for fx in (gps.get("observed_fixes") or ())
+            if isinstance(fx, dict) and isinstance(fx.get("obs"), (list, tuple)) and len(fx["obs"]) >= 2
+            and math.isfinite(_safe_float(fx["obs"][0], float("nan")))
+            and math.isfinite(_safe_float(fx["obs"][1], float("nan")))
+        ][-40:],
+        "hard_obstacles": [
+            [round(_safe_float(c[0]), 2), round(_safe_float(c[1]), 2), int(c[2]) if len(c) >= 3 else 0]
+            for c in (gps.get("hard_obstacles") or ())
+            if isinstance(c, (list, tuple)) and len(c) >= 2
+        ][:200],
+        "soft_obstacles": [
+            [
+                round(_safe_float(c[0]), 2),
+                round(_safe_float(c[1]), 2),
+                int(c[2]) if len(c) >= 3 else 0,
+                round(_safe_float(c[3], 1.0), 2) if len(c) >= 4 else 1.0,
+            ]
+            for c in (gps.get("soft_obstacles") or ())
+            if isinstance(c, (list, tuple)) and len(c) >= 2
+        ][:200],
+        "step_cells": [
+            [round(_safe_float(c[0]), 2), round(_safe_float(c[1]), 2), int(c[2]) if len(c) >= 3 else 0]
+            for c in (gps.get("step_cells") or ())
+            if isinstance(c, (list, tuple)) and len(c) >= 2
+        ][:120],
+    }
+    return out
+
+
 class MinimapStatePublisher:
     """限频原子发布悬浮小地图状态快照；退出上下文自动写出 `active: false`。"""
 
@@ -255,6 +334,7 @@ class MinimapStatePublisher:
         progress: dict[str, Any] | None = None,
         trees: Sequence[Any] = (),
         overrides_revision: int = 0,
+        gps: dict[str, Any] | None = None,
         force: bool = False,
     ) -> bool:
         """按 `max_hz` 限频写入快照；`force=True`、阶段变化或启停切换时立即落盘。"""
@@ -296,6 +376,9 @@ class MinimapStatePublisher:
             "trees": _serialize_trees(trees),
             "overrides_revision": max(0, int(overrides_revision)),
         }
+        ser_gps = _serialize_gps(gps)
+        if ser_gps is not None:
+            payload["gps"] = ser_gps
         write_json(self.state_path, payload)
         self._last_write_t = now
         self._last_phase = str(phase)
@@ -304,8 +387,8 @@ class MinimapStatePublisher:
         self._closed = not bool(active)
         return True
 
-    def close(self, *, phase: str = "idle", status_text: str = "") -> bool:
-        """任务结束或异常退出时原子写出 `active: false`，保留岛屿摘要便于编辑态预览。"""
+    def close(self, *, phase: str = "idle", status_text: str = "", preserve_path: bool = False) -> bool:
+        """任务结束或异常退出时原子写出 `active: false`，保留岛屿摘要与 GPS 轨迹便于排障预览。"""
         if not self.enabled:
             return False
         if self._closed and self._last_payload is not None and not self._last_payload.get("active", True):
@@ -331,10 +414,20 @@ class MinimapStatePublisher:
         base["phase"] = str(phase)
         if status_text:
             base["status_text"] = str(status_text)
-        base["current_path"] = []
-        base["current_target_id"] = None
-        base["target_xy"] = None
-        write_json(self.state_path, base)
+        if not preserve_path:
+            base["current_path"] = []
+            base["current_target_id"] = None
+            base["target_xy"] = None
+        if isinstance(base.get("gps"), dict):
+            # 保留刚跑完的 GPS 轨迹与观测纠偏标记，供任务结束后在悬浮小地图排障检视。
+            gps_copy = dict(base["gps"])
+            gps_copy["coordinator_state"] = "AtGoal" if preserve_path else "Idle"
+            gps_copy["motion_phase"] = "Idle"
+            base["gps"] = gps_copy
+        try:
+            write_json(self.state_path, base)
+        except OSError:
+            return False
         self._last_write_t = float(self._clock())
         self._last_phase = str(phase)
         self._last_active = False

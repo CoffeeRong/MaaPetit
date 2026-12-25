@@ -1,0 +1,1035 @@
+"""L4 Navigation V2 路线执行器、实机协调器与 ``NavigationSession``（双模式 Rehearse / Live）。
+
+严格遵循 ``agent/next/`` 分层约束：
+- 仅导入 L4（``nav_planner``）与 L3（``nav_twin``, ``nav_executors``）及公共侧服务，不接触 L1/L2/Runtime；
+- 每次执行强制落盘 ``NavEventWriter``（manifest/plan/events.jsonl/summary），并向 ``MinimapStatePublisher``
+  同步发布三轨 GPS 状态（计划路径 + 预测轨迹 + 离散观测纠偏 + 动态障碍 + 台阶点）；
+- 结束或 ``TaskStopped`` 中止时在 ``finally`` 中强制释放全部键鼠并验证 ``owned_keys == 0``，取消时绝不反向转镜。
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+import math
+from pathlib import Path
+from typing import Any
+
+from maapetit.agent.navigation.game_cache import WorldGrid
+from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name
+from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher, read_minimap_nav_target
+from maapetit.agent.navigation.nav_events import (
+    GpsTrailTracker,
+    NavEventWriter,
+    NavRunManifest,
+    make_run_id,
+    save_cache_terrain_preview,
+)
+from maapetit.agent.navigation.v2_contracts import (
+    Arrival,
+    CameraReceipt,
+    CellId,
+    FixReason,
+    GridPoint,
+    KeyMask,
+    MotionEvent,
+    MotionEventKind,
+    MotionPhase,
+    NavGoal,
+    NavGridSnapshot,
+    NavPlanError,
+    PositionFix,
+    RecoveryAction,
+    RescueIntent,
+    RescueText,
+    RoutePlan,
+    RoutePolicy,
+    RouteRequest,
+    RouteSegment,
+    SegmentKind,
+    Suppression,
+    TravelMode,
+    TwinFrame,
+    TwinState,
+    build_nav_grid_from_weighted,
+    cell_distance,
+    wrap_180,
+)
+from maapetit.agent.next.l3.nav_executors import (
+    GroundMotion,
+    NavLiveDriver,
+    ReversibleCamera,
+    StepSequenceExecutor,
+    UnstuckService,
+)
+from maapetit.agent.next.l3.nav_twin import MotionProfile, NavigationDigitalTwin
+from maapetit.agent.next.l4.nav_planner import (
+    AnchorPolicy,
+    RecoveryPolicy,
+    RoutePreRehearsalPlanner,
+    SessionObstacleOverlay,
+)
+from maapetit.agent.task_control import TaskStopped
+
+
+@dataclass(frozen=True)
+class RouteExecutionResult:
+    succeeded: bool
+    failure_code: str | None
+    completed_goals: int
+    map_opens: int
+    last_fix: PositionFix | None
+    arrival_error_cells: float | None
+    arrivals: tuple[Arrival, ...]
+
+
+@dataclass(frozen=True)
+class NavV2RunResult:
+    succeeded: bool
+    mode: str
+    island_id: str = ""
+    run_id: str = ""
+    completed_goals: int = 0
+    map_opens: int = 0
+    arrival_error_cells: float | None = None
+    reason: str = ""
+    owned_keys: int = 0
+    owned_buttons: int = 0
+    in_flight: int = 0
+
+
+def _suppression_for(kind: SegmentKind, has_active_turn: bool, can_anchor_after: bool) -> Suppression:
+    s = Suppression.NONE
+    if has_active_turn:
+        s |= Suppression.CAMERA_TRANSACTION
+    if kind is SegmentKind.SINGLE_STEP:
+        s |= Suppression.SINGLE_STEP
+    elif kind is SegmentKind.DOUBLE_STEP:
+        s |= Suppression.DOUBLE_STEP
+    elif kind is SegmentKind.FACE:
+        s |= Suppression.BODY_TURN
+    elif kind is SegmentKind.TURN:
+        s |= Suppression.CAMERA_TRANSACTION
+    elif kind is SegmentKind.RESTORE:
+        s |= Suppression.RESTORE
+    if not can_anchor_after:
+        s |= Suppression.NARROW_LANDING
+    return s
+
+
+class RouteExecutor:
+    """逐段执行 ``RoutePlan``（门控定位 + 光流碰撞自愈 + 可逆镜头栈 + GPS 事件回调）。"""
+
+    def __init__(
+        self,
+        *,
+        grid: NavGridSnapshot,
+        planner: RoutePreRehearsalPlanner,
+        overlay: SessionObstacleOverlay,
+        twin: NavigationDigitalTwin,
+        driver: NavLiveDriver,
+        ground: GroundMotion,
+        camera: ReversibleCamera,
+        anchor_policy: AnchorPolicy,
+        step_executor: StepSequenceExecutor | None = None,
+        recovery_policy: RecoveryPolicy | None = None,
+        unstuck: UnstuckService | None = None,
+        writer: NavEventWriter | None = None,
+        on_progress: Callable[[TwinFrame, RoutePlan | None, PositionFix | None, int, str, int, int, str, GridPoint | None], None] | None = None,
+        relock_pitch: Callable[[], bool] | None = None,
+    ) -> None:
+        self._grid = grid
+        self._planner = planner
+        self._overlay = overlay
+        self._twin = twin
+        self._driver = driver
+        self._ground = ground
+        self._camera = camera
+        self._anchor = anchor_policy
+        self._step = step_executor
+        self._recovery = recovery_policy or RecoveryPolicy()
+        self._unstuck = unstuck
+        self._writer = writer
+        self._on_progress = on_progress
+        self._relock_pitch = relock_pitch
+
+    def execute(
+        self,
+        request: RouteRequest,
+        *,
+        on_arrival: Callable[[Arrival], None] | None = None,
+    ) -> RouteExecutionResult:
+        arrivals: list[Arrival] = []
+        outer_depth = self._camera.pending_depth
+        active_turns: dict[int, CameraReceipt] = {}
+        verified_recent: list[CellId] = []
+        last_fix: PositionFix | None = None
+        last_err: float | None = None
+        goal_idx = 0
+        start_rechecked = False
+        step_replans = 0
+        self._recovery.begin_new_leg()
+
+        def fail(code: str) -> RouteExecutionResult:
+            return RouteExecutionResult(
+                False, code, goal_idx, self._anchor.map_opens, last_fix, last_err, tuple(arrivals),
+            )
+
+        try:
+            while goal_idx < len(request.goals):
+                if self._driver.stopped:
+                    raise TaskStopped("任务已停止")
+                if not self._ground.settle():
+                    return fail("RouteNotStationary")
+                remaining = request.goals[goal_idx:]
+                ov_snap = self._overlay.snapshot()
+                self._twin.set_overlay_version(ov_snap.version)
+                start_frame = self._twin.current
+                first_goal = remaining[0]
+
+                if not active_turns and self._within_tolerance(first_goal, start_frame):
+                    arr = Arrival(first_goal, start_frame, last_fix, self._goal_error(first_goal, start_frame))
+                    last_err = arr.error_cells
+                    arrivals.append(arr)
+                    if on_arrival is not None:
+                        on_arrival(arr)
+                    goal_idx += 1
+                    self._recovery.begin_new_leg()
+                    continue
+
+                sub_req = replace(
+                    request,
+                    start=start_frame,
+                    goals=remaining,
+                    distance_since_fix_m=self._anchor.distance_m,
+                )
+                try:
+                    plan = self._planner.rehearse(self._grid, ov_snap, sub_req)
+                except NavPlanError as exc:
+                    if (
+                        exc.code in ("UnsupportedStart", "NoPath", "UnsafeEndpoint")
+                        and not start_rechecked
+                        and self._driver.has_localizer
+                        and self._camera.pending_depth == outer_depth
+                    ):
+                        start_rechecked = True
+                        fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=goal_idx, seg=-1)
+                        if fix is None:
+                            return fail(exc.code)
+                        last_fix = fix
+                        verified_recent.clear()
+                        continue
+                    return fail(exc.code)
+
+                self._write_plan(plan)
+                self._emit_progress(self._twin.current, plan, last_fix, f"Planned:{len(plan.segments)}segs", 0, len(plan.segments), "")
+                next_local_goal = 0
+                need_replan = False
+
+                for seg_idx, seg in enumerate(plan.segments):
+                    if self._driver.stopped:
+                        raise TaskStopped("任务已停止")
+                    if self._overlay.version != plan.overlay_version:
+                        need_replan = True
+                        break
+
+                    reached_goal = (
+                        remaining[next_local_goal]
+                        if (next_local_goal < len(plan.goal_end_indices) and plan.goal_end_indices[next_local_goal] == seg_idx)
+                        else None
+                    )
+                    cur_cell = self._current_cell(self._twin.current)
+                    if cur_cell is not None and (not verified_recent or verified_recent[-1] != cur_cell):
+                        verified_recent.append(cur_cell)
+                        if len(verified_recent) > 64:
+                            del verified_recent[0]
+
+                    seg_dist_m = seg.length_m
+                    suppression = _suppression_for(seg.kind, bool(active_turns), seg.can_anchor_after)
+
+                    if seg.kind is SegmentKind.TURN:
+                        rec = self._camera.turn(seg.turn_deg)
+                        if seg.turn_pair_id is not None:
+                            active_turns[seg.turn_pair_id] = rec
+                        self._record_turn(rec, "Turn")
+                        self._anchor.evaluate(0.0, safe_stop=False, suppressed=Suppression.CAMERA_TRANSACTION)
+                    elif seg.kind is SegmentKind.RESTORE:
+                        if seg.turn_pair_id is not None and seg.turn_pair_id in active_turns:
+                            open_rec = active_turns.pop(seg.turn_pair_id)
+                            rec = self._camera.restore(open_rec)
+                            self._record_turn(rec, "Restore")
+                        else:
+                            for rec in self._camera.restore_to_depth(outer_depth):
+                                self._record_turn(rec, "Restore")
+                            active_turns.clear()
+                        self._anchor.evaluate(0.0, safe_stop=False, suppressed=Suppression.RESTORE)
+                    elif seg.kind is SegmentKind.FACE:
+                        self._ground.execute_segment(seg)
+                        self._anchor.evaluate(0.0, safe_stop=False, suppressed=Suppression.BODY_TURN)
+                    elif seg.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
+                        if self._step is None:
+                            return fail("StepExecutorUnavailable")
+                        step_res = self._step.execute_segment(seg)
+                        for trig in step_res.triggers:
+                            target_layer = seg.edges[-1].dst.layer if seg.edges else self._twin.current.state.layer
+                            if self._writer is not None:
+                                self._writer.write_jump(
+                                    seq=self._twin.current.seq,
+                                    mono_ms=trig.down_ms,
+                                    step_index=trig.step_index,
+                                    prompt_score=trig.prompt_score,
+                                    down_ms=trig.down_ms,
+                                    up_ms=trig.up_ms,
+                                    disappeared=trig.disappeared_confirmed,
+                                    relit=trig.relit_confirmed,
+                                    target_layer=target_layer,
+                                    map_opens=self._anchor.map_opens,
+                                )
+                        self._anchor.evaluate(seg_dist_m, safe_stop=False, suppressed=suppression)
+                        if not step_res.succeeded:
+                            code = step_res.failure_code or "StepUnconfirmed"
+                            if code == "PromptNotAppeared" and step_res.executed_steps == 0 and seg.edges and step_replans < 5:
+                                self._ground.settle()
+                                self._overlay.block_step(seg.edges[0])
+                                step_replans += 1
+                                if self._driver.has_localizer:
+                                    fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=goal_idx, seg=seg_idx)
+                                    if fix is not None:
+                                        last_fix = fix
+                                need_replan = True
+                                break
+                            return fail(code)
+                        self._ground.settle()
+                        seg_dist_m = 0.0
+                    else:
+                        move_res = self._ground.execute_segment(seg)
+                        if move_res.paused_for_focus:
+                            self._ground.settle()
+                            verified_recent.clear()
+                            need_replan = True
+                            break
+                        if not move_res.completed:
+                            if self._driver.stopped:
+                                raise TaskStopped("任务已停止")
+                            contact_cell = self._estimate_contact_cell(seg, self._twin.current)
+                            decision = self._recovery.decide(
+                                self._grid,
+                                move_res.assessment,
+                                contact_cell=contact_cell,
+                                recent_verified=verified_recent,
+                                overlay=self._overlay,
+                                supports_rescue=self._grid.metadata.supports_rescue and self._unstuck is not None,
+                            )
+                            if self._writer is not None:
+                                self._writer.write_recovery(
+                                    seq=self._twin.current.seq,
+                                    mono_ms=self._driver.now_ms(),
+                                    flow_state=move_res.assessment.state.value,
+                                    action=decision.action.value,
+                                    reason=decision.reason,
+                                    contact_cell=(decision.contact_cell.col, decision.contact_cell.row, decision.contact_cell.layer) if decision.contact_cell else None,
+                                    retreat_cell=(decision.retreat_cell.col, decision.retreat_cell.row, decision.retreat_cell.layer) if decision.retreat_cell else None,
+                                    overlay_version=decision.overlay_version,
+                                )
+                            if decision.action is RecoveryAction.ABORT:
+                                return fail("RecoveryBudgetExhausted")
+                            self._ground.settle()
+                            if decision.action in (RecoveryAction.UNSTUCK_NEARBY, RecoveryAction.UNSTUCK_ENTRANCE) and self._unstuck is not None:
+                                intent = RescueIntent.CHAIN_TO_ENTRANCE if decision.action is RecoveryAction.UNSTUCK_ENTRANCE else RescueIntent.NORTH_ONLY
+                                res = self._unstuck.unstuck(intent)
+                                if res.confirmed and self._relock_pitch is not None:
+                                    self._relock_pitch()
+                            if self._driver.has_localizer:
+                                fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=goal_idx, seg=seg_idx)
+                                if fix is not None:
+                                    last_fix = fix
+                            need_replan = True
+                            break
+                        for e in seg.edges:
+                            verified_recent.append(e.dst)
+
+                    if need_replan:
+                        break
+
+                    if self._writer is not None:
+                        st = self._twin.current.state
+                        self._writer.write_segment_done(
+                            seq=self._twin.current.seq,
+                            mono_ms=self._driver.now_ms(),
+                            segment_index=seg_idx,
+                            kind=seg.kind.value,
+                            distance_m=seg_dist_m,
+                            col=st.col,
+                            row=st.row,
+                            layer=st.layer,
+                            drift_cells=st.estimated_drift_cells,
+                            camera_deg=st.camera_yaw_deg,
+                            body_deg=st.body_yaw_deg,
+                            map_opens=self._anchor.map_opens,
+                        )
+                    self._emit_progress(
+                        self._twin.current, plan, last_fix,
+                        f"Seg {seg_idx + 1}/{len(plan.segments)} ({seg.kind.value})",
+                        seg_idx + 1, len(plan.segments), seg.kind.value,
+                    )
+
+                    # 段边界门控锚点检查
+                    can_anchor_here = seg.can_anchor_after and not active_turns and suppression == Suppression.NONE
+                    anchor_changed = False
+                    if can_anchor_here:
+                        key_target = reached_goal.cell if (reached_goal is not None and reached_goal.key_target) else None
+                        prev_cell = self._current_cell(self._twin.current)
+                        fix = self._try_anchor(seg_dist_m, safe_stop=True, suppressed=Suppression.NONE, key_target=key_target, leg=goal_idx, seg=seg_idx)
+                        if fix is not None:
+                            last_fix = fix
+                            if reached_goal is not None and not self._within_tolerance(reached_goal, self._twin.current):
+                                need_replan = True
+                                break
+                            anchor_changed = self._current_cell(self._twin.current) != prev_cell
+                    elif seg.kind in (SegmentKind.AXIS, SegmentKind.DIAGONAL45, SegmentKind.STAIR):
+                        self._anchor.evaluate(seg_dist_m, safe_stop=False, suppressed=suppression)
+
+                    while next_local_goal < len(plan.goal_end_indices) and plan.goal_end_indices[next_local_goal] == seg_idx:
+                        g = remaining[next_local_goal]
+                        next_local_goal += 1
+                        err = self._goal_error(g, self._twin.current)
+                        last_err = err
+                        arr = Arrival(g, self._twin.current, last_fix, err)
+                        arrivals.append(arr)
+                        if on_arrival is not None:
+                            on_arrival(arr)
+                        goal_idx += 1
+                        self._recovery.begin_new_leg()
+                        start_rechecked = False
+                        step_replans = 0
+                    if anchor_changed and seg_idx + 1 < len(plan.segments):
+                        need_replan = True
+                        break
+
+                if not need_replan and next_local_goal == len(remaining):
+                    break
+        finally:
+            # 正常完成或单段失败时逆序恢复未关闭镜头；若已触发停止取消则严禁反向回转。
+            if not self._driver.stopped and (active_turns or self._camera.pending_depth > outer_depth):
+                for rec in self._camera.restore_to_depth(outer_depth):
+                    self._record_turn(rec, "Restore")
+                active_turns.clear()
+
+        return RouteExecutionResult(
+            succeeded=(goal_idx >= len(request.goals)),
+            failure_code=None if goal_idx >= len(request.goals) else "IncompleteRoute",
+            completed_goals=goal_idx,
+            map_opens=self._anchor.map_opens,
+            last_fix=last_fix,
+            arrival_error_cells=last_err,
+            arrivals=tuple(arrivals),
+        )
+
+    def _try_anchor(
+        self,
+        traveled_m: float,
+        *,
+        safe_stop: bool,
+        suppressed: Suppression,
+        key_target: CellId | None = None,
+        confirmed_fault: bool = False,
+        leg: int = 0,
+        seg: int = 0,
+    ) -> PositionFix | None:
+        if not self._driver.has_localizer:
+            self._anchor.evaluate(traveled_m, safe_stop=False, suppressed=suppressed)
+            return None
+        permit = self._anchor.evaluate(
+            traveled_m,
+            safe_stop=safe_stop,
+            suppressed=suppressed,
+            key_target=key_target,
+            confirmed_fault=confirmed_fault,
+            north_and_pitch_ready=self._twin.current.north_trusted and self._twin.current.pitch_locked,
+        )
+        if permit is None:
+            return None
+        accepted = False
+        try:
+            if permit.uses_map:
+                self._anchor.map_opened(permit)
+            pred_before = self._twin.current
+            pred_pt = GridPoint(pred_before.state.col, pred_before.state.row) if pred_before.position_valid else None
+            fix = self._driver.locate(self._grid, permit.reason, predicted=pred_pt)
+            if fix is None:
+                return None
+            self._twin.apply(MotionEvent(pred_before.seq + 1, fix.captured_ms, MotionEventKind.FIX, fix=fix))
+            accepted = True
+            if self._writer is not None:
+                self._writer.write_fix_applied(
+                    seq=pred_before.seq,
+                    mono_ms=fix.captured_ms,
+                    map_id=self._grid.metadata.map_id,
+                    reason=permit.reason.name,
+                    pred_cell=(pred_before.state.col, pred_before.state.row, pred_before.state.layer) if pred_before.position_valid else None,
+                    obs_cell=(fix.point.col, fix.point.row, fix.layer if fix.layer is not None else pred_before.state.layer),
+                    meters_per_cell=self._grid.metadata.spec.meters_per_cell,
+                    map_opens=self._anchor.map_opens,
+                    score=fix.score,
+                    leg=leg,
+                    segment=seg,
+                )
+            self._emit_progress(self._twin.current, None, fix, f"MapFix:{permit.reason.name}", seg, 0, "Fix", pred_pt)
+            return fix
+        finally:
+            self._anchor.complete(permit, accepted=accepted)
+
+    def _record_turn(self, receipt: CameraReceipt, scope: str) -> None:
+        if self._writer is not None:
+            self._writer.write_turn(
+                seq=self._twin.current.seq,
+                mono_ms=self._driver.now_ms(),
+                receipt_id=receipt.receipt_id,
+                requested_deg=receipt.requested_deg,
+                before_deg=receipt.before_deg,
+                sent_dx=receipt.sent_dx,
+                net_dx=receipt.net_dx,
+                scope=scope,
+                completed=receipt.completed,
+            )
+
+    def _write_plan(self, plan: RoutePlan) -> None:
+        if self._writer is None:
+            return
+        self._writer.write_plan({
+            "map": f"{plan.map_id}@{plan.map_revision}",
+            "overlayVersion": plan.overlay_version,
+            "profileId": plan.profile_id,
+            "totalSeconds": round(plan.total_seconds, 2),
+            "costSeconds": round(plan.cost_seconds, 2),
+            "segments": [
+                {
+                    "index": idx,
+                    "kind": s.kind.value,
+                    "keys": str(s.keys),
+                    "preTurnMs": round(s.pre_turn_ms, 1),
+                    "holdMs": round(s.hold_ms, 1),
+                    "lengthM": round(s.length_m, 2),
+                    "endCol": round(s.expected_end.col, 2),
+                    "endRow": round(s.expected_end.row, 2),
+                    "endLayer": s.expected_end.layer,
+                }
+                for idx, s in enumerate(plan.segments)
+            ],
+        })
+
+    def _emit_progress(
+        self, frame: TwinFrame, plan: RoutePlan | None, fix: PositionFix | None,
+        status: str, seg_idx: int, seg_total: int, seg_kind: str,
+        pred_before: GridPoint | None = None,
+    ) -> None:
+        if self._on_progress is not None:
+            self._on_progress(frame, plan, fix, self._anchor.map_opens, status, seg_idx, seg_total, seg_kind, pred_before)
+
+    def _estimate_contact_cell(self, seg: RouteSegment, frame: TwinFrame) -> CellId | None:
+        if not seg.edges:
+            return self._current_cell(frame)
+        if not frame.position_valid:
+            return seg.edges[0].dst
+        best = min(
+            seg.edges,
+            key=lambda e: cell_distance(e.src.col - frame.state.col, e.src.row - frame.state.row),
+        )
+        return best.dst
+
+    def _current_cell(self, frame: TwinFrame) -> CellId | None:
+        if not frame.position_valid:
+            return None
+        return self._grid.metadata.spec.clamp_cell(frame.state.col, frame.state.row, frame.state.layer)
+
+    @staticmethod
+    def _goal_error(goal: NavGoal, frame: TwinFrame) -> float:
+        return cell_distance(frame.state.col - goal.cell.col, frame.state.row - goal.cell.row)
+
+    def _within_tolerance(self, goal: NavGoal, frame: TwinFrame) -> bool:
+        return (
+            frame.position_valid
+            and frame.state.layer == goal.cell.layer
+            and self._goal_error(goal, frame) <= goal.tolerance_cells
+        )
+
+
+def _plan_to_waypoints_px(plan: RoutePlan | None, grid: NavGridSnapshot) -> list[dict[str, Any]]:
+    if plan is None or not plan.trajectory:
+        return []
+    spec = grid.metadata.spec
+    jump_ends = {
+        (round(s.expected_end.col), round(s.expected_end.row))
+        for s in plan.segments
+        if s.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP)
+    }
+    out: list[dict[str, Any]] = []
+    for tp in plan.trajectory:
+        px, py = spec.cell_to_px(tp.pose.col, tp.pose.row)
+        is_jump = (round(tp.pose.col), round(tp.pose.row)) in jump_ends
+        out.append({"x": px, "y": py, "jump": is_jump})
+    return out
+
+
+def _plan_step_cells_px(plan: RoutePlan | None, grid: NavGridSnapshot) -> list[tuple[float, float, int]]:
+    if plan is None:
+        return []
+    spec = grid.metadata.spec
+    pts: list[tuple[float, float, int]] = []
+    for seg in plan.segments:
+        if seg.kind not in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
+            continue
+        for e in seg.edges:
+            px, py = spec.cell_to_px(e.dst.col, e.dst.row)
+            pts.append((px, py, e.dst.layer))
+    return pts
+
+
+def _overlay_obstacles_px(overlay: SessionObstacleOverlay, grid: NavGridSnapshot) -> tuple[list[tuple[float, float, int]], list[tuple[float, float, int, float]]]:
+    snap = overlay.snapshot()
+    spec = grid.metadata.spec
+    hard = [(*spec.cell_to_px(c.col, c.row), c.layer) for c in snap.blocked]
+    soft = [(*spec.cell_to_px(c.col, c.row), c.layer, r) for c, r in snap.risk_seconds.items()]
+    return (hard, soft)
+
+
+def run_nav_v2_goto(
+    driver: NavLiveDriver,
+    *,
+    mode: str = "live",
+    island_id: str = "",
+    target_x: float | None = None,
+    target_y: float | None = None,
+    start_x: float | None = None,
+    start_y: float | None = None,
+    north_reset: bool = False,
+    anchor_meters: float = 25.0,
+    travel_mode: str = "walk",
+    cache_root: Path | str | None = None,
+) -> NavV2RunResult:
+    """Navigation V2 独立入口协调器（支持 ``rehearse`` 离线预演与 ``live`` 实机执行）。"""
+    eff_mode = "rehearse" if str(mode).strip().lower() == "rehearse" else "live"
+    store = IslandCacheStore(cache_root)
+    runtime_base = store.root.parent if store.root.name == "islands" else store.root
+    nav_cmd = read_minimap_nav_target(runtime_base)
+
+    if target_x is not None and target_y is not None:
+        tx, ty = float(target_x), float(target_y)
+        cid = str(island_id or (nav_cmd["island_id"] if nav_cmd else "") or "").strip()
+    elif nav_cmd is not None:
+        tx, ty = float(nav_cmd["x"]), float(nav_cmd["y"])
+        cid = str(island_id or nav_cmd["island_id"] or "").strip()
+    else:
+        driver.log("[NavV2] 中止：尚未在小地图点选目标（或通过参数传入 target_x / target_y）。")
+        return NavV2RunResult(False, eff_mode, reason="no_target")
+
+    if not (math.isfinite(tx) and math.isfinite(ty)):
+        driver.log("[NavV2] 中止：目标坐标包含非法 NaN/Inf。")
+        return NavV2RunResult(False, eff_mode, island_id=cid, reason="invalid_target")
+
+    if not cid:
+        cached_ids = store.list_island_ids()
+        if not cached_ids:
+            driver.log("[NavV2] 中止：未找到岛屿缓存，请先执行岛屿地图初始化。")
+            return NavV2RunResult(False, eff_mode, reason="no_island_cache")
+        if len(cached_ids) > 1:
+            driver.log("[NavV2] 中止：存在多个岛屿缓存，请显式指定 island_id。")
+            return NavV2RunResult(False, eff_mode, reason="ambiguous_island_cache")
+        cid = cached_ids[0]
+
+    meta = store.load_meta(cid) or {}
+    wgrid = store.load_grid(cid)
+    pano = store.load_pano(cid)
+    obj = store.load_objects(cid)
+    cal = store.load_calibration(cid)
+    if wgrid is None:
+        driver.log(f"[NavV2] 中止：岛屿缓存「{cid}」缺少导航栅格。")
+        return NavV2RunResult(False, eff_mode, island_id=cid, reason="incomplete_cache")
+
+    island_dir = store.island_dir(cid)
+    has_cache_img = (island_dir / "cache_terrain.png").is_file() or (save_cache_terrain_preview(island_dir, wgrid) is not None)
+    base_avail = tuple(x for x, ok in (("scan", pano is not None), ("cache", has_cache_img)) if ok) or ("cache",)
+
+    wg = WorldGrid.from_meta(meta.get("world_grid"))
+    if wgrid.terrain is not None and math.isfinite(float(wgrid.terrain.cell_meters)) and float(wgrid.terrain.cell_meters) > 0:
+        cell_m = float(wgrid.terrain.cell_meters)
+    elif wg is not None and wgrid.shape[1] > 0:
+        cell_m = float(wg.meters_per_cell) * (float(wg.width) / float(wgrid.shape[1]))
+    else:
+        cell_m = 0.6
+    planet_name = str(meta.get("planet_name") or cid)
+    nav_grid = build_nav_grid_from_weighted(
+        wgrid,
+        map_id=cid,
+        map_revision=str(meta.get("updated_at") or meta.get("built_at") or ""),
+        planet_name=planet_name,
+        meters_per_cell=cell_m,
+        supports_map_ui=(pano is not None),
+        supports_rescue=True,
+    )
+    spec = nav_grid.metadata.spec
+    pw = int(wgrid.pano_w or spec.width * spec.resolution_px)
+    ph = int(wgrid.pano_h or spec.height * spec.resolution_px)
+    active_trees = [t for t in (obj.trees if obj is not None else ()) if not t.removed]
+    ov_rev = int(store.load_overrides(cid).get("revision", 0) or 0)
+
+    dpp = float(cal.get("deg_per_mouse_px") or 0.053618)
+    eff_dpp = dpp if 0.02 <= dpp <= 0.45 else 0.053618
+    driver.set_calibration(eff_dpp)
+    profile = MotionProfile(
+        profile_id=f"16x9-{cid[:12]}",
+        deg_per_mouse_px=eff_dpp,
+        anchor_meters=max(5.0, float(anchor_meters)),
+    )
+    planner = RoutePreRehearsalPlanner(profile)
+    persist_path = runtime_base / "navigation" / "learned_obstacles.json"
+    overlay = SessionObstacleOverlay(nav_grid, persistence_path=persist_path if eff_mode == "live" else None)
+
+    run_id = make_run_id(f"v2_{eff_mode}")
+    tracker = GpsTrailTracker(run_id=run_id, mode=eff_mode, tile_px=spec.resolution_px)
+    tracker.set_available_layers(nav_grid.layers)
+    pub = MinimapStatePublisher(cache_root=runtime_base)
+    writer = NavEventWriter(run_id, cache_root=runtime_base)
+    writer.write_manifest(NavRunManifest(
+        run_id=run_id,
+        case="NavV2Goto",
+        mode=eff_mode,
+        map_id=cid,
+        map_revision=nav_grid.metadata.map_revision,
+        profile_id=profile.profile_id,
+    ))
+
+    goal_pt = spec.px_to_cell(tx, ty)
+    goal_cell = nav_grid.nearest_walkable(goal_pt, max_radius=12, blocked=overlay.snapshot().blocked)
+    if goal_cell is None:
+        driver.log(f"[NavV2] 中止：目标 ({tx:.0f},{ty:.0f}) 周围无可通行格。")
+        writer.write_summary(outcome="Failed", failure_code="GoalUnreachable")
+        writer.close()
+        return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason="goal_unreachable")
+    goal_px = spec.cell_to_px(goal_cell.col, goal_cell.row)
+    goal = NavGoal(cell=goal_cell, tolerance_cells=0.85, key_target=True)
+    t_mode = TravelMode.SLOW if str(travel_mode).lower() == "slow" else TravelMode.WALK
+    route_policy = RoutePolicy(allow_diagonal=True, travel_mode=t_mode)
+
+    outcome = "Failed"
+    failure_code: str | None = None
+    map_opens = 0
+    completed_goals = 0
+    arrival_err: float | None = None
+    active_plan: RoutePlan | None = None
+
+    def _publish_state(
+        frame: TwinFrame,
+        plan: RoutePlan | None,
+        fix: PositionFix | None,
+        opens: int,
+        status: str,
+        seg_idx: int,
+        seg_total: int,
+        seg_kind: str,
+        *,
+        pred_before: GridPoint | None = None,
+        coord_state: str = "Travelling",
+        force: bool = False,
+    ) -> None:
+        nonlocal active_plan
+        if plan is not None:
+            active_plan = plan
+            tracker.set_step_cells(_plan_step_cells_px(plan, nav_grid))
+        hard_px, soft_px = _overlay_obstacles_px(overlay, nav_grid)
+        tracker.set_obstacles(hard=hard_px, soft=soft_px)
+
+        px, py = spec.cell_to_px(frame.state.col, frame.state.row) if frame.position_valid else (0.0, 0.0)
+        if frame.position_valid:
+            tracker.record_predicted(px, py, layer=frame.state.layer, force=(fix is not None))
+        if fix is not None:
+            obs_px = spec.cell_to_px(fix.point.col, fix.point.row)
+            pred_px = spec.cell_to_px(pred_before.col, pred_before.row) if pred_before is not None else None
+            tracker.record_fix(
+                obs_xy=obs_px,
+                pred_xy=pred_px,
+                layer=fix.layer if fix.layer is not None else frame.state.layer,
+                error_cells=fix.error_cells,
+                reason=fix.reason.name,
+                seq=frame.seq,
+            )
+
+        pose_dict = {
+            "x": px,
+            "y": py,
+            "yaw_deg": frame.state.body_yaw_deg,
+            "yaw_known": frame.body_known,
+            "sigma_xy": frame.state.estimated_drift_cells * spec.resolution_px,
+            "sigma_yaw": 5.0,
+            "confidence": 0.9 if frame.position_valid else 0.0,
+            "source": f"nav_v2_{eff_mode}",
+            "z": frame.state.elevation_m,
+            "z_source": "navmesh",
+            "grid_cell": [int(round(frame.state.col)), int(round(frame.state.row))],
+            "elevation_tier": frame.state.layer,
+        } if frame.position_valid else None
+
+        pub.publish(
+            active=True,
+            task_name="nav_v2_goto",
+            phase="rehearse" if eff_mode == "rehearse" else "navigating",
+            status_text=status,
+            island_id=cid,
+            planet_name=planet_name,
+            pano_w=pw,
+            pano_h=ph,
+            tile_px=spec.resolution_px,
+            pose=pose_dict,
+            current_path=_plan_to_waypoints_px(active_plan, nav_grid),
+            target_xy=goal_px,
+            trees=active_trees,
+            overrides_revision=ov_rev,
+            gps=tracker.to_gps_payload(
+                coordinator_state=coord_state,
+                motion_phase=frame.phase.value,
+                display_layer=frame.state.layer,
+                camera_yaw_deg=frame.state.camera_yaw_deg,
+                body_yaw_deg=frame.state.body_yaw_deg,
+                drift_cells=frame.state.estimated_drift_cells,
+                map_opens=opens,
+                next_anchor_reason="Rehearse" if eff_mode == "rehearse" else "Policy",
+                segment_index=seg_idx,
+                segment_total=seg_total,
+                segment_kind=seg_kind,
+                base_layer_available=base_avail,
+            ),
+            force=force,
+        )
+
+    try:
+        if eff_mode == "rehearse":
+            # 离线预演：零键鼠操作，直接计算完整分段与预测 GPS 轨迹并发布至悬浮小地图
+            if start_x is not None and start_y is not None:
+                s_cell = nav_grid.nearest_walkable(spec.px_to_cell(start_x, start_y), max_radius=8)
+            else:
+                s_cell = nav_grid.nearest_walkable(GridPoint(spec.width * 0.5, spec.height * 0.5), max_radius=24)
+            if s_cell is None:
+                failure_code = "UnsupportedStart"
+                return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
+            s_nav = nav_grid.get(s_cell)
+            init_frame = TwinFrame(
+                seq=0,
+                mono_ms=driver.now_ms(),
+                state=TwinState(
+                    float(s_cell.col), float(s_cell.row), s_cell.layer,
+                    s_nav.elevation_m if (s_nav and s_nav.elevation_m is not None) else 0.0,
+                    0.0, 0.0, 0.0, KeyMask.NONE, 0.0, 0.0,
+                ),
+                phase=MotionPhase.IDLE,
+                overlay_version=overlay.version,
+            )
+            try:
+                plan = planner.rehearse(nav_grid, overlay.snapshot(), RouteRequest(start=init_frame, goals=(goal,), policy=route_policy, profile_id=profile.profile_id))
+            except NavPlanError as exc:
+                failure_code = exc.code
+                driver.log(f"[NavV2 预演] 规划失败: {exc.code}")
+                return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=exc.code)
+
+            for tp in plan.trajectory:
+                tpx, tpy = spec.cell_to_px(tp.pose.col, tp.pose.row)
+                tracker.record_predicted(tpx, tpy, layer=tp.pose.layer, force=True)
+            end_state = plan.segments[-1].expected_end if plan.segments else init_frame.state
+            end_frame = replace(init_frame, seq=len(plan.segments), state=end_state)
+            for idx, seg in enumerate(plan.segments):
+                writer.write_segment_done(
+                    seq=idx + 1, mono_ms=driver.now_ms(), segment_index=idx, kind=seg.kind.value,
+                    distance_m=seg.length_m, col=seg.expected_end.col, row=seg.expected_end.row,
+                    layer=seg.expected_end.layer, drift_cells=seg.drift_after_cells,
+                    camera_deg=seg.expected_end.camera_yaw_deg, body_deg=seg.expected_end.body_yaw_deg, map_opens=0,
+                )
+            arrival_err = cell_distance(end_state.col - goal.cell.col, end_state.row - goal.cell.row)
+            completed_goals = 1
+            outcome = "Completed"
+            _publish_state(
+                end_frame, plan, None, 0,
+                f"[预演完成] {len(plan.segments)} 段 · 预计 {plan.total_seconds:.1f}s",
+                len(plan.segments), len(plan.segments), "Rehearse",
+                coord_state="AtGoal", force=True,
+            )
+            driver.log(f"[NavV2 预演] 成功：{len(plan.segments)} 段，预计 {plan.total_seconds:.1f}s，终点格 ({goal.cell.col},{goal.cell.row},L{goal.cell.layer})。")
+            return NavV2RunResult(True, eff_mode, island_id=cid, run_id=run_id, completed_goals=1, map_opens=0, arrival_error_cells=arrival_err, reason="rehearse_ok")
+
+        # ── Live 实机执行 ─────────────────────────────────────────────
+        if pano is not None and not driver.has_localizer:
+            self_name = str(cal.get("self_player_name") or load_player_name(store.root) or "")
+            driver.bind_map_context(
+                NavLiveDriver.make_map_context(
+                    pano_bgr=pano,
+                    meta=meta,
+                    tmp_dir=store.root / "_tmp_nav_v2",
+                    island_id=cid,
+                    planet_name=planet_name,
+                    self_name=self_name,
+                    terrain_height=(wgrid.terrain.height if wgrid.terrain is not None else None),
+                    terrain_code=wgrid.terrain_code,
+                    resolution_px=spec.resolution_px,
+                    world_grid=wg,
+                )
+            )
+
+        unanchored = TwinFrame(
+            seq=0,
+            mono_ms=driver.now_ms(),
+            state=TwinState(float("nan"), float("nan"), 0, 0.0, 0.0, 0.0, 0.0, KeyMask.NONE, 0.0, 0.0),
+            phase=MotionPhase.IDLE,
+            position_valid=False,
+            north_trusted=not north_reset,
+            pitch_locked=False,
+            body_known=False,
+            overlay_version=overlay.version,
+        )
+        twin = NavigationDigitalTwin(nav_grid, profile, unanchored)
+        unstuck = driver.build_unstuck(twin)
+        pitch_lock = driver.build_pitch_lock(twin)
+        camera = driver.build_camera(twin)
+        ground = driver.build_ground_motion(twin)
+        step_exec = driver.build_step_executor(twin)
+        anchor_policy = AnchorPolicy(uses_map=nav_grid.metadata.supports_map_ui, threshold_meters=profile.anchor_meters, anchored=False)
+
+        if north_reset:
+            res = unstuck.unstuck(RescueIntent.ANY)
+            if not res.confirmed or res.text is RescueText.COOLING:
+                failure_code = f"StartupNorthFailed:{res.text.value}"
+                driver.log(f"[NavV2] 启动朝北校准未确认: {failure_code}")
+                return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
+
+        pitch_res = pitch_lock.lock()
+        if not pitch_res.verified:
+            failure_code = pitch_res.failure_reason or "PitchUnverified"
+            driver.log(f"[NavV2] 俯仰锁顶失败: {failure_code}")
+            return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
+
+        # 初始 M 图定位锚点
+        permit = anchor_policy.evaluate(0.0, safe_stop=True, north_and_pitch_ready=True)
+        start_fix: PositionFix | None = None
+        if permit is not None:
+            accepted = False
+            try:
+                if permit.uses_map:
+                    anchor_policy.map_opened(permit)
+                start_fix = driver.locate(nav_grid, permit.reason, predicted=None)
+                if start_fix is not None:
+                    twin.apply(MotionEvent(twin.current.seq + 1, start_fix.captured_ms, MotionEventKind.FIX, fix=start_fix))
+                    accepted = True
+                    writer.write_fix_applied(
+                        seq=twin.current.seq,
+                        mono_ms=start_fix.captured_ms,
+                        map_id=cid,
+                        reason="Start",
+                        pred_cell=None,
+                        obs_cell=(start_fix.point.col, start_fix.point.row, start_fix.layer or 0),
+                        meters_per_cell=cell_m,
+                        map_opens=anchor_policy.map_opens,
+                        score=start_fix.score,
+                    )
+            finally:
+                anchor_policy.complete(permit, accepted=accepted)
+        if start_fix is None:
+            failure_code = "AnchorUnavailable"
+            driver.log("[NavV2] 中止：无法获取起点 M 图定位锚点。")
+            return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, map_opens=anchor_policy.map_opens, reason=failure_code)
+
+        _publish_state(
+            twin.current, None, start_fix, anchor_policy.map_opens,
+            f"起点已锚定 ({start_fix.point.col:.1f},{start_fix.point.row:.1f})",
+            0, 0, "Start", coord_state="Anchored", force=True,
+        )
+
+        # 实时订阅孪生帧变化推送到悬浮小地图 GPS 轨迹（仅推演中自动记录，FIX 由 _on_progress 携带 pred_before 统一发布）
+        twin.subscribe(lambda f: _publish_state(f, None, None, anchor_policy.map_opens, f"{f.phase.value}", 0, 0, "") if f.phase is not MotionPhase.IDLE else None)
+
+        executor = RouteExecutor(
+            grid=nav_grid,
+            planner=planner,
+            overlay=overlay,
+            twin=twin,
+            driver=driver,
+            ground=ground,
+            camera=camera,
+            anchor_policy=anchor_policy,
+            step_executor=step_exec,
+            recovery_policy=RecoveryPolicy(),
+            unstuck=unstuck,
+            writer=writer,
+            on_progress=lambda f, p, fx, opens, st, si, stot, sk, pb: _publish_state(
+                f, p, fx, opens, st, si, stot, sk, pred_before=pb, force=(fx is not None or p is not None),
+            ),
+            relock_pitch=lambda: pitch_lock.lock().verified,
+        )
+
+        exec_res = executor.execute(RouteRequest(start=twin.current, goals=(goal,), policy=route_policy, profile_id=profile.profile_id))
+        map_opens = exec_res.map_opens
+        completed_goals = exec_res.completed_goals
+        arrival_err = exec_res.arrival_error_cells
+        if exec_res.succeeded:
+            outcome = "Completed"
+            _publish_state(
+                twin.current, active_plan, None, map_opens,
+                f"[NavV2 已到达] 误差 {(arrival_err or 0.0):.2f} 格",
+                len(active_plan.segments) if active_plan else 0,
+                len(active_plan.segments) if active_plan else 0,
+                "AtGoal", coord_state="AtGoal", force=True,
+            )
+            driver.log(f"[NavV2] 抵达目标，开图 {map_opens} 次，误差 {(arrival_err or 0.0):.2f} 格。")
+            run_result = NavV2RunResult(True, eff_mode, island_id=cid, run_id=run_id, completed_goals=completed_goals, map_opens=map_opens, arrival_error_cells=arrival_err, reason="ok")
+        else:
+            failure_code = exec_res.failure_code or "ExecutionFailed"
+            driver.log(f"[NavV2] 执行未完成：{failure_code}")
+            run_result = NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, completed_goals=completed_goals, map_opens=map_opens, arrival_error_cells=arrival_err, reason=failure_code)
+    except TaskStopped:
+        outcome = "Cancelled"
+        failure_code = "Cancelled"
+        raise
+    finally:
+        stop_ms = driver.now_ms()
+        owned_keys, owned_buttons, in_flight, release_fault = driver.release_all()
+        rel_ms = driver.now_ms()
+        if release_fault or owned_keys != 0 or owned_buttons != 0 or in_flight != 0:
+            outcome = "ReleaseFault"
+            failure_code = f"ReleaseFault:keys={owned_keys},buttons={owned_buttons},inFlight={in_flight}"
+        writer.write_stopped(
+            seq=tracker._seq,
+            stop_at_ms=stop_ms,
+            release_at_ms=rel_ms,
+            owned_keys=owned_keys,
+            owned_buttons=owned_buttons,
+            in_flight=in_flight,
+            reason=failure_code or outcome,
+        )
+        writer.write_summary(
+            outcome=outcome,
+            failure_code=failure_code,
+            map_opens=map_opens,
+            owned_keys=owned_keys,
+            owned_buttons=owned_buttons,
+            in_flight=in_flight,
+            completed_goals=completed_goals,
+            arrival_error_cells=arrival_err,
+        )
+        writer.close()
+        pub.close(
+            phase="idle",
+            status_text=f"{planet_name} (NavV2 {outcome})",
+            preserve_path=(eff_mode == "rehearse" and outcome == "Completed"),
+        )
+
+    if outcome == "ReleaseFault":
+        return NavV2RunResult(
+            False, eff_mode, island_id=cid, run_id=run_id,
+            completed_goals=completed_goals, map_opens=map_opens,
+            arrival_error_cells=arrival_err, reason=failure_code or "ReleaseFault",
+            owned_keys=owned_keys, owned_buttons=owned_buttons, in_flight=in_flight,
+        )
+    return replace(run_result, owned_keys=owned_keys, owned_buttons=owned_buttons, in_flight=in_flight)
+
+
+__all__ = [
+    "NavV2RunResult",
+    "RouteExecutionResult",
+    "RouteExecutor",
+    "run_nav_v2_goto",
+]

@@ -4079,6 +4079,14 @@ export default {
     zSourceNavmesh: 'NavMesh',
     zSourceInferredTier: '지형 추정',
     zSourceNone: '알 수 없음',
+    switchToCacheLayer: '캐시 지형 배경으로 전환',
+    switchToScanLayer: '스캔 파노라마 배경으로 전환',
+    showGpsTrail: 'GPS 궤적 및 관측 보정 표시',
+    hideGpsTrail: 'GPS 궤적 및 관측 보정 숨기기',
+    clearGpsTrail: '현재 GPS 궤적 화면 지우기',
+    trailCleared: 'GPS 궤적이 지워졌습니다',
+    cycleElevationLayer: '고도 레이어 필터 전환',
+    layerAll: '전체',
   },
   stats: {
     page: {

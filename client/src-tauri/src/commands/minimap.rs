@@ -1,8 +1,8 @@
 //! Tauri v2 小地图独立窗口（悬浮穿透 / 独立可截屏窗口双模式）、防截图保护切换、
 //! 截图保存、原子覆写回写与轻量 `minimap_state.json` 轮询推送。
 use super::minimap_logic::{
-    default_overrides_value, normalize_window_mode, validate_png_data_url, DEFAULT_H, DEFAULT_W,
-    FALLBACK_MARGIN, MAX_SIZE, MIN_SIZE,
+    default_overrides_value, normalize_base_layer, normalize_window_mode, validate_png_data_url,
+    DEFAULT_H, DEFAULT_W, FALLBACK_MARGIN, MAX_SIZE, MIN_SIZE,
 };
 pub use super::minimap_logic::{
     clamp_rect_to_monitors, merge_overrides_json, validate_island_id, MinimapOverridesPatch,
@@ -13,7 +13,7 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::{
@@ -22,6 +22,7 @@ use tauri::{
 };
 
 pub const MINIMAP_WINDOW_LABEL: &str = "minimap";
+static LAST_NAV_SEQ: AtomicU64 = AtomicU64::new(0);
 const MAX_PANO_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -50,6 +51,8 @@ struct MinimapInner {
     language: Option<String>,
     window_mode: String,
     allow_capture: bool,
+    base_layer: String,
+    show_trail: bool,
 }
 
 impl Default for MinimapInner {
@@ -65,6 +68,8 @@ impl Default for MinimapInner {
             language: None,
             window_mode: "overlay".to_string(),
             allow_capture: false,
+            base_layer: "scan".to_string(),
+            show_trail: true,
         }
     }
 }
@@ -597,10 +602,19 @@ pub fn sync_minimap_settings(
         if let Some(ac) = settings.allow_capture {
             if g.allow_capture != ac { g.allow_capture = ac; visual_changed = true; appearance_changed = true; }
         }
+        if let Some(bl_raw) = settings.base_layer.as_deref() {
+            if let Ok(bl) = normalize_base_layer(bl_raw) {
+                if g.base_layer != bl { g.base_layer = bl; visual_changed = true; }
+            }
+        }
+        if let Some(st) = settings.show_trail {
+            if g.show_trail != st { g.show_trail = st; visual_changed = true; }
+        }
         let cfg = if broadcast.unwrap_or(true) && visual_changed {
             Some(json!({
                 "opacity": g.opacity, "viewMode": g.view_mode, "zoom": g.zoom, "language": g.language,
                 "windowMode": g.window_mode, "allowCapture": g.allow_capture,
+                "baseLayer": g.base_layer, "showTrail": g.show_trail,
             }))
         } else {
             None
@@ -645,6 +659,8 @@ pub fn get_minimap_settings(state: State<'_, Arc<MinimapState>>) -> MinimapSynce
         language: g.language.clone(),
         window_mode: Some(g.window_mode.clone()),
         allow_capture: Some(g.allow_capture),
+        base_layer: Some(g.base_layer.clone()),
+        show_trail: Some(g.show_trail),
     }
 }
 
@@ -691,14 +707,17 @@ pub fn list_cached_islands() -> Result<Vec<IslandSummary>, String> {
             .or_else(|| meta.get("grid_resolution_px").and_then(Value::as_f64))
             .unwrap_or(10.0);
         let cg = meta.get("chunk_grid");
+        let wg = meta.get("world_grid");
         let inferred_w = cg
             .and_then(|g| g.get("cells_x"))
             .and_then(Value::as_u64)
+            .or_else(|| wg.and_then(|g| g.get("width")).and_then(Value::as_u64))
             .map(|cx| (cx as f64 * res_px).round() as u32)
             .filter(|v| *v > 0);
         let inferred_h = cg
             .and_then(|g| g.get("cells_y"))
             .and_then(Value::as_u64)
+            .or_else(|| wg.and_then(|g| g.get("height")).and_then(Value::as_u64))
             .map(|cy| (cy as f64 * res_px).round() as u32)
             .filter(|v| *v > 0);
         let pano_w = meta
@@ -758,6 +777,43 @@ pub fn get_minimap_pano_data_url(island_id: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn get_minimap_cache_layer_data_url(island_id: String) -> Result<String, String> {
+    let dir = resolve_island_dir(&island_id)?;
+    let path = dir.join("cache_terrain.png");
+    if !path.is_file() {
+        return Err("未找到岛屿缓存地形底图 cache_terrain.png。".into());
+    }
+    let meta = std::fs::metadata(&path).map_err(|e| format!("读取缓存底图元信息失败: {e}"))?;
+    if meta.len() == 0 || meta.len() > MAX_PANO_BYTES {
+        return Err(format!("缓存底图体积非法（上限 {} MiB）。", MAX_PANO_BYTES / (1024 * 1024)));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("读取缓存底图失败: {e}"))?;
+    Ok(format!("data:image/png;base64,{}", BASE64.encode(&bytes)))
+}
+
+#[tauri::command]
+pub fn clear_minimap_trail(app: AppHandle, state: State<'_, Arc<MinimapState>>) -> Result<(), String> {
+    let path = state_json_path()?;
+    let Some(mut val) = read_json_limited(&path)? else {
+        return Ok(());
+    };
+    // 运行态下避免与 Python 12Hz 原子写竞争文件句柄；仅在空闲态落盘清空，运行态交由前端视图基线裁剪。
+    if val.get("active").and_then(Value::as_bool).unwrap_or(false) {
+        return Ok(());
+    }
+    if let Some(gps) = val.get_mut("gps").and_then(Value::as_object_mut) {
+        gps.insert("predicted_trail".to_string(), json!([]));
+        gps.insert("observed_fixes".to_string(), json!([]));
+        let mut text = serde_json::to_string_pretty(&val).map_err(|e| format!("序列化快照失败: {e}"))?;
+        text.push('\n');
+        write_atomic(&path, text.as_bytes()).map_err(|e| format!("原子写入快照失败: {e}"))?;
+        state.inner().watcher_rescan.store(true, Ordering::SeqCst);
+        let _ = app.emit_to(MINIMAP_WINDOW_LABEL, "minimap:state", &val);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn get_minimap_overrides(island_id: String) -> Result<Value, String> {
     let path = resolve_island_dir(&island_id)?.join("user_overrides.json");
     Ok(read_json_limited(&path)?.unwrap_or_else(default_overrides_value))
@@ -793,10 +849,14 @@ pub fn request_minimap_navigate(
     }
     let dir = get_app_data_dir()?.join("cache").join("runtime");
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建运行时缓存目录失败: {e}"))?;
-    let seq = SystemTime::now()
+    let now_ms = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
+    let seq = LAST_NAV_SEQ
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |prev| Some(now_ms.max(prev.saturating_add(1))))
+        .map(|prev| now_ms.max(prev.saturating_add(1)))
+        .unwrap_or(now_ms);
     let payload = json!({
         "seq": seq,
         "island_id": valid_id,

@@ -250,3 +250,278 @@ class RuntimeOps:
 
         with picture_overlay(self._rt) as show:
             yield show
+
+
+_KEYMASK_LOGICAL_NAMES: tuple[tuple[str, str], ...] = (
+    ("W", "forward"),
+    ("A", "left"),
+    ("S", "backward"),
+    ("D", "right"),
+    ("SHIFT", "toggle_run"),
+    ("CTRL", "slow_walk"),
+    ("SPACE", "jump"),
+    ("M", "map"),
+    ("ESC", "phone"),
+)
+
+
+class RuntimeNavInput:
+    """L1 ``NavInputLease`` 的实机适配器：通过 ``Runtime`` + ``ForegroundInput`` + ``GameKeys`` 下发键鼠。"""
+
+    def __init__(self, runtime: Any, *, profile: Any | None = None) -> None:
+        from maapetit.agent.navigation.controller import ForegroundInput
+        from maapetit.agent.navigation.map_session import MapViewSession
+        from maapetit.agent.navigation.v2_contracts import KeyMask, ScreenMetricProfile16x9
+
+        self._rt = runtime
+        self._profile = profile if isinstance(profile, ScreenMetricProfile16x9) else ScreenMetricProfile16x9()
+        self._input = ForegroundInput(
+            runtime.controller,
+            lambda: bool(runtime.stopped),
+            bindings=getattr(runtime, "game_keys", None),
+        )
+        self._map_session = MapViewSession()
+        self._held: set[KeyMask] = set()
+        self._in_flight: int = 0
+        self._release_fault: bool = False
+        self._focus_gen: int = self._current_focus_gen()
+        self._keymask_enum = KeyMask
+
+    @staticmethod
+    def _current_focus_gen() -> int:
+        session = active_session()
+        return session.generation if session is not None else 0
+
+    @property
+    def stopped(self) -> bool:
+        return bool(self._rt.stopped)
+
+    @property
+    def profile(self) -> Any:
+        return self._profile
+
+    @property
+    def focus_lost(self) -> bool:
+        cur = self._current_focus_gen()
+        if cur != self._focus_gen:
+            self._focus_gen = cur
+            return True
+        return False
+
+    def capture_frame(self) -> Frame | None:
+        if self.stopped:
+            raise TaskStopped(STOPPED)
+        return self._rt.capture()
+
+    def _resolve_binding(self, mask_flag: Any) -> Any | None:
+        bindings = getattr(self._input, "bindings", None) or {}
+        for attr_name, logical_name in _KEYMASK_LOGICAL_NAMES:
+            if mask_flag == getattr(self._keymask_enum, attr_name):
+                return bindings.get(logical_name)
+        return None
+
+    def _iter_flags(self, keys: Any) -> list[Any]:
+        out: list[Any] = []
+        for attr_name, _ in _KEYMASK_LOGICAL_NAMES:
+            flag = getattr(self._keymask_enum, attr_name)
+            if keys & flag:
+                out.append(flag)
+        return out
+
+    def key_down_mask(self, keys: Any) -> bool:
+        if self.stopped:
+            raise TaskStopped(STOPPED)
+        self._in_flight += 1
+        pressed_now: list[Any] = []
+        try:
+            # 失焦时底层 ForegroundInput.release() 可能已清空 held，先同步本地缓存避免漏发按键
+            live_held = getattr(self._input, "held", None)
+            if isinstance(live_held, set):
+                for flag in list(self._held):
+                    b = self._resolve_binding(flag)
+                    if b is None or (b.kind == "key" and b.code not in live_held):
+                        self._held.discard(flag)
+            for flag in self._iter_flags(keys):
+                if flag in self._held:
+                    continue
+                bind = self._resolve_binding(flag)
+                if bind is None:
+                    continue
+                self._input._down(bind)
+                self._held.add(flag)
+                pressed_now.append(flag)
+            return True
+        except Exception:
+            for flag in pressed_now:
+                self._force_release_flag(flag)
+            raise
+        finally:
+            self._in_flight = max(0, self._in_flight - 1)
+
+    def _force_release_flag(self, flag: Any) -> bool:
+        """绕过 ForegroundInput.check() 无阻塞强释放单键/鼠标键（停止与失焦时均安全）。"""
+        bind = self._resolve_binding(flag)
+        if bind is None:
+            self._held.discard(flag)
+            return True
+        try:
+            if bind.kind == "mouse":
+                self._input.release_mouse(bind.code)
+            else:
+                self._input.release_key(bind.code)
+            self._held.discard(flag)
+            return True
+        except TaskStopped:
+            raise
+        except Exception:
+            return False
+
+    def key_up_mask(self, keys: Any) -> bool:
+        self._in_flight += 1
+        try:
+            ok = True
+            for flag in self._iter_flags(keys):
+                if not self._force_release_flag(flag):
+                    ok = False
+            return ok
+        finally:
+            self._in_flight = max(0, self._in_flight - 1)
+
+    def tap_key_mask(self, keys: Any, hold_ms: float = 55.0) -> bool:
+        try:
+            self.key_down_mask(keys)
+            self.wait_slice(max(0.01, float(hold_ms) / 1000.0))
+        finally:
+            self.key_up_mask(keys)
+        return True
+
+    def send_relative_camera(self, dx: int, dy: int = 0) -> bool:
+        from maapetit.agent.navigation.controller import relative_camera
+
+        if self.stopped:
+            raise TaskStopped(STOPPED)
+        self._in_flight += 1
+        try:
+            return bool(relative_camera(self._rt.controller, int(dx), int(dy)))
+        except TaskStopped:
+            raise
+        except Exception:
+            return False
+        finally:
+            self._in_flight = max(0, self._in_flight - 1)
+
+    def tap_point_16x9(self, x_1280: int, y_720: int, *, post_delay: float = 0.25) -> bool:
+        if self.stopped:
+            raise TaskStopped(STOPPED)
+        self._in_flight += 1
+        try:
+            res = self._rt.click(int(x_1280), int(y_720), post_delay=float(post_delay))
+            return res is True
+        finally:
+            self._in_flight = max(0, self._in_flight - 1)
+
+    def read_ocr_16x9(self, roi_1280: tuple[int, int, int, int]) -> str:
+        frame = self.capture_frame()
+        if frame is None:
+            return ""
+        hits = ocr_roi(self._rt.ocr, frame=frame, roi=roi_1280, anchor="world")
+        return " ".join(str(getattr(h, "text", "")) for h in hits if getattr(h, "text", ""))
+
+    def wait_slice(self, seconds: float) -> None:
+        rem = max(0.0, float(seconds))
+        while rem > 0.0:
+            if self.stopped:
+                raise TaskStopped(STOPPED)
+            chunk = min(0.05, rem)
+            self._rt.sleep(chunk)
+            rem -= chunk
+
+    def set_calibration(self, deg_per_mouse_px: float) -> None:
+        from dataclasses import replace
+
+        if 0.02 <= float(deg_per_mouse_px) <= 0.45:
+            self._profile = replace(self._profile, deg_per_mouse_px=float(deg_per_mouse_px))
+
+    def read_ownership(self) -> Any:
+        from .nav_input import OwnershipSnapshot
+
+        live_keys = len(getattr(self._input, "held", ()))
+        live_buttons = len(getattr(self._input, "buttons", ()))
+        if live_keys == 0:
+            self._held.clear()
+        return OwnershipSnapshot(
+            owned_keys=max(len(self._held), live_keys),
+            owned_buttons=live_buttons,
+            in_flight=self._in_flight,
+            release_fault=self._release_fault,
+        )
+
+    def release_all(self) -> Any:
+        from .nav_input import OwnershipSnapshot
+
+        fault = False
+        for flag in list(self._held):
+            if not self._force_release_flag(flag):
+                fault = True
+        try:
+            self._input.release()
+        except Exception:
+            fault = True
+        live_keys = len(getattr(self._input, "held", ()))
+        live_buttons = len(getattr(self._input, "buttons", ()))
+        self._release_fault = fault or live_keys != 0 or live_buttons != 0
+        return OwnershipSnapshot(
+            owned_keys=max(len(self._held), live_keys),
+            owned_buttons=live_buttons,
+            in_flight=self._in_flight,
+            release_fault=self._release_fault,
+        )
+
+    def log(self, message: str) -> None:
+        self._rt.log(message)
+
+    def locate_on_map(
+        self,
+        pano_cache: Any,
+        h_rect: Any,
+        *,
+        self_name: str = "",
+        planet_name: str = "",
+        predicted_xy: tuple[float, float] | None = None,
+        coord_mapper: Any = None,
+    ) -> Any | None:
+        from maapetit.agent.navigation._panorama_spherical import clamp_reprobe_grid
+        from maapetit.agent.navigation.pose_fusion import reprobe_player_on_map
+
+        meta = pano_cache.meta or {}
+        eff_r, eff_c = clamp_reprobe_grid(meta, 4, 4)
+        is_flat_max = bool(meta.get("flat_rectified")) or meta.get("stitch_mode") == "flat_wasd_rows"
+        zoom_modes = ("max",) if is_flat_max else ("max", "min")
+        ctx = getattr(self._rt, "context", None) or getattr(self._rt, "_context", None)
+        for zmode in zoom_modes:
+            if self.stopped:
+                raise TaskStopped(STOPPED)
+            anc = reprobe_player_on_map(
+                self._rt,
+                pano_cache,
+                h_rect,
+                predicted_xy=predicted_xy,
+                self_name=self_name or None,
+                planet_name=planet_name or None,
+                grid_rows=eff_r,
+                grid_cols=eff_c,
+                map_session=self._map_session,
+                zoom_mode=zmode,
+                coord_mapper=coord_mapper,
+                context=ctx,
+            )
+            if anc is not None:
+                return anc
+        return None
+
+
+def runtime_nav_input(context: Any, *, profile: Any | None = None) -> RuntimeNavInput:
+    """导航 V2 L1 输入适配器工厂（仅由 ``maapetit.agent.next.wiring`` 调用）。"""
+    from maapetit.agent.daily.runtime import Runtime
+
+    return RuntimeNavInput(Runtime(context), profile=profile)

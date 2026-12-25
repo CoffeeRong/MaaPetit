@@ -7,7 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { subscribeDevicePixelRatioChange } from '@/utils/overlaySizing';
-import { AppWindow, Camera, Compass, Eye, Layers, Lock, Maximize2, MousePointerClick, Navigation, Shield, SquareDashed, SquareX, Trash2, X } from 'lucide-react';
+import { AppWindow, Camera, Compass, Eraser, Eye, Layers, Lock, Map as MapIcon, Maximize2, MousePointerClick, Navigation, Route, Shield, SquareDashed, SquareX, Trash2, X } from 'lucide-react';
 import { pickTreeAtScreen, renderMinimapCanvas, screenToWorld } from './minimapCanvas';
 import { formatMinimapPoseDisplay } from './minimapPoseFormat';
 import { resolveMinimapStatus } from './minimapStatus';
@@ -15,6 +15,7 @@ import {
   DEFAULT_MINIMAP_SETTINGS,
   EMPTY_OVERRIDES,
   type IslandSummary,
+  type MinimapBaseLayer,
   type MinimapEditTool,
   type MinimapOverrides,
   type MinimapOverridesPatch,
@@ -65,7 +66,12 @@ export const MinimapOverlay: React.FC = () => {
   const [zoom, setZoom] = useState<number>(stored.zoom ?? DEFAULT_MINIMAP_SETTINGS.zoom);
   const [windowMode, setWindowMode] = useState<MinimapWindowMode>(stored.windowMode ?? DEFAULT_MINIMAP_SETTINGS.windowMode);
   const [allowCapture, setAllowCapture] = useState<boolean>(stored.allowCapture ?? DEFAULT_MINIMAP_SETTINGS.allowCapture);
+  const [baseLayer, setBaseLayer] = useState<MinimapBaseLayer>(stored.baseLayer ?? DEFAULT_MINIMAP_SETTINGS.baseLayer ?? 'scan');
+  const [showTrail, setShowTrail] = useState<boolean>(stored.showTrail ?? DEFAULT_MINIMAP_SETTINGS.showTrail ?? true);
+  const [layerFilter, setLayerFilter] = useState<number | null>(null);
+  const [trailClearBaseline, setTrailClearBaseline] = useState<{ runId: string; trailLen: number; fixSeq: number } | null>(null);
   const [captureNotice, setCaptureNotice] = useState<string>('');
+  const cacheLayerFetchKeyRef = useRef<string>('');
   const noticeTimerRef = useRef<number | null>(null);
 
   const [snapshot, setSnapshot] = useState<MinimapSnapshot | null>(null);
@@ -81,9 +87,13 @@ export const MinimapOverlay: React.FC = () => {
   const requestDrawRef = useRef<(() => void) | null>(null);
   const vpRef = useRef<ViewportTransform>({ scale: 1, offsetX: 0, offsetY: 0, worldW: 1, worldH: 1 });
   const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const cacheImgMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const [panoImg, setPanoImg] = useState<HTMLImageElement | null>(null);
+  const [cacheImg, setCacheImg] = useState<HTMLImageElement | null>(null);
   const panoImgRef = useRef<HTMLImageElement | null>(null);
   panoImgRef.current = panoImg;
+  const planRevealStartRef = useRef<number>(0);
+  const lastPathSigRef = useRef<string>('');
   const [panoReloadTick, setPanoReloadTick] = useState(0);
   const lastReadyMsRef = useRef<number | null>(null);
   const lastDimReloadKeyRef = useRef<string>('');
@@ -150,6 +160,14 @@ export const MinimapOverlay: React.FC = () => {
       if (typeof cfg.allowCapture === 'boolean') {
         const nextAc = cfg.allowCapture;
         setAllowCapture((prev) => (prev !== nextAc ? nextAc : prev));
+      }
+      if (cfg.baseLayer === 'scan' || cfg.baseLayer === 'cache') {
+        const nextBl = cfg.baseLayer;
+        setBaseLayer((prev) => (prev !== nextBl ? nextBl : prev));
+      }
+      if (typeof cfg.showTrail === 'boolean') {
+        const nextSt = cfg.showTrail;
+        setShowTrail((prev) => (prev !== nextSt ? nextSt : prev));
       }
       const lang = typeof cfg.language === 'string' ? cfg.language.trim() : '';
       if (lang && i18nRef.current.resolvedLanguage !== lang && i18nRef.current.language !== lang) {
@@ -289,9 +307,11 @@ export const MinimapOverlay: React.FC = () => {
     };
   }, [syncPrefsToMain]);
 
-  // 切换岛屿时重置同尺寸重载去重标记，确保切回原岛后可正常触发一次尺寸对齐重载。
+  // 切换岛屿时重置同尺寸重载去重标记与高程层过滤，避免新岛轨迹被旧层号隐藏。
   useEffect(() => {
     lastDimReloadKeyRef.current = '';
+    cacheLayerFetchKeyRef.current = '';
+    setLayerFilter(null);
   }, [activeIslandId]);
 
   // 同岛重建底图（phase="ready" 时间戳更新）或快照画布尺寸与内存底图不一致时，主动清缓存并重载底图/树点/岛屿列表。
@@ -318,7 +338,10 @@ export const MinimapOverlay: React.FC = () => {
     }
     let alive = true;
     imgCacheRef.current.delete(activeIslandId);
+    cacheImgMapRef.current.delete(activeIslandId);
+    cacheLayerFetchKeyRef.current = '';
     setPanoImg(null);
+    setCacheImg(null);
     setPanoReloadTick((t) => t + 1);
     void invoke<IslandSummary[]>('list_cached_islands')
       .then((list) => { if (alive) setIslands(list); })
@@ -326,10 +349,11 @@ export const MinimapOverlay: React.FC = () => {
     return () => { alive = false; };
   }, [snapshot, activeIslandId]);
 
-  // 按 island_id 缓存加载底图、overrides 与空闲树点清单。
+  // 按 island_id 缓存加载底图、缓存地形层、overrides 与空闲树点清单。
   useEffect(() => {
     if (!activeIslandId) {
       setPanoImg(null);
+      setCacheImg(null);
       setPreviewTrees([]);
       setOverrides(EMPTY_OVERRIDES);
       return;
@@ -350,6 +374,23 @@ export const MinimapOverlay: React.FC = () => {
           img.src = dataUrl;
         })
         .catch(() => { if (alive) setPanoImg(null); });
+    }
+
+    const cachedTerrain = cacheImgMapRef.current.get(activeIslandId);
+    if (cachedTerrain) {
+      setCacheImg(cachedTerrain);
+    } else {
+      void invoke<string>('get_minimap_cache_layer_data_url', { islandId: activeIslandId })
+        .then((dataUrl) => {
+          if (!alive) return;
+          const img = new Image();
+          img.onload = () => {
+            cacheImgMapRef.current.set(activeIslandId, img);
+            if (alive) setCacheImg(img);
+          };
+          img.src = dataUrl;
+        })
+        .catch(() => { if (alive) setCacheImg(null); });
     }
 
     void invoke<MinimapOverrides>('get_minimap_overrides', { islandId: activeIslandId })
@@ -377,6 +418,47 @@ export const MinimapOverlay: React.FC = () => {
 
     return () => { alive = false; };
   }, [activeIslandId, snapshot?.overrides_revision, panoReloadTick]);
+
+  // 延迟生成 cache_terrain.png 后（如首次运行寻路），在切换到缓存层或快照宣告缓存层可用时自动补拉。
+  const cacheLayerAdvertised = Boolean(
+    snapshot?.gps
+    && (!snapshot.island_id || snapshot.island_id === activeIslandId)
+    && Array.isArray(snapshot.gps.base_layer_available)
+    && snapshot.gps.base_layer_available.includes('cache'),
+  );
+  useEffect(() => {
+    if (!activeIslandId || cacheImg) return;
+    if (baseLayer !== 'cache' && !cacheLayerAdvertised) return;
+    const fetchKey = `${activeIslandId}:${baseLayer}:${cacheLayerAdvertised ? 1 : 0}`;
+    if (cacheLayerFetchKeyRef.current === fetchKey) return;
+    cacheLayerFetchKeyRef.current = fetchKey;
+    let alive = true;
+    void invoke<string>('get_minimap_cache_layer_data_url', { islandId: activeIslandId })
+      .then((dataUrl) => {
+        if (!alive) return;
+        const img = new Image();
+        img.onload = () => {
+          cacheImgMapRef.current.set(activeIslandId, img);
+          if (alive) setCacheImg(img);
+        };
+        img.src = dataUrl;
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [activeIslandId, baseLayer, cacheImg, cacheLayerAdvertised]);
+
+  // 切到单层或可用层不包含当前 layerFilter 时自动复位到全层。
+  const rawGpsForLayer = snapshot?.gps && (!snapshot.island_id || snapshot.island_id === activeIslandId)
+    ? snapshot.gps
+    : null;
+  const availableLayersKey = (rawGpsForLayer?.available_layers ?? []).join(',');
+  useEffect(() => {
+    if (layerFilter === null) return;
+    const layers = rawGpsForLayer?.available_layers ?? [];
+    if (layers.length <= 1 || !layers.includes(layerFilter)) {
+      setLayerFilter(null);
+    }
+  }, [layerFilter, availableLayersKey, rawGpsForLayer]);
 
   // 空闲预览只在数据或尺寸变化时绘制；任务中的位姿插值和点选目标的脉冲仍需逐帧刷新。
   useEffect(() => {
@@ -430,28 +512,58 @@ export const MinimapOverlay: React.FC = () => {
         // 仅宽高比不匹配的旧图重载途中隐藏；pano_preview.jpg 为等比缩略图，绘制到完整逻辑世界尺寸 [worldW, worldH]。
         const hideStaleImg = dimMismatch && (Boolean(snapshot?.active) || lastDimReloadKeyRef.current !== snapDimKey);
         const drawImg = hideStaleImg ? null : panoImg;
-        const worldW = (hasSnapDims ? snapshot!.pano_w : 0) || activeIslandMeta?.pano_w || drawImg?.naturalWidth || 800;
-        const worldH = (hasSnapDims ? snapshot!.pano_h : 0) || activeIslandMeta?.pano_h || drawImg?.naturalHeight || 400;
+        const worldW = (hasSnapDims ? snapshot!.pano_w : 0) || activeIslandMeta?.pano_w || drawImg?.naturalWidth || cacheImg?.naturalWidth || 800;
+        const worldH = (hasSnapDims ? snapshot!.pano_h : 0) || activeIslandMeta?.pano_h || drawImg?.naturalHeight || cacheImg?.naturalHeight || 400;
+        const rawGps = snapshot?.gps && (!snapshot.island_id || snapshot.island_id === activeIslandId)
+          ? snapshot.gps
+          : null;
+        const keepRehearsePath = Boolean(!snapshot?.active && rawGps?.mode === 'rehearse' && (snapshot?.current_path?.length ?? 0) >= 2);
         const liveTarget: [number, number] | null =
-          (snapshot?.active && snapshot.target_xy && snapshot.target_xy.length >= 2)
+          ((snapshot?.active || keepRehearsePath) && snapshot?.target_xy && snapshot.target_xy.length >= 2)
             ? [snapshot.target_xy[0], snapshot.target_xy[1]]
             : pendingTarget;
+        const activePath = (snapshot?.active || keepRehearsePath) ? (snapshot?.current_path ?? []) : [];
+        const pathSig = activePath.length >= 2
+          ? `${activePath.length}:${Math.round(activePath[0].x)}:${Math.round(activePath[0].y)}:${Math.round(activePath[activePath.length - 1].x)}:${Math.round(activePath[activePath.length - 1].y)}`
+          : '';
+        if (pathSig && pathSig !== lastPathSigRef.current) {
+          lastPathSigRef.current = pathSig;
+          planRevealStartRef.current = ts;
+        } else if (!pathSig) {
+          lastPathSigRef.current = '';
+        }
+        const planRevealT = pathSig ? Math.min(1, (ts - planRevealStartRef.current) / 480) : 1;
+        const sameIslandGps = rawGps && trailClearBaseline && rawGps.run_id === trailClearBaseline.runId
+          ? {
+            ...rawGps,
+            predicted_trail: (rawGps.predicted_trail ?? []).slice(trailClearBaseline.trailLen),
+            observed_fixes: (rawGps.observed_fixes ?? []).filter((fx) => fx.seq > trailClearBaseline.fixSeq),
+          }
+          : rawGps;
         const ctx = canvas.getContext('2d');
         if (ctx) {
           vpRef.current = renderMinimapCanvas({
-            ctx, cssW, cssH, dpr, panoImg: drawImg, worldW, worldH, viewMode, zoom,
+            ctx, cssW, cssH, dpr, panoImg: drawImg, cacheImg, baseLayer, worldW, worldH,
+            tilePx: (hasSnapDims ? snapshot!.tile_px : 0) || activeIslandMeta?.tile_px || 16,
+            viewMode, zoom,
             displayPose: snapshot?.active ? smoothPoseRef.current : null,
             trees, overrides,
-            currentPath: snapshot?.active ? snapshot.current_path : [],
+            currentPath: activePath,
             remainingRouteIds: snapshot?.active ? snapshot.remaining_route_ids : [],
             currentTargetId: snapshot?.active ? snapshot.current_target_id : null,
             targetPoint: liveTarget,
             draftRect,
             pulsePhase: ts * 0.006,
+            gps: sameIslandGps,
+            showTrail,
+            layerFilter,
+            planRevealT,
           });
         }
       }
-      if (snapshot?.active || pendingTarget) requestDraw();
+      if (snapshot?.active || pendingTarget || (lastPathSigRef.current && ts - planRevealStartRef.current < 500)) {
+        requestDraw();
+      }
     };
     requestDrawRef.current = requestDraw;
     requestDraw();
@@ -459,7 +571,7 @@ export const MinimapOverlay: React.FC = () => {
       requestDrawRef.current = null;
       cancel();
     };
-  }, [panoImg, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget]);
+  }, [panoImg, cacheImg, baseLayer, showTrail, layerFilter, trailClearBaseline, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget]);
 
   // 工具栏显隐也会改变画布的可用高度；避免在每次任务快照到达时重绑监听。
   useEffect(() => {
@@ -628,6 +740,45 @@ export const MinimapOverlay: React.FC = () => {
     syncPrefsToMain({ viewMode: next });
   };
 
+  const toggleBaseLayer = () => {
+    const next: MinimapBaseLayer = baseLayer === 'scan' ? 'cache' : 'scan';
+    setBaseLayer(next);
+    syncPrefsToMain({ baseLayer: next });
+  };
+
+  const toggleShowTrail = () => {
+    const next = !showTrail;
+    setShowTrail(next);
+    syncPrefsToMain({ showTrail: next });
+  };
+
+  const handleClearTrail = async () => {
+    const gps = snapshot?.gps && (!snapshot.island_id || snapshot.island_id === activeIslandId)
+      ? snapshot.gps
+      : null;
+    if (gps) {
+      const fixes = gps.observed_fixes ?? [];
+      setTrailClearBaseline({
+        runId: gps.run_id,
+        trailLen: (gps.predicted_trail ?? []).length,
+        fixSeq: fixes.length > 0 ? fixes[fixes.length - 1].seq : 0,
+      });
+    }
+    try {
+      if (!snapshot?.active) {
+        await invoke('clear_minimap_trail');
+      }
+      showNotice(t('minimap.trailCleared'));
+    } catch {
+      // 忽略空快照清空异常。
+    }
+  };
+
+  const activeGps = snapshot?.gps && (!snapshot.island_id || snapshot.island_id === activeIslandId)
+    ? snapshot.gps
+    : null;
+  const availableLayers = activeGps?.available_layers ?? [];
+
   const done = snapshot?.progress?.done ?? 0;
   const total = snapshot?.active ? (snapshot.progress?.total ?? trees.length) : trees.length;
   const statusLabel = resolveMinimapStatus(
@@ -756,6 +907,42 @@ export const MinimapOverlay: React.FC = () => {
             {isWindowed || allowCapture ? <Eye className="w-3 h-3" /> : <Shield className="w-3 h-3" />}
           </button>
           <button
+            onClick={toggleBaseLayer}
+            className={`p-1 rounded ${baseLayer === 'cache' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
+            data-mp-tooltip="" aria-label={baseLayer === 'scan' ? t('minimap.switchToCacheLayer') : t('minimap.switchToScanLayer')}
+          >
+            <MapIcon className="w-3 h-3" />
+          </button>
+          <button
+            onClick={toggleShowTrail}
+            className={`p-1 rounded ${showTrail ? 'bg-sky-500/90 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
+            data-mp-tooltip="" aria-label={showTrail ? t('minimap.hideGpsTrail') : t('minimap.showGpsTrail')}
+          >
+            <Route className="w-3 h-3" />
+          </button>
+          <button
+            onClick={() => void handleClearTrail()}
+            className="p-1 rounded bg-slate-800 hover:bg-amber-600"
+            data-mp-tooltip="" aria-label={t('minimap.clearGpsTrail')}
+          >
+            <Eraser className="w-3 h-3" />
+          </button>
+          {availableLayers.length > 1 && (
+            <button
+              onClick={() => {
+                if (layerFilter === null) setLayerFilter(availableLayers[0]);
+                else {
+                  const idx = availableLayers.indexOf(layerFilter);
+                  setLayerFilter(idx >= 0 && idx + 1 < availableLayers.length ? availableLayers[idx + 1] : null);
+                }
+              }}
+              className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-mono text-[10px]"
+              data-mp-tooltip="" aria-label={t('minimap.cycleElevationLayer')}
+            >
+              {layerFilter === null ? t('minimap.layerAll') : `L${layerFilter}`}
+            </button>
+          )}
+          <button
             onClick={() => void handleSaveScreenshot()}
             className="p-1 rounded bg-slate-800 hover:bg-sky-600"
             data-mp-tooltip="" aria-label={t('minimap.saveScreenshot')}
@@ -827,8 +1014,17 @@ export const MinimapOverlay: React.FC = () => {
       )}
 
       <div className="flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/75 text-[10px] leading-tight shrink-0">
-        <span className="font-mono font-semibold text-amber-300">{done}/{total}</span>
+        <span className="font-mono font-semibold text-amber-300">
+          {activeGps && activeGps.segment_total > 0
+            ? `S${activeGps.segment_index}/${activeGps.segment_total}`
+            : `${done}/${total}`}
+        </span>
         <span className="truncate text-slate-200/90 flex-1">{statusLabel}</span>
+        {activeGps && (
+          <span className="font-mono text-[9px] text-sky-300/90 shrink-0">
+            M:{activeGps.map_opens} ±{Number(activeGps.drift_cells ?? 0).toFixed(1)}c
+          </span>
+        )}
         <span className="px-1 rounded bg-slate-700/80 text-slate-100 uppercase">
           {viewMode === 'follow' ? t('minimap.badgeFollow') : t('minimap.badgeOverview')}
         </span>

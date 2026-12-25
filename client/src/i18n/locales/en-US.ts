@@ -4124,6 +4124,14 @@ export default {
     zSourceNavmesh: 'NavMesh',
     zSourceInferredTier: 'Inferred tier',
     zSourceNone: 'Unknown',
+    switchToCacheLayer: 'Switch to cache terrain base layer',
+    switchToScanLayer: 'Switch to scanned panorama base layer',
+    showGpsTrail: 'Show GPS trail and observed fixes',
+    hideGpsTrail: 'Hide GPS trail and observed fixes',
+    clearGpsTrail: 'Clear current GPS trail view',
+    trailCleared: 'GPS trail cleared',
+    cycleElevationLayer: 'Cycle elevation layer filter',
+    layerAll: 'All',
   },
   stats: {
     page: {

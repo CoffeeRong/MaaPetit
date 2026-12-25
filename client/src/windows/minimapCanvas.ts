@@ -1,5 +1,7 @@
 /** High-DPI Canvas 渲染器与屏幕 ↔ 世界坐标换算（纯函数，无 React 状态耦合）。 */
 import type {
+  MinimapBaseLayer,
+  MinimapGpsState,
   MinimapOverrides,
   MinimapPose,
   MinimapTreeItem,
@@ -15,8 +17,11 @@ export interface MinimapRenderInput {
   cssH: number;
   dpr: number;
   panoImg: HTMLImageElement | null;
+  cacheImg?: HTMLImageElement | null;
+  baseLayer?: MinimapBaseLayer;
   worldW: number;
   worldH: number;
+  tilePx?: number;
   viewMode: MinimapViewMode;
   zoom: number;
   displayPose: MinimapPose | null;
@@ -28,6 +33,10 @@ export interface MinimapRenderInput {
   targetPoint?: [number, number] | null;
   draftRect: { kind: 'include' | 'exclude'; rect: RectTuple } | null;
   pulsePhase: number;
+  gps?: MinimapGpsState | null;
+  showTrail?: boolean;
+  layerFilter?: number | null;
+  planRevealT?: number;
 }
 
 /** 计算正北局部跟随或全岛自适应总览的仿射视口参数。 */
@@ -254,17 +263,49 @@ function drawTreeMarker(
   ctx.restore();
 }
 
-function drawPlayerPose(ctx: CanvasRenderingContext2D, pose: MinimapPose, vp: ViewportTransform): void {
+function drawPlayerPose(
+  ctx: CanvasRenderingContext2D,
+  pose: MinimapPose,
+  vp: ViewportTransform,
+  gps: MinimapGpsState | null | undefined,
+  tilePx: number,
+  pulsePhase: number,
+): void {
   const [sx, sy] = worldToScreen(pose.x, pose.y, vp);
-  const sigmaR = Math.max(6, Math.min(90, pose.sigma_xy * vp.scale));
+  const driftPx = gps && Number.isFinite(gps.drift_cells) && gps.drift_cells > 0
+    ? gps.drift_cells * Math.max(1, tilePx)
+    : pose.sigma_xy;
+  const sigmaR = Math.max(6, Math.min(90, Math.max(pose.sigma_xy, driftPx) * vp.scale));
 
   ctx.save();
-  // 半透明 sigma 误差圆。
+  // 相机视野扇形（Camera FOV Cone，±25°，0°=北 -y 顺时针）。
+  if (pose.yaw_known !== false || gps) {
+    const camYaw = gps && Number.isFinite(gps.camera_yaw_deg) ? gps.camera_yaw_deg : pose.yaw_deg;
+    const fovRad = ((camYaw - 90) * Math.PI) / 180;
+    const halfAngle = (25 * Math.PI) / 180;
+    const fovLen = Math.max(18, Math.min(44, 24 + vp.scale * 4));
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.arc(sx, sy, fovLen, fovRad - halfAngle, fovRad + halfAngle);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+    ctx.fill();
+  }
+
+  // 半透明漂移/sigma 误差圆。
   ctx.beginPath();
   ctx.arc(sx, sy, sigmaR, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(251, 146, 60, 0.16)';
+  ctx.fillStyle = 'rgba(251, 146, 60, 0.14)';
   ctx.fill();
   ctx.strokeStyle = 'rgba(251, 146, 60, 0.65)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // 实时脉动波纹
+  const ripple = (pulsePhase * 0.18) % 1;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 5.5 + ripple * 9.0, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(56, 189, 248, ${(0.55 * (1 - ripple)).toFixed(3)})`;
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
@@ -282,8 +323,9 @@ function drawPlayerPose(ctx: CanvasRenderingContext2D, pose: MinimapPose, vp: Vi
   }
 
   // 按罗盘航向旋转亮橙等腰朝向箭头（0°=北 -y, 顺时针正）。
+  const bodyYaw = gps && Number.isFinite(gps.body_yaw_deg) ? gps.body_yaw_deg : pose.yaw_deg;
   ctx.translate(sx, sy);
-  ctx.rotate((pose.yaw_deg * Math.PI) / 180);
+  ctx.rotate((bodyYaw * Math.PI) / 180);
   ctx.beginPath();
   ctx.moveTo(0, -9.5);
   ctx.lineTo(6.5, 6.5);
@@ -296,6 +338,168 @@ function drawPlayerPose(ctx: CanvasRenderingContext2D, pose: MinimapPose, vp: Vi
   ctx.lineWidth = 1.6;
   ctx.stroke();
   ctx.restore();
+}
+
+function drawGpsObstaclesAndSteps(
+  ctx: CanvasRenderingContext2D,
+  gps: MinimapGpsState,
+  vp: ViewportTransform,
+  tilePx: number,
+  layerFilter: number | null,
+): void {
+  const cellSide = Math.max(3.5, Math.min(20, Math.max(1, tilePx) * vp.scale));
+  const half = cellSide * 0.5;
+  const visibleLayer = (ly: number) => layerFilter === null || ly === layerFilter;
+
+  ctx.save();
+  // 台阶跳点（翠绿圆角方块）
+  for (const [x, y, ly] of gps.step_cells ?? []) {
+    if (!visibleLayer(ly)) continue;
+    const [sx, sy] = worldToScreen(x, y, vp);
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.52)';
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.92)';
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(sx - half, sy - half, cellSide, cellSide);
+    ctx.strokeRect(sx - half, sy - half, cellSide, cellSide);
+  }
+
+  // 软障碍（琥珀色空心框）
+  for (const [x, y, ly] of gps.soft_obstacles ?? []) {
+    if (!visibleLayer(ly)) continue;
+    const [sx, sy] = worldToScreen(x, y, vp);
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.90)';
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.20)';
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(sx - half * 1.15, sy - half * 1.15, cellSide * 1.15, cellSide * 1.15);
+    ctx.strokeRect(sx - half * 1.15, sy - half * 1.15, cellSide * 1.15, cellSide * 1.15);
+  }
+
+  // 硬障碍（深红填充块）
+  for (const [x, y, ly] of gps.hard_obstacles ?? []) {
+    if (!visibleLayer(ly)) continue;
+    const [sx, sy] = worldToScreen(x, y, vp);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+    ctx.strokeStyle = 'rgba(254, 202, 202, 0.90)';
+    ctx.lineWidth = 1.0;
+    ctx.fillRect(sx - half * 1.25, sy - half * 1.25, cellSide * 1.25, cellSide * 1.25);
+    ctx.strokeRect(sx - half * 1.25, sy - half * 1.25, cellSide * 1.25, cellSide * 1.25);
+  }
+  ctx.restore();
+}
+
+function drawGpsTrailAndFixes(
+  ctx: CanvasRenderingContext2D,
+  gps: MinimapGpsState,
+  vp: ViewportTransform,
+  tilePx: number,
+  layerFilter: number | null,
+): void {
+  const visibleLayer = (ly: number) => layerFilter === null || ly === layerFilter;
+
+  // 1. 预测轨迹（天蓝柔光 + 实线，按可见高程层分段）
+  const trail = gps.predicted_trail ?? [];
+  if (trail.length >= 2) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawPolyline = (strokeStyle: string, lineWidth: number) => {
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      let drawing = false;
+      for (let i = 0; i < trail.length; i++) {
+        const [x, y, ly] = trail[i];
+        if (!visibleLayer(ly)) {
+          drawing = false;
+          continue;
+        }
+        const [sx, sy] = worldToScreen(x, y, vp);
+        if (!drawing) {
+          ctx.moveTo(sx, sy);
+          drawing = true;
+        } else {
+          ctx.lineTo(sx, sy);
+        }
+      }
+      ctx.stroke();
+    };
+
+    drawPolyline('rgba(56, 189, 248, 0.28)', 5.2);
+    drawPolyline('#38bdf8', 2.2);
+
+    // 起点绿圈 + 末端亮白蓝心（零拷贝正/倒序遍历）
+    let firstVis: [number, number, number] | null = null;
+    for (let i = 0; i < trail.length; i++) {
+      if (visibleLayer(trail[i][2])) {
+        firstVis = trail[i];
+        break;
+      }
+    }
+    let lastVis: [number, number, number] | null = null;
+    for (let i = trail.length - 1; i >= 0; i--) {
+      if (visibleLayer(trail[i][2])) {
+        lastVis = trail[i];
+        break;
+      }
+    }
+    if (firstVis) {
+      const [fx, fy] = worldToScreen(firstVis[0], firstVis[1], vp);
+      ctx.beginPath();
+      ctx.arc(fx, fy, 4.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#22c55e';
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    if (lastVis) {
+      const [lx, ly] = worldToScreen(lastVis[0], lastVis[1], vp);
+      ctx.beginPath();
+      ctx.arc(lx, ly, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fill();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 2. 离散 M 图观测定位锚点（橙点 + 误差圆 + pred→obs 珊瑚红偏差向量，绝不连成连续折线）
+  const fixes = gps.observed_fixes ?? [];
+  if (fixes.length > 0) {
+    ctx.save();
+    for (const fix of fixes) {
+      if (!visibleLayer(fix.layer)) continue;
+      const [ox, oy] = worldToScreen(fix.obs[0], fix.obs[1], vp);
+      if (fix.pred) {
+        const [px, py] = worldToScreen(fix.pred[0], fix.pred[1], vp);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(ox, oy);
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.88)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      const errR = Math.max(3, Math.min(48, fix.error_cells * Math.max(1, tilePx) * vp.scale));
+      if (fix.error_cells > 0.05) {
+        ctx.beginPath();
+        ctx.arc(ox, oy, errR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.70)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(ox, oy, 3.3, 0, Math.PI * 2);
+      ctx.fillStyle = '#fb923c';
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 function drawTargetPin(
@@ -351,9 +555,10 @@ function drawTargetPin(
 /** 渲染单帧悬浮小地图并返回当前视口变换（供点击/框选命中测试复用）。 */
 export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransform {
   const {
-    ctx, cssW, cssH, dpr, panoImg, worldW, worldH, viewMode, zoom,
-    displayPose, trees, overrides, currentPath, remainingRouteIds,
-    currentTargetId, targetPoint, draftRect, pulsePhase,
+    ctx, cssW, cssH, dpr, panoImg, cacheImg = null, baseLayer = 'scan', worldW, worldH,
+    tilePx = 16, viewMode, zoom, displayPose, trees, overrides, currentPath, remainingRouteIds,
+    currentTargetId, targetPoint, draftRect, pulsePhase, gps = null, showTrail = true,
+    layerFilter = null, planRevealT = 1.0,
   } = input;
 
   ctx.save();
@@ -362,8 +567,18 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
 
   const vp = computeViewportTransform(cssW, cssH, worldW, worldH, viewMode, zoom, displayPose);
 
-  if (panoImg && panoImg.complete && panoImg.naturalWidth > 0) {
-    ctx.drawImage(panoImg, vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
+  const wantCache = baseLayer === 'cache';
+  const activeImg = wantCache
+    ? (cacheImg && cacheImg.complete && cacheImg.naturalWidth > 0 ? cacheImg : panoImg)
+    : (panoImg && panoImg.complete && panoImg.naturalWidth > 0 ? panoImg : cacheImg);
+
+  if (activeImg && activeImg.complete && activeImg.naturalWidth > 0) {
+    ctx.drawImage(activeImg, vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
+    if (!wantCache && gps) {
+      // 扫描底图上叠加轻微暗幕，提升金色规划路径与天蓝 GPS 轨迹的可读性。
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.15)';
+      ctx.fillRect(vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
+    }
   } else {
     ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
     ctx.fillRect(vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
@@ -372,6 +587,10 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
   for (const r of overrides.include_rects) drawHatchRect(ctx, r, vp, 'include');
   for (const r of overrides.exclude_rects) drawHatchRect(ctx, r, vp, 'exclude');
   if (draftRect) drawHatchRect(ctx, draftRect.rect, vp, draftRect.kind, true);
+
+  if (gps) {
+    drawGpsObstaclesAndSteps(ctx, gps, vp, tilePx, layerFilter);
+  }
 
   // 剩余 TSP 访问序虚线预览。
   if (remainingRouteIds.length >= 2) {
@@ -397,20 +616,46 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
     ctx.restore();
   }
 
-  // 当前 A* 实线路径与 jump=true 黄色菱形跳跃点。
+  // 轨道 1：当前计划 A* 路径（金色柔光 + 流动虚线 + 展开波纹 + 黄色菱形跳跃点）。
   if (currentPath.length >= 2) {
+    const clampedT = Math.max(0, Math.min(1, planRevealT));
+    const eased = 1 - Math.pow(1 - clampedT, 3);
+    const visCount = Math.max(2, Math.ceil(currentPath.length * eased));
     ctx.save();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
-    ctx.lineWidth = 2.2;
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 柔光底线
+    ctx.strokeStyle = 'rgba(244, 200, 93, 0.30)';
+    ctx.lineWidth = 5.0;
     ctx.beginPath();
-    currentPath.forEach((wp, idx) => {
-      const [sx, sy] = worldToScreen(wp.x, wp.y, vp);
+    for (let idx = 0; idx < visCount; idx++) {
+      const [sx, sy] = worldToScreen(currentPath[idx].x, currentPath[idx].y, vp);
       if (idx === 0) ctx.moveTo(sx, sy);
       else ctx.lineTo(sx, sy);
-    });
+    }
     ctx.stroke();
-    for (const wp of currentPath) {
+
+    // 金色流动虚线
+    ctx.setLineDash([6, 4]);
+    ctx.lineDashOffset = -((pulsePhase * 6.5) % 10);
+    ctx.strokeStyle = '#f4c85d';
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (clampedT < 1.0) {
+      const front = currentPath[Math.min(visCount - 1, currentPath.length - 1)];
+      const [fx, fy] = worldToScreen(front.x, front.y, vp);
+      ctx.beginPath();
+      ctx.arc(fx, fy, 6 + (1 - eased) * 22, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    for (let idx = 0; idx < visCount; idx++) {
+      const wp = currentPath[idx];
       if (!wp.jump) continue;
       const [sx, sy] = worldToScreen(wp.x, wp.y, vp);
       ctx.beginPath();
@@ -428,6 +673,11 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
     ctx.restore();
   }
 
+  // 轨道 2 & 3：GPS 预测轨迹与离散观测定位锚点。
+  if (gps && showTrail) {
+    drawGpsTrailAndFixes(ctx, gps, vp, tilePx, layerFilter);
+  }
+
   const excludedSet = new Set(overrides.excluded_ids);
   const forcedSet = new Set(overrides.forced_ids);
   const fpSet = new Set(overrides.runtime_false_positives);
@@ -441,7 +691,7 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
   }
 
   if (displayPose) {
-    drawPlayerPose(ctx, displayPose, vp);
+    drawPlayerPose(ctx, displayPose, vp, gps, tilePx, pulsePhase);
   }
 
   // 右上角正北指北徽章。

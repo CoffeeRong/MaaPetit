@@ -2,6 +2,8 @@
 
 export type MinimapViewMode = 'follow' | 'overview';
 
+export type MinimapBaseLayer = 'scan' | 'cache';
+
 export type MinimapWindowMode = 'overlay' | 'windowed';
 
 export type MinimapEditTool = 'navigate' | 'toggle' | 'include_rect' | 'exclude_rect';
@@ -32,6 +34,10 @@ export interface MinimapSettings {
   windowMode: MinimapWindowMode;
   /** 悬浮模式下是否允许被截屏工具捕获（默认 false 开启防截屏保护；窗口模式下恒允许） */
   allowCapture: boolean;
+  /** 底图源：scan=扫描底图 / cache=缓存地形底图 */
+  baseLayer?: MinimapBaseLayer;
+  /** 是否显示 GPS 历史轨迹与观测纠偏标记 */
+  showTrail?: boolean;
 }
 
 export const DEFAULT_MINIMAP_SETTINGS: MinimapSettings = {
@@ -45,6 +51,8 @@ export const DEFAULT_MINIMAP_SETTINGS: MinimapSettings = {
   editHotkey: 'Alt+Shift+M',
   windowMode: 'overlay',
   allowCapture: false,
+  baseLayer: 'scan',
+  showTrail: true,
 };
 
 export interface MinimapPose {
@@ -99,6 +107,43 @@ export interface MinimapProgress {
   skipped: number;
 }
 
+export interface MinimapObservedFix {
+  seq: number;
+  pred: [number, number] | null;
+  obs: [number, number];
+  layer: number;
+  error_cells: number;
+  reason: string;
+}
+
+export interface MinimapGpsState {
+  run_id: string;
+  mode: 'live' | 'rehearse' | string;
+  coordinator_state: string;
+  motion_phase: string;
+  display_layer: number;
+  available_layers: number[];
+  camera_yaw_deg: number;
+  body_yaw_deg: number;
+  drift_cells: number;
+  map_opens: number;
+  next_anchor_reason: string;
+  segment_index: number;
+  segment_total: number;
+  segment_kind: string;
+  base_layer_available: string[];
+  /** 实时预测轨迹点 [pano_x, pano_y, layer] */
+  predicted_trail: [number, number, number][];
+  /** 离散 M 图观测定位锚点（绝不连成连续折线） */
+  observed_fixes: MinimapObservedFix[];
+  /** 硬障碍格中心 [pano_x, pano_y, layer] */
+  hard_obstacles: [number, number, number][];
+  /** 软障碍格 [pano_x, pano_y, layer, risk_seconds] */
+  soft_obstacles: [number, number, number, number][];
+  /** 台阶跳点 [pano_x, pano_y, layer] */
+  step_cells: [number, number, number][];
+}
+
 export interface MinimapSnapshot {
   schema_version: number;
   updated_at_ms: number;
@@ -119,6 +164,7 @@ export interface MinimapSnapshot {
   progress: MinimapProgress;
   trees: MinimapTreeItem[];
   overrides_revision: number;
+  gps?: MinimapGpsState | null;
 }
 
 export type RectTuple = [number, number, number, number];

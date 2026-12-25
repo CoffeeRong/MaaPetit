@@ -4000,6 +4000,14 @@ export default {
     zSourceNavmesh: "NavMesh",
     zSourceInferredTier: "Tầng suy luận",
     zSourceNone: "Không rõ",
+    switchToCacheLayer: "Chuyển sang nền địa hình bộ nhớ đệm",
+    switchToScanLayer: "Quay lại nền bản đồ quét",
+    showGpsTrail: "Hiển thị vệt GPS và điểm hiệu chỉnh",
+    hideGpsTrail: "Ẩn vệt GPS và điểm hiệu chỉnh",
+    clearGpsTrail: "Xóa vệt GPS hiện tại",
+    trailCleared: "Đã xóa vệt GPS",
+    cycleElevationLayer: "Đổi bộ lọc tầng độ cao",
+    layerAll: "Tất cả",
   },
   stats: {
     page: {

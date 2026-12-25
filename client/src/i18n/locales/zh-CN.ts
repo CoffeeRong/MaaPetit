@@ -4060,6 +4060,14 @@ export default {
     zSourceNavmesh: 'NavMesh',
     zSourceInferredTier: '地形推断',
     zSourceNone: '未知',
+    switchToCacheLayer: '切换缓存地形底图',
+    switchToScanLayer: '切回全景扫描底图',
+    showGpsTrail: '显示 GPS 轨迹与观测纠偏',
+    hideGpsTrail: '隐藏 GPS 轨迹与观测纠偏',
+    clearGpsTrail: '清空当前 GPS 轨迹（仅清除视图）',
+    trailCleared: 'GPS 轨迹已清空',
+    cycleElevationLayer: '切换高程层过滤',
+    layerAll: '全层',
   },
   stats: {
     page: {

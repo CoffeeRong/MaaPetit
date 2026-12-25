@@ -480,6 +480,18 @@
     },
     "timeout": 900000
   },
+  "MaaPetit_NavV2Goto": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.nav_v2_goto",
+    "custom_action_param": {
+      "mode": "live",
+      "north_reset": false,
+      "anchor_meters": 25.0,
+      "travel_mode": "walk"
+    },
+    "timeout": 900000
+  },
   "MaaPetit_CoastalRouteTest": {
     "recognition": "DirectHit",
     "action": "Custom",

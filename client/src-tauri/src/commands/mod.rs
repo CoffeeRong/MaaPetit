@@ -274,6 +274,8 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         minimap::list_cached_islands,
         minimap::get_minimap_island_objects,
         minimap::get_minimap_pano_data_url,
+        minimap::get_minimap_cache_layer_data_url,
+        minimap::clear_minimap_trail,
         minimap::get_minimap_overrides,
         minimap::save_minimap_overrides,
         minimap::request_minimap_navigate,
