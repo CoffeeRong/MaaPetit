@@ -58,13 +58,22 @@ class AnchorPolicy:
     硬不变量：转向、可逆镜头事务、单/双台阶跳跃、窄台地或未停稳时绝不签发开图许可。
     """
 
-    def __init__(self, *, uses_map: bool, threshold_meters: float = 25.0, anchored: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        uses_map: bool,
+        threshold_meters: float = 25.0,
+        anchored: bool = False,
+        initial_distance_m: float = 0.0,
+    ) -> None:
         if not math.isfinite(threshold_meters) or threshold_meters <= 0.0:
             raise ValueError("threshold_meters must be positive finite")
+        if not math.isfinite(initial_distance_m) or initial_distance_m < 0.0:
+            raise ValueError("initial_distance_m must be non-negative finite")
         self._threshold = float(threshold_meters)
         self._uses_map = bool(uses_map)
         self.anchored = bool(anchored)
-        self.distance_m: float = 0.0
+        self._distance_m: float = float(initial_distance_m)
         self.map_opens: int = 0
         self.failures: int = 0
         self._targets: set[CellId] = set()
@@ -73,6 +82,10 @@ class AnchorPolicy:
         self._active: AnchorPermit | None = None
         self._issued: int = 0
         self._opened: bool = False
+
+    @property
+    def distance_m(self) -> float:
+        return self._distance_m
 
     @property
     def threshold_meters(self) -> float:
@@ -84,7 +97,7 @@ class AnchorPolicy:
             return "Start"
         if self._pending is not None:
             return self._pending.name
-        return f"LongDistance({self.distance_m:.1f}/{self._threshold:.0f}m)"
+        return f"LongDistance({self._distance_m:.1f}/{self._threshold:.0f}m)"
 
     def queue_layer_change(self) -> None:
         self._queue(FixReason.RECOVERY)
@@ -103,8 +116,8 @@ class AnchorPolicy:
             raise ValueError("traveled_m must be non-negative finite")
         if self._active is not None:
             raise RuntimeError("Anchor permit already outstanding")
-        self.distance_m += float(traveled_m)
-        if self.distance_m >= self._threshold:
+        self._distance_m += float(traveled_m)
+        if self._distance_m >= self._threshold:
             self._queue(FixReason.LONG_DISTANCE)
         if key_target is not None and key_target not in self._targets:
             self._pending_targets.add(key_target)
@@ -134,7 +147,7 @@ class AnchorPolicy:
         if not accepted:
             self.failures += 1
             return
-        self.distance_m = 0.0
+        self._distance_m = 0.0
         self.anchored = True
         self._targets.update(self._pending_targets)
         self._pending_targets.clear()
@@ -355,8 +368,8 @@ class RoutePreRehearsalPlanner:
             uses_map=grid.metadata.supports_map_ui,
             threshold_meters=self.profile.anchor_meters,
             anchored=True,
+            initial_distance_m=max(0.0, float(request.distance_since_fix_m)),
         )
-        anchor_sim.distance_m = max(0.0, float(request.distance_since_fix_m))
 
         pose = request.start.state
         start_cell = grid.metadata.spec.clamp_cell(pose.col, pose.row, pose.layer)

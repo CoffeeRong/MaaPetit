@@ -22,7 +22,6 @@ from maapetit.agent.game_view import horizontal_scale_of
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.jump_vision import has_jump_prompt
-from maapetit.agent.navigation._panorama_spherical import clamp_reprobe_grid
 from maapetit.agent.navigation.coordinates import IslandCoordinateMapper, IslandElevationProvider
 from maapetit.agent.navigation.game_cache import WorldGrid
 from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name
@@ -136,29 +135,14 @@ def _format_waypoints_detail(
 def _build_in_memory_pano_cache(
     pano_bgr: Frame, meta: dict[str, Any], tmp_dir: Path, runtime: Any | None = None,
 ) -> tuple[IslandPanoramaCache, Frame]:
-    sc = float(meta.get("scale", 1.0) or 1.0)
-    pc = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=sc)
-    pc.restore_geometry(meta)
-    if runtime is not None:
-        # 全景几何来自建图时，裁切/定位必须用当前采集比例。
-        pc.bind_runtime_scale(horizontal_scale_of(runtime))
-    pc._set_pano_images(pano_bgr)
-    md = dict(meta)
-    md.setdefault("east_x", float(pano_bgr.shape[1]))
-    md.setdefault("west_x", 0.0)
-    md.setdefault("south_y", float(pano_bgr.shape[0]))
-    md.setdefault("north_y", 0.0)
-    pc.meta = md
-    raw_h = meta.get("H_rect")
-    if bool(meta.get("flat_rectified")) or not isinstance(raw_h, list):
-        h_rect = np.eye(3, dtype=np.float64)
-    else:
-        try:
-            arr = np.asarray(raw_h, dtype=np.float64)
-            h_rect = arr if arr.shape == (3, 3) else np.eye(3, dtype=np.float64)
-        except (TypeError, ValueError):
-            h_rect = np.eye(3, dtype=np.float64)
-    return pc, h_rect
+    rt_hs = horizontal_scale_of(runtime) if runtime is not None else None
+    return IslandPanoramaCache.from_memory(
+        pano_bgr,
+        meta,
+        cache_dir=tmp_dir,
+        config=ISLAND_2D_CONFIG,
+        runtime_horizontal_scale=rt_hs,
+    )
 
 
 def _try_build_motion_driver(runtime: Any) -> Any | None:
@@ -216,11 +200,7 @@ def _locate_player_anchor(
     predicted_xy: tuple[float, float] | None = None,
     coord_mapper: IslandCoordinateMapper | None = None,
 ) -> Any | None:
-    meta = pano_cache.meta or {}
-    eff_r, eff_c = clamp_reprobe_grid(meta, 4, 4)
-    # WASD 平面拉正底图（flat_wasd_rows / flat_rectified）严格按最大倍率尺度构建，回退 min 缩放只会尺度失配空滑 28 步。
-    is_flat_max = bool(meta.get("flat_rectified")) or meta.get("stitch_mode") == "flat_wasd_rows"
-    zoom_modes = ("max",) if is_flat_max else ("max", "min")
+    eff_r, eff_c, zoom_modes = pano_cache.reprobe_profile(4, 4)
     ctx = getattr(runtime, "context", None) or getattr(runtime, "_context", None)
     for zmode in zoom_modes:
         if runtime.stopped:

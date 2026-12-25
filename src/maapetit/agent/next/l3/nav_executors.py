@@ -349,7 +349,7 @@ class StepSequenceExecutor:
             raise ValueError(f"Unsupported step segment kind: {segment.kind}")
         expected_steps = 2 if segment.kind is SegmentKind.DOUBLE_STEP else 1
         dir_keys = segment.keys.direction_only
-        edges = segment.edges
+        landing_cell = segment.landing_cell()
         opt = self.options
         triggers: list[StepJumpTriggerRecord] = []
         fired = 0
@@ -443,9 +443,9 @@ class StepSequenceExecutor:
             if rem_anim > 0.0 and not self._bus.stopped:
                 self._bus.wait_slice(rem_anim)
 
-        if edges:
+        if landing_cell is not None:
             cur = self._twin.current
-            self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.LANDED, landing=edges[-1].dst))
+            self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.LANDED, landing=landing_cell))
 
         ok = fired == expected_steps and all(t.disappeared_confirmed for t in triggers)
         return StepSequenceResult(

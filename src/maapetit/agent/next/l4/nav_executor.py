@@ -269,8 +269,9 @@ class RouteExecutor:
                         if self._step is None:
                             return fail("StepExecutorUnavailable")
                         step_res = self._step.execute_segment(seg)
+                        step_landing = seg.landing_cell()
                         for trig in step_res.triggers:
-                            target_layer = seg.edges[-1].dst.layer if seg.edges else self._twin.current.state.layer
+                            target_layer = step_landing.layer if step_landing is not None else self._twin.current.state.layer
                             if self._writer is not None:
                                 self._writer.write_jump(
                                     seq=self._twin.current.seq,
@@ -287,9 +288,10 @@ class RouteExecutor:
                         self._anchor.evaluate(seg_dist_m, safe_stop=False, suppressed=suppression)
                         if not step_res.succeeded:
                             code = step_res.failure_code or "StepUnconfirmed"
-                            if code == "PromptNotAppeared" and step_res.executed_steps == 0 and seg.edges and step_replans < 5:
+                            entry_edge = seg.entry_edge()
+                            if code == "PromptNotAppeared" and step_res.executed_steps == 0 and entry_edge is not None and step_replans < 5:
                                 self._ground.settle()
-                                self._overlay.block_step(seg.edges[0])
+                                self._overlay.block_step(entry_edge)
                                 step_replans += 1
                                 if self._driver.has_localizer:
                                     fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=goal_idx, seg=seg_idx)
@@ -344,8 +346,7 @@ class RouteExecutor:
                                     last_fix = fix
                             need_replan = True
                             break
-                        for e in seg.edges:
-                            verified_recent.append(e.dst)
+                        verified_recent.extend(seg.traversed_cells())
 
                     if need_replan:
                         break
@@ -526,15 +527,11 @@ class RouteExecutor:
             self._on_progress(frame, plan, fix, self._anchor.map_opens, status, seg_idx, seg_total, seg_kind, pred_before)
 
     def _estimate_contact_cell(self, seg: RouteSegment, frame: TwinFrame) -> CellId | None:
-        if not seg.edges:
-            return self._current_cell(frame)
-        if not frame.position_valid:
-            return seg.edges[0].dst
-        best = min(
-            seg.edges,
-            key=lambda e: cell_distance(e.src.col - frame.state.col, e.src.row - frame.state.row),
-        )
-        return best.dst
+        if frame.position_valid:
+            hit = seg.contact_cell_near(frame.state.col, frame.state.row)
+        else:
+            hit = seg.contact_cell_near(None, None)
+        return hit if hit is not None else self._current_cell(frame)
 
     def _current_cell(self, frame: TwinFrame) -> CellId | None:
         if not frame.position_valid:
@@ -578,9 +575,9 @@ def _plan_step_cells_px(plan: RoutePlan | None, grid: NavGridSnapshot) -> list[t
     for seg in plan.segments:
         if seg.kind not in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
             continue
-        for e in seg.edges:
-            px, py = spec.cell_to_px(e.dst.col, e.dst.row)
-            pts.append((px, py, e.dst.layer))
+        for cell in seg.traversed_cells():
+            px, py = spec.cell_to_px(cell.col, cell.row)
+            pts.append((px, py, cell.layer))
     return pts
 
 

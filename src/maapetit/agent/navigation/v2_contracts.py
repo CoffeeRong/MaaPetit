@@ -411,6 +411,30 @@ class RouteSegment:
     def length_m(self) -> float:
         return sum(e.length_m for e in self.edges)
 
+    def traversed_cells(self) -> tuple[CellId, ...]:
+        """按行进顺序返回本航段依次进入的全部目标格。"""
+        return tuple(e.dst for e in self.edges)
+
+    def landing_cell(self) -> CellId | None:
+        """返回本航段最终落脚格；原地转向/转镜段无格边时返回 None。"""
+        return self.edges[-1].dst if self.edges else None
+
+    def entry_edge(self) -> NavEdge | None:
+        """返回本航段入口边（用于无跳跃提示时精准封堵失败跳边）。"""
+        return self.edges[0] if self.edges else None
+
+    def contact_cell_near(self, col: float | None, row: float | None) -> CellId | None:
+        """按当前估计位置反推最可能发生碰撞的前方格；位置未知时退回入口目标格。"""
+        if not self.edges:
+            return None
+        if col is None or row is None or not (math.isfinite(col) and math.isfinite(row)):
+            return self.edges[0].dst
+        best = min(
+            self.edges,
+            key=lambda e: cell_distance(e.src.col - col, e.src.row - row),
+        )
+        return best.dst
+
 
 @dataclass(frozen=True, slots=True)
 class TracePoint:

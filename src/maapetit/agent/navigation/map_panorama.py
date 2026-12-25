@@ -147,6 +147,51 @@ class IslandPanoramaCache:
         self._pano_hp = _highpass_map_feature(self.pano_gray, as_uint8=False)
         self._pano_hp_src_id = id(self.pano_gray)
 
+    @classmethod
+    def from_memory(
+        cls,
+        pano_bgr: Frame,
+        meta: dict[str, Any] | None,
+        *,
+        cache_dir: Path | str,
+        config: PanoramaConfig = ISLAND_2D_CONFIG,
+        runtime_horizontal_scale: float | None = None,
+    ) -> tuple[IslandPanoramaCache, Frame]:
+        """从内存底图与元信息构造只读全景缓存及拉正单应矩阵，隐藏内部 ``meta`` 与图像初始化细节。"""
+        md_in = meta if isinstance(meta, dict) else {}
+        sc = float(md_in.get("scale", 1.0) or 1.0)
+        pc = cls(cache_dir=cache_dir, config=config, scale=sc)
+        pc.restore_geometry(md_in)
+        if runtime_horizontal_scale is not None:
+            pc.bind_runtime_scale(float(runtime_horizontal_scale))
+        pc._set_pano_images(pano_bgr)
+        md = dict(md_in)
+        md.setdefault("east_x", float(pano_bgr.shape[1]))
+        md.setdefault("west_x", 0.0)
+        md.setdefault("south_y", float(pano_bgr.shape[0]))
+        md.setdefault("north_y", 0.0)
+        pc.meta = md
+        raw_h = md_in.get("H_rect")
+        if bool(md_in.get("flat_rectified")) or not isinstance(raw_h, list):
+            h_rect = np.eye(3, dtype=np.float64)
+        else:
+            try:
+                arr = np.asarray(raw_h, dtype=np.float64)
+                h_rect = arr if arr.shape == (3, 3) else np.eye(3, dtype=np.float64)
+            except (TypeError, ValueError):
+                h_rect = np.eye(3, dtype=np.float64)
+        return pc, h_rect
+
+    def reprobe_profile(self, default_rows: int = 4, default_cols: int = 4) -> tuple[int, int, tuple[str, ...]]:
+        """返回适配当前底图几何的 ``(grid_rows, grid_cols, zoom_modes)``，避免调用方穿透读取 ``meta``。"""
+        from ._panorama_spherical import clamp_reprobe_grid
+
+        md = self.meta or {}
+        eff_r, eff_c = clamp_reprobe_grid(md, default_rows, default_cols)
+        is_flat_max = bool(md.get("flat_rectified")) or md.get("stitch_mode") == "flat_wasd_rows"
+        zoom_modes: tuple[str, ...] = ("max",) if is_flat_max else ("max", "min")
+        return (eff_r, eff_c, zoom_modes)
+
     def _get_pano_hp(self) -> Frame | None:
         if self.pano_gray is None or self.pano_gray.size == 0:
             return None

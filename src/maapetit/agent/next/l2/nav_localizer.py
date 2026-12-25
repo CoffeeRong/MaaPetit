@@ -172,26 +172,13 @@ class TwoStageMapLocalizer:
         pano = ctx.pano_bgr
         assert pano is not None
         ph, pw = pano.shape[:2]
-        sc = float(ctx.meta.get("scale", 1.0) or 1.0)
-        pc = IslandPanoramaCache(cache_dir=ctx.tmp_dir, config=ISLAND_2D_CONFIG, scale=sc)
-        pc.restore_geometry(ctx.meta)
-        pc.bind_runtime_scale(1.0)  # 首版仅适配 16:9
-        pc._set_pano_images(pano)
-        md = dict(ctx.meta)
-        md.setdefault("east_x", float(pw))
-        md.setdefault("west_x", 0.0)
-        md.setdefault("south_y", float(ph))
-        md.setdefault("north_y", 0.0)
-        pc.meta = md
-        raw_h = ctx.meta.get("H_rect")
-        if bool(ctx.meta.get("flat_rectified")) or not isinstance(raw_h, list):
-            h_rect = np.eye(3, dtype=np.float64)
-        else:
-            try:
-                arr = np.asarray(raw_h, dtype=np.float64)
-                h_rect = arr if arr.shape == (3, 3) else np.eye(3, dtype=np.float64)
-            except (TypeError, ValueError):
-                h_rect = np.eye(3, dtype=np.float64)
+        pc, h_rect = IslandPanoramaCache.from_memory(
+            pano,
+            ctx.meta,
+            cache_dir=ctx.tmp_dir,
+            config=ISLAND_2D_CONFIG,
+            runtime_horizontal_scale=1.0,  # 首版仅适配 16:9
+        )
 
         wg = ctx.world_grid or WorldGrid(width=max(1, int(round(pw / max(1.0, ctx.resolution_px)))), height=max(1, int(round(ph / max(1.0, ctx.resolution_px)))))
         self._coord_mapper = IslandCoordinateMapper(

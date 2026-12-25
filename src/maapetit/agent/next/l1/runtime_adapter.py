@@ -490,13 +490,9 @@ class RuntimeNavInput:
         predicted_xy: tuple[float, float] | None = None,
         coord_mapper: Any = None,
     ) -> Any | None:
-        from maapetit.agent.navigation._panorama_spherical import clamp_reprobe_grid
         from maapetit.agent.navigation.pose_fusion import reprobe_player_on_map
 
-        meta = pano_cache.meta or {}
-        eff_r, eff_c = clamp_reprobe_grid(meta, 4, 4)
-        is_flat_max = bool(meta.get("flat_rectified")) or meta.get("stitch_mode") == "flat_wasd_rows"
-        zoom_modes = ("max",) if is_flat_max else ("max", "min")
+        eff_r, eff_c, zoom_modes = pano_cache.reprobe_profile(4, 4)
         ctx = getattr(self._rt, "context", None) or getattr(self._rt, "_context", None)
         for zmode in zoom_modes:
             if self.stopped:

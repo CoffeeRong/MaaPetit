@@ -186,7 +186,7 @@ def test_session_obstacle_overlay_persists_hard_blocks_and_reroutes(tmp_path: Pa
     planner = RoutePreRehearsalPlanner(MotionProfile())
     start = TwinFrame(0, 0, TwinState(2.0, 5.0, 0, 0.0, 0.0, 90.0, 0.0, KeyMask.NONE, 0.0), MotionPhase.IDLE)
     plan = planner.rehearse(nav_grid, reloaded.snapshot(), RouteRequest(start=start, goals=(NavGoal(CellId(8, 5, 0)),)))
-    visited = {e.dst for seg in plan.segments for e in seg.edges}
+    visited = {cell for seg in plan.segments for cell in seg.traversed_cells()}
     assert blocker not in visited
 
 
