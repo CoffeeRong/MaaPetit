@@ -477,7 +477,10 @@ def _sweep_2d_rectified(
     if ok and pano_cache.ready and not pano_cache.is_collapsed():
         return True
     raw, used, summary = pano_cache.stitch_diagnostics()
-    runtime.log(f"全景拼接失败：采集 {raw} 块仅成功挂接 {used} 块（拒绝原因：{summary}），未覆盖旧缓存。")
+    if used:
+        runtime.log(f"全景拼接失败：采集 {raw} 块仅成功挂接 {used} 块（拒绝原因：{summary}），未覆盖旧缓存。")
+    else:
+        runtime.log(f"高清扫图中止，已采集 {raw} 张。原因：{summary}。已保留原地图。")
     return False
 
 

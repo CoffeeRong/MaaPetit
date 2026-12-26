@@ -80,6 +80,72 @@ def test_read_left_hud_slider_instead_of_yellow_scenery(scale):
     assert zoom_fraction(noise) is None
 
 
+def test_scan_beach_above_track_cannot_hide_a_valid_thumb():
+    # A dark sand strip at y=244 precedes the actual maximum at y=253.
+    image = view(7, background=(95, 56, 12))
+    image[244:251, 33:60] = (43, 74, 90)
+    assert zoom_fraction(image) == pytest.approx(1, abs=.01)
+    image[253:277] = (95, 56, 12)
+    assert zoom_fraction(image) is None
+
+
+@pytest.mark.parametrize("level", [0, 7])
+def test_antialiased_thumb_edges_and_short_glints(level):
+    frame = view(level)
+    top = 375 if level == 0 else 253
+    frame[top:top + 24, 39] = (36, 158, 223)
+    frame[315:317, 33:60] = (9, 181, 224)
+    assert zoom_fraction(frame) == pytest.approx(level / 7, abs=.01)
+
+
+@pytest.mark.parametrize("glitches", [0, 1, 2, 3])
+def test_row_change_rechecks_at_rest_and_uses_the_confirmed_tile(tmp_path, glitches):
+    cache = IslandPanoramaCache(cache_dir=tmp_path)
+    runtime = Map(7)
+    east = (860, 290, 420, 290)
+    south = (640, 397, 640, 183)
+    west = (420, 290, 860, 290)
+    # Stop input after the first southward pan. A successful read then
+    # attempts the first westward pan of row two, without skipping a tile.
+    def pan(*coords, **kwargs):
+        runtime.events.append(coords)
+        return len(runtime.events) <= 6
+
+    def sea(tile):
+        return view(7, background=(160, 70 + 12 * tile, 18))
+
+    first_south = sea(6)
+    first_south[244:251, 33:60] = (43, 74, 90)
+    samples = iter([*(sea(i) for i in range(1, 6)), *([view(None)] * glitches), first_south])
+    runtime.swipe = pan
+    runtime.capture = lambda: next(samples)
+    assert not cache.build_2d_grid_from_open_map(
+        runtime, sea(0), rows=2, cols=6, anchor_nw=False, auto_expand=True, max_zoom=True,
+        h_swipe_px=440, v_swipe_px=215,
+    )
+    count, used, reason = cache.stitch_diagnostics()
+    assert used == 0 and not cache.ready and not cache.png_path.exists()
+    if glitches < 3:
+        assert runtime.events == [east] * 5 + [south, west]
+        assert count == 7 and np.array_equal(cache.last_raw_tiles[-1], cache.crop_map_strip(first_south))
+        assert "拖动" in reason and next(samples, None) is None
+    else:
+        assert runtime.events == [east] * 5 + [south]
+        assert count == 6 and "缩放条" in reason and next(samples) is first_south
+
+
+def test_stop_during_zoom_recheck_never_captures_or_pans_again(tmp_path):
+    runtime = Map(7)
+    cache = IslandPanoramaCache(cache_dir=tmp_path)
+    samples = iter([view(None)])
+    runtime.capture = lambda: next(samples)
+    runtime.sleep = lambda _: setattr(runtime, "stopped", True)
+    assert not cache.build_2d_grid_from_open_map(
+        runtime, view(7), anchor_nw=False, auto_expand=True, max_zoom=True,
+    )
+    assert len(runtime.events) == 1 and cache.stitch_diagnostics() == (1, 0, "任务已停止")
+
+
 def test_only_two_stable_frames_confirm_endpoint():
     runtime = Map(6)
     frames = iter([view(6), view(7), view(7, background=120), view(7, background=120)])

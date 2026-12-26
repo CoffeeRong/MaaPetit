@@ -33,7 +33,8 @@ from ._panorama_graph import (
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
-from .map_zoom import MAP_ZOOM_IN_PT as MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT, at_zoom, zoom_fraction
+from ._panorama_sweep import ScanFrameReader
+from .map_zoom import MAP_ZOOM_IN_PT as MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
 from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped, unwarp_spherical_strip
 from ._panorama_reg import (
     _DILATE_KERNEL, _PANO_BF, _PANO_ORB, _detect_protruding_pier_x, _dynamic_label_mask,
@@ -149,6 +150,7 @@ class IslandPanoramaCache:
         self._scan_view: tuple[ScanAlignment, Frame, Frame] | None = None
         self.meta: dict[str, Any] = {}
         self.last_stitch_rejections: list[tuple[int, str, float]] = []
+        self._scan_failure = ""
         self.last_raw_tiles: list[Frame] = []
         self.last_rigid_edges: list[tuple[int, int, float, float]] = []
 
@@ -208,6 +210,8 @@ class IslandPanoramaCache:
         return StitchedPanorama(self.pano_bgr, metadata, self.valid_mask)
 
     def stitch_diagnostics(self) -> tuple[int, int, str]:
+        if self._scan_failure:
+            return len(self.last_raw_tiles), 0, self._scan_failure
         total = int(self.meta.get("raw_tile_count", len(self.last_raw_tiles)) or 0)
         used = int(self.meta.get("tile_count", 0) or 0)
         rejected = self.last_stitch_rejections or self.meta.get("rejections") or ()
@@ -485,6 +489,7 @@ class IslandPanoramaCache:
         if not frames:
             raise ValueError("frames must be non-empty")
         unwarp_sp = coerce_unwarp_spec(spherical_unwarp)
+        self._scan_failure = ""
         strips, raw_strips, dyn_masks, player_masks, tile_vm = [], [], [], [], None
         for fr in frames:
             st = fr if cropped else self.crop_map_strip(fr)
@@ -1015,7 +1020,7 @@ class IslandPanoramaCache:
 
     def _swipe_to_edge(
         self, runtime: Any, cur: Frame, coords: tuple[int, int, int, int], steps: int,
-        still_open: Callable[[Frame], bool], *, require_edge: bool = False,
+        capture: Callable[[], Frame | None], *, require_edge: bool = False,
     ) -> Frame | None:
         for _ in range(steps):
             if runtime.stopped:
@@ -1023,8 +1028,8 @@ class IslandPanoramaCache:
             accepted = runtime.swipe(*coords, duration_ms=320, post_delay=0.28)
             if require_edge and accepted is False:
                 return None
-            nxt = runtime.capture()
-            if not still_open(nxt):
+            nxt = capture()
+            if nxt is None:
                 return None
             if self.same_view(cur, nxt):
                 return nxt
@@ -1044,10 +1049,11 @@ class IslandPanoramaCache:
         cur = self._maybe_zoom_out(runtime, initial_frame, still_open, normalize_zoom)
         if cur is None:
             return False
-        cur = self._swipe_to_edge(runtime, cur, (640, 480, 640, 110), 2, still_open)
+        capture = ScanFrameReader(runtime, still_open).read
+        cur = self._swipe_to_edge(runtime, cur, (640, 480, 640, 110), 2, capture)
         if cur is None:
             return False
-        cur = self._swipe_to_edge(runtime, cur, scale_swipe_x((260, 290, 980, 290), hs), 3, still_open)
+        cur = self._swipe_to_edge(runtime, cur, scale_swipe_x((260, 290, 980, 290), hs), 3, capture)
         if cur is None:
             return False
 
@@ -1088,23 +1094,26 @@ class IslandPanoramaCache:
         self.bind_horizontal_scale(horizontal_scale_of(runtime))
         hs = self.horizontal_scale
 
-        def still_open(frame: Frame) -> bool:
-            if frame is None or (is_map_visible_fn is not None and not is_map_visible_fn(frame)):
-                return False
-            return not max_zoom or at_zoom(zoom_fraction(frame, hs), "max")
+        reader = ScanFrameReader(runtime, is_map_visible_fn or (lambda _: True), max_zoom_scale=hs if max_zoom else None)
+        self._scan_failure = ""
+        self.last_raw_tiles = []
 
-        if max_zoom and (normalize_zoom or not still_open(initial_frame)):
+        def interrupt(reason: str) -> bool:
+            self._scan_failure = "任务已停止" if runtime.stopped else (reader.failure or reason)
             return False
-        cur = self._maybe_zoom_out(runtime, initial_frame, still_open, normalize_zoom)
+
+        if max_zoom and (normalize_zoom or not reader.accept(initial_frame)):
+            return interrupt("高清扫图需要最大倍率")
+        cur = self._maybe_zoom_out(runtime, initial_frame, reader.accept, normalize_zoom)
         if cur is None:
-            return False
+            return interrupt("无法获取起始视图")
         if anchor_nw:
             for coords in ((640, 140, 640, 440), (260, 290, 980, 290)):
                 cur = self._swipe_to_edge(
-                    runtime, cur, scale_swipe_x(coords, hs), 24 if max_zoom else 3, still_open, require_edge=max_zoom,
+                    runtime, cur, scale_swipe_x(coords, hs), 24 if max_zoom else 3, reader.read, require_edge=max_zoom,
                 )
                 if cur is None:
-                    return False
+                    return interrupt("拖动未成功或未到达地图西北边缘")
 
         half_h, half_v = max(40, min(420, int(h_swipe_px) // 2)), max(30, min(180, int(v_swipe_px) // 2))
         if hs < 0.999:
@@ -1116,7 +1125,7 @@ class IslandPanoramaCache:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
-                crop_fn=self.crop_map_strip, still_open=still_open, unchanged_fn=self.same_view, keep_strips=cropped,
+                crop_fn=self.crop_map_strip, capture=reader.read, unchanged_fn=self.same_view, keep_strips=cropped,
             )
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
@@ -1132,8 +1141,8 @@ class IslandPanoramaCache:
                     if runtime.swipe(*h_swipe, duration_ms=320, post_delay=0.28) is False:
                         map_aborted = True
                         break
-                    nxt = runtime.capture()
-                    if not still_open(nxt):
+                    nxt = reader.read()
+                    if nxt is None:
                         map_aborted = True
                         break
                     if self.same_view(cur, nxt):
@@ -1146,8 +1155,8 @@ class IslandPanoramaCache:
                     if runtime.swipe(640, 290 + half_v, 640, 290 - half_v, duration_ms=320, post_delay=0.28) is False:
                         map_aborted = True
                         break
-                    nxt = runtime.capture()
-                    if not still_open(nxt):
+                    nxt = reader.read()
+                    if nxt is None:
                         map_aborted = True
                         break
                     if self.same_view(cur, nxt):
@@ -1157,15 +1166,16 @@ class IslandPanoramaCache:
             eff_rows, eff_cols, expanded, south_reason = int(rows), int(cols), 0, "fixed_grid"
 
         if runtime.stopped or south_reason == "aborted" or map_aborted:
-            return False
+            self.last_raw_tiles = tiles
+            return interrupt("地图拖动未成功")
         border_ratios = compute_outer_border_land_ratios(
             tiles, grid_coords, (lambda tile: tile) if cropped else self.crop_map_strip,
         )
         if max_zoom and (south_reason == "max_rows_limit" or (
             eff_cols >= max_expand_cols and max(border_ratios["left"], border_ratios["right"]) >= 0.12
         )):
-            runtime.log("最大倍率扫描已达范围上限，边缘仍有陆地，保留原地图。")
-            return False
+            self.last_raw_tiles = tiles
+            return interrupt("最大倍率扫描已达范围上限，边缘仍有陆地")
         extra = {
             "layout": "2d_grid", "grid_rows": eff_rows, "grid_cols": eff_cols,
             "expanded_tiles": expanded, "border_land_ratios": border_ratios, "south_stop_reason": south_reason,

@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from .map_zoom import at_zoom, zoom_fraction
 
 _STOP_REASON_ZH: dict[str, str] = {
     "ocean_reached": "见海",
@@ -112,6 +113,46 @@ def format_coverage_summary(meta: dict[str, Any], *, thresh: float = 0.12) -> st
     return "覆盖=四边见海" if not missing else ("未见海=" + "、".join(missing))
 
 
+class ScanFrameReader:
+    """One pan yields at most one tile. Only the camera is retried at the same position."""
+
+    def __init__(
+        self, runtime: Any, visible: Callable[[Frame], bool], *, max_zoom_scale: float | None = None,
+    ) -> None:
+        self._runtime = runtime
+        self._visible = visible
+        self._max_zoom_scale = max_zoom_scale
+        self.failure = ""
+
+    def accept(self, frame: Frame | None) -> bool:
+        self.failure = ""
+        if frame is None:
+            self.failure = "未收到地图画面"
+        elif not self._visible(frame):
+            self.failure = "地图界面已不可见"
+        elif self._max_zoom_scale is not None:
+            fraction = zoom_fraction(frame, self._max_zoom_scale)
+            if not at_zoom(fraction, "max"):
+                self.failure = "未读到缩放条" if fraction is None else f"缩放条位置为 {fraction:.0%}，未保持最大倍率"
+        return not self.failure
+
+    def read(self) -> Frame | None:
+        # Read-only retries. A second swipe here would skip a row or column.
+        for attempt in range(3 if self._max_zoom_scale is not None else 1):
+            if self._runtime.stopped:
+                break
+            if attempt and callable(wait := getattr(self._runtime, "sleep", None)):
+                wait(.12)
+                if self._runtime.stopped:
+                    break
+            frame = self._runtime.capture()
+            if self._runtime.stopped:
+                break
+            if self.accept(frame) and not self._runtime.stopped:
+                return frame
+        return None
+
+
 def sweep_2d_grid_adaptive(
     runtime: Any,
     initial_cur: Frame,
@@ -124,7 +165,7 @@ def sweep_2d_grid_adaptive(
     max_rows: int = 12,
     max_cols: int = 8,
     crop_fn: Callable[[Frame], Frame],
-    still_open: Callable[[Frame], bool],
+    capture: Callable[[], Frame | None],
     unchanged_fn: Callable[[Frame, Frame], bool],
     land_thresh: float = 0.12,
     corner_retry_thresh: float = 0.14,
@@ -179,8 +220,8 @@ def sweep_2d_grid_adaptive(
         if runtime.swipe(*_swipe_coords(dr, dc, hv), duration_ms=dur, post_delay=delay) is False:
             aborted = True
             return False, True
-        nxt = runtime.capture()
-        if nxt is None or not still_open(nxt):
+        nxt = capture()
+        if nxt is None:
             aborted = True
             return (False, True)
         if unchanged_fn(cur, nxt):
@@ -345,8 +386,8 @@ def sweep_2d_grid_adaptive(
             prev_cur = cur
             if runtime.swipe(640, 290 - half_v, 640, 290 + half_v, duration_ms=280, post_delay=0.22) is False:
                 return tiles, signs, grid_coords, 0, 0, expanded, "aborted"
-            nxt = runtime.capture()
-            if nxt is None or not still_open(nxt):
+            nxt = capture()
+            if nxt is None:
                 return tiles, signs, grid_coords, 0, 0, expanded, "aborted"
             cur = nxt
             cur_r -= 1

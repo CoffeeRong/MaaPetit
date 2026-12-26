@@ -33,26 +33,34 @@ def zoom_fraction(frame: Frame, horizontal_scale: float = 1.0) -> float | None:
     if cx < radius or cx + radius > w:
         return None
     y0 = round(0.335 * h)
-    roi = frame[y0:round(0.55 * h), cx - radius:cx + radius, :3]
+    roi = frame[y0:round(0.568 * h), cx - radius:cx + radius, :3]
     yellow = cv2.inRange(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV), np.array([15, 90, 75]), np.array([34, 255, 255]))
     # A vertical filled track can be thin. Only the wide, solid thumb has
     # a long horizontal run across its centre, with a distinct left/right edge.
     half = max(2, round(radius * 0.31))
     band = slice(radius - half, radius + half)
-    runs = np.all(yellow[:, band] != 0, axis=1)
-    # Sand behind the slider can also be yellow. Require a colour edge on
-    # each side of the flat run, independent of the hue beyond the edge.
+    # The cap is round. Allow a few antialiased pixels at its edges, but
+    # require a flat yellow centre and a distinct colour change on both sides.
     colors = roi.astype(np.int16)
-    runs &= np.ptp(colors[:, band], axis=1).max(axis=1) <= 16
-    edge = np.abs(colors - colors[:, radius:radius+1]).max(axis=2) > 16
-    runs &= edge[:, :radius-half].any(axis=1) & edge[:, radius+half:].any(axis=1)
-    rows = np.flatnonzero(runs[:-1] & runs[1:])
-    if not len(rows):
+    center = np.median(colors[:, band], axis=1).astype(np.int16)
+    delta = np.abs(colors - center[:, None, :]).max(axis=2)
+    flat = (yellow[:, band] != 0) & (delta[:, band] <= 16)
+    runs = flat.mean(axis=1) >= .8
+    runs &= (delta[:, :radius-half] > 16).any(axis=1) & (delta[:, radius+half:] > 16).any(axis=1)
+
+    # Beach pixels above the track can form a short yellow run. Search all
+    # plausible rows, and check that the colour persists inside the thumb.
+    span = max(2, round(.008 * h))
+    windows = np.lib.stride_tricks.sliding_window_view(runs, span)
+    sustained = windows[:, 0] & windows[:, 1] & (windows.mean(axis=1) >= .75)
+    sustained &= np.abs(center[span-1:] - center[:len(windows)]).max(axis=1) <= 25
+    # Do not turn the middle of an out-of-range patch into an endpoint.
+    starts = sustained & ~np.r_[False, sustained[:-1]]
+    tops = (y0 + np.flatnonzero(starts)) / h
+    valid = tops[(tops >= .341) & (tops <= .532)]
+    if not valid.size:
         return None
-    top = (y0 + int(rows[0])) / h
-    if not 0.341 <= top <= 0.532:
-        return None
-    return min(1., max(0., (0.5202 - top) / (0.5202 - 0.3514)))
+    return min(1., max(0., (0.5202 - float(valid[0])) / (0.5202 - 0.3514)))
 
 
 def at_zoom(fraction: float | None, target: Endpoint) -> bool:
