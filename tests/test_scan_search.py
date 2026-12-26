@@ -70,7 +70,9 @@ def scan(tmp_path: Path):
             "size": [480, 320], "source": [480, 320], "cell_px": 16, "beach_iou": 0.9,
         },
     }
-    return IslandPanoramaCache.from_memory(np.ones((320, 480, 3), np.uint8), meta, cache_dir=tmp_path)
+    # A dark margin is outside the registered map and cannot support a fix.
+    covered = np.full((320, 480, 3), 128, dtype=np.uint8)
+    return IslandPanoramaCache.from_memory(covered, meta, cache_dir=tmp_path)
 
 
 def _arrow(direction=(0., 1.)):
