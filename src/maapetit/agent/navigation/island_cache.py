@@ -9,11 +9,13 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 import copy
 import datetime as _dt
+import hashlib
 import os
 from pathlib import Path
 import tempfile
 import time
 from typing import Any, Literal, Protocol
+from uuid import uuid4
 
 import cv2
 import numpy as np
@@ -23,6 +25,7 @@ from maapetit.agent.daily.clock import server_day_key
 from maapetit.agent.file_io import read_json, write_json
 
 from .map_objects import MapObjectResult, TreeObject
+from .nav_events import save_cache_terrain_preview
 from .player_locator import clean_player_name_token
 from .weighted_grid import WeightedTraversableGrid
 
@@ -249,6 +252,13 @@ def _validate_island_id(island_id: str) -> str:
     return cid
 
 
+def map_revision(meta: dict[str, Any]) -> str:
+    """兼容未分配版本号的旧地图。更新中的缓存不可规划。"""
+    if not meta or meta.get("updating"):
+        return ""
+    return str(meta.get("map_revision") or meta.get("updated_at") or meta.get("built_at") or "legacy")
+
+
 class IslandCacheStore:
     """统一管理 `cache/islands/<island_id>/` 下的全部底图、栅格与 JSON 工件。"""
 
@@ -265,6 +275,51 @@ class IslandCacheStore:
             p.name for p in self.root.iterdir()
             if p.is_dir() and (p / "pano_meta.json").is_file()
         )
+
+    def resolve_import_id(
+        self, candidate: str, source: dict[str, Any],
+    ) -> str:
+        """同名、相似图像也可能来自另一存档。已有缓存身份冲突时分开保存。"""
+        def identity(meta: dict[str, Any]) -> tuple[str, ...] | None:
+            cache = meta.get("game_cache")
+            if not isinstance(cache, dict):
+                return None
+            key = tuple(str(cache.get(k, "")) for k in ("uid", "scene", "map_id"))
+            return key if all(key) else None
+
+        current = identity(source)
+        if current is None:
+            return candidate
+        previous = identity(self.load_meta(candidate) or {})
+        if previous is None or previous == current:
+            return candidate
+        suffix = hashlib.sha256("/".join(current).encode()).hexdigest()[:12]
+        return f"{candidate}_{suffix}"
+
+    def publish_map(
+        self, island_id: str, pano: Frame, center: Frame, meta: dict[str, Any],
+        grid: WeightedTraversableGrid, objects: MapObjectResult, overrides: dict[str, Any],
+        calibration: dict[str, Any] | None,
+    ) -> None:
+        """最后提交可用版本。更新中或中途失败的文件集不能被当成上一版继续导航。"""
+        revision = uuid4().hex
+        self.save_meta(island_id, {**meta, "map_revision": revision, "updating": True})
+        self.save_pano(island_id, pano)
+        self.save_center_thumb(island_id, center)
+        self.save_grid(island_id, grid)
+        self.save_objects(island_id, objects)
+        self.save_overrides(island_id, overrides)
+        if calibration is not None:
+            self.save_calibration(island_id, calibration)
+        if save_cache_terrain_preview(self.island_dir(island_id), grid) is None:
+            raise OSError("生成岛屿地形预览失败，请重新更新地图")
+        height, width = pano.shape[:2]
+        meta.update(
+            island_id=island_id, map_revision=revision, pano_w=width, pano_h=height,
+            tile_px=grid.resolution_px, has_terrain=grid.terrain is not None,
+        )
+        meta.pop("updating", None)
+        self.save_meta(island_id, meta)
 
     def save_pano(self, island_id: str, pano_rect_bgr: Frame) -> Path:
         out_path = _write_png_atomic(self.island_dir(island_id) / "pano_rect.png", pano_rect_bgr)

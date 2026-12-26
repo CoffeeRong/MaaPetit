@@ -9,7 +9,7 @@ import numpy as np
 
 from maapetit.agent.navigation.jump_edges import HeightTerrain, JumpTable
 from maapetit.agent.navigation.map_objects import MapObjectResult
-from maapetit.agent.navigation.island_cache import IslandCacheStore
+from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
 from maapetit.agent.navigation.terrain_cost import TERRAIN_FLAT
 from maapetit.agent.navigation.v2_contracts import (
     CellId,
@@ -185,6 +185,32 @@ def _setup_island_cache(tmp_path: Path) -> tuple[Path, str]:
     store.save_grid(island_id, grid)
     store.save_objects(island_id, MapObjectResult())
     return cache_root, island_id
+
+
+def test_map_publication_versions_static_layers_without_losing_edits(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(root / "islands")
+    meta = store.load_meta(cid)
+    assert meta and map_revision(meta) == "legacy"
+    grid = store.load_grid(cid)
+    pano = store.load_pano(cid)
+    assert grid is not None and pano is not None
+    meta["game_cache"] = {"uid": 123, "scene": 1, "map_id": 9}
+    overrides = {**store.load_overrides(cid), "excluded_ids": ["tree-1"]}
+    store.save_calibration(cid, {**store.load_calibration(cid), "deg_per_mouse_px": 0.06})
+    versions = set()
+    for _ in range(2):
+        store.publish_map(cid, pano, pano, meta, grid, MapObjectResult(), overrides, None)
+        saved = store.load_meta(cid)
+        assert saved and not saved.get("updating") and saved["has_terrain"]
+        versions.add(map_revision(saved))
+        assert (store.island_dir(cid) / "cache_terrain.png").stat().st_size > 0
+        assert store.load_overrides(cid)["excluded_ids"] == ["tree-1"]
+        assert store.load_calibration(cid)["deg_per_mouse_px"] == 0.06
+    assert len(versions) == 2
+    assert store.resolve_import_id(cid, meta) == cid
+    assert store.resolve_import_id(cid, {"game_cache": {**meta["game_cache"], "uid": 456}}) != cid
+    assert not map_revision({**meta, "updating": True})
 
 
 def test_reversible_camera_net_dx_zero_and_no_counter_rotate_on_cancel() -> None:

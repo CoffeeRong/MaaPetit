@@ -409,7 +409,10 @@ def run_flat_map_import[T](
     )
     obj_result = refresh_approach(obj_result, grid)
     existing_id = match_existing_island_id(store.root, planet_name, center_rect)
-    island_id = existing_id or build_island_id(planet_name, center_rect)
+    island_id = store.resolve_import_id(
+        existing_id or build_island_id(planet_name, center_rect), bundle.registration,
+    )
+    existing_id = island_id if store.load_meta(island_id) else None
     if nav_world is not None:
         attach_terrain(runtime, grid, nav_world, float(bundle.meters_per_pixel) * grid.resolution_px,
                        store.island_dir(island_id), nav_path=nav_path)

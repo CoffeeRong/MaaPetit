@@ -638,14 +638,7 @@ def _save_island_artifacts(
     meta: dict[str, Any], grid: WeightedTraversableGrid, obj_result: MapObjectResult,
     overrides: dict[str, Any], *, calibration: dict[str, Any] | None = None, export_diagnostic: bool = True,
 ) -> str:
-    store.save_pano(island_id, clean_pano)
-    store.save_center_thumb(island_id, center_rect)
-    store.save_meta(island_id, meta)
-    store.save_grid(island_id, grid)
-    store.save_objects(island_id, obj_result)
-    store.save_overrides(island_id, overrides)
-    if calibration is not None:
-        store.save_calibration(island_id, calibration)
+    store.publish_map(island_id, clean_pano, center_rect, meta, grid, obj_result, overrides, calibration)
     _publish_ready_snapshot(store, island_id, clean_pano, meta, obj_result, overrides)
     if not export_diagnostic:
         return ""
@@ -664,10 +657,10 @@ def _publish_ready_snapshot(
         # 单次原子写出 active=False 的 ready 摘要，避免先写 True 再 close() 写 False 导致 auto_show 瞬时闪现。
         pub = MinimapStatePublisher(cache_root=runtime_base)
         pub.publish(
-            active=False, task_name="island_map", phase="ready",
+            active=False, task_name="island_map", phase="ready", map_revision=meta["map_revision"],
             status_text=f"{meta.get('planet_name', '')} ({len(active)})",
             island_id=island_id, planet_name=str(meta.get("planet_name", "")),
-            pano_w=pw, pano_h=ph,
+            pano_w=pw, pano_h=ph, tile_px=meta["tile_px"],
             progress={"done": 0, "total": len(active)},
             trees=active, overrides_revision=int(overrides.get("revision", 0) or 0),
             force=True,
@@ -808,7 +801,10 @@ def run_island_map_init(
     if existing_id is not None and not _same_planet_dir(existing_id, planet_name):
         runtime.log(f"[警告] 复用的岛屿目录 {existing_id} 与当前星球「{planet_name}」不符，改为新建目录。")
         existing_id = None
-    island_id = existing_id or build_island_id(planet_name, center_rect)
+    island_id = store.resolve_import_id(
+        existing_id or build_island_id(planet_name, center_rect), pano_cache.meta,
+    )
+    existing_id = island_id if store.load_meta(island_id) else None
     obj_result = det.detect(clean_pano, meta=det_meta)
     if exact_cache_cells:
         obj_result = filter_buildings_by_nav_world(obj_result, cache_world, int(resolution_px))
@@ -979,6 +975,9 @@ def run_island_map_update(
         if key in existing and key not in pano_cache.meta:
             pano_cache.meta[key] = existing[key]
     chosen_cache, cache_world = _probe_game_cache_world(runtime, pano_cache.meta, game_cache_root)
+    if store.resolve_import_id(island_id, pano_cache.meta) != island_id:
+        runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
+        return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
     _wasd_cropped = bool((pano_cache.meta or {}).get('already_cropped_valid') or (pano_cache.meta or {}).get('stitch_mode') == 'flat_wasd_rows')
     clean_pano, chunk_valid, chunk_info = _rectify_pano_by_chunk_grid(
         runtime, clean_pano, RECT_CELL_PX, already_cropped_valid=_wasd_cropped,

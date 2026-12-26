@@ -182,6 +182,10 @@ def test_session_obstacle_overlay_persists_hard_blocks_and_reroutes(tmp_path: Pa
     # 新会话可自动重载持久化硬障碍
     reloaded = SessionObstacleOverlay(nav_grid, persistence_path=persist, confirmation_count=2)
     assert blocker in reloaded.snapshot().blocked
+    updated = build_nav_grid_from_weighted(wgrid, map_id="m_obs", map_revision="next")
+    assert blocker not in SessionObstacleOverlay(updated, persistence_path=persist).snapshot().blocked
+    other = build_nav_grid_from_weighted(wgrid, map_id="another")
+    assert blocker not in SessionObstacleOverlay(other, persistence_path=persist).snapshot().blocked
 
     planner = RoutePreRehearsalPlanner(MotionProfile())
     start = TwinFrame(0, 0, TwinState(2.0, 5.0, 0, 0.0, 0.0, 90.0, 0.0, KeyMask.NONE, 0.0), MotionPhase.IDLE)

@@ -147,6 +147,7 @@ export interface MinimapGpsState {
 export interface MinimapSnapshot {
   schema_version: number;
   updated_at_ms: number;
+  map_revision?: string;
   active: boolean;
   task_name: string;
   phase: string;
@@ -197,6 +198,12 @@ export interface IslandSummary {
   fruit_count: number;
   plain_count: number;
   updated_at: string;
+  map_revision: string;
+  map_source: string;
+  has_grid: boolean;
+  has_scan: boolean;
+  has_preview: boolean;
+  has_terrain: boolean;
 }
 
 export interface ViewportTransform {

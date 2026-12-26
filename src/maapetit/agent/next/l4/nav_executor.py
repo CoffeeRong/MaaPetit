@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from maapetit.agent.navigation.game_cache import WorldGrid
-from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name
+from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name, map_revision
 from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher, read_minimap_nav_target
 from maapetit.agent.navigation.nav_events import (
     GpsTrailTracker,
@@ -634,6 +634,8 @@ def run_nav_v2_goto(
         cid = cached_ids[0]
 
     meta = store.load_meta(cid) or {}
+    if meta.get("updating"):
+        return NavV2RunResult(False, eff_mode, island_id=cid, reason="map_updating")
     wgrid = store.load_grid(cid)
     pano = store.load_pano(cid)
     obj = store.load_objects(cid)
@@ -657,7 +659,7 @@ def run_nav_v2_goto(
     nav_grid = build_nav_grid_from_weighted(
         wgrid,
         map_id=cid,
-        map_revision=str(meta.get("updated_at") or meta.get("built_at") or ""),
+        map_revision=map_revision(meta),
         planet_name=planet_name,
         meters_per_cell=cell_m,
         supports_map_ui=(pano is not None),
@@ -779,7 +781,7 @@ def run_nav_v2_goto(
             current_path=_plan_to_waypoints_px(active_plan, nav_grid),
             target_xy=goal_px,
             trees=active_trees,
-            overrides_revision=ov_rev,
+            overrides_revision=ov_rev, map_revision=map_revision(meta),
             gps=tracker.to_gps_payload(
                 coordinator_state=coord_state,
                 motion_phase=frame.phase.value,

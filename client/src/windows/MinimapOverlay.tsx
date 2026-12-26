@@ -420,7 +420,7 @@ export const MinimapOverlay: React.FC = () => {
   }, [activeIslandId, snapshot?.overrides_revision, panoReloadTick]);
 
   // 延迟生成 cache_terrain.png 后（如首次运行寻路），在切换到缓存层或快照宣告缓存层可用时自动补拉。
-  const cacheLayerAdvertised = Boolean(
+  const cacheLayerAdvertised = activeIslandMeta?.has_preview || Boolean(
     snapshot?.gps
     && (!snapshot.island_id || snapshot.island_id === activeIslandId)
     && Array.isArray(snapshot.gps.base_layer_available)

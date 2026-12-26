@@ -232,6 +232,13 @@ class SessionObstacleOverlay:
             return
         map_key = self.grid.metadata.map_id
         entries = raw.get(map_key)
+        if isinstance(entries, dict):
+            if entries.get("revision") != self.grid.metadata.map_revision:
+                return
+            entries = entries.get("blocked")
+        elif self.grid.metadata.map_revision:
+            # 旧文件未注明地形版本，不能将其碰撞记录套用到新的栅格。
+            return
         if not isinstance(entries, list):
             return
         for item in entries:
@@ -249,9 +256,10 @@ class SessionObstacleOverlay:
         try:
             existing = read_json(self.persistence_path, default={})
             payload: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
-            payload[self.grid.metadata.map_id] = sorted(
-                [[c.col, c.row, c.layer] for c in self._blocked]
-            )
+            payload[self.grid.metadata.map_id] = {
+                "revision": self.grid.metadata.map_revision,
+                "blocked": sorted([c.col, c.row, c.layer] for c in self._blocked),
+            }
             write_json(self.persistence_path, payload)
         except (OSError, TypeError, ValueError):
             pass

@@ -10,7 +10,6 @@ pub use super::minimap_logic::{
 };
 use maapetit_storage::{get_app_data_dir, write_atomic};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,18 +25,8 @@ static LAST_NAV_SEQ: AtomicU64 = AtomicU64::new(0);
 const MAX_PANO_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IslandSummary {
-    pub island_id: String,
-    pub planet_name: String,
-    pub pano_w: u32,
-    pub pano_h: u32,
-    pub tile_px: f64,
-    pub tree_count: usize,
-    pub fruit_count: usize,
-    pub plain_count: usize,
-    pub updated_at: String,
-}
+mod catalog;
+pub use catalog::IslandSummary;
 
 #[derive(Debug)]
 struct MinimapInner {
@@ -690,61 +679,9 @@ pub fn list_cached_islands() -> Result<Vec<IslandSummary>, String> {
         let dir = entry.path();
         if !dir.is_dir() { continue; }
         let Some(name) = dir.file_name().and_then(|n| n.to_str()) else { continue };
-        if validate_island_id(name).is_err() { continue; }
-        let Ok(Some(meta)) = read_json_limited(&dir.join("pano_meta.json")) else { continue };
-        let obj = read_json_limited(&dir.join("objects.json")).ok().flatten();
-        let (mut total, mut fruit, mut plain) = (0usize, 0usize, 0usize);
-        if let Some(arr) = obj.as_ref().and_then(|v| v.get("trees")).and_then(Value::as_array) {
-            for t in arr {
-                if t.get("removed").and_then(Value::as_bool).unwrap_or(false) { continue; }
-                total += 1;
-                if t.get("species").and_then(Value::as_str) == Some("fruit") { fruit += 1; } else { plain += 1; }
-            }
+        if let Ok(item) = IslandSummary::load(name) {
+            items.push(item);
         }
-        let res_px = meta
-            .get("tile_px")
-            .and_then(Value::as_f64)
-            .or_else(|| meta.get("grid_resolution_px").and_then(Value::as_f64))
-            .unwrap_or(10.0);
-        let cg = meta.get("chunk_grid");
-        let wg = meta.get("world_grid");
-        let inferred_w = cg
-            .and_then(|g| g.get("cells_x"))
-            .and_then(Value::as_u64)
-            .or_else(|| wg.and_then(|g| g.get("width")).and_then(Value::as_u64))
-            .map(|cx| (cx as f64 * res_px).round() as u32)
-            .filter(|v| *v > 0);
-        let inferred_h = cg
-            .and_then(|g| g.get("cells_y"))
-            .and_then(Value::as_u64)
-            .or_else(|| wg.and_then(|g| g.get("height")).and_then(Value::as_u64))
-            .map(|cy| (cy as f64 * res_px).round() as u32)
-            .filter(|v| *v > 0);
-        let pano_w = meta
-            .get("pano_w")
-            .and_then(Value::as_u64)
-            .map(|v| v as u32)
-            .filter(|v| *v > 0)
-            .or(inferred_w)
-            .or_else(|| meta.get("canvas_w").and_then(Value::as_u64).map(|v| v as u32))
-            .unwrap_or(0);
-        let pano_h = meta
-            .get("pano_h")
-            .and_then(Value::as_u64)
-            .map(|v| v as u32)
-            .filter(|v| *v > 0)
-            .or(inferred_h)
-            .or_else(|| meta.get("canvas_h").and_then(Value::as_u64).map(|v| v as u32))
-            .unwrap_or(0);
-        items.push(IslandSummary {
-            island_id: name.to_string(),
-            planet_name: meta.get("planet_name").and_then(Value::as_str).unwrap_or(name).to_string(),
-            pano_w,
-            pano_h,
-            tile_px: res_px,
-            tree_count: total, fruit_count: fruit, plain_count: plain,
-            updated_at: meta.get("updated_at").or_else(|| meta.get("built_at")).and_then(Value::as_str).unwrap_or("").to_string(),
-        });
     }
     items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.island_id.cmp(&b.island_id)));
     Ok(items)
@@ -854,7 +791,7 @@ pub fn request_minimap_navigate(
         .unwrap_or_default()
         .as_millis() as u64;
     let seq = LAST_NAV_SEQ
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |prev| Some(now_ms.max(prev.saturating_add(1))))
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |prev| Some(now_ms.max(prev.saturating_add(1))))
         .map(|prev| now_ms.max(prev.saturating_add(1)))
         .unwrap_or(now_ms);
     let payload = json!({

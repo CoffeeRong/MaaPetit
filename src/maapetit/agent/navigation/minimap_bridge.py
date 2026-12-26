@@ -334,6 +334,7 @@ class MinimapStatePublisher:
         progress: dict[str, Any] | None = None,
         trees: Sequence[Any] = (),
         overrides_revision: int = 0,
+        map_revision: str = "",
         gps: dict[str, Any] | None = None,
         force: bool = False,
     ) -> bool:
@@ -375,6 +376,7 @@ class MinimapStatePublisher:
             "progress": _serialize_progress(progress),
             "trees": _serialize_trees(trees),
             "overrides_revision": max(0, int(overrides_revision)),
+            "map_revision": map_revision,
         }
         ser_gps = _serialize_gps(gps)
         if ser_gps is not None:

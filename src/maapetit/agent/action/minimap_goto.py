@@ -24,7 +24,7 @@ from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.jump_vision import has_jump_prompt
 from maapetit.agent.navigation.coordinates import IslandCoordinateMapper, IslandElevationProvider
 from maapetit.agent.navigation.game_cache import WorldGrid
-from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name
+from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name, map_revision
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache
 from maapetit.agent.navigation.map_session import MapViewSession
 from maapetit.agent.navigation.metric_field import MetricField
@@ -264,6 +264,8 @@ def run_minimap_goto(
 
     pano = store.load_pano(cid)
     meta = store.load_meta(cid) or {}
+    if meta.get("updating"):
+        return MinimapGotoResult(False, island_id=cid, reason="map_updating")
     grid = store.load_grid(cid)
     obj = store.load_objects(cid)
     overrides = store.load_overrides(cid)
@@ -333,7 +335,7 @@ def run_minimap_goto(
         case="MinimapGoto",
         mode="live",
         map_id=cid,
-        map_revision=str(meta.get("updated_at") or meta.get("built_at") or ""),
+        map_revision=map_revision(meta),
         profile_id="16x9-legacy-goto",
     ))
     map_opens = 0
@@ -353,7 +355,7 @@ def run_minimap_goto(
             active=True, task_name="minimap_goto", phase="locating",
             status_text=f"正在打开 M 图定位起点 → ({tx:.0f}, {ty:.0f})",
             island_id=cid, planet_name=planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
-            target_xy=(tx, ty), trees=active_trees, overrides_revision=ov_rev,
+            target_xy=(tx, ty), trees=active_trees, overrides_revision=ov_rev, map_revision=map_revision(meta),
             gps=tracker.to_gps_payload(
                 coordinator_state="Anchored", motion_phase="Idle",
                 map_opens=map_opens, next_anchor_reason="Start",
@@ -427,7 +429,7 @@ def run_minimap_goto(
                     status_text=f"目标不可达 ({gx_clamped:.0f}, {gy_clamped:.0f})",
                     island_id=cid, planet_name=planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
                     pose=pose.snapshot(), current_path=(), target_xy=(gx_clamped, gy_clamped),
-                    trees=active_trees, overrides_revision=ov_rev,
+                    trees=active_trees, overrides_revision=ov_rev, map_revision=map_revision(meta),
                     gps=tracker.to_gps_payload(
                         coordinator_state="Failed", motion_phase="Blocked", display_layer=cur_layer,
                         camera_yaw_deg=pose.yaw_deg, body_yaw_deg=pose.yaw_deg,
@@ -466,7 +468,7 @@ def run_minimap_goto(
                 status_text=f"前往 ({snapped[0]:.0f},{snapped[1]:.0f}) · 剩余 {dist_m:.1f}m ({jump_n}跳)",
                 island_id=cid, planet_name=planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
                 pose=pose.snapshot(), current_path=path.waypoints, target_xy=snapped,
-                trees=active_trees, overrides_revision=ov_rev,
+                trees=active_trees, overrides_revision=ov_rev, map_revision=map_revision(meta),
                 gps=tracker.to_gps_payload(
                     coordinator_state="Rehearsed", motion_phase="Idle", display_layer=cur_layer,
                     camera_yaw_deg=pose.yaw_deg, body_yaw_deg=pose.yaw_deg,
@@ -522,7 +524,7 @@ def run_minimap_goto(
                     status_text=f"已就绪（{rem_wait:.0f}s 内继续点击小地图可立即前往新目标）",
                     island_id=cid, planet_name=planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
                     pose=pose.snapshot(), current_path=(), target_xy=goal_xy,
-                    trees=active_trees, overrides_revision=ov_rev,
+                    trees=active_trees, overrides_revision=ov_rev, map_revision=map_revision(meta),
                     gps=tracker.to_gps_payload(
                         coordinator_state="AtGoal", motion_phase="Idle",
                         display_layer=_layer_at_xy(pose.x, pose.y),
@@ -568,7 +570,7 @@ def run_minimap_goto(
                     status_text=f"已到达 ({goal_xy[0]:.0f},{goal_xy[1]:.0f}) · 点击小地图可继续导航",
                     island_id=cid, planet_name=planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
                     pose=pose.snapshot(), current_path=(), target_xy=goal_xy,
-                    trees=active_trees, overrides_revision=ov_rev,
+                    trees=active_trees, overrides_revision=ov_rev, map_revision=map_revision(meta),
                     gps=tracker.to_gps_payload(
                         coordinator_state="AtGoal", motion_phase="Idle", display_layer=arr_layer,
                         camera_yaw_deg=pose.yaw_deg, body_yaw_deg=pose.yaw_deg,
@@ -666,7 +668,7 @@ def run_minimap_goto(
                 status_text=f"路点 {wp_idx + 1}/{len(wps)} · 剩余 {rem_m:.1f}m ({rem_jumps}跳)",
                 island_id=cid, planet_name=planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
                 pose=pose.snapshot(), current_path=wps[max(0, wp_idx - 1):], target_xy=goal_xy,
-                trees=active_trees, overrides_revision=ov_rev,
+                trees=active_trees, overrides_revision=ov_rev, map_revision=map_revision(meta),
                 gps=tracker.to_gps_payload(
                     coordinator_state="Travelling", motion_phase=m_phase, display_layer=cur_layer,
                     camera_yaw_deg=pose.yaw_deg, body_yaw_deg=pose.yaw_deg,
