@@ -25,6 +25,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from maapetit.agent.task_control import TaskStopped
+from .map_rectify import tile_rectifier, transform_points
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
 from ._panorama_graph import (
@@ -32,7 +33,7 @@ from ._panorama_graph import (
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
-from ._panorama_spherical import coerce_unwarp_spec, unwarp_spherical_strip
+from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped, unwarp_spherical_strip
 from ._panorama_reg import (
     _DILATE_KERNEL, _PANO_BF, _PANO_ORB, _detect_protruding_pier_x, _dynamic_label_mask,
     _highpass_map_feature, _ncc_2d, _ocr_hit_center, _orb_ransac_shift, _overlap_highpass_ncc,
@@ -216,15 +217,24 @@ class IslandPanoramaCache:
         summary = ", ".join(f"{reason}×{n}" for reason, n in reasons.most_common(5))
         return total, used, summary or "collapsed_or_aborted"
 
+    def _scaled_tile_size(self) -> tuple[float, float]:
+        sx, sy = self.effective_strip_scale()
+        return (
+            float(self.meta.get("tile_w") or self.viewport_roi[2] * sx),
+            float(self.meta.get("tile_h") or self.viewport_roi[3] * sy),
+        )
+
     def reprobe_geometry(
         self, target: tuple[float, float], viewport: tuple[float, float] | None,
     ) -> tuple[tuple[float, float], tuple[float, float]]:
         """Return the drag offset and viewport dimensions in the original scan's pixels."""
-        tw = float(self.meta.get("tile_w", self.viewport_roi[2] * self.scale))
-        th = float(self.meta.get("tile_h", self.viewport_roi[3] * self.scale))
+        tw, th = self._scaled_tile_size()
         if viewport is None:
-            cx = float(self.meta.get("canvas_w", tw)) * 0.5
-            cy = float(self.meta.get("canvas_h", th)) * 0.5
+            if self.pano_gray is not None:
+                height, width = self.pano_gray.shape[:2]
+            else:
+                width, height = self.meta.get("canvas_w", tw), self.meta.get("canvas_h", th)
+            cx, cy = float(width) * 0.5, float(height) * 0.5
         else:
             cx, cy = viewport[0] + tw * 0.5, viewport[1] + th * 0.5
         offset = (target[0] - cx, target[1] - cy)
@@ -677,6 +687,51 @@ class IslandPanoramaCache:
             if q_vm is not None:
                 q_vm = cv2.resize(q_vm.astype(np.uint8), (tw, th), interpolation=cv2.INTER_NEAREST) > 0
         return (strip, q_vm) if return_mask else strip
+
+    def match_landmarks(
+        self, frame: Frame, strip_points: Sequence[tuple[float, float]], h_rect: Frame | None, *,
+        min_conf: float, player_mask_fn: Callable[[Frame], Frame | None], hint_xy: tuple[float, float] | None,
+    ) -> tuple[list[tuple[float, float]], float] | None:
+        """把同一视口的锚点、朝向和候选点一次投影到全景。提示和覆盖检查以首点为准。"""
+        gray = self.pano_gray
+        if gray is None or not gray.size or not strip_points:
+            return None
+        height, width = gray.shape[:2]
+        roi = self.viewport_roi
+        if (spec := coerce_unwarp_spec(self.meta.get("unwarp"))) is not None:
+            points = np.asarray([project_frame_pt_to_unwarped(x, y, roi, spec) for x, y in strip_points], dtype=np.float64)
+        else:
+            points = np.asarray(strip_points, dtype=np.float64) - roi[:2]
+        rectify = tile_rectifier(h_rect)
+        if rectify is not None and h_rect is not None:
+            points = transform_points(points, h_rect)
+        points = np.multiply(points, self.effective_strip_scale())
+
+        # 搜索窗以视口中心定位，预测点却是玩家脚底。校正后的偏移也需先转为地图像素。
+        if hint_xy is not None:
+            tw, th = self._scaled_tile_size()
+            dx, dy = tw * 0.5 - points[0, 0], th * 0.5 - points[0, 1]
+            if (alignment := self.scan_alignment) is not None:
+                dx, dy = alignment.map_delta(dx, dy)
+            cx, cy = hint_xy[0] + dx, hint_xy[1] + dy
+            if 0 <= cx < width and 0 <= cy < height:
+                hint_xy = (float(cx), float(cy))
+            elif not (0 <= hint_xy[0] < width and 0 <= hint_xy[1] < height):
+                hint_xy = None
+        matched, matrix, confidence = self.match_frame_transform(
+            frame, min_conf=min_conf, tile_preprocessor=rectify, player_mask_fn=player_mask_fn, hint_xy=hint_xy,
+        )
+        if not matched:
+            return None
+        mapped = points @ matrix[:, :2].T + matrix[:, 2]
+        x, y = mapped[0]
+        if not (0 <= x < width and 0 <= y < height):
+            return None
+        ix, iy = round(float(x)), round(float(y))
+        patch = gray[max(0, iy - 1):iy + 2, max(0, ix - 1):ix + 2]
+        if not patch.size or patch.max() <= 4:
+            return None
+        return [(float(x), float(y)) for x, y in mapped], confidence
 
     def match_frame_transform(
         self, frame: Frame, *, min_conf: float = 0.45, max_angle_deg: float | None = None,

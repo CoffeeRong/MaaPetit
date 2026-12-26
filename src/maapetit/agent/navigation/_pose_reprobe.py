@@ -11,14 +11,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import cv2
-import numpy as np
 
-from maapetit.agent.game_view import hud_x, unsquash_x
-from maapetit.agent.game_view import ocr_roi
+from maapetit.agent.game_view import hud_x, ocr_roi
 from maapetit.agent.img_types import Frame
 from .map_panorama import IslandPanoramaCache
 from .map_player_locator import MapPlayerLocateState, locate_map_player
-from .map_rectify import build_player_overlay_mask, rectify_map_tile, transform_points
+from .map_rectify import build_player_overlay_mask
 from .player_locator import detect_map_player_pose
 
 
@@ -56,50 +54,6 @@ class DetailedPanoLocate:
 def _strip_player_mask(strip_bgr: Frame) -> Frame | None:
     pose = detect_map_player_pose(strip_bgr, apply_ui_mask=False)
     return None if pose is None else build_player_overlay_mask(strip_bgr, pose, pad_px=4)
-
-
-def _is_identity_homography(h_rect: Frame | None) -> bool:
-    if h_rect is None:
-        return True
-    arr = np.asarray(h_rect, dtype=np.float64)
-    return arr.shape == (3, 3) and bool(np.allclose(arr, np.eye(3), atol=1e-5))
-
-
-def _project_point_to_pano(
-    frame_xy: tuple[float, float],
-    rx: float,
-    ry: float,
-    h_rect: Frame | None,
-    scale: float | tuple[float, float],
-    mat_2x3: Frame,
-    *,
-    viewport_roi: tuple[int, int, int, int] | None = None,
-    unwarp_spec: Any = None,
-) -> tuple[float, float]:
-    from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped
-
-    sp = coerce_unwarp_spec(unwarp_spec)
-    if sp is not None:
-        roi = viewport_roi if viewport_roi is not None else (int(round(rx)), int(round(ry)), 1120, 398)
-        lfx, lfy = project_frame_pt_to_unwarped(float(frame_xy[0]), float(frame_xy[1]), roi, sp)
-    else:
-        lfx, lfy = float(frame_xy[0]) - rx, float(frame_xy[1]) - ry
-    if not _is_identity_homography(h_rect):
-        assert h_rect is not None
-        mapped = transform_points([(lfx, lfy)], h_rect)
-        lfx, lfy = float(mapped[0, 0]), float(mapped[0, 1])
-    sc_x, sc_y = (float(scale[0]), float(scale[1])) if isinstance(scale, tuple) else (float(scale), float(scale))
-    sx, sy = lfx * sc_x, lfy * sc_y
-    px = float(mat_2x3[0, 0] * sx + mat_2x3[0, 1] * sy + mat_2x3[0, 2])
-    py = float(mat_2x3[1, 0] * sx + mat_2x3[1, 1] * sy + mat_2x3[1, 2])
-    return (px, py)
-
-
-def _tile_preproc(h_rect: Frame | None):
-    if _is_identity_homography(h_rect):
-        return None
-    assert h_rect is not None
-    return lambda s: rectify_map_tile(s, h_rect)
 
 
 def _edge_name_offscreen_fallback(
@@ -238,8 +192,7 @@ def locate_player_on_pano_detailed(
     )
     # A matched background alone says nothing about which orange object
     # is the player. Registered scans can span several levels in one frame.
-    alignment = getattr(pano_cache, "scan_alignment", None)
-    registered = alignment is not None
+    registered = pano_cache.scan_alignment is not None
     needs_plate = registered and (not res.discovered_name or res.ambiguous)
     if not res.found or res.foot_xy is None or needs_plate:
         if res.offscreen and res.offscreen_dir_xy is not None:
@@ -262,78 +215,36 @@ def locate_player_on_pano_detailed(
             return None
         res = syn_res
 
-    vp_roi = pano_cache.viewport_roi
-    rx, ry = float(vp_roi[0]), float(vp_roi[1])
-    sc = pano_cache.effective_strip_scale() if hasattr(pano_cache, 'effective_strip_scale') else float(pano_cache.scale)
-    unwarp_raw = (pano_cache.meta or {}).get("unwarp")
-    # 定位结果是当前压缩帧坐标，投影前统一换算到建图条带空间（跨比例复用也成立）。
-    to_strip = getattr(pano_cache, "frame_xy_to_strip_xy", None)
-    foot_nat = (
-        to_strip(*res.foot_xy) if callable(to_strip)
-        else (unsquash_x(res.foot_xy[0], hs), float(res.foot_xy[1]))
-    )
-    # M 图默认落在全岛中心，而 `hint_pano_xy` 是玩家预测点：用帧内脚底像素先换算视口中心，
-    # 否则玩家在南北远端时搜峰窗会整体偏出真实视口（Carbon B4）。
-    match_hint = hint_pano_xy
-    if hint_pano_xy is not None:
-        eye_2x3 = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64)
-        sx_p, sy_p = _project_point_to_pano(
-            foot_nat, rx, ry, h_rect, sc, eye_2x3, viewport_roi=vp_roi, unwarp_spec=unwarp_raw,
-        )
-        meta = pano_cache.meta or {}
-        sc_x, sc_y = sc if isinstance(sc, tuple) else (sc, sc)
-        tw_m = float(meta.get("tile_w") or (vp_roi[2] * sc_x))
-        th_m = float(meta.get("tile_h") or (vp_roi[3] * sc_y))
-        dx, dy = tw_m * 0.5 - sx_p, th_m * 0.5 - sy_p
-        if alignment is not None:
-            dx, dy = alignment.map_delta(dx, dy)
-        cx_h = float(hint_pano_xy[0]) + dx
-        cy_h = float(hint_pano_xy[1]) + dy
-        pw = float(meta.get("canvas_w") or (pano_cache.pano_gray.shape[1] if pano_cache.pano_gray is not None else 0.0))
-        ph = float(meta.get("canvas_h") or (pano_cache.pano_gray.shape[0] if pano_cache.pano_gray is not None else 0.0))
-        if 0.0 <= cx_h < pw and 0.0 <= cy_h < ph:
-            match_hint = (cx_h, cy_h)
-
-    matched, mat, conf = pano_cache.match_frame_transform(
-        full_720, min_conf=min_conf, tile_preprocessor=_tile_preproc(h_rect),
-        player_mask_fn=_strip_player_mask, hint_xy=match_hint,
-    )
-    if not matched:
-        return _edge_name_offscreen_fallback(res, fallback_yaw_deg, horizontal_scale=hs)
-    px, py = _project_point_to_pano(foot_nat, rx, ry, h_rect, sc, mat, viewport_roi=vp_roi, unwarp_spec=unwarp_raw)
-    if pano_cache.pano_gray is not None and pano_cache.pano_gray.size > 0:
-        ph, pw = pano_cache.pano_gray.shape[:2]
-        if not (0.0 <= px < float(pw) and 0.0 <= py < float(ph)):
-            return _edge_name_offscreen_fallback(res, fallback_yaw_deg, horizontal_scale=hs)
-        ix, iy = int(round(px)), int(round(py))
-        patch = pano_cache.pano_gray[max(0, iy - 1) : min(ph, iy + 2), max(0, ix - 1) : min(pw, ix + 2)]
-        if patch.size == 0 or int(patch.max()) <= 4:
-            return _edge_name_offscreen_fallback(res, fallback_yaw_deg, horizontal_scale=hs)
+    foot = pano_cache.frame_xy_to_strip_xy(*res.foot_xy)
+    points = [foot]
     if res.yaw_deg is not None:
         rad = math.radians(float(res.yaw_deg))
-        tip_f = (foot_nat[0] + math.sin(rad) * 10.0, foot_nat[1] - math.cos(rad) * 10.0)
-        tx, ty = _project_point_to_pano(tip_f, rx, ry, h_rect, sc, mat, viewport_roi=vp_roi, unwarp_spec=unwarp_raw)
+        points.append((foot[0] + math.sin(rad) * 10.0, foot[1] - math.cos(rad) * 10.0))
+    first_candidate = len(points)
+    points.extend(pano_cache.frame_xy_to_strip_xy(*candidate.foot_xy) for candidate in res.candidates)
+    match = pano_cache.match_landmarks(
+        full_720, points, h_rect, min_conf=min_conf, player_mask_fn=_strip_player_mask, hint_xy=hint_pano_xy,
+    )
+    if match is None:
+        return _edge_name_offscreen_fallback(res, fallback_yaw_deg, horizontal_scale=hs)
+    projected, conf = match
+    px, py = projected[0]
+    if res.yaw_deg is not None:
+        tx, ty = projected[1]
         dx, dy = tx - px, ty - py
         pano_yaw = _wrap_deg(math.degrees(math.atan2(dx, -dy))) if math.hypot(dx, dy) > 1e-4 else _wrap_deg(res.yaw_deg)
         yaw_known = True
     else:
         pano_yaw = _wrap_deg(fallback_yaw_deg)
         yaw_known = False
-
-    cands_p: list[tuple[str, float, float]] = []
-    for candidate in res.candidates:
-        cand_nat = (
-            to_strip(*candidate.foot_xy) if callable(to_strip)
-            else (unsquash_x(candidate.foot_xy[0], hs), float(candidate.foot_xy[1]))
-        )
-        cx, cy = _project_point_to_pano(
-            cand_nat, rx, ry, h_rect, sc, mat, viewport_roi=vp_roi, unwarp_spec=unwarp_raw,
-        )
-        cands_p.append((candidate.name, round(cx, 2), round(cy, 2)))
+    candidates = tuple(
+        (candidate.name, round(cx, 2), round(cy, 2))
+        for candidate, (cx, cy) in zip(res.candidates, projected[first_candidate:], strict=True)
+    )
     return DetailedPanoLocate(
         pano_xy=(px, py), yaw_deg=float(pano_yaw), yaw_known=yaw_known, confidence=float(conf),
         frame_xy=res.foot_xy, source=res.source, discovered_name=res.discovered_name,
-        ambiguous=res.ambiguous, offscreen=False, offscreen_dir_xy=None, candidates_pano=tuple(cands_p),
+        ambiguous=res.ambiguous, offscreen=False, offscreen_dir_xy=None, candidates_pano=candidates,
         is_blurred=bool(getattr(res, "is_blurred", False)),
     )
 

@@ -17,10 +17,11 @@ from maapetit.agent.game_view import click_hud, horizontal_scale_of, unsquash_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped
 from ._pose_reprobe import (
-    DetailedPanoLocate, _strip_player_mask, _tile_preproc, locate_player_on_pano_720p, locate_player_on_pano_detailed,
+    DetailedPanoLocate, _strip_player_mask, locate_player_on_pano_720p, locate_player_on_pano_detailed,
 )
 from .island_cache import DEFAULT_CALIBRATION, dpp_source_of
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
+from .map_rectify import tile_rectifier
 from .map_session import MapViewSession, _settle_center_roi
 from .metric_field import MetricField
 from .models import CoordinateMapper, GameWindowClosed
@@ -1004,7 +1005,7 @@ def reprobe_player_on_map(
         directed: list[tuple[int, int, int, int]] = []
         if predicted_xy is not None:
             ok_c, vp_x, vp_y, _ = pano_cache.match_frame(
-                center_frame, min_conf=0.28, tile_preprocessor=_tile_preproc(h_rect), player_mask_fn=_strip_player_mask,
+                center_frame, min_conf=0.28, tile_preprocessor=tile_rectifier(h_rect), player_mask_fn=_strip_player_mask,
             )
             offset, (tw, th) = pano_cache.reprobe_geometry(predicted_xy, (vp_x, vp_y) if ok_c else None)
             step_xy = viewport_step_xy if viewport_step_xy is not None else (tw * 0.62, th * 0.62)

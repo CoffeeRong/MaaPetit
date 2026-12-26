@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import json
 import math
@@ -20,6 +20,8 @@ from typing import Any
 import cv2
 import numpy as np
 
+from maapetit.agent.img_types import Frame
+from ._panorama_reg import _highpass_map_feature
 from .scan_alignment import ScanAlignment
 
 DEFAULT_TOP_WIDTH_RATIO: float = 0.896
@@ -212,6 +214,13 @@ def estimate_trapezoid_from_image(
     )
 
 
+def tile_rectifier(h_rect: Frame | None) -> Callable[[Frame], Frame] | None:
+    """单位变换无需重采样，采集视口与点位投影共用同一判断。"""
+    if h_rect is None or (h_rect.shape == (3, 3) and np.allclose(h_rect, np.eye(3), atol=1e-5)):
+        return None
+    return lambda tile: rectify_map_tile(tile, h_rect)
+
+
 def rectify_map_tile(
     bgr: Frame,
     H: Frame,
@@ -335,10 +344,6 @@ def _decode_gray_image(path: Path) -> Frame | None:
         return cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
     except (OSError, cv2.error):
         return None
-
-
-from maapetit.agent.img_types import Frame
-from ._panorama_reg import _highpass_map_feature
 
 
 def _compute_thumb_ncc(query_gray: Frame, ref_gray: Frame) -> float:

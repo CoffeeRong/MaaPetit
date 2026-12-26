@@ -174,6 +174,53 @@ def test_panorama_reprobe_and_publication_use_a_common_source_frame(tmp_path: Pa
     assert "game_cache" not in cache.stitched_panorama().metadata
 
 
+def test_landmark_projection_shares_one_transform_and_uses_loaded_canvas_bounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A saved canvas may still have the old scan dimensions after terrain alignment.
+    image = np.zeros((60, 80, 3), np.uint8)
+    image[13, 48] = 250
+    cache, rect = IslandPanoramaCache.from_memory(image, {
+        "canvas_w": 800, "canvas_h": 600, "viewport_roi": [0, 0, 80, 60], "scale": 0.5,
+        "H_rect": [[1, 0, 6], [0, 1, 4], [0, 0, 1]],
+    }, cache_dir=tmp_path)
+    assert cache.reprobe_geometry((40, 30), None) == ((0, 0), (40, 30))
+    hints = []
+
+    def matched(frame, **options):
+        hints.append(options["hint_xy"])
+        assert options["tile_preprocessor"] is not None
+        return True, np.array([[0., -1., 60.], [1., 0., 5.]]), 0.95
+
+    monkeypatch.setattr(cache, "match_frame_transform", matched)
+    for hint in ((46., 12.), (74., 20.), (95., 65.)):
+        result = cache.match_landmarks(
+            image, [(10., 20.), (20., 20.), (10., 10.)], rect,
+            min_conf=0.5, player_mask_fn=lambda _: None, hint_xy=hint,
+        )
+        assert result == ([(48., 13.), (48., 18.), (53., 13.)], 0.95)
+    assert hints == [(58., 15.), (74., 20.), None]
+
+
+def test_landmark_must_fall_on_the_scan_even_if_a_candidate_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    image = np.zeros((60, 80, 3), np.uint8)
+    image[20, 20] = image[-1, -1] = 255
+    cache, rect = IslandPanoramaCache.from_memory(
+        image, {"viewport_roi": [0, 0, 80, 60]}, cache_dir=tmp_path,
+    )
+    monkeypatch.setattr(cache, "match_frame_transform", lambda *args, **kwargs: (True, np.eye(2, 3), 1.0))
+
+    def locate(x, y):
+        return cache.match_landmarks(
+            image, [(x, y), (20., 20.)], rect, min_conf=0.5, player_mask_fn=lambda _: None, hint_xy=None,
+        )
+
+    assert locate(79.9, 59.9) is not None
+    for point in ((80., 59.), (-1., 20.), (33., 33.), (79., 60.)):
+        assert locate(*point) is None
+
 
 def test_registration_requires_marker_evidence_independent_of_background_match(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

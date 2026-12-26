@@ -67,31 +67,27 @@ def _two_peak_pano() -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
 class LocalWindowReprobeTests(unittest.TestCase):
     def test_player_hint_is_converted_to_viewport_center(self) -> None:
         """Carbon B4：`hint_xy` 是玩家点，局部窗限要的是视口中心。"""
-        class _Cache:
-            viewport_roi = (0, 0, 1120, 398)
-            scale = 1.0
-            meta = {"canvas_w": 1120, "canvas_h": 535, "tile_w": 1120, "tile_h": 535}
-            pano_gray = np.zeros((535, 1120), dtype=np.uint8)
-            hint = None
-
-            def match_frame_transform(self, frame, **kwargs):
-                self.hint = kwargs.get("hint_xy")
-                return True, np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64), 1.0
-
-        cache = _Cache()
-        cache.pano_gray[360, 640] = 255
+        image = np.zeros((535, 1120, 3), dtype=np.uint8)
+        image[360, 640] = 255
+        cache, _ = IslandPanoramaCache.from_memory(
+            image, {"viewport_roi": [0, 0, 1120, 398], "tile_w": 1120, "tile_h": 535},
+            cache_dir=Path(tempfile.gettempdir()),
+        )
         res = SimpleNamespace(
             found=True, foot_xy=(640.0, 360.0), offscreen=False, offscreen_dir_xy=None,
             discovered_name=None, yaw_deg=None, candidates=[], source="test", ambiguous=False,
         )
-        with patch("maapetit.agent.navigation._pose_reprobe._locate_player_adaptive", return_value=res):
+        with (
+            patch("maapetit.agent.navigation._pose_reprobe._locate_player_adaptive", return_value=res),
+            patch.object(cache, "match_frame_transform", return_value=(True, np.eye(2, 3), 1.0)) as match,
+        ):
             det = locate_player_on_pano_detailed(
                 cache, np.zeros((720, 1280, 3), dtype=np.uint8), None, hint_pano_xy=(500.0, 500.0),
             )
         self.assertIsNotNone(det)
         # 玩家 (640,360) 相对视口中心 (560,199) 的偏移是 (+80,+161)；玩家 pano=(500,500)，
         # 视口中心 = 玩家 - 偏移 + 瓦片半宽/半高 = (420, 407.5)。
-        self.assertEqual(cache.hint, (420.0, 407.5))
+        self.assertEqual(match.call_args.kwargs["hint_xy"], (420.0, 407.5))
 
     def test_hint_window_selects_near_peak_and_skips_full_search(self) -> None:
         pano, strip, xy = _two_peak_pano()
