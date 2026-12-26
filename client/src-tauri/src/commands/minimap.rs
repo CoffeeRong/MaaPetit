@@ -12,7 +12,7 @@ use maapetit_storage::{get_app_data_dir, write_atomic};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::{
@@ -21,11 +21,11 @@ use tauri::{
 };
 
 pub const MINIMAP_WINDOW_LABEL: &str = "minimap";
-static LAST_NAV_SEQ: AtomicU64 = AtomicU64::new(0);
 const MAX_PANO_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
 mod catalog;
+pub mod route;
 pub use catalog::IslandSummary;
 
 #[derive(Debug)]
@@ -802,47 +802,6 @@ pub fn save_minimap_overrides(app: AppHandle, island_id: String, patch: MinimapO
     write_atomic(&path, payload.as_bytes()).map_err(|e| format!("原子写入 user_overrides.json 失败: {e}"))?;
     let _ = app.emit("minimap:overrides-updated", json!({ "island_id": island_id, "overrides": merged }));
     Ok(merged)
-}
-
-#[tauri::command]
-pub fn request_minimap_navigate(
-    app: AppHandle,
-    state: State<'_, Arc<MinimapState>>,
-    island_id: String,
-    x: f64,
-    y: f64,
-) -> Result<Value, String> {
-    let valid_id = validate_island_id(&island_id)?;
-    if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
-        return Err("目标坐标非法。".into());
-    }
-    let dir = get_app_data_dir()?.join("cache").join("runtime");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建运行时缓存目录失败: {e}"))?;
-    let now_ms = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-    let seq = LAST_NAV_SEQ
-        .try_update(Ordering::SeqCst, Ordering::SeqCst, |prev| Some(now_ms.max(prev.saturating_add(1))))
-        .map(|prev| now_ms.max(prev.saturating_add(1)))
-        .unwrap_or(now_ms);
-    let payload = json!({
-        "seq": seq,
-        "island_id": valid_id,
-        "x": (x * 100.0).round() / 100.0,
-        "y": (y * 100.0).round() / 100.0,
-    });
-    let mut text = serde_json::to_string_pretty(&payload).map_err(|e| format!("序列化目标坐标失败: {e}"))?;
-    text.push('\n');
-    let out_path = dir.join("minimap_nav_target.json");
-    write_atomic(&out_path, text.as_bytes()).map_err(|e| format!("原子写入定点目标失败: {e}"))?;
-    lock_inner(state.inner()).pinned_open = true;
-    state.inner().watcher_rescan.store(true, Ordering::SeqCst);
-    ensure_watcher_started(&app, state.inner());
-    let _ = app.emit_to("main", "minimap:navigate-requested", &payload);
-    let _ = app.emit_to(MINIMAP_WINDOW_LABEL, "minimap:navigate-requested", &payload);
-    log::info!("已下发小地图定点寻路指令: island={}, xy=({:.1}, {:.1}), seq={}", valid_id, x, y, seq);
-    Ok(payload)
 }
 
 #[cfg(test)]

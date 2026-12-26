@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import type { Itinerary } from '@/windows/islandRoute';
 import { useAppStore } from '@/stores/appStore';
 import { EXPLORATION_INSTANCE_ID } from '@/types/exploration';
 import { normalizeAgentConfigs, type SelectedTask } from '@/types/interface';
@@ -61,22 +62,33 @@ export function stopMinimapNavigation(): void {
   cancellation?.abort();
 }
 
-/**
- * 启动小地图定点寻路会话；若会话已在运行，直接静默返回（Python 端 140ms 轮询
- * `minimap_nav_target.json` 自动热重规划新终点）。
- */
-export function startMinimapNavigation(): Promise<void> {
-  if (pending) return pending;
+export type NavLaunch = {
+  route: Itinerary;
+  session: string;
+  legacy: boolean;
+  publish: () => Promise<void>;
+  accepted: () => void;
+  finished: (outcome: 'succeeded' | 'failed' | 'busy' | 'stopped', reason?: string) => void;
+};
+
+/** The desktop reserves the controller before publishing any route or target. */
+export function startMinimapNavigation(launch?: NavLaunch): Promise<void> {
+  if (pending) {
+    launch?.finished('busy');
+    return pending;
+  }
   const abort = new AbortController();
   cancellation = abort;
-  pending = runMinimapNav(abort.signal).finally(() => {
+  pending = runMinimapNav(abort.signal, launch).finally(() => {
     pending = null;
     cancellation = null;
   });
   return pending;
 }
 
-async function runMinimapNav(signal: AbortSignal): Promise<void> {
+async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<void> {
+  let outcome: 'succeeded' | 'failed' | 'busy' | 'stopped' = 'busy';
+  let reason: string | undefined;
   let release: (() => void) | undefined;
   let created = false;
   let runId: string | undefined;
@@ -87,7 +99,6 @@ async function runMinimapNav(signal: AbortSignal): Promise<void> {
   try {
     if (!isTauri()) return;
     if (dailyWindowReserved() || hasRunningStoreInstance()) {
-      // 若主界面任务面板中用户已手动启动 `minimap_goto`，其 Python 循环会自动热读取新定点，无需报错。
       return;
     }
     const initialBackend = await maaService.getAllStates();
@@ -97,7 +108,6 @@ async function runMinimapNav(signal: AbortSignal): Promise<void> {
       || hasRunningStoreInstance()
       || hasOtherRunningBackendInstance(initialBackend)
     ) {
-      // 若主界面任务面板中用户已手动启动 `minimap_goto`，其 Python 循环会自动热读取新定点，无需报错。
       return;
     }
     const state = useAppStore.getState();
@@ -168,9 +178,12 @@ async function runMinimapNav(signal: AbortSignal): Promise<void> {
     }
     check();
     const latest = useAppStore.getState();
+    const v2 = launch && !launch.legacy;
+    const entry = v2 ? 'MaaPetit_NavV2Goto' : 'MaaPetit_MinimapGoto';
+    const label = v2 ? '岛屿地图 · V2 导航' : '小地图定点寻路测试';
     const task: SelectedTask = {
       id: INSTANCE_ID,
-      taskName: 'minimap_goto',
+      taskName: v2 ? 'nav_v2_goto' : 'minimap_goto',
       enabled: true,
       expanded: false,
       optionValues: {},
@@ -183,7 +196,7 @@ async function runMinimapNav(signal: AbortSignal): Promise<void> {
       maaVersion: latest.maaVersion,
       translations: latest.interfaceTranslations[getInterfaceLangKey(latest.language)],
     });
-    latest.registerEntryTaskName('MaaPetit_MinimapGoto', '小地图定点寻路测试');
+    latest.registerEntryTaskName(entry, label);
     const baseOverrides = generateTaskPipelineOverride(
       task,
       pi,
@@ -191,14 +204,26 @@ async function runMinimapNav(signal: AbortSignal): Promise<void> {
       resource.name,
       latest.globalOptionValues,
     );
+    let pipeline = baseOverrides;
+    if (launch) {
+      const route = launch.route;
+      const params = v2 ? { mode: 'live', route_session: launch.session } : {
+        island_id: route.island_id, target_x: route.goals[0].x, target_y: route.goals[0].y,
+        map_revision: route.map_revision, overrides_revision: route.overrides_revision, standby_sec: 0,
+      };
+      const nodes = JSON.parse(baseOverrides);
+      pipeline = JSON.stringify([...(Array.isArray(nodes) ? nodes : [nodes]), { [entry]: { custom_action_param: params } }]);
+      await launch.publish();
+      check();
+    }
     const ids = await maaService.startTasks(
       INSTANCE_ID,
       [
         {
-          entry: 'MaaPetit_MinimapGoto',
-          task_name: 'minimap_goto',
+          entry,
+          task_name: task.taskName,
           selected_task_id: INSTANCE_ID,
-          pipeline_override: baseOverrides,
+          pipeline_override: pipeline,
         },
       ],
       normalizeAgentConfigs(pi.agent),
@@ -210,23 +235,31 @@ async function runMinimapNav(signal: AbortSignal): Promise<void> {
       runId,
     );
     cleanup = 'stop';
-    ids.forEach((value) => useAppStore.getState().registerTaskIdName(value, '小地图定点寻路测试'));
+    ids.forEach((value) => useAppStore.getState().registerTaskIdName(value, label));
     if (ids.length !== 1) throw new Error('定点寻路任务提交失败。');
     check();
-    await waitForTaskResult(ids[0], { signal });
+    launch?.accepted();
+    const result = await waitForTaskResult(ids[0], { signal });
+    check();
+    outcome = result === 'succeeded' ? 'succeeded' : 'failed';
     cleanup = 'collect';
   } catch (error) {
-    if (!signal.aborted) {
-      toast.error(String(error instanceof Error ? error.message : error));
-    }
+    outcome = 'failed';
+    reason = String(error instanceof Error ? error.message : error);
+    if (!signal.aborted && !launch) toast.error(reason);
   } finally {
     try {
       if (runId && !await stopInstanceTasks(INSTANCE_ID, runId,
         cleanup === 'preparationFailed' && signal.aborted ? 'preparationCancelled' : cleanup)) throw new Error("小地图导航尚未停止");
       if (created) await maaService.destroyInstance(INSTANCE_ID);
-    } catch {
-      // 忽略清理异常
+      if (signal.aborted) outcome = 'stopped';
+    } catch (err) {
+      outcome = 'failed';
+      reason = String(err);
+      if (!launch) toast.error(reason);
+    } finally {
+      release?.();
+      launch?.finished(outcome, reason);
     }
-    release?.();
   }
 }

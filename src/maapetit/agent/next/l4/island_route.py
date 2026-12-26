@@ -1,0 +1,288 @@
+"""Map admission, route resolution and in-flight edits shared by the desktop and the agent."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any
+
+from maapetit.agent.file_io import read_json, write_json
+from maapetit.agent.navigation.game_cache import WorldGrid
+from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
+from maapetit.agent.navigation.v2_contracts import (
+    Arrival, CellId, KeyMask, MotionPhase, NavGoal, NavGridSnapshot, NavPlanError,
+    RoutePlan, RoutePolicy, RouteRequest, SegmentKind, TravelMode, TwinFrame, TwinState, build_nav_grid_from_weighted,
+)
+from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
+from maapetit.agent.next.l3.nav_twin import MotionProfile
+from maapetit.agent.next.l4.nav_planner import RoutePreRehearsalPlanner, SessionObstacleOverlay
+
+MAX_GOALS = 64
+
+
+def _forbidden(grid: NavGridSnapshot, blocks: list[list[float]]) -> frozenset[CellId]:
+    if not blocks:
+        return frozenset()
+    if len(blocks) > 256:
+        raise NavPlanError("InvalidRoute")
+    size = grid.metadata.spec.resolution_px
+    # Exclude every intersecting cell, including the edges of a hand-drawn region.
+    return frozenset(c for c in grid.cells if any(
+        c.col * size < x + w and (c.col + 1) * size > x
+        and c.row * size < y + h and (c.row + 1) * size > y
+        for x, y, w, h in blocks
+    ))
+
+
+def _checked_point(point: Any, width: int, height: int) -> tuple[float, float]:
+    if isinstance(point, dict):
+        x, y = point.get("x"), point.get("y")
+        if type(x) in (float, int) and type(y) in (float, int) and 0 <= x < width and 0 <= y < height:
+            return float(x), float(y)
+    raise NavPlanError("InvalidPoint")
+
+
+@dataclass(frozen=True)
+class IslandRouteMap:
+    grid: NavGridSnapshot
+    terrain: WeightedTraversableGrid
+    metadata: dict[str, Any]
+    calibration: dict[str, Any]
+    profile: MotionProfile
+    policy: RoutePolicy
+    edits: int
+
+    @classmethod
+    def load(cls, store: IslandCacheStore, cid: str, *, anchor_meters: float = 25.0,
+             travel_mode: str = "walk") -> IslandRouteMap:
+        meta = store.load_meta(cid) or {}
+        revision = map_revision(meta)
+        if not revision:
+            raise NavPlanError("map_updating" if meta.get("updating") else "incomplete_cache")
+        terrain = store.load_grid(cid)
+        if terrain is None:
+            raise NavPlanError("incomplete_cache")
+        if map_revision(store.load_meta(cid) or {}) != revision:
+            raise NavPlanError("MapChanged")
+        world = WorldGrid.from_meta(meta.get("world_grid"))
+        cell = 0.6
+        if terrain.terrain is not None and math.isfinite(float(terrain.terrain.cell_meters)) and terrain.terrain.cell_meters > 0:
+            cell = float(terrain.terrain.cell_meters)
+        elif world is not None and terrain.shape[1] > 0:
+            cell = world.meters_per_cell * world.width / terrain.shape[1]
+        grid = build_nav_grid_from_weighted(
+            terrain, map_id=cid, map_revision=revision, planet_name=str(meta.get("planet_name") or cid),
+            meters_per_cell=cell, supports_rescue=True,
+            supports_map_ui=meta.get("map_source") != "game_cache" and (store.island_dir(cid) / "pano_rect.png").is_file(),
+        )
+        cal = store.load_calibration(cid)
+        dpp = float(cal.get("deg_per_mouse_px") or 0.053618)
+        profile = MotionProfile(
+            profile_id=f"16x9-{cid[:12]}", deg_per_mouse_px=dpp if 0.02 <= dpp <= 0.45 else 0.053618,
+            anchor_meters=max(5.0, anchor_meters),
+        )
+        edits = store.load_overrides(cid)
+        policy = RoutePolicy(
+            travel_mode=TravelMode.SLOW if travel_mode.lower() == "slow" else TravelMode.WALK,
+            forbidden=_forbidden(grid, edits.get("nav_blocks", [])),
+        )
+        return cls(grid, terrain, meta, cal, profile, policy, int(edits["revision"]))
+
+    def check(self, command: dict[str, Any]) -> None:
+        identity = self.grid.metadata
+        if (command.get("island_id") != identity.map_id or command.get("map_revision") != identity.map_revision
+                or command.get("overrides_revision") != self.edits):
+            raise NavPlanError("MapChanged")
+
+    def resolve(self, point: Any, blocked: frozenset[CellId], *, exact: bool = False) -> CellId:
+        spec = self.grid.metadata.spec
+        x, y = _checked_point(point, self.terrain.pano_w, self.terrain.pano_h)
+        at = spec.px_to_cell(x, y)
+        cell = self.grid.nearest_walkable(at, max_radius=12, blocked=blocked | self.policy.forbidden)
+        if cell is None:
+            raise NavPlanError("goal_unreachable")
+        if exact and (cell.col != round(at.col) or cell.row != round(at.row)):
+            raise NavPlanError("LandingChanged")
+        return cell
+
+    def point(self, cell: CellId) -> dict[str, float]:
+        x, y = self.grid.metadata.spec.cell_to_px(cell.col, cell.row)
+        return {"x": min(x, self.terrain.pano_w - 0.01), "y": min(y, self.terrain.pano_h - 0.01)}
+
+    def goals(self, command: dict[str, Any], blocked: frozenset[CellId], *, exact: bool) -> tuple[NavGoal, ...]:
+        self.check(command)
+        points = command.get("goals")
+        if not isinstance(points, list) or not 1 <= len(points) <= MAX_GOALS:
+            raise NavPlanError("InvalidRoute")
+        return tuple(NavGoal(cell=self.resolve(p, blocked, exact=exact), tolerance_cells=0.85, key_target=True)
+                     for p in points)
+
+    def request(self, start: TwinFrame, goals: tuple[NavGoal, ...]) -> RouteRequest:
+        return RouteRequest(start=start, goals=goals, policy=self.policy, profile_id=self.profile.profile_id)
+
+    def frame(self, cell: CellId, now_ms: int = 0) -> TwinFrame:
+        node = self.grid.get(cell)
+        height = (node.elevation_m if node is not None else None) or 0.0
+        state = TwinState(float(cell.col), float(cell.row), cell.layer, height, 0.0, 0.0, 0.0, KeyMask.NONE, 0.0, 0.0)
+        return TwinFrame(seq=0, mono_ms=now_ms, state=state, phase=MotionPhase.IDLE)
+
+
+def plan_summary(plan: RoutePlan) -> dict[str, Any]:
+    return {
+        "map": f"{plan.map_id}@{plan.map_revision}", "overlayVersion": plan.overlay_version,
+        "profileId": plan.profile_id, "totalSeconds": round(plan.total_seconds, 2),
+        "costSeconds": round(plan.cost_seconds, 2), "goalEnds": list(plan.goal_end_indices),
+        "segments": [
+            {"index": idx, "kind": s.kind.value, "keys": str(s.keys),
+             "preTurnMs": round(s.pre_turn_ms, 1), "holdMs": round(s.hold_ms, 1),
+             "lengthM": round(s.length_m, 2), "endCol": round(s.expected_end.col, 2),
+             "endRow": round(s.expected_end.row, 2), "endLayer": s.expected_end.layer}
+            for idx, s in enumerate(plan.segments)
+        ],
+    }
+
+
+def itinerary(goals: tuple[NavGoal, ...], command: dict[str, Any], start: CellId) -> tuple[NavGoal, ...]:
+    passes = command.get("passes", 1)
+    if type(passes) is not int or not 1 <= passes <= 20 or len(goals) * passes > 256:
+        raise NavPlanError("InvalidRoute")
+    if command.get("return_to_start") is True:
+        goals += (NavGoal(cell=start, tolerance_cells=0.85, key_target=True),)
+    return goals * passes
+
+
+def preview_route(store: IslandCacheStore, command: dict[str, Any]) -> dict[str, Any]:
+    """Offline entry point. No controller, capture, input lease, or running minimap state."""
+    island = IslandRouteMap.load(store, str(command.get("island_id") or ""))
+    overlays = store.root.parent / "navigation" / "learned_obstacles.json"
+    obstacles = SessionObstacleOverlay(island.grid, persistence_path=overlays).snapshot()
+    goals = island.goals(command, obstacles.blocked, exact=False)
+    result: dict[str, Any] = {"goals": [island.point(g.cell) for g in goals]}
+    if command.get("start") is None:
+        return result
+    start = island.resolve(command["start"], obstacles.blocked)
+    plan = RoutePreRehearsalPlanner(island.profile).rehearse(
+        island.grid, obstacles, island.request(island.frame(start), itinerary(goals, command, start)),
+    )
+    spec = island.grid.metadata.spec
+    path = [{**island.point(start), "jump": False}]
+    for segment in plan.segments:
+        if not segment.edges:
+            continue
+        end = segment.expected_end
+        x, y = spec.cell_to_px(end.col, end.row)
+        path.append({"x": x, "y": y, "jump": segment.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP)})
+    result.update(
+        start=island.point(start), path=path, seconds=round(plan.total_seconds, 1),
+        meters=round(sum(seg.length_m for seg in plan.segments), 1),
+        jumps=sum(1 for p in path if p["jump"]), count=len(plan.goal_end_indices),
+    )
+    return result
+
+
+class LiveRoute:
+    """One agent owns movement. Only a newer command for this session may edit its remaining legs."""
+
+    def __init__(self, store: IslandCacheStore, session_id: str) -> None:
+        self.store = store
+        self.runtime = store.root.parent / "runtime"
+        self.session_id = session_id
+        self.command = self._read()
+        if self.command.get("action") != "start":
+            raise NavPlanError("StaleRequest")
+        self.island_id = str(self.command.get("island_id", ""))
+        if not self.island_id or not self.command.get("map_revision"):
+            raise NavPlanError("InvalidRoute")
+        self.completed = 0
+        self.skipped = 0
+        self.remaining: tuple[NavGoal, ...] = ()
+        self._island: IslandRouteMap | None = None
+        self._overlay: SessionObstacleOverlay | None = None
+        self._origin: CellId | None = None
+
+    def _read(self) -> dict[str, Any]:
+        data = read_json(self.runtime / "island_route.json")
+        if (not self.session_id or not isinstance(data, dict) or data.get("session_id") != self.session_id
+                or type(data.get("seq")) is not int):
+            raise NavPlanError("StaleRequest")
+        return data
+
+    def report(self, state: str, reason: str = "") -> None:
+        write_json(self.runtime / "island_route_status.json", {
+            "session_id": self.session_id, "seq": self.command["seq"],
+            "island_id": self.island_id, "map_revision": self.command["map_revision"],
+            "state": state, "reason": reason, "done": self.completed, "skipped": self.skipped,
+            "remaining": len(self.remaining),
+        })
+
+    def bind(self, island: IslandRouteMap, overlay: SessionObstacleOverlay) -> tuple[NavGoal, ...]:
+        if not island.grid.metadata.supports_map_ui:
+            raise NavPlanError("ScanRequired")
+        self._island, self._overlay = island, overlay
+        self.remaining = island.goals(self.command, overlay.snapshot().blocked, exact=True)
+        itinerary(self.remaining, self.command, self.remaining[0].cell)
+        self.report("locating")
+        return self.remaining
+
+    def start(self, origin: CellId) -> None:
+        self._origin = origin
+        self.remaining = itinerary(self.remaining, self.command, origin)
+        self.report("running")
+
+    def arrived(self, arrival: Arrival) -> None:
+        if not self.remaining or self.remaining[0] != arrival.goal:
+            raise NavPlanError("StaleRequest")
+        self.completed += 1
+        self.remaining = self.remaining[1:]
+        self.report("running")
+
+    def checkpoint(self) -> bool:
+        island, overlay = self._island, self._overlay
+        if island is None or overlay is None or self._origin is None:
+            raise NavPlanError("StaleRequest")
+        revision = map_revision(self.store.load_meta(self.island_id) or {})
+        if revision != island.grid.metadata.map_revision or self.store.load_overrides(self.island_id)["revision"] != island.edits:
+            raise NavPlanError("MapChanged")
+        latest = self._read()
+        if latest["seq"] == self.command["seq"]:
+            return False
+        if latest["seq"] < self.command["seq"]:
+            raise NavPlanError("StaleRequest")
+        island.check(latest)
+        if latest.get("action") == "skip":
+            if latest.get("cursor") != self.completed + self.skipped or len(self.remaining) < 2:
+                raise NavPlanError("WaypointChanged")
+            self.skipped += 1
+            self.remaining = self.remaining[1:]
+        elif latest.get("action") == "replace":
+            goals = island.goals(latest, overlay.snapshot().blocked, exact=True)
+            self.remaining = itinerary(goals, latest, self._origin)
+        else:
+            raise NavPlanError("StaleRequest")
+        self.command = latest
+        self.report("running")
+        return True
+
+
+def main() -> None:
+    """Portable offline planner protocol. Read one UTF-8 request, return one UTF-8 result."""
+    import json
+    from pathlib import Path
+    import sys
+
+    try:
+        command = json.loads(sys.stdin.buffer.read(65537))
+        store = IslandCacheStore(Path(sys.argv[1]))
+        result = preview_route(store, command)
+        island_id = command["island_id"]
+        if (map_revision(store.load_meta(island_id) or {}) != command["map_revision"]
+                or store.load_overrides(island_id)["revision"] != command["overrides_revision"]):
+            raise NavPlanError("MapChanged")
+    except NavPlanError as exc:
+        result = {"error": exc.code}
+    except (KeyError, OSError, TypeError, ValueError):
+        result = {"error": "InvalidRoute"}
+    sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+
+
+if __name__ == "__main__":
+    main()

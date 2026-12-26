@@ -286,6 +286,7 @@ class TimeCostSearch:
         if not grid.has_walkable(goal) or goal in overlay.blocked or goal in policy.forbidden:
             raise NavPlanError("UnsafeEndpoint", f"Goal cell {goal} is blocked or unwalkable")
 
+        blocked_xy = {(cell.col, cell.row) for cell in policy.forbidden | overlay.blocked}
         speed = self._speed_for_mode(policy.travel_mode)
         meters_per_cell = grid.metadata.spec.meters_per_cell
         inv_speed = 1.0 / max(0.1, speed)
@@ -320,6 +321,14 @@ class TimeCostSearch:
                 nxt = edge.dst
                 if nxt in overlay.blocked or nxt in policy.forbidden:
                     continue
+                if blocked_xy and edge.kind is SegmentKind.DIAGONAL45:
+                    if (cur.col, nxt.row) in blocked_xy or (nxt.col, cur.row) in blocked_xy:
+                        continue
+                if blocked_xy and edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
+                    span = max(abs(nxt.col - cur.col), abs(nxt.row - cur.row))
+                    if any((round(cur.col + (nxt.col - cur.col) * i / span),
+                            round(cur.row + (nxt.row - cur.row) * i / span)) in blocked_xy for i in range(1, span)):
+                        continue
                 if (edge.src, edge.dst) in overlay.blocked_steps:
                     continue
                 step_s = self._edge_seconds(edge, inv_speed, overlay, policy)

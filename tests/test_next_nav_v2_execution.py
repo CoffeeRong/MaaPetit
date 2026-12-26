@@ -39,7 +39,9 @@ from maapetit.agent.next.l3.nav_executors import (
     UnstuckService,
 )
 from maapetit.agent.next.l3.nav_twin import MotionProfile, NavigationDigitalTwin
-from maapetit.agent.next.l4.nav_executor import run_nav_v2_goto
+from maapetit.agent.next.l4.island_route import LiveRoute, IslandRouteMap, preview_route
+from maapetit.agent.next.l4.nav_planner import SessionObstacleOverlay
+from maapetit.agent.next.l4.nav_executor import run_desktop_route, run_nav_v2_goto
 
 
 class FakeNavLease:
@@ -326,6 +328,7 @@ def test_nav_v2_rehearse_mode_zero_input_and_writes_gps_artifacts(tmp_path: Path
     assert snap["target_xy"] is not None
     run_dir = cache_root / "navigation" / "runs" / res.run_id
     assert (run_dir / "manifest.json").is_file()
+    assert (run_dir / "plan.json").is_file()
     assert (run_dir / "summary.json").is_file()
 
 
@@ -389,3 +392,108 @@ def test_nav_v2_stop_propagates_task_stopped_without_polluting_obstacles(tmp_pat
     # 取消必须释放全部按键，且绝不污染 learned_obstacles.json
     assert lease.read_ownership().owned_keys == 0
     assert not (cache_root / "navigation" / "learned_obstacles.json").exists()
+
+
+def _desktop_command(cache_root: Path, island_id: str) -> dict[str, Any]:
+    return {
+        "session_id": "demo-1", "action": "start", "seq": 1, "island_id": island_id,
+        "map_revision": "legacy", "overrides_revision": 0, "passes": 1, "return_to_start": False,
+        "goals": [{"x": 104, "y": 40}, {"x": 184, "y": 40}], "start": {"x": 40, "y": 40},
+    }
+
+
+def _publish_route(root: Path, request: dict[str, Any]) -> None:
+    from maapetit.agent.file_io import write_json
+    write_json(root / "runtime" / "island_route.json", request)
+
+
+def _desktop_driver(lease: FakeNavLease) -> NavLiveDriver:
+    bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
+    return NavLiveDriver(bus, localizer=FixedLocalizer(bus, GridPoint(2.0, 2.0), layer=0))
+
+
+def test_desktop_route_previews_and_executes_all_waypoints(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(root / "islands")
+    request = _desktop_command(root, cid)
+    result = preview_route(store, request)
+    assert result["count"] == 2 and result["goals"] == request["goals"]
+    assert result["meters"] > 0 and result["seconds"] > 0
+    assert result["path"][-1]["x"] == 184
+    assert not (root / "runtime").exists()
+    _publish_route(root, request)
+    lease = FakeNavLease()
+    res = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=store.root)
+    assert res.succeeded and res.completed_goals == 2, res
+    assert not lease.held
+    receipt = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
+    assert receipt["state"] == "arrived" and receipt["done"] == 2 and receipt["remaining"] == 0
+    assert receipt["session_id"] == "demo-1" and receipt["seq"] == 1
+
+
+def test_desktop_route_fails_closed_before_input(tmp_path: Path) -> None:
+    import pytest
+    from maapetit.agent.navigation.v2_contracts import NavPlanError
+
+    root, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(root / "islands")
+    request = _desktop_command(root, cid)
+    lease = FakeNavLease()
+    for invalid, code in [
+        ({"island_id": "other"}, "incomplete_cache"), ({"map_revision": "old"}, "MapChanged"),
+        ({"overrides_revision": 3}, "MapChanged"), ({"goals": []}, "InvalidRoute"),
+        ({"goals": [{"x": -1, "y": 0}]}, "InvalidPoint"),
+        ({"goals": [{"x": 256, "y": 22}]}, "InvalidPoint"),
+        ({"goals": request["goals"] * 33}, "InvalidRoute"),
+    ]:
+        _publish_route(root, {**request, **invalid})
+        res = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=store.root)
+        assert not res.succeeded and res.reason == code, res
+    res = run_desktop_route(_desktop_driver(lease), "other", cache_root=store.root)
+    assert not res.succeeded and res.reason == "StaleRequest"
+    store.save_overrides(cid, {"revision": 1, "nav_blocks": [[96, 32, 16, 16]]})
+    with pytest.raises(NavPlanError, match="MapChanged"):
+        preview_route(store, request)
+    request.update(overrides_revision=1)
+    preview = preview_route(store, request)
+    assert preview["goals"][0] != request["goals"][0]
+    _publish_route(root, request)
+    stopped = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=store.root)
+    assert stopped.reason == "LandingChanged"
+    assert not lease.camera_log and not lease.tapped_keys and not lease.held
+
+
+def test_route_update_and_skip_have_versioned_receipts(tmp_path: Path) -> None:
+    import pytest
+    from maapetit.agent.navigation.v2_contracts import NavPlanError
+
+    root, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(root / "islands")
+    command = _desktop_command(root, cid)
+    _publish_route(root, command)
+    island = IslandRouteMap.load(store, cid)
+    live = LiveRoute(store, "demo-1")
+    live.bind(island, SessionObstacleOverlay(island.grid))
+    live.start(CellId(2, 2, 0))
+    assert not live.checkpoint()
+    _publish_route(root, {**command, "action": "skip", "cursor": 0, "seq": 2})
+    assert live.checkpoint() and live.skipped == 1 and len(live.remaining) == 1
+    assert not live.checkpoint()
+    _publish_route(root, {**command, "action": "replace", "seq": 3, "passes": 2, "return_to_start": True})
+    assert live.checkpoint() and len(live.remaining) == 6 and live.remaining[-1].cell == CellId(2, 2, 0)
+    _publish_route(root, {**command, "action": "skip", "seq": 4, "cursor": 0})
+    with pytest.raises(NavPlanError, match="WaypointChanged"):
+        live.checkpoint()
+    store.save_meta(cid, {"map_revision": "new"})
+    with pytest.raises(NavPlanError, match="MapChanged"):
+        live.checkpoint()
+
+
+def test_route_focus_loss_stops_without_retry_or_residual_input(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    _publish_route(root, _desktop_command(root, cid))
+    lease = FakeNavLease()
+    lease.focus_lost = True
+    result = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
+    assert not result.succeeded and result.reason == "FocusLost"
+    assert not lease.held and not (root / "navigation" / "learned_obstacles.json").exists()

@@ -694,3 +694,53 @@ describe('minimapNavService daily window reservation & concurrency guards', () =
     expect(minimapNavBusy()).toBe(false);
   });
 });
+
+describe('desktop navigation launch', () => {
+  function fixture() {
+    return {
+      route: {
+        island_id: 'test', map_revision: 'rev', overrides_revision: 2,
+        goals: [{ x: 24, y: 40 }], start: null, passes: 1, return_to_start: false,
+      },
+      session: 'request-1',
+      legacy: false,
+      publish: vi.fn(async () => {}),
+      accepted: vi.fn(),
+      finished: vi.fn(),
+    };
+  }
+
+  it('only publishes targets after controller admission and launches the V2 action', async () => {
+    const launch = fixture();
+    const pi = makeInterface();
+    pi.task.push({ name: 'nav_v2_goto', label: 'V2', entry: 'MaaPetit_NavV2Goto' });
+    useAppStore.setState({ projectInterface: pi });
+    await startMinimapNavigation(launch);
+    expect(launch.publish).toHaveBeenCalledExactlyOnceWith();
+    expect(launch.accepted).toHaveBeenCalledOnce();
+    expect(launch.finished).toHaveBeenCalledWith('succeeded', undefined);
+    const task = mocks.maa.startTasks.mock.calls[0][1][0];
+    expect(task.task_name).toBe('nav_v2_goto');
+    expect(task.entry).toBe('MaaPetit_NavV2Goto');
+    expect(JSON.parse(task.pipeline_override).at(-1)).toEqual({
+      MaaPetit_NavV2Goto: { custom_action_param: { mode: 'live', route_session: 'request-1' } },
+    });
+  });
+
+  it('reports busy without overwriting the active target', async () => {
+    const launch = fixture();
+    mocks.dailyReserved = true;
+    await startMinimapNavigation(launch);
+    expect(launch.finished).toHaveBeenCalledWith('busy', undefined);
+    expect(launch.publish).not.toHaveBeenCalled();
+    expect(launch.accepted).not.toHaveBeenCalled();
+  });
+
+  it('never treats a failed callback as arrival and releases the reservation', async () => {
+    const launch = fixture();
+    mocks.waitForTaskResult.mockResolvedValueOnce('failed');
+    await startMinimapNavigation(launch);
+    expect(launch.finished).toHaveBeenCalledWith('failed', undefined);
+    expect(mocks.releaseExploration).toHaveBeenCalledOnce();
+  });
+});

@@ -249,7 +249,14 @@ describe('MinimapOverlay canvas invalidation', () => {
       disconnect() { resize = () => {}; }
     });
     mockWindows('minimap');
-    mockIPC((cmd) => cmd === 'list_cached_islands' ? [] : null, { shouldMockEvents: true });
+    mockIPC((cmd) => {
+      if (cmd === 'list_cached_islands') return [{
+        island_id: 'home', planet_name: 'Home', map_revision: 'r1', has_scan: true, has_grid: true,
+        tile_px: 16, pano_w: 800, pano_h: 400, tree_count: 0,
+      }];
+      if (cmd === 'preview_island_route') return { goals: [{ x: 408, y: 200 }] };
+      return null;
+    }, { shouldMockEvents: true });
     const { createRoot } = await import('react-dom/client');
     const { MinimapOverlay } = await import('@/windows/MinimapOverlay');
     root = createRoot(dom.document.body.appendChild(dom.document.createElement('div')) as unknown as HTMLElement);
@@ -330,6 +337,7 @@ describe('MinimapOverlay canvas invalidation', () => {
     dom.flushFrames();
     expect(clear).toHaveBeenCalledTimes(3);
     expect(dom.pendingFrames()).toBe(1);
+    expect(dom.document.body.textContent).toContain(i18n.t('islandMap.begin'));
   });
 
   it('resumes with the latest state when the hidden window reopens', async () => {

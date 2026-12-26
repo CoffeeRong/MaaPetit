@@ -231,6 +231,8 @@ def run_minimap_goto(
     target_x: float | None = None,
     target_y: float | None = None,
     standby_sec: float = 25.0,
+    expected_map: str = "",
+    expected_edits: int | None = None,
     max_leg_sec: float = 150.0,
     cache_root: Path | str | None = None,
     motion_driver: Any | None = None,
@@ -246,6 +248,8 @@ def run_minimap_goto(
         tx, ty = float(target_x), float(target_y)
         cid = str(island_id or (nav_cmd["island_id"] if nav_cmd else "") or "").strip()
     elif nav_cmd is not None:
+        if island_id and island_id != nav_cmd["island_id"]:
+            return MinimapGotoResult(False, island_id=island_id, reason="MapChanged")
         tx, ty = float(nav_cmd["x"]), float(nav_cmd["y"])
         cid = str(island_id or nav_cmd["island_id"] or "").strip()
     else:
@@ -269,6 +273,9 @@ def run_minimap_goto(
     grid = store.load_grid(cid)
     obj = store.load_objects(cid)
     overrides = store.load_overrides(cid)
+    if expected_map and (map_revision(meta) != expected_map or overrides["revision"] != expected_edits
+                         or overrides.get("nav_blocks") or meta.get("map_source") == "game_cache"):
+        return MinimapGotoResult(False, island_id=cid, reason="MapChanged")
     cal = store.load_calibration(cid)
     if pano is None or grid is None:
         runtime.log(f"定点寻路中止：岛屿缓存「{cid}」缺少底图或导航栅格文件。")
@@ -502,7 +509,7 @@ def run_minimap_goto(
             # 实时轮询小地图新点击目标：支持行走途中随时改点热重规划！
             if (now - last_poll_t) >= 0.14:
                 last_poll_t = now
-                latest = read_minimap_nav_target(runtime_base)
+                latest = None if expected_map else read_minimap_nav_target(runtime_base)
                 if latest is not None and int(latest["seq"]) != active_seq:
                     if not latest["island_id"] or latest["island_id"] == cid:
                         active_seq = int(latest["seq"])
@@ -791,6 +798,8 @@ class MinimapGotoAction(CustomAction):
             target_x=tx,
             target_y=ty,
             standby_sec=standby,
+            expected_map=str(params.get("map_revision") or ""),
+            expected_edits=params.get("overrides_revision"),
         ).succeeded
 
 

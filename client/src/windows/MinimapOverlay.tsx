@@ -1,3 +1,4 @@
+import { isNavigating, makeItinerary, pointShifted, previewRoute, sendRoute, useRouteStatus, type Coordinate } from './islandRoute';
 import { mapTrees } from './minimapObjects';
 import { Slider } from '@/components/ui/Slider';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
@@ -81,6 +82,9 @@ export const MinimapOverlay: React.FC = () => {
   const [previewTrees, setPreviewTrees] = useState<MinimapTreeItem[]>([]);
   const [overrides, setOverrides] = useState<MinimapOverrides>(EMPTY_OVERRIDES);
   const [draftRect, setDraftRect] = useState<{ kind: 'include' | 'exclude'; rect: RectTuple } | null>(null);
+  const routeStatus = useRouteStatus();
+  const [landing, setLanding] = useState<Coordinate>();
+  const [checking, setChecking] = useState(false);
   const [pendingTarget, setPendingTarget] = useState<[number, number] | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -612,6 +616,16 @@ export const MinimapOverlay: React.FC = () => {
 
   const isWindowed = windowMode === 'windowed';
   const interactive = editMode || isWindowed;
+  const navigating = isNavigating(routeStatus);
+  const canReplace = routeStatus?.state === 'running' && !routeStatus.legacy
+    && routeStatus.island_id === activeIslandId && routeStatus.map_revision === activeIslandMeta?.map_revision;
+  const requestNo = useRef(0);
+  useEffect(() => {
+    requestNo.current++;
+    setChecking(false);
+    setPendingTarget(null);
+    setLanding(undefined);
+  }, [activeIslandId, activeIslandMeta?.map_revision, overrides.revision]);
 
   const showNotice = useCallback((msg: string) => {
     setCaptureNotice(msg);
@@ -663,18 +677,21 @@ export const MinimapOverlay: React.FC = () => {
 
     if (tool === 'navigate') {
       const [rawWx, rawWy] = screenToWorld(sx, sy, vpRef.current);
-      const wx = Math.max(0, Math.min(vpRef.current.worldW - 1, rawWx));
-      const wy = Math.max(0, Math.min(vpRef.current.worldH - 1, rawWy));
-      setPendingTarget([wx, wy]);
-      void invoke('request_minimap_navigate', {
-        islandId: activeIslandId,
-        x: Math.round(wx * 100) / 100,
-        y: Math.round(wy * 100) / 100,
-      })
-        .then(() => {
-          showNotice(`${t('minimap.navDispatched')}: (${Math.round(wx)}, ${Math.round(wy)})`);
-        })
-        .catch(() => {});
+      if (!activeIslandMeta || rawWx < 0 || rawWy < 0 || rawWx >= activeIslandMeta.pano_w || rawWy >= activeIslandMeta.pano_h) return;
+      if (!activeIslandMeta.has_scan) { showNotice(t('islandMap.ScanRequired')); return; }
+      if (navigating && !canReplace) { showNotice(t('islandMap.busy')); return; }
+      const request = ++requestNo.current;
+      setPendingTarget([rawWx, rawWy]);
+      setLanding(undefined);
+      setChecking(true);
+      const route = makeItinerary(activeIslandMeta, overrides.revision, [{ x: rawWx, y: rawWy }]);
+      void previewRoute(route).then((preview) => {
+        if (request === requestNo.current) setLanding(preview.goals[0]);
+      }).catch((err) => {
+        if (request !== requestNo.current) return;
+        setPendingTarget(null);
+        showNotice(t('islandMap.' + String(err), String(err)));
+      }).finally(() => { if (request === requestNo.current) setChecking(false); });
       return;
     }
 
@@ -992,6 +1009,37 @@ export const MinimapOverlay: React.FC = () => {
         )}
       </div>
 
+      {interactive && pendingTarget && activeIslandMeta && (checking || landing) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 bg-slate-900/95 px-2 py-1 text-[10px] text-white">
+          <span className="flex-1">{!landing ? t('islandMap.checking') :
+            pointShifted({ x: pendingTarget[0], y: pendingTarget[1] }, landing, activeIslandMeta.tile_px)
+              ? t('islandMap.landing') + ' ' + Math.floor(landing.x / activeIslandMeta.tile_px) + ', ' + Math.floor(landing.y / activeIslandMeta.tile_px)
+              : t('islandMap.selectOnly')}</span>
+          <button className="rounded bg-cyan-600 px-1.5 py-1 disabled:opacity-40"
+            disabled={!landing || (navigating && !canReplace)}
+            onClick={() => {
+              if (!landing) return;
+              const route = makeItinerary(activeIslandMeta, overrides.revision, [landing]);
+              void sendRoute(canReplace && routeStatus ? { action: 'replace', session: routeStatus.session_id, route }
+                : { action: 'start', route }).catch((err) => showNotice(String(err)));
+              setPendingTarget(null);
+              setLanding(undefined);
+            }}>{t(canReplace ? 'islandMap.replace' : 'islandMap.begin')}</button>
+          <button className="p-1" onClick={() => { requestNo.current++; setPendingTarget(null); setLanding(undefined); }}
+            aria-label={t('islandMap.cancel')}><X size={12} /></button>
+        </div>
+      )}
+      {routeStatus && (navigating || routeStatus.island_id === activeIslandId) && (
+        <div role="status" className="flex shrink-0 items-center gap-1 bg-slate-950/95 px-2 py-1 text-[10px] text-white">
+          <span className="min-w-0 flex-1 truncate">
+            {t('islandMap.' + routeStatus.state)}
+            {routeStatus.reason ? ' · ' + t('islandMap.' + routeStatus.reason, routeStatus.reason)
+              : navigating && !routeStatus.legacy ? ' · ' + t('islandMap.remaining', { count: routeStatus.remaining }) : ''}
+          </span>
+          {interactive && navigating && <button className="rounded bg-rose-600 px-1.5 py-1" disabled={routeStatus.state === 'stopping'}
+            onClick={() => void sendRoute({ action: 'stop', session: routeStatus.session_id })}>{t('islandMap.stop')}</button>}
+        </div>
+      )}
       {poseDisplay && (
         <div
           data-mp-tooltip={poseDisplay.tooltip}

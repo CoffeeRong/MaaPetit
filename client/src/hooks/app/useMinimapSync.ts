@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ROUTE_EVENT, type RouteCommand } from '@/windows/islandRoute';
 import { useAppStore } from '@/stores/appStore';
 import { invoke } from '@tauri-apps/api/core';
 import i18n, { uiLanguage } from '@/i18n';
@@ -75,10 +76,10 @@ export function useMinimapSync(bindings: AppBindings) {
       if (alive) unlistenPrefs = fn;
       else fn();
 
-      const fnNav = await listen<Record<string, unknown>>('minimap:navigate-requested', () => {
+      const fnNav = await listen<RouteCommand>(ROUTE_EVENT, ({ payload }) => {
         if (!alive) return;
-        void import('@/services/minimapNavService').then(({ startMinimapNavigation }) => {
-          void startMinimapNavigation();
+        void import('@/services/islandRouteService').then(({ handleRouteCommand }) => {
+          if (alive) handleRouteCommand(payload);
         });
       });
       if (alive) unlistenNav = fnNav;

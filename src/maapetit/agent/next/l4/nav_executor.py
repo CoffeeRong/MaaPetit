@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from maapetit.agent.navigation.game_cache import WorldGrid
-from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name, map_revision
+from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name
 from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher, read_minimap_nav_target
 from maapetit.agent.navigation.nav_events import (
     GpsTrailTracker,
@@ -42,15 +42,12 @@ from maapetit.agent.navigation.v2_contracts import (
     RescueIntent,
     RescueText,
     RoutePlan,
-    RoutePolicy,
     RouteRequest,
     RouteSegment,
     SegmentKind,
     Suppression,
-    TravelMode,
     TwinFrame,
     TwinState,
-    build_nav_grid_from_weighted,
     cell_distance,
     wrap_180,
 )
@@ -61,7 +58,8 @@ from maapetit.agent.next.l3.nav_executors import (
     StepSequenceExecutor,
     UnstuckService,
 )
-from maapetit.agent.next.l3.nav_twin import MotionProfile, NavigationDigitalTwin
+from maapetit.agent.next.l3.nav_twin import NavigationDigitalTwin
+from maapetit.agent.next.l4.island_route import IslandRouteMap, LiveRoute, plan_summary
 from maapetit.agent.next.l4.nav_planner import (
     AnchorPolicy,
     RecoveryPolicy,
@@ -157,6 +155,7 @@ class RouteExecutor:
         request: RouteRequest,
         *,
         on_arrival: Callable[[Arrival], None] | None = None,
+        route_changed: Callable[[], bool] | None = None,
     ) -> RouteExecutionResult:
         arrivals: list[Arrival] = []
         outer_depth = self._camera.pending_depth
@@ -180,6 +179,8 @@ class RouteExecutor:
                     raise TaskStopped("任务已停止")
                 if not self._ground.settle():
                     return fail("RouteNotStationary")
+                if not active_turns and route_changed is not None and route_changed():
+                    return fail("RouteChanged")
                 remaining = request.goals[goal_idx:]
                 ov_snap = self._overlay.snapshot()
                 self._twin.set_overlay_version(ov_snap.version)
@@ -228,6 +229,8 @@ class RouteExecutor:
                 for seg_idx, seg in enumerate(plan.segments):
                     if self._driver.stopped:
                         raise TaskStopped("任务已停止")
+                    if not active_turns and route_changed is not None and route_changed():
+                        return fail("RouteChanged")
                     if self._overlay.version != plan.overlay_version:
                         need_replan = True
                         break
@@ -305,10 +308,7 @@ class RouteExecutor:
                     else:
                         move_res = self._ground.execute_segment(seg)
                         if move_res.paused_for_focus:
-                            self._ground.settle()
-                            verified_recent.clear()
-                            need_replan = True
-                            break
+                            return fail("FocusLost")
                         if not move_res.completed:
                             if self._driver.stopped:
                                 raise TaskStopped("任务已停止")
@@ -496,27 +496,7 @@ class RouteExecutor:
     def _write_plan(self, plan: RoutePlan) -> None:
         if self._writer is None:
             return
-        self._writer.write_plan({
-            "map": f"{plan.map_id}@{plan.map_revision}",
-            "overlayVersion": plan.overlay_version,
-            "profileId": plan.profile_id,
-            "totalSeconds": round(plan.total_seconds, 2),
-            "costSeconds": round(plan.cost_seconds, 2),
-            "segments": [
-                {
-                    "index": idx,
-                    "kind": s.kind.value,
-                    "keys": str(s.keys),
-                    "preTurnMs": round(s.pre_turn_ms, 1),
-                    "holdMs": round(s.hold_ms, 1),
-                    "lengthM": round(s.length_m, 2),
-                    "endCol": round(s.expected_end.col, 2),
-                    "endRow": round(s.expected_end.row, 2),
-                    "endLayer": s.expected_end.layer,
-                }
-                for idx, s in enumerate(plan.segments)
-            ],
-        })
+        self._writer.write_plan(plan_summary(plan))
 
     def _emit_progress(
         self, frame: TwinFrame, plan: RoutePlan | None, fix: PositionFix | None,
@@ -602,17 +582,23 @@ def run_nav_v2_goto(
     anchor_meters: float = 25.0,
     travel_mode: str = "walk",
     cache_root: Path | str | None = None,
+    route: LiveRoute | None = None,
 ) -> NavV2RunResult:
     """Navigation V2 独立入口协调器（支持 ``rehearse`` 离线预演与 ``live`` 实机执行）。"""
     eff_mode = "rehearse" if str(mode).strip().lower() == "rehearse" else "live"
     store = IslandCacheStore(cache_root)
     runtime_base = store.root.parent if store.root.name == "islands" else store.root
-    nav_cmd = read_minimap_nav_target(runtime_base)
+    nav_cmd = None if route else read_minimap_nav_target(runtime_base)
 
-    if target_x is not None and target_y is not None:
+    if route is not None:
+        cid = route.island_id
+        tx = ty = 0.0  # Session goals are resolved as a group after loading this map.
+    elif target_x is not None and target_y is not None:
         tx, ty = float(target_x), float(target_y)
         cid = str(island_id or (nav_cmd["island_id"] if nav_cmd else "") or "").strip()
     elif nav_cmd is not None:
+        if island_id and island_id != nav_cmd["island_id"]:
+            return NavV2RunResult(False, eff_mode, island_id=island_id, reason="MapChanged")
         tx, ty = float(nav_cmd["x"]), float(nav_cmd["y"])
         cid = str(island_id or nav_cmd["island_id"] or "").strip()
     else:
@@ -633,52 +619,27 @@ def run_nav_v2_goto(
             return NavV2RunResult(False, eff_mode, reason="ambiguous_island_cache")
         cid = cached_ids[0]
 
-    meta = store.load_meta(cid) or {}
-    if meta.get("updating"):
-        return NavV2RunResult(False, eff_mode, island_id=cid, reason="map_updating")
-    wgrid = store.load_grid(cid)
-    pano = store.load_pano(cid)
-    obj = store.load_objects(cid)
-    cal = store.load_calibration(cid)
-    if wgrid is None:
-        driver.log(f"[NavV2] 中止：岛屿缓存「{cid}」缺少导航栅格。")
-        return NavV2RunResult(False, eff_mode, island_id=cid, reason="incomplete_cache")
-
-    island_dir = store.island_dir(cid)
-    has_cache_img = (island_dir / "cache_terrain.png").is_file() or (save_cache_terrain_preview(island_dir, wgrid) is not None)
-    base_avail = tuple(x for x, ok in (("scan", pano is not None), ("cache", has_cache_img)) if ok) or ("cache",)
-
-    wg = WorldGrid.from_meta(meta.get("world_grid"))
-    if wgrid.terrain is not None and math.isfinite(float(wgrid.terrain.cell_meters)) and float(wgrid.terrain.cell_meters) > 0:
-        cell_m = float(wgrid.terrain.cell_meters)
-    elif wg is not None and wgrid.shape[1] > 0:
-        cell_m = float(wg.meters_per_cell) * (float(wg.width) / float(wgrid.shape[1]))
-    else:
-        cell_m = 0.6
-    planet_name = str(meta.get("planet_name") or cid)
-    nav_grid = build_nav_grid_from_weighted(
-        wgrid,
-        map_id=cid,
-        map_revision=map_revision(meta),
-        planet_name=planet_name,
-        meters_per_cell=cell_m,
-        supports_map_ui=(pano is not None),
-        supports_rescue=True,
-    )
+    try:
+        island = IslandRouteMap.load(store, cid, anchor_meters=anchor_meters, travel_mode=travel_mode)
+    except NavPlanError as exc:
+        driver.log(f"[NavV2] 无法载入地图：{exc.code}")
+        return NavV2RunResult(False, eff_mode, island_id=cid, reason=exc.code)
+    meta, wgrid, nav_grid = island.metadata, island.terrain, island.grid
+    profile, cal = island.profile, island.calibration
     spec = nav_grid.metadata.spec
+    planet_name = nav_grid.metadata.planet_name
+    wg = WorldGrid.from_meta(meta.get("world_grid"))
+    pano = store.load_pano(cid) if eff_mode == "live" and nav_grid.metadata.supports_map_ui else None
+    if eff_mode == "live" and (pano is None or not nav_grid.metadata.supports_map_ui) and not driver.has_localizer:
+        return NavV2RunResult(False, eff_mode, island_id=cid, reason="ScanRequired")
+    obj = store.load_objects(cid)
+    active_trees = [t for t in (obj.trees if obj is not None else ()) if not t.removed]
     pw = int(wgrid.pano_w or spec.width * spec.resolution_px)
     ph = int(wgrid.pano_h or spec.height * spec.resolution_px)
-    active_trees = [t for t in (obj.trees if obj is not None else ()) if not t.removed]
-    ov_rev = int(store.load_overrides(cid).get("revision", 0) or 0)
-
-    dpp = float(cal.get("deg_per_mouse_px") or 0.053618)
-    eff_dpp = dpp if 0.02 <= dpp <= 0.45 else 0.053618
-    driver.set_calibration(eff_dpp)
-    profile = MotionProfile(
-        profile_id=f"16x9-{cid[:12]}",
-        deg_per_mouse_px=eff_dpp,
-        anchor_meters=max(5.0, float(anchor_meters)),
-    )
+    island_dir = store.island_dir(cid)
+    has_cache_img = (island_dir / "cache_terrain.png").is_file() or (save_cache_terrain_preview(island_dir, wgrid) is not None)
+    base_avail = (["scan"] if nav_grid.metadata.supports_map_ui else []) + (["cache"] if has_cache_img else [])
+    driver.set_calibration(profile.deg_per_mouse_px)
     planner = RoutePreRehearsalPlanner(profile)
     persist_path = runtime_base / "navigation" / "learned_obstacles.json"
     overlay = SessionObstacleOverlay(nav_grid, persistence_path=persist_path if eff_mode == "live" else None)
@@ -697,17 +658,18 @@ def run_nav_v2_goto(
         profile_id=profile.profile_id,
     ))
 
-    goal_pt = spec.px_to_cell(tx, ty)
-    goal_cell = nav_grid.nearest_walkable(goal_pt, max_radius=12, blocked=overlay.snapshot().blocked)
-    if goal_cell is None:
-        driver.log(f"[NavV2] 中止：目标 ({tx:.0f},{ty:.0f}) 周围无可通行格。")
-        writer.write_summary(outcome="Failed", failure_code="GoalUnreachable")
+    try:
+        if route is not None:
+            goals = route.bind(island, overlay)
+        else:
+            goal_cell = island.resolve({"x": tx, "y": ty}, overlay.snapshot().blocked)
+            goals = (NavGoal(cell=goal_cell, tolerance_cells=0.85, key_target=True),)
+    except (NavPlanError, OSError) as exc:
+        reason = exc.code if isinstance(exc, NavPlanError) else "RouteStatusUnavailable"
+        writer.write_summary(outcome="Failed", failure_code=reason)
         writer.close()
-        return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason="goal_unreachable")
-    goal_px = spec.cell_to_px(goal_cell.col, goal_cell.row)
-    goal = NavGoal(cell=goal_cell, tolerance_cells=0.85, key_target=True)
-    t_mode = TravelMode.SLOW if str(travel_mode).lower() == "slow" else TravelMode.WALK
-    route_policy = RoutePolicy(allow_diagonal=True, travel_mode=t_mode)
+        return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=reason)
+    goal = goals[-1]
 
     outcome = "Failed"
     failure_code: str | None = None
@@ -715,6 +677,10 @@ def run_nav_v2_goto(
     completed_goals = 0
     arrival_err: float | None = None
     active_plan: RoutePlan | None = None
+
+    def _target() -> tuple[int, int]:
+        target = route.remaining[0] if route and route.remaining else goal
+        return target.cell.col, target.cell.row
 
     def _publish_state(
         frame: TwinFrame,
@@ -779,9 +745,9 @@ def run_nav_v2_goto(
             tile_px=spec.resolution_px,
             pose=pose_dict,
             current_path=_plan_to_waypoints_px(active_plan, nav_grid),
-            target_xy=goal_px,
+            target_xy=spec.cell_to_px(*_target()),
             trees=active_trees,
-            overrides_revision=ov_rev, map_revision=map_revision(meta),
+            overrides_revision=island.edits, map_revision=nav_grid.metadata.map_revision,
             gps=tracker.to_gps_payload(
                 coordinator_state=coord_state,
                 motion_phase=frame.phase.value,
@@ -809,20 +775,10 @@ def run_nav_v2_goto(
             if s_cell is None:
                 failure_code = "UnsupportedStart"
                 return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
-            s_nav = nav_grid.get(s_cell)
-            init_frame = TwinFrame(
-                seq=0,
-                mono_ms=driver.now_ms(),
-                state=TwinState(
-                    float(s_cell.col), float(s_cell.row), s_cell.layer,
-                    s_nav.elevation_m if (s_nav and s_nav.elevation_m is not None) else 0.0,
-                    0.0, 0.0, 0.0, KeyMask.NONE, 0.0, 0.0,
-                ),
-                phase=MotionPhase.IDLE,
-                overlay_version=overlay.version,
-            )
+            init_frame = island.frame(s_cell, driver.now_ms())
             try:
-                plan = planner.rehearse(nav_grid, overlay.snapshot(), RouteRequest(start=init_frame, goals=(goal,), policy=route_policy, profile_id=profile.profile_id))
+                plan = planner.rehearse(nav_grid, overlay.snapshot(), island.request(init_frame, goals))
+                writer.write_plan(plan_summary(plan))
             except NavPlanError as exc:
                 failure_code = exc.code
                 driver.log(f"[NavV2 预演] 规划失败: {exc.code}")
@@ -921,7 +877,7 @@ def run_nav_v2_goto(
                         reason="Start",
                         pred_cell=None,
                         obs_cell=(start_fix.point.col, start_fix.point.row, start_fix.layer or 0),
-                        meters_per_cell=cell_m,
+                        meters_per_cell=spec.meters_per_cell,
                         map_opens=anchor_policy.map_opens,
                         score=start_fix.score,
                     )
@@ -960,9 +916,24 @@ def run_nav_v2_goto(
             relock_pitch=lambda: pitch_lock.lock().verified,
         )
 
-        exec_res = executor.execute(RouteRequest(start=twin.current, goals=(goal,), policy=route_policy, profile_id=profile.profile_id))
+        if route:
+            origin = spec.clamp_cell(start_fix.point.col, start_fix.point.row, start_fix.layer or 0)
+            if origin in island.policy.forbidden:
+                raise NavPlanError("UnsupportedStart")
+            route.start(origin)
+        while True:
+            remaining = route.remaining if route else goals
+            goal = remaining[-1]
+            exec_res = executor.execute(
+                island.request(twin.current, remaining),
+                on_arrival=route.arrived if route else None,
+                route_changed=route.checkpoint if route else None,
+            )
+            if not route or (exec_res.failure_code != "RouteChanged" and not (exec_res.succeeded and route.checkpoint())):
+                break
+            active_plan = None
         map_opens = exec_res.map_opens
-        completed_goals = exec_res.completed_goals
+        completed_goals = route.completed if route else exec_res.completed_goals
         arrival_err = exec_res.arrival_error_cells
         if exec_res.succeeded:
             outcome = "Completed"
@@ -979,6 +950,9 @@ def run_nav_v2_goto(
             failure_code = exec_res.failure_code or "ExecutionFailed"
             driver.log(f"[NavV2] 执行未完成：{failure_code}")
             run_result = NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, completed_goals=completed_goals, map_opens=map_opens, arrival_error_cells=arrival_err, reason=failure_code)
+    except NavPlanError as exc:
+        failure_code = exc.code
+        run_result = NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
     except TaskStopped:
         outcome = "Cancelled"
         failure_code = "Cancelled"
@@ -1026,7 +1000,31 @@ def run_nav_v2_goto(
     return replace(run_result, owned_keys=owned_keys, owned_buttons=owned_buttons, in_flight=in_flight)
 
 
+def run_desktop_route(
+    driver: NavLiveDriver, session_id: str, *, cache_root: Path | str | None = None,
+) -> NavV2RunResult:
+    """Bind the one-shot pipeline invocation to a versioned desktop request."""
+    try:
+        route = LiveRoute(IslandCacheStore(cache_root), session_id)
+    except NavPlanError as exc:
+        return NavV2RunResult(False, "live", reason=exc.code)
+    try:
+        result = run_nav_v2_goto(driver, route=route, cache_root=cache_root)
+    except TaskStopped:
+        try:
+            route.report("stopped")
+        except OSError as exc:
+            driver.log(f"[NavV2] 取消回执写入失败：{exc}")
+        raise
+    except Exception:
+        route.report("failed", "ExecutionFailed")
+        raise
+    route.report("arrived" if result.succeeded else "failed", result.reason)
+    return result
+
+
 __all__ = [
+    "run_desktop_route",
     "NavV2RunResult",
     "RouteExecutionResult",
     "RouteExecutor",

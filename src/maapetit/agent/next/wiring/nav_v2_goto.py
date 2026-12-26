@@ -10,7 +10,7 @@ from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.next.l1.runtime_adapter import runtime_nav_input
 from maapetit.agent.next.l2.nav_localizer import NavPerceptionBus
 from maapetit.agent.next.l3.nav_executors import NavLiveDriver
-from maapetit.agent.next.l4.nav_executor import run_nav_v2_goto
+from maapetit.agent.next.l4.nav_executor import run_desktop_route, run_nav_v2_goto
 from maapetit.agent.registration import agent_action
 
 
@@ -36,6 +36,8 @@ class NavV2GotoAction(CustomAction):
         lease = runtime_nav_input(context)
         bus = NavPerceptionBus(lease)
         driver = NavLiveDriver(bus)
+        if params.get("route_session"):
+            return run_desktop_route(driver, str(params["route_session"])).succeeded
         res = run_nav_v2_goto(
             driver,
             mode=str(params.get("mode") or "live"),
