@@ -91,7 +91,9 @@ export function prepareConfigImport(
   const previousInstances = new Map(currentState.instances.map(item => [item.id, item]));
 
   // 获取保存时的任务快照，用于判断哪些是真正新增的任务
-  const snapshotTaskNames = new Set(config.interfaceTaskSnapshot || []);
+  // 空白配置首次载入项目时没有历史任务快照，不能把全部任务标为新增。
+  const firstLoad = !config.instances.length && !config.recentlyClosed?.length && !config.interfaceTaskSnapshot;
+  const snapshotTaskNames = new Set(firstLoad ? pi?.task.map(t => t.name) : config.interfaceTaskSnapshot);
 
   // 检测新增任务（相比快照）并与已保存的 newTaskNames 合并
   const hadLegacyStartGame =
@@ -342,9 +344,9 @@ export function prepareConfigImport(
   // 确定实际使用的外观设置
   const localAppearance = isWebUI ? loadWebUIAppearance() : null;
   const localLayout = isWebUI ? loadWebUILayout() : null;
-  const effectiveTheme = localAppearance?.theme ?? config.settings.theme;
+  const effectiveTheme = localAppearance?.theme ?? config.settings.theme ?? currentState.theme;
   const effectiveAccentColor = localAppearance?.accentColor ?? configAccentColor;
-  const effectiveLanguage = localAppearance?.language ?? config.settings.language;
+  const effectiveLanguage = localAppearance?.language ?? config.settings.language ?? currentState.language;
   const effectiveBgImage = localAppearance
     ? localAppearance.backgroundImage
     : config.settings.backgroundImage;

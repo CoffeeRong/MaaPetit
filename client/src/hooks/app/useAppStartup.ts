@@ -40,8 +40,6 @@ import {
   defaultConfig,
   defaultWindowSize,
   isValidMxuConfig,
-  parseGameServer,
-  serverForSource,
 } from '@/types/config';
 import type { AppBindings } from './useAppBindings';
 import { SETUP_VERSION } from './useAppBindings';
@@ -140,27 +138,9 @@ export function useAppStartup(
 
       pendingLockedBannerRef.current = loaded.lockedSecrets.length;
 
-      // 应用配置（含空实例但存在锁定项/外部通知/全局选项的场景）
-      const delivery = config.settings.externalNotification?.delivery;
-      const shouldImport =
-        config.instances.length > 0 ||
-        (config.recentlyClosed?.length ?? 0) > 0 ||
-        loaded.lockedSecrets.length > 0 ||
-        // 微信独立绑定。只开整点提醒时，可能既没有自动流也没有 QQ 或 Webhook 配置。
-        delivery?.enable === true ||
-        (delivery?.botCommands ?? delivery?.qqCommands) === true ||
-        config.settings.exploration?.AssistFertilizerReminder === true ||
-        config.settings.exploration?.AssistStarOrder === true ||
-        config.settings.exploration?.starOrderMuted === true ||
-        !!config.settings.exploration?.starOrderOptions ||
-        (config.settings.externalNotification?.configs?.length ?? 0) > 0 ||
-        Object.keys(config.globalOptionValues ?? {}).length > 0;
-      const migratedFlows = shouldImport ? importConfig(config) : [];
-      // First-run profiles have a host-selected server but no workflows yet.
-      if (!shouldImport) {
-        const gameServer = parseGameServer(config.settings.gameServer) ?? serverForSource(config.settings.aggregatorSource);
-        useAppStore.setState({ gameServer });
-      }
+      // 开发模式、隐私选项和更新偏好独立于任务组。首启尚无任务组时也必须恢复，
+      // 否则创建首个任务组就会把内存中的默认值写回覆盖本地配置。
+      const migratedFlows = importConfig(config);
 
       // 初始化匿名遥测（仅当 interface 声明了 telemetry.sentry.dsn 且非调试 / 开发版本）
       // 即便用户当前关闭，也传入配置以便后端缓存，用户在设置中开启时无需重启

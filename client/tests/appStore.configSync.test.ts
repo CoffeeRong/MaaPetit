@@ -264,6 +264,30 @@ describe('multi-client config sync stability (WebUI + Desktop)', () => {
     expect(task.optionValues).toEqual(original);
   });
 
+  it('keeps local development and privacy settings before the first workflow exists', async () => {
+    setTauriEnv(true);
+    const settings = {
+      devMode: true, autoRunOnLaunch: false, helpImproveSoftware: false,
+      helpImproveUsageTelemetry: false, helpImproveCoastalSamples: false,
+      mirrorChyan: { autoUpdate: false },
+    };
+    const store = useAppStore.getState();
+    store.importConfig({ version: '1.0', instances: [], settings } as MxuConfig);
+    const state = useAppStore.getState();
+    expect(state).toMatchObject({
+      instances: [], newTaskNames: [], showAddTaskPanel: false,
+      devMode: true, autoRunOnLaunch: false,
+      helpImproveSoftware: false, helpImproveUsageTelemetry: false, helpImproveCoastalSamples: false,
+      mirrorChyanSettings: { autoUpdate: false },
+    });
+    expect(state.theme).toBeTruthy();
+    expect(state.language).toBeTruthy();
+    state.setConfigPersistenceReady(true);
+    state.createInstance('map', true, { blank: true });
+    await flushSaveConfigAsync();
+    expect(h.saved.at(-1)?.config.settings).toMatchObject(settings);
+  });
+
   it.each([true, false])('keeps the startup controller selection across a save (immediate=%s)', async (immediate) => {
     setTauriEnv(true);
     const config = makeConfig();
