@@ -1,8 +1,4 @@
-"""`M` 图全画幅自适应定位与全景投影桥接（从 `pose_fusion.py` 拆出）。
-
-拆出原因：`pose_fusion.py` 只保留融合/预测/纠偏调度，避免单文件超过 799 行；
-本模块只做“帧内找玩家 + 投影到全景”，不持有位姿状态。
-"""
+"""Detect the player in one M-map frame and project landmarks into the saved panorama."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,14 +13,7 @@ from maapetit.agent.img_types import Frame
 from .map_panorama import IslandPanoramaCache
 from .map_player_locator import MapPlayerLocateState, locate_map_player
 from .map_rectify import build_player_overlay_mask
-from .player_locator import detect_map_player_pose
-
-
-def _locate_player_adaptive(*args: Any, **kwargs: Any) -> Any:
-    # 延迟从 `pose_fusion` 命名空间取，兼容既有单测 `patch("navigation.pose_fusion.locate_player_adaptive")`；
-    # 直接 import 会绕过 patch，导致拆分后行为与旧测试不一致。
-    from . import pose_fusion
-    return pose_fusion.locate_player_adaptive(*args, **kwargs)
+from .player_locator import detect_map_player_pose, locate_player_adaptive as _locate_player_adaptive
 
 
 def _wrap_deg(deg: float) -> float:
@@ -172,6 +161,22 @@ def _fallback_via_map_player_locator(
     return (None, None)
 
 
+def _plate_heading(frame: Frame, arrow_xy: tuple[float, float], hs: float) -> float | None:
+    """Cross-check the very same triangle with the nameplate-local tip detector.
+
+    A distant name (or a merged OCR box) can reverse the adaptive heading.
+    Never borrow a direction from a different arrow, even a nearby one.
+    """
+    plates = locate_map_player(frame, enable_global_fallback=False, horizontal_scale=hs)
+    headings = [
+        arrow.compass_heading_deg for candidate in plates.all_detections
+        if candidate.state == MapPlayerLocateState.IN_VIEW and candidate.nameplate_bbox is not None
+        and (arrow := candidate.orange_arrow) is not None and not arrow.is_blurred
+        and arrow.confidence >= 0.7 and math.dist(arrow.centroid, arrow_xy) <= 4.0
+    ]
+    return headings[0] if len(headings) == 1 else None
+
+
 def locate_player_on_pano_detailed(
     pano_cache: IslandPanoramaCache, frame: Frame, h_rect: Frame | None,
     *, ocr_fn: Any = None, self_name: str | None = None, planet_name: str | None = None,
@@ -215,10 +220,16 @@ def locate_player_on_pano_detailed(
             return None
         res = syn_res
 
+    heading = res.yaw_deg
+    if registered and res.source == "arrow" and (arrow_xy := getattr(res, "arrow_xy", None)) is not None:
+        measured = _plate_heading(full_720, arrow_xy, hs)
+        if measured is not None:
+            heading = measured
+
     foot = pano_cache.frame_xy_to_strip_xy(*res.foot_xy)
     points = [foot]
-    if res.yaw_deg is not None:
-        rad = math.radians(float(res.yaw_deg))
+    if heading is not None:
+        rad = math.radians(float(heading))
         points.append((foot[0] + math.sin(rad) * 10.0, foot[1] - math.cos(rad) * 10.0))
     first_candidate = len(points)
     points.extend(pano_cache.frame_xy_to_strip_xy(*candidate.foot_xy) for candidate in res.candidates)
@@ -229,10 +240,10 @@ def locate_player_on_pano_detailed(
         return _edge_name_offscreen_fallback(res, fallback_yaw_deg, horizontal_scale=hs)
     projected, conf = match
     px, py = projected[0]
-    if res.yaw_deg is not None:
+    if heading is not None:
         tx, ty = projected[1]
         dx, dy = tx - px, ty - py
-        pano_yaw = _wrap_deg(math.degrees(math.atan2(dx, -dy))) if math.hypot(dx, dy) > 1e-4 else _wrap_deg(res.yaw_deg)
+        pano_yaw = _wrap_deg(math.degrees(math.atan2(dx, -dy))) if math.hypot(dx, dy) > 1e-4 else _wrap_deg(heading)
         yaw_known = True
     else:
         pano_yaw = _wrap_deg(fallback_yaw_deg)

@@ -152,19 +152,55 @@ def compute_coastal_dock_mask(
     return dock_mask, ext_outside_dry
 
 
-def filter_buildings_by_nav_world(
-    obj_result: MapObjectResult, world: Any, resolution_px: int,
+def _filter_scan_trees(
+    result: MapObjectResult, resolution_px: int, inland: MaskBool, coverage: F32Array, sea: MaskBool | None,
 ) -> MapObjectResult:
-    """在 1:1 区块对齐的世界栅格上，用 Unity 3D 烘焙的内陆 NVDB 碰撞孔洞过滤 2D 误检假建筑（雪地露草、木码头、海面夕阳阴影）。"""
+    """仅用配准后的明确反证去掉海桩和屋顶，保留临水树及单格树干碰撞。"""
+    if not result.trees or not np.any(coverage >= 0.25):
+        return result
+    holes = inland & (coverage < 0.25)
+    # A building occupies a patch. Neither a missing nav sample nor one
+    # blocked cell beneath the canopy is sufficient to discard a tree.
+    neighbors = cv2.boxFilter(
+        holes.astype(np.uint8), -1, (3, 3), normalize=False, borderType=cv2.BORDER_CONSTANT,
+    )
+    excluded = holes & (neighbors >= 5)
+    if sea is not None:
+        offshore = cv2.erode(sea.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        excluded |= offshore
+    kept = []
+    for tree in result.trees:
+        col, row = int(tree.x // resolution_px), int(tree.y // resolution_px)
+        if 0 <= row < excluded.shape[0] and 0 <= col < excluded.shape[1] and excluded[row, col]:
+            continue
+        kept.append(tree)
+    if len(kept) == len(result.trees):
+        return result
+    return replace(result, trees=kept, meta={
+        **result.meta, "nvdb_filtered_trees": len(result.trees) - len(kept),
+        "plain_count": sum(t.species == "plain" for t in kept),
+        "fruit_count": sum(t.species == "fruit" for t in kept),
+    })
+
+
+def filter_objects_by_nav_world(
+    obj_result: MapObjectResult, world: Any, resolution_px: int, *, registered_scan: bool,
+) -> MapObjectResult:
+    """用 1:1 对齐的地形和碰撞区复核建筑，以及已按海岸线配准的扫描树点。"""
     nav = getattr(world, "nav", None)
     wgrid = getattr(world, "grid", None)
-    if nav is None or wgrid is None or not obj_result.buildings or resolution_px <= 0:
+    if nav is None or wgrid is None or resolution_px <= 0:
+        return obj_result
+    if not obj_result.buildings and not (registered_scan and obj_result.trees):
         return obj_result
     nav_cov = np.asarray(nav.coverage, dtype=np.float32)
     nav_h = np.asarray(nav.height, dtype=np.float32)
     gh, gw = nav_cov.shape
     layers = getattr(world, "layers", {}) or {}
     inland_mask, water_body = _compute_island_interior_mask(layers, nav_cov, nav_h)
+    if registered_scan:
+        sea = layers["SeaCatchingArea"].mask if "SeaCatchingArea" in layers else None
+        obj_result = _filter_scan_trees(obj_result, resolution_px, inland_mask, nav_cov, sea)
     dry_land = np.zeros((gh, gw), dtype=bool)
     for lname in ("OpenArea", "Beach", "RiverBank", "Farmland", "Cliff"):
         if lname in layers:
@@ -604,6 +640,6 @@ def rectify_flat_pano(pano_cache: Any, log: Callable[[str], None] | None = None)
 
 
 __all__ = [
-    "attach_terrain", "attach_terrain_from_meta", "filter_buildings_by_nav_world",
+    "attach_terrain", "attach_terrain_from_meta", "filter_objects_by_nav_world",
     "rectify_flat_pano", "resolve_flat_map_dir", "run_flat_map_import", "try_flat_map_source",
 ]

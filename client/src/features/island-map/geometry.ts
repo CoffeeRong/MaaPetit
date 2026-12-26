@@ -23,31 +23,35 @@ export function liveSnapshot(island: IslandSummary, snap: MinimapSnapshot | null
   return snap;
 }
 
-export function contains(map: IslandSummary, point: Point) {
+export function contains(map: IslandSummary, point: Point, bounds?: RectTuple) {
+  const [x, y, width, height] = bounds ?? [0, 0, map.pano_w, map.pano_h];
   return Number.isFinite(point?.x) && Number.isFinite(point?.y)
-    && point.x >= 0 && point.y >= 0 && point.x < map.pano_w && point.y < map.pano_h;
+    && point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
 }
 
 export function rectangle(a: Point, b: Point): RectTuple {
   return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y)];
 }
 
-export function viewport(frame: Frame, map: IslandSummary, camera: Camera): ViewportTransform {
+export function viewport(frame: Frame, map: IslandSummary, camera: Camera, bounds?: RectTuple): ViewportTransform {
   const { pano_w: worldW, pano_h: worldH } = map;
-  const fit = Math.min(Math.max(1, frame.width - 24) / worldW, Math.max(1, frame.height - 24) / worldH);
+  const [x, y, width, height] = bounds ?? [0, 0, worldW, worldH];
+  const fit = Math.min(Math.max(1, frame.width - 24) / width, Math.max(1, frame.height - 24) / height);
   const scale = fit * camera.zoom;
-  const offset = (extent: number, world: number, center: number) => {
-    const size = scale * world;
-    if (size <= extent) return (extent - size) / 2;
-    return Math.min(0, Math.max(extent - size, extent / 2 - center * scale));
+  // Fit the visible region while keeping world coordinates in the original image.
+  const offset = (extent: number, start: number, length: number, center: number) => {
+    const size = scale * length;
+    const origin = -start * scale;
+    if (size <= extent) return origin + (extent - size) / 2;
+    return Math.min(origin, Math.max(origin + extent - size, extent / 2 - center * scale));
   };
-  return { scale, worldW, worldH, offsetX: offset(frame.width, worldW, camera.x),
-    offsetY: offset(frame.height, worldH, camera.y) };
+  return { scale, worldW, worldH, offsetX: offset(frame.width, x, width, camera.x),
+    offsetY: offset(frame.height, y, height, camera.y) };
 }
 
-export function zoomAt(frame: Frame, map: IslandSummary, camera: Camera, focus: Point, factor: number): Camera {
+export function zoomAt(frame: Frame, map: IslandSummary, camera: Camera, focus: Point, factor: number, bounds?: RectTuple): Camera {
   const zoom = Math.min(24, Math.max(1, camera.zoom * factor));
-  const vp = viewport(frame, map, camera);
+  const vp = viewport(frame, map, camera, bounds);
   const [x, y] = screenToWorld(focus.x, focus.y, vp);
   const ratio = zoom / camera.zoom;
   return { x: x + (frame.width / 2 - focus.x) / (vp.scale * ratio),

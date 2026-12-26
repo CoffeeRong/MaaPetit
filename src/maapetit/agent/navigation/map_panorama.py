@@ -249,6 +249,11 @@ class IslandPanoramaCache:
 
         md = self.meta or {}
         eff_r, eff_c = clamp_reprobe_grid(md, default_rows, default_cols)
+        # A registered spherical scan was acquired at the wide zoom, even
+        # on older maps with zoom="default". A second zoom pass would open
+        # a fresh session against a reference of the wrong scale.
+        if self.scan_alignment is not None:
+            return (eff_r, eff_c, ("min",))
         is_flat_max = bool(md.get("flat_rectified")) or md.get("stitch_mode") == "flat_wasd_rows"
         zoom_modes: tuple[str, ...] = ("max",) if is_flat_max else ("max", "min")
         return (eff_r, eff_c, zoom_modes)
@@ -959,7 +964,8 @@ class IslandPanoramaCache:
             return MapPose(x=round(px, 2), y=round(py, 2), t=self.pano_x_to_t(px), zone=self.config.zone, confidence=float(conf), mode=mode_hint)
         return MapPose(zone=self.config.zone, confidence=float(conf), offscreen_dir=off_dir, mode="pano")
 
-    def _is_strip_unchanged(self, a: Frame, b: Frame) -> bool:
+    def same_view(self, a: Frame, b: Frame) -> bool:
+        """Compare the map background independently of the fixed HUD."""
         ga, gb = _to_gray(self.crop_map_strip(a)), _to_gray(self.crop_map_strip(b))
         if float(np.mean(cv2.absdiff(ga, gb))) < 1.5:
             return True
@@ -992,7 +998,7 @@ class IslandPanoramaCache:
             nxt = runtime.capture()
             if not still_open(nxt):
                 return None
-            if self._is_strip_unchanged(cur, nxt):
+            if self.same_view(cur, nxt):
                 return nxt
             cur = nxt
         return cur
@@ -1024,7 +1030,7 @@ class IslandPanoramaCache:
                 break
             runtime.swipe(*step_swipe, duration_ms=320, post_delay=0.28)
             nxt = runtime.capture()
-            if not still_open(nxt) or self._is_strip_unchanged(cur, nxt):
+            if not still_open(nxt) or self.same_view(cur, nxt):
                 break
             tiles.append(nxt)
             signs.append((1, 0))
@@ -1070,7 +1076,7 @@ class IslandPanoramaCache:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
-                crop_fn=self.crop_map_strip, still_open=still_open, unchanged_fn=self._is_strip_unchanged,
+                crop_fn=self.crop_map_strip, still_open=still_open, unchanged_fn=self.same_view,
             )
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
@@ -1088,7 +1094,7 @@ class IslandPanoramaCache:
                     if not still_open(nxt):
                         map_aborted = True
                         break
-                    if self._is_strip_unchanged(cur, nxt):
+                    if self.same_view(cur, nxt):
                         break
                     cur_c += 1 if going_east else -1
                     tiles.append(nxt); signs.append(h_sign); grid_coords.append((cur_r, cur_c)); cur = nxt
@@ -1097,7 +1103,7 @@ class IslandPanoramaCache:
                 if r_idx + 1 < rows:
                     runtime.swipe(640, 290 + half_v, 640, 290 - half_v, duration_ms=320, post_delay=0.28)
                     nxt = runtime.capture()
-                    if not still_open(nxt) or self._is_strip_unchanged(cur, nxt):
+                    if not still_open(nxt) or self.same_view(cur, nxt):
                         break
                     cur_r += 1
                     tiles.append(nxt); signs.append((0, 1)); grid_coords.append((cur_r, cur_c)); cur = nxt

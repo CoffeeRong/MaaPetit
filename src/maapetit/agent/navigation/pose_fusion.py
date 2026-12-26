@@ -19,6 +19,7 @@ from maapetit.agent.task_control import TaskStopped
 from ._pose_reprobe import (
     DetailedPanoLocate, _strip_player_mask, locate_player_on_pano_720p, locate_player_on_pano_detailed,
 )
+from ._scan_search import compute_offscreen_follow_swipe, search_scan
 from .island_cache import DEFAULT_CALIBRATION, dpp_source_of
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
 from .map_rectify import tile_rectifier
@@ -26,7 +27,7 @@ from .map_session import MapViewSession, _settle_center_roi
 from .metric_field import MetricField
 from .models import CoordinateMapper, GameWindowClosed
 from .odometry import VisualOdometry2D
-from .player_locator import build_spiral_offsets, compute_directed_swipes, locate_player_adaptive  # 兼容旧测试/外部 patch
+from .player_locator import build_spiral_offsets, compute_directed_swipes
 
 # 与 `island_cache.DEFAULT_CALIBRATION` 同源，避免又一份 0.046 常量分叉。
 _DPP_DEFAULT: float = float(DEFAULT_CALIBRATION["deg_per_mouse_px"])
@@ -675,36 +676,6 @@ class PoseEstimator2D:
 
 
 
-def compute_offscreen_follow_swipe(
-    dir_xy: tuple[float, float], *, h_swipe_px: int = 340, v_swipe_px: int = 160,
-    horizontal_scale: float = 1.0,
-) -> tuple[int, int, int, int]:
-    """根据离屏小箭头指向向量 `(dir_x, dir_y)` 生成**反向**拖拽手指坐标 `(x1, y1, x2, y2)`。
-
-    例：玩家在东 `(+1, 0)` → 从右向左滑 `(810, 290)->(470, 290)`；北 `(0, -1)` → 从上向下滑 `(640, 210)->(640, 370)`。
-    21:9 下横向拖拽量按 `horizontal_scale` 映射回压缩归一化帧。
-    """
-    dx, dy = float(dir_xy[0]), float(dir_xy[1])
-    norm = math.hypot(dx, dy)
-    if norm < 1e-6:
-        return (640, 290, 640, 290)
-    hs = min(1.0, max(0.4, float(horizontal_scale)))
-    # 按主分量归一化至 1.0，使纯正交与 45° 斜向都能获得饱满有效位移。
-    scale_axis = max(abs(dx), abs(dy))
-    ux, uy = dx / scale_axis, dy / scale_axis
-    hx = max(80.0, min(840.0, float(h_swipe_px)))
-    vy = max(60.0, min(360.0, float(v_swipe_px)))
-    drag_x, drag_y = -ux * hx, -uy * vy
-    x1 = int(max(140, min(1140, round(640.0 - drag_x * 0.5))))
-    x2 = int(max(140, min(1140, round(640.0 + drag_x * 0.5))))
-    y1 = int(max(100, min(480, round(290.0 - drag_y * 0.5))))
-    y2 = int(max(100, min(480, round(290.0 + drag_y * 0.5))))
-    if hs < 0.999:
-        x1 = int(round(640.0 + (x1 - 640.0) * hs))
-        x2 = int(round(640.0 + (x2 - 640.0) * hs))
-    return (x1, y1, x2, y2)
-
-
 def _step_grid_swipe(
     dc: int, dr: int, *, h_swipe_px: int = 340, v_swipe_px: int = 160,
     horizontal_scale: float = 1.0,
@@ -733,7 +704,8 @@ def reprobe_player_on_map(
 ) -> PlayerMapAnchor | None:
     """安全开图闭环定位：「缩放到最大 → 中心帧 → 离屏小箭头顺向追 → 定向拖拽 → 螺旋兜底」。
 
-    `zoom_mode` 默认 `max`：放大后每个屏幕像素对应的地面距离最稳定，球面拱曲的像素→米制
+    已配准的球面扫描仅按采集比例定位，逐帧投影并共用一次开图预算。
+    其余地图的 `zoom_mode` 默认 `max`：放大后每个屏幕像素对应的地面距离最稳定，球面拱曲的像素→米制
     畸变也最小，pano 匹配明显更准；代价是一屏覆盖窄，靠拖拽补搜索范围。
     `min` 退回旧的「缩到最小一次看全」，`keep` 不动缩放。
     若全局设置或 `calibration_mode` 选用 `axis_intersection` 等非图像识别校准器，则优先派发该校准器，
@@ -871,7 +843,7 @@ def reprobe_player_on_map(
         *,
         use_hint: bool = False,
         known_frame_xy: tuple[float, float] | None = None,
-        relaxed_conf: float | None = None,
+        threshold: float | None = None,
     ) -> tuple[DetailedPanoLocate | None, tuple[float, float] | None]:
         nonlocal last_state
         if fr is None or runtime.stopped:
@@ -881,7 +853,7 @@ def reprobe_player_on_map(
             pano_cache, fr, h_rect, ocr_fn=ocr_fn, self_name=self_name,
             planet_name=planet_name, predicted_frame_xy=known_frame_xy,
             hint_pano_xy=(predicted_xy if use_hint else None),
-            min_conf=(min_conf if relaxed_conf is None else float(relaxed_conf)),
+            min_conf=(min_conf if threshold is None else float(threshold)),
             fallback_yaw_deg=fallback_yaw_deg,
             horizontal_scale=hs,
         )
@@ -924,7 +896,7 @@ def reprobe_player_on_map(
             det, nxt_dir = _inspect(nxt)
             if det is not None:
                 return (_to_anchor(det, nxt, used_spiral=used_spiral), True)
-            if pano_cache._is_strip_unchanged(cur_fr, nxt):
+            if pano_cache.same_view(cur_fr, nxt):
                 unchanged_streak += 1
                 if unchanged_streak >= 2:
                     break
@@ -942,6 +914,23 @@ def reprobe_player_on_map(
     with session.open(runtime) as open_frame:
         if open_frame is None or runtime.stopped:
             return None
+        if pano_cache.scan_alignment is not None:
+            det, swipes_used, state = search_scan(
+                runtime, session, pano_cache, open_frame, h_rect,
+                lambda fr: _inspect(fr, use_hint=True, threshold=max(min_conf, 0.50)),
+                predicted_xy=predicted_xy, horizontal_scale=hs, h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
+                max_directed_swipes=max_directed_swipes, max_arrow_swipes=max_arrow_swipes,
+            )
+            if runtime.stopped:
+                return None
+            if det is None:
+                _log_miss(state)
+                return None
+            if callable(log_fn := getattr(runtime, "log", None)):
+                log_fn(f"扫描地图定位成功（{state}/{det.source}），置信度 {det.confidence:.2f}，滑动 {swipes_used} 步。", detail=True)
+            # The anchor is already projected. Recentring can lose a good
+            # marker and displace the viewport used by the next fix.
+            return _to_anchor(det, None, used_spiral=False)
         center_frame = open_frame
         mode = str(zoom_mode).strip().lower()
         can_wasd_pan = callable(getattr(runtime, "hold_key", None)) or hasattr(
@@ -993,7 +982,7 @@ def reprobe_player_on_map(
         det0, off0 = _inspect(center_frame, use_hint=True, known_frame_xy=pre_frame_xy)
         if det0 is None and pre_frame_xy is not None:
             det0, off0 = _inspect(
-                center_frame, use_hint=True, known_frame_xy=pre_frame_xy, relaxed_conf=min(float(min_conf), 0.22),
+                center_frame, use_hint=True, known_frame_xy=pre_frame_xy, threshold=min(float(min_conf), 0.22),
             )
         if det0 is not None:
             return _to_anchor(det0, center_frame, used_spiral=False)

@@ -3,15 +3,17 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
 
+from maapetit.agent.action._island_flat import filter_objects_by_nav_world
 from maapetit.agent.navigation._panorama_rigid import check_short_pan, prepare_rigid_tile_features
 from maapetit.agent.navigation._scan_crowns import scan_crowns
 from maapetit.agent.navigation.island_cache import IslandCacheStore, default_overrides
-from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject, merge_objects_incremental
+from maapetit.agent.navigation.map_objects import ClassicalVoxelObjectDetector, MapObjectResult, TreeObject, merge_objects_incremental
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.scan_alignment import ScanAlignment
 from maapetit.agent.navigation.scan_registration import ScanRegistrationError, register_scan, remap_tree_marks
@@ -137,6 +139,50 @@ def test_pitched_crowns_use_optical_width_and_ignore_grass_roofs_and_hidden_part
 
 
 
+@pytest.mark.parametrize(("pine_hue", "fruit_hue"), [(42, 34), (76, 41)])
+def test_shaded_canopies_set_scale_across_lighting_and_reject_post_and_hedge(pine_hue, fruit_hue):
+    hsv = np.full((280, 460, 3), (25, 16, 244), np.uint8)
+    for i, x in enumerate(range(40, 440, 70)):
+        cv2.ellipse(hsv, (x, 65), (15, 21), 0, 0, 360, (pine_hue, 120 + i * 18, 190), -1)
+    hsv[66:92, :, 2] = 105
+    # Short pink crown beside a uniformly ochre offshore post of the same size.
+    cv2.ellipse(hsv, (42, 158), (10, 12), 0, 0, 360, (14, 78, 216), -1)
+    cv2.rectangle(hsv, (88, 146), (108, 170), (21, 108, 232), -1)
+    cv2.rectangle(hsv, (145, 147), (166, 179), (fruit_hue, 158, 206), -1)
+    # Two roof and hedge shapes can be split into plausible small fragments.
+    cv2.rectangle(hsv, (220, 146), (246, 206), (40, 168, 210), -1)
+    cv2.rectangle(hsv, (290, 146), (334, 198), (41, 150, 211), -1)
+    hsv[172:207, 220:335, 2] = 115
+    image = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    result = ClassicalVoxelObjectDetector().detect(image, meta={
+        "scale": 1., "tile_px": 6., "unwarp": {"model": "spherical_pinhole_v2", "y_stretch": 1.31},
+    })
+    assert 29 <= result.meta["canopy_px"] <= 32
+    assert [round(t.x) for t in result.trees if t.species == "plain"] == [40, 110, 180, 250, 320, 390]
+    assert [round(t.x) for t in result.trees if t.species == "fruit"] == [42, 156]
+
+
+def test_registered_scan_verifies_tree_support_without_erasing_shore_or_small_holes():
+    coverage = np.ones((22, 30), np.float32)
+    coverage[6:10, 11:16] = 0
+    coverage[14, 20] = 0
+    sea = np.zeros_like(coverage, dtype=bool)
+    sea[:, :6] = True
+    world = SimpleNamespace(
+        nav=SimpleNamespace(coverage=coverage, height=np.zeros_like(coverage)),
+        grid=SimpleNamespace(width=30, height=22), layers={"SeaCatchingArea": SimpleNamespace(mask=sea)},
+    )
+    posts = [tree("offshore", 25, 85), tree("roof", 135, 75)]
+    plants = [tree("shore", 55, 135), tree("trunk", 205, 145)]
+    raw = MapObjectResult(trees=posts + plants)
+    checked = filter_objects_by_nav_world(raw, world, 10, registered_scan=True)
+    assert checked.trees == plants and checked.meta["nvdb_filtered_trees"] == 2
+    assert checked.meta["plain_count"] == 2 and checked.meta["fruit_count"] == 0
+    assert filter_objects_by_nav_world(raw, world, 10, registered_scan=False) is raw
+    coverage[:] = 0
+    assert filter_objects_by_nav_world(raw, world, 10, registered_scan=True) is raw
+
+
 def test_registered_scan_and_preview_keep_margins_clear_without_changing_localization(tmp_path: Path) -> None:
     store = IslandCacheStore(tmp_path)
     image = np.zeros((96, 2304, 3), np.uint8)
@@ -225,8 +271,6 @@ def test_landmark_must_fall_on_the_scan_even_if_a_candidate_matches(
 def test_registration_requires_marker_evidence_independent_of_background_match(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from maapetit.agent.navigation import _pose_reprobe as probe
     from maapetit.agent.navigation._player_adaptive import AdaptivePlayerResult
     from maapetit.agent.navigation.map_player_locator import MapPlayerLocateState

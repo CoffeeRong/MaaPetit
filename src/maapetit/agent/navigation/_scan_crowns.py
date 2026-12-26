@@ -67,20 +67,32 @@ def _components(mask: MaskBool, scale: float) -> Iterator[tuple[Box, MaskBool]]:
             yield (x, y, w, h), labels[y:y + h, x:x + w] == idx
 
 
-def _crown_width(hsv: Frame, green: list[tuple[Box, MaskBool]], scale: float) -> float | None:
-    widths = []
+def _shaded(pixels: Frame, mask: MaskBool) -> bool:
+    """Sky-lit tips fade into shadow at the trunk, even with a blue colour cast."""
+    rows = np.nonzero(mask)[0]
+    top = pixels[rows < mask.shape[0] * 0.45, 2]
+    bottom = pixels[rows >= mask.shape[0] * 0.55, 2]
+    return bool(len(top) and len(bottom) and np.median(top) - np.median(bottom) >= 15)
+
+
+def _pine_profile(hsv: Frame, green: list[tuple[Box, MaskBool]], scale: float) -> tuple[float, float] | None:
+    """Learn mature crown width and the lower pine hue from the same shaded population."""
+    widths, hues = [], []
     for (x, y, w, h), mask in green:
         if not (20 * scale <= w <= 42 * scale and 0.57 <= w / h <= 1.16 and mask.mean() >= 0.60):
             continue
-        hue, sat, value = np.median(hsv[y:y + h, x:x + w][mask], axis=0)
-        if 38 <= hue <= 65 and 112 <= sat <= 195 and value > 96:
+        pixels = hsv[y:y + h, x:x + w][mask]
+        hue, sat, value = np.median(pixels, axis=0)
+        if 40 <= hue <= 82 and sat >= 105 and value > 96 and _shaded(pixels, mask):
             widths.append(w)
+            hues.append(float(hue))
     if len(widths) < 4:
         return None
     median = float(np.median(widths))
     if np.median(np.abs(np.asarray(widths) - median)) > 0.2 * median:
         return None
-    return median
+    # Yellow-green square crowns also shift in cool light, but less than pines.
+    return median, max(38.0, min(45.0, float(np.median(hues)) - 12.0))
 
 
 def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown], float]:
@@ -91,14 +103,15 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown
         return [], 0
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     hue, sat, val = cv2.split(hsv)
-    leaves = valid & (hue >= 30) & (hue <= 69) & (sat >= 98) & (val >= 65)
+    leaves = valid & (hue >= 30) & (hue <= 86) & (sat >= 93) & (val >= 60)
     green = list(_components(leaves, scale))
-    width = _crown_width(hsv, green, scale)
-    if not width:
+    profile = _pine_profile(hsv, green, scale)
+    if profile is None:
         return [], 0
+    width, pine_hue = profile
     # Bright square crowns and warm blossom crowns can appear with a much
     # smaller width than a conifer. The latter sit next to similarly warm sand.
-    pink = valid & (hue >= 8) & (hue <= 22) & (sat >= 63) & (sat <= 168) & (val >= 158)
+    pink = valid & (hue >= 3) & (hue <= 21) & (sat >= 50) & (sat <= 168) & (val >= 149)
     gold = valid & (hue >= 23) & (hue <= 30) & (sat >= 194) & (val >= 206)
     crowns: list[Crown] = []
     for group, parts in (("leaf", green), ("blossom", _components(pink, scale)), ("gold", _components(gold, scale))):
@@ -106,13 +119,15 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown
             # On a seam the same conifer can have two overlapping tips.
             # A full, narrow silhouette still belongs to a single trunk.
             max_height = 2.05 if group == "leaf" and mask.mean() > 0.76 else 1.83
-            if not 0.66 * width <= h <= max_height * width:
+            min_height = 0.55 if group == "blossom" else 0.66
+            if not min_height * width <= h <= max_height * width:
                 continue
             sections = _split_row(mask, width)
             max_width = 1.48 if len(sections) > 1 else 1.32
             for a, b in sections:
                 w = b - a
-                if not (0.55 * width <= w <= max_width * width and 0.48 <= w / h <= 1.40):
+                min_width = 0.45 if group == "blossom" else 0.55
+                if not (min_width * width <= w <= max_width * width and 0.48 <= w / h <= 1.40):
                     continue
                 filled = mask[:, a:b]
                 if filled.mean() < (0.50 if group == "gold" or len(sections) > 1 else 0.56):
@@ -120,24 +135,23 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown
                 pixels = hsv[y:y+h, x+a:x+b][filled]
                 color, saturation, light = np.median(pixels, axis=0)
                 if group == "leaf":
-                    if not (32 <= color <= 66 and 112 <= saturation <= 197 and light >= 96):
+                    if not (32 <= color <= 82 and saturation >= 105 and light >= 96):
                         continue
-                    if color >= 38:
-                        # Pine crowns have a shaded base. Flat grass and river
-                        # texture with a similar hue do not have this profile.
-                        rows = np.nonzero(filled)[0]
-                        top = pixels[rows < h * 0.45, 2]
-                        bottom = pixels[rows >= h * 0.55, 2]
-                        if not len(top) or not len(bottom) or np.median(top) - np.median(bottom) < 15:
+                    if color >= pine_hue:
+                        if not _shaded(pixels, filled):
                             continue
-                    elif light < 148:
+                    elif light < 148 or saturation > 197:
                         continue
                 elif group == "blossom":
                     if saturation > 132 or light < 182 or w > width or h < 0.82 * w:
                         continue
+                    # Require a reddish core. Sunlit offshore posts and
+                    # scallops in the beach contour are uniformly ochre.
+                    if np.mean(pixels[:, 0] <= 17) < 0.1:
+                        continue
                 elif light < 221:
                     continue
-                plain = group == "leaf" and color >= 38
+                plain = group == "leaf" and color >= pine_hue
                 score = min(0.96, 0.55 + float(filled.mean()) * 0.45)
                 candidate = Crown((x + a, y, w, h), "plain" if plain else "fruit", score)
                 if not any(c.overlaps(candidate.box) for c in crowns):

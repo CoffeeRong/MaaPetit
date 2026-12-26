@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Crosshair, LocateFixed, Minus, Plus, Scan } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { renderMinimapCanvas, screenToWorld, worldToScreen } from '@/island/minimapCanvas';
 import type { IslandSummary, MinimapSnapshot, MinimapWaypoint, RectTuple, ViewportTransform } from '@/island/minimapTypes';
 import { cellLabel, contains, rectangle, viewport, zoomAt, type Camera, type MapLayer, type MapTool, type Point } from './geometry';
+import { scanBounds } from './scanBounds';
 import { pointShifted } from '@/island/islandRoute';
 import { paintReplay, type ReplayFrame } from './replay';
 import { paintPatrol } from './patrolLayer';
@@ -53,7 +54,7 @@ function drawPin(ctx: CanvasRenderingContext2D, vp: ViewportTransform, point: Po
   ctx.fillText(title, x, y);
 }
 
-function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceProps, rect: RectTuple | null) {
+function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceProps, rect: RectTuple | null, imageBounds?: RectTuple) {
   const { island, atlas, snapshot, layer, showTrees, showTrail, selection, goals, origin, actualGoals, path } = props;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -64,7 +65,7 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
   if (canvas.height !== Math.round(cssH * dpr)) canvas.height = Math.round(cssH * dpr);
   const live = snapshot?.gps?.mode !== 'rehearse' ? snapshot : null;
   renderMinimapCanvas({
-    ctx, cssW, cssH, dpr, viewport: vp, panoImg: atlas.scan, cacheImg: atlas.cache,
+    ctx, cssW, cssH, dpr, viewport: vp, imageBounds, panoImg: atlas.scan, cacheImg: atlas.cache,
     baseLayer: layer === 'cache' ? 'cache' : 'scan', terrainOpacity: layer === 'blend' ? 0.52 : 0,
     worldW: island.pano_w, worldH: island.pano_h, tilePx: island.tile_px, viewMode: 'overview', zoom: 1,
     displayPose: props.showPlayer ? live?.pose ?? null : null, trees: showTrees ? live?.trees?.length ? live.trees : atlas.trees : [],
@@ -128,7 +129,12 @@ export default function MapSurface(props: SurfaceProps) {
   const [draft, setDraft] = useState<RectTuple | null>(null);
   const [menu, setMenu] = useState<{ screen: Point; point: Point }>();
   const [hover, setHover] = useState<Point>();
-  const vp = viewport(frame, island, camera);
+  const scan = props.atlas.scan;
+  const bounds = useMemo(() => scan ? scanBounds(scan, island.pano_w, island.pano_h) : undefined,
+    [scan, island.pano_w, island.pano_h]);
+  const crop = props.layer === 'cache' ? undefined : bounds;
+  const vp = viewport(frame, island, camera, crop);
+  const inView = (point: Point) => contains(island, point, crop);
   const middle = { x: frame.width / 2, y: frame.height / 2 };
   const actor = snapshot?.gps?.mode !== 'rehearse' ? snapshot?.pose : null;
   useLayoutEffect(() => {
@@ -140,8 +146,8 @@ export default function MapSurface(props: SurfaceProps) {
     return () => resize.disconnect();
   }, []);
   useLayoutEffect(() => {
-    if (canvas.current) paint(canvas.current, vp, props, draft);
-  }, [props, frame, camera, draft]);
+    if (canvas.current) paint(canvas.current, vp, props, draft, crop);
+  }, [props, frame, camera, draft, crop]);
   useEffect(() => {
     const node = canvas.current!;
     const wheel = (ev: WheelEvent) => {
@@ -149,20 +155,20 @@ export default function MapSurface(props: SurfaceProps) {
       const bounds = node.getBoundingClientRect();
       const focus = { x: ev.clientX - bounds.left, y: ev.clientY - bounds.top };
       setMenu(undefined);
-      setCamera((prev) => zoomAt(frame, island, prev, focus, ev.deltaY < 0 ? 1.25 : 0.8));
+      setCamera((prev) => zoomAt(frame, island, prev, focus, ev.deltaY < 0 ? 1.25 : 0.8, crop));
     };
     node.addEventListener('wheel', wheel, { passive: false });
     return () => node.removeEventListener('wheel', wheel);
-  }, [island, frame]);
+  }, [island, frame, crop]);
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
     const pos = localPoint(event);
     const at = unproject(pos, vp);
     const current = drag.current;
-    setHover(contains(island, at) ? at : undefined);
+    setHover(inView(at) ? at : undefined);
     if (!current || current.id !== event.pointerId) return;
     if (current.draw) {
-      if (contains(island, at)) setDraft(rectangle(unproject(current.start, current.view), at));
+      if (inView(at)) setDraft(rectangle(unproject(current.start, current.view), at));
     } else {
       const center = unproject({ x: middle.x + current.start.x - pos.x, y: middle.y + current.start.y - pos.y }, current.view);
       setCamera((prev) => ({ ...center, zoom: prev.zoom }));
@@ -176,7 +182,7 @@ export default function MapSurface(props: SurfaceProps) {
     setDraft(null);
     const pos = localPoint(event);
     const point = unproject(pos, current.view);
-    if (!contains(island, point)) return;
+    if (!inView(point)) return;
     if (current.draw) {
       const zone = rectangle(unproject(current.start, current.view), point);
       if (zone[2] >= island.tile_px && zone[3] >= island.tile_px) onBlock(zone);
@@ -208,7 +214,7 @@ export default function MapSurface(props: SurfaceProps) {
           if (event.button !== 0 || drag.current) return;
           const start = localPoint(event);
           const draw = !props.readOnly && (tool === 'block' || tool === 'area');
-          if (draw && !contains(island, unproject(start, vp))) return;
+          if (draw && !inView(unproject(start, vp))) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           drag.current = { id: event.pointerId, start, view: vp, draw };
         }}
@@ -216,13 +222,13 @@ export default function MapSurface(props: SurfaceProps) {
           if (pendingPick.current) window.clearTimeout(pendingPick.current.timer);
           pendingPick.current = null;
           const p = unproject(localPoint(event), vp);
-          if (contains(island, p)) setCamera({ ...p, zoom: Math.max(camera.zoom, 3) });
+          if (inView(p)) setCamera({ ...p, zoom: Math.max(camera.zoom, 3) });
         }}
         onContextMenu={(event) => {
           event.preventDefault();
           const screen = localPoint(event);
           const point = unproject(screen, vp);
-          if (!props.patrol && !props.readOnly && contains(island, point)) setMenu({ screen, point });
+          if (!props.patrol && !props.readOnly && inView(point)) setMenu({ screen, point });
         }} />
       {menu && <div role="group" className="absolute z-10 grid gap-1 rounded-lg border border-border bg-bg-primary p-1 shadow-lg"
         style={{ left: Math.max(0, Math.min(menu.screen.x, frame.width - 155)), top: Math.max(0, Math.min(menu.screen.y, frame.height - 155)) }}
@@ -231,8 +237,8 @@ export default function MapSurface(props: SurfaceProps) {
           <button key={mode} type="button" onClick={() => { onPick(menu.point, mode); setMenu(undefined); }}>{t('islandMap.' + mode)}</button>)}
       </div>}
       <div className="atlas-float absolute right-3 top-8 grid">
-        <button title={t('islandMap.zoomIn')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1.4))}><Plus /></button>
-        <button title={t('islandMap.zoomOut')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1 / 1.4))}><Minus /></button>
+        <button title={t('islandMap.zoomIn')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1.4, crop))}><Plus /></button>
+        <button title={t('islandMap.zoomOut')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1 / 1.4, crop))}><Minus /></button>
         <button title={t('islandMap.fit')} onClick={() => setCamera(initial)}><Scan /></button>
         <button title={t('islandMap.locate')} disabled={!actor} onClick={() => actor && setCamera({ x: actor.x, y: actor.y, zoom: Math.max(camera.zoom, 3) })}><LocateFixed /></button>
       </div>

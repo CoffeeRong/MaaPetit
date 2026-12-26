@@ -121,7 +121,7 @@ def _trusted_fix(
     policy: AnchorPolicy, driver: NavLiveDriver, grid: NavGridSnapshot,
     permit: AnchorPermit, predicted: GridPoint | None,
 ) -> PositionFix:
-    """Retry a weak observation once from rest with no prediction bias."""
+    """Retry weak evidence once. A completed search with no fix is terminal."""
     spec = grid.metadata.spec
     for attempt in range(2):
         accepted = False
@@ -143,6 +143,8 @@ def _trusted_fix(
                 return fix
         finally:
             policy.complete(permit, accepted=accepted)
+        if fix is None and permit.uses_map:
+            break
         if attempt == 0:
             retry = policy.evaluate(0.0, safe_stop=True, confirmed_fault=True)
             if retry is None:

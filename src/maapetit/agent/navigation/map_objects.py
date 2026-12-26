@@ -633,6 +633,11 @@ class ClassicalVoxelObjectDetector:
                 if is_wall or not has_trunk:
                     return False
 
+            if crowns:
+                # A convincing trunk can veto a building, but only complete
+                # silhouettes establish tree positions on a calibrated scan.
+                # Watershed fragments of roofs and hedges also pass this test.
+                return True
             sp, combo, _ = _score_fruit_spots(
                 lab_cie, mask_full, bb, canopy_px,
                 combo_thresh=self.fruit_combo_thresh, da_thresh=self.fruit_da_thresh,
@@ -697,7 +702,7 @@ class ClassicalVoxelObjectDetector:
                     if med_v_c >= 175.0 and med_l_c >= 165.0 and not _has_bright_roof_ridge(lab_u8, comp_full, (x, y, bw, bh)):
                         has_tr_c, is_wall_c, dl_c = _detect_trunk_below(lab_u8, bg_lab, comp_full, (x, y, bw, bh))
                         if not is_wall_c:
-                            if area <= 1.72 * a_ref and (0.58 <= ar_c <= 1.72) and has_tr_c:
+                            if not crowns and area <= 1.72 * a_ref and (0.58 <= ar_c <= 1.72) and has_tr_c:
                                 sp_c, combo_c, _ = _score_fruit_spots(
                                     lab_cie, comp_full, (x, y, bw, bh), canopy_px,
                                     combo_thresh=self.fruit_combo_thresh, da_thresh=self.fruit_da_thresh,
@@ -724,11 +729,7 @@ class ClassicalVoxelObjectDetector:
         self._append_non_green_buildings(buildings, hsv, dc_bg, valid_bool, water_mask, canopy_bool, a_ref, lab_u8=lab_u8)
 
         if crowns:
-            # A full crown wins over both a rejected building footprint and the
-            # vertical fragments made by the cluster splitter. Keep independent
-            # detections of other foliage that passed the regular trunk checks.
             buildings = [b for b in buildings if not any(c.overlaps(b.bbox) for c in crowns)]
-            trees = [t for t in trees if not any(c.overlaps(t.bbox) for c in crowns)]
             for crown in crowns:
                 x, y, w, h = crown.box
                 cx, cy = x + w * 0.5, y + h * 0.56
@@ -741,7 +742,7 @@ class ClassicalVoxelObjectDetector:
                     approach_y=min(float(h_img - 1), y + h + 0.35 * canopy_px),
                     species=crown.species, has_fruit_now=crown.species == sp == "fruit",
                     confidence=crown.confidence, dot_score=dot, bbox=crown.box,
-                    detector="scan_crown_v1",
+                    detector="scan_crown_v2",
                 ))
         row_bin = max(8.0, canopy_px * 0.6)
         trees.sort(key=lambda t: (int(t.y // row_bin), t.x))

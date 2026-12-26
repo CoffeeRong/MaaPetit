@@ -20,6 +20,7 @@ export interface MinimapRenderInput {
   cacheImg?: HTMLImageElement | null;
   baseLayer?: MinimapBaseLayer;
   viewport?: ViewportTransform;
+  imageBounds?: RectTuple;
   terrainOpacity?: number;
   worldW: number;
   worldH: number;
@@ -576,6 +577,14 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
     : (panoImg && panoImg.complete && panoImg.naturalWidth > 0 ? panoImg : cacheImg);
 
   if (activeImg && activeImg.complete && activeImg.naturalWidth > 0) {
+    ctx.save();
+    if (input.imageBounds) {
+      const [x, y, w, h] = input.imageBounds;
+      const [left, top] = worldToScreen(x, y, vp);
+      ctx.beginPath();
+      ctx.rect(left, top, w * vp.scale, h * vp.scale);
+      ctx.clip();
+    }
     ctx.drawImage(activeImg, vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
     if (!wantCache && input.terrainOpacity && cacheImg?.naturalWidth && activeImg !== cacheImg) {
       ctx.save();
@@ -588,6 +597,7 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
       ctx.fillStyle = 'rgba(15, 23, 42, 0.15)';
       ctx.fillRect(vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
     }
+    ctx.restore();
   } else {
     ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
     ctx.fillRect(vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);

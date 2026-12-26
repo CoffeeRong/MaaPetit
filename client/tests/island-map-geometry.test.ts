@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { worldToScreen, screenToWorld } from '@/island/minimapCanvas';
 import type { IslandSummary, MinimapSnapshot } from '@/island/minimapTypes';
+import { coveredRectangle } from '@/features/island-map/scanBounds';
 import { contains, liveSnapshot, mapState, rectangle, viewport, zoomAt } from '@/features/island-map/geometry';
 
 const map: IslandSummary = {
@@ -8,6 +9,50 @@ const map: IslandSummary = {
   pano_w: 2080, pano_h: 1440, tile_px: 10, tree_count: 0, plain_count: 0, fruit_count: 0,
   has_scan: true, has_grid: true, has_preview: true, has_terrain: true,
 };
+
+describe('scan presentation', () => {
+  function image(width: number, height: number, visible: (x: number, y: number) => boolean, opaque = false) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const valid = visible(i % width, Math.floor(i / width));
+      data[i * 4] = valid ? 100 : 0;
+      data[i * 4 + 3] = valid || opaque ? 255 : 0;
+    }
+    return { width, height, data };
+  }
+
+  it.each([true, false])('finds straight sides in a tilted scan (opaque padding %s)', (opaque) => {
+    const mask = image(40, 30, (x, y) => {
+      const shift = Math.floor(y / 10);
+      return y >= 2 && y < 29 && x >= 1 + shift && x < 37 + shift;
+    }, opaque);
+    expect(coveredRectangle(mask)).toEqual([3, 2, 34, 27]);
+  });
+
+  it('keeps full, missing and disconnected scans intact', () => {
+    expect(coveredRectangle(image(32, 32, () => true))).toBeUndefined();
+    expect(coveredRectangle(image(32, 32, () => false))).toBeUndefined();
+    expect(coveredRectangle(image(32, 32, (x) => x !== 15))).toBeUndefined();
+  });
+
+  it('keeps picks in original world coordinates when fitting or zooming a cropped scan', () => {
+    const frame = { width: 1072, height: 780 };
+    const camera = { x: 1040, y: 720, zoom: 1 };
+    const crop: [number, number, number, number] = [40, 85, 1960, 1300];
+    const vp = viewport(frame, map, camera, crop);
+    expect(vp.worldW).toBe(map.pano_w);
+    expect(vp.worldH).toBe(map.pano_h);
+    expect(worldToScreen(1020, 735, vp)).toEqual([536, 390]);
+    expect(contains(map, { x: 39, y: 100 }, crop)).toBe(false);
+    expect(contains(map, { x: 40, y: 85 }, crop)).toBe(true);
+    expect(contains(map, { x: 2000, y: 85 }, crop)).toBe(false);
+    const [x, y] = worldToScreen(1350, 840, vp);
+    const zoom = zoomAt(frame, map, camera, { x, y }, 3, crop);
+    const [u, v] = screenToWorld(x, y, viewport(frame, map, zoom, crop));
+    expect(u).toBeCloseTo(1350);
+    expect(v).toBeCloseTo(840);
+  });
+});
 
 describe('island coordinates', () => {
   it.each([{ width: 720, height: 405 }, { width: 1024, height: 640 }])('preserves cursor focus at $width', (frame) => {

@@ -89,6 +89,16 @@ def test_two_confirmed_contacts_are_required_and_expire_per_cell(tmp_path: Path)
     assert not open_overlay().snapshot().blocked
 
 
+def test_exhausted_map_search_is_not_reopened_by_executor(tmp_path: Path) -> None:
+    cache, cid = _setup_island_cache(tmp_path)
+    lease = FakeNavLease()
+    driver = NavLiveDriver(NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val))
+    result = run_nav_v2_goto(driver, island_id=cid, target_x=136, target_y=40, cache_root=cache/"islands")
+    assert not result.succeeded and result.reason == "AnchorUnavailable"
+    assert result.map_opens == driver.map_open_count == 1
+    assert not lease.held and not lease.tapped_keys
+
+
 @pytest.mark.parametrize("weak", [1,2])
 def test_weak_fixes_retry_once_and_stop_without_moving(tmp_path: Path, weak: int) -> None:
     cache, cid = _setup_island_cache(tmp_path)

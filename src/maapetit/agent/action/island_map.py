@@ -53,7 +53,7 @@ from maapetit.agent.navigation.map_rectify import (
 from maapetit.agent.navigation.map_session import MapViewSession
 from maapetit.agent.navigation.scan_registration import ScanRegistrationError, register_scan, remap_tree_marks
 from ._island_flat import (
-    attach_terrain, attach_terrain_from_meta, filter_buildings_by_nav_world, try_flat_map_source,
+    attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, try_flat_map_source,
 )
 from maapetit.agent.navigation.motion_calibration import (
     DEFAULT_DEG_PER_MOUSE_PX, DEG_PER_MOUSE_PX_MAX, DEG_PER_MOUSE_PX_MIN, find_open_calibration_corridor,
@@ -692,7 +692,9 @@ def _assemble_island_scan(
     if spherical and not registration:
         runtime.log("[警告] 缺少可靠的海滩配准，保留原始扫描方向与格距。")
     if exact:
-        objects = filter_buildings_by_nav_world(objects, cache_world, resolution_px)
+        objects = filter_objects_by_nav_world(
+            objects, cache_world, resolution_px, registered_scan=registration is not None,
+        )
     if old_objects is not None:
         reserved = frozenset(uid for key in ("excluded_ids", "forced_ids", "runtime_false_positives", "miss_counts")
                              for uid in overrides[key])
