@@ -33,6 +33,7 @@ export type RouteStatus = {
   done: number;
   skipped: number;
   remaining: number;
+  pending_goals?: Coordinate[];
   state: 'idle' | 'preparing' | 'accepted' | 'locating' | 'running' | 'replanning' | 'stopping'
     | 'stopped' | 'arrived' | 'busy' | 'failed';
   reason?: string;
@@ -41,22 +42,22 @@ export type RouteStatus = {
 
 export type RouteCommand =
   | { action: 'start'; route: Itinerary; legacy?: boolean }
-  | { action: 'replace'; session: string; route: Itinerary }
-  | { action: 'stop' | 'skip'; session: string }
+  | { action: 'replace'; session: string; cursor: number; route: Itinerary }
+  | { action: 'stop' | 'skip'; session: string; cursor: number }
   | { action: 'subscribe' };
 
 export const ROUTE_EVENT = 'minimap:route-command';
 export const STATUS_EVENT = 'minimap:route-status';
 
-export function sendRoute(command: RouteCommand) {
+function sendRoute(command: RouteCommand) {
   return emitTo('main', ROUTE_EVENT, command);
 }
 
-export function isNavigating(status?: RouteStatus) {
+function isNavigating(status?: RouteStatus) {
   return !!status && ['preparing', 'accepted', 'locating', 'running', 'replanning', 'stopping'].includes(status.state);
 }
 
-export function useRouteStatus() {
+function useRouteStatus() {
   const [status, setStatus] = useState<RouteStatus>();
   useEffect(() => {
     let alive = true;
@@ -78,8 +79,41 @@ export function makeItinerary(island: IslandSummary, revision: number, goals: Co
   };
 }
 
-export function previewRoute(route: Itinerary) {
-  return invoke<RoutePreview>('preview_island_route', { route });
+/** Both windows must launch the reviewed landings and let the agent locate
+ * the real starting point. A simulated start never reaches the controller. */
+export function useIslandRoute(island: IslandSummary | null, revision: number) {
+  const status = useRouteStatus();
+  const active = isNavigating(status);
+  const sameMap = !!island && status?.island_id === island.island_id && status.map_revision === island.map_revision;
+  const changing = sameMap && status?.state === 'running' && !status.legacy;
+
+  async function preview(goals: Coordinate[], start: Coordinate | null = null, passes = 1, returnToStart = false) {
+    if (!island) throw 'MapChanged';
+    const route = makeItinerary(island, revision, goals, start, passes, returnToStart);
+    const result = await invoke<RoutePreview>('preview_island_route', { route });
+    if (result.goals.length !== goals.length) throw 'InvalidRoute';
+    return result;
+  }
+
+  async function launch(goals: Coordinate[], passes = 1, returnToStart = false, legacy = false) {
+    if (!island?.has_scan) throw 'ScanRequired';
+    if (active && (!changing || legacy)) throw 'busy';
+    const route = makeItinerary(island, revision, goals, null, passes, returnToStart);
+    if (changing && status) await sendRoute({ action: 'replace', session: status.session_id, cursor: status.done + status.skipped, route });
+    else await sendRoute({ action: 'start', route, legacy });
+  }
+
+  async function control(action: 'skip' | 'stop') {
+    if (!active || !status || (action === 'skip' && !changing)) return;
+    await sendRoute({ action, session: status.session_id, cursor: status.done + status.skipped });
+  }
+
+  async function markTarget(goal: Coordinate) {
+    if (!island?.has_scan || active) throw 'busy';
+    await invoke('save_minimap_target', { route: makeItinerary(island, revision, [goal]) });
+  }
+
+  return { status, active, sameMap, changing, preview, launch, control, markTarget };
 }
 
 export function pointShifted(a: Coordinate, b: Coordinate, tile: number) {

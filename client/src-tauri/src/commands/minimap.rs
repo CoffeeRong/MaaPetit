@@ -69,6 +69,7 @@ impl Default for MinimapInner {
 #[derive(Debug, Default)]
 pub struct MinimapState {
     inner: Mutex<MinimapInner>,
+    annotation_writer: Mutex<()>,
     watcher_started: AtomicBool,
     watcher_rescan: AtomicBool,
     /// 主窗口真正退出时置位：立刻销毁悬浮窗，并阻止轮询协程把它再次建出来。
@@ -545,18 +546,6 @@ pub fn save_minimap_screenshot(data_url: String) -> Result<String, String> {
     Ok(rendered)
 }
 
-#[tauri::command]
-pub fn get_minimap_edit_mode(state: State<'_, Arc<MinimapState>>) -> bool {
-    lock_inner(state.inner()).edit_mode
-}
-
-#[tauri::command]
-pub fn get_minimap_visible(app: AppHandle) -> bool {
-    app.get_webview_window(MINIMAP_WINDOW_LABEL)
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false)
-}
-
 /// 同步主窗/子窗偏好与窗口几何到 Rust 权威状态，跨独立 WebView2 data_directory 共享并防事件乒乓。
 #[tauri::command]
 pub fn sync_minimap_settings(
@@ -644,9 +633,14 @@ pub fn sync_minimap_settings(
 
 /// 供独立 WebView2 悬浮窗启动时主动拉取主窗同步的语言、外观与几何偏好，消除建窗事件竞态。
 #[tauri::command]
-pub fn get_minimap_settings(state: State<'_, Arc<MinimapState>>) -> MinimapSyncedSettings {
+pub fn get_minimap_settings(app: AppHandle, state: State<'_, Arc<MinimapState>>) -> MinimapSyncedSettings {
+    let visible = app.get_webview_window(MINIMAP_WINDOW_LABEL)
+        .and_then(|w| w.is_visible().ok()).unwrap_or(false);
     let g = lock_inner(state.inner());
     MinimapSyncedSettings {
+        editing: Some(g.edit_mode),
+        visible: Some(visible),
+        preview_island: g.preview_island.clone(),
         auto_show: Some(g.auto_show),
         x: g.last_geom.map(|r| r.x).filter(|v| v.is_finite()),
         y: g.last_geom.map(|r| r.y).filter(|v| v.is_finite()),
@@ -661,21 +655,6 @@ pub fn get_minimap_settings(state: State<'_, Arc<MinimapState>>) -> MinimapSynce
         base_layer: Some(g.base_layer.clone()),
         show_trail: Some(g.show_trail),
     }
-}
-
-#[tauri::command]
-pub fn set_minimap_auto_show(app: AppHandle, state: State<'_, Arc<MinimapState>>, enabled: bool) -> Result<(), String> {
-    lock_inner(state.inner()).auto_show = enabled;
-    if enabled {
-        state.inner().watcher_rescan.store(true, Ordering::SeqCst);
-        ensure_watcher_started(&app, state.inner());
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn get_minimap_preview_island(state: State<'_, Arc<MinimapState>>) -> Option<String> {
-    lock_inner(state.inner()).preview_island.clone()
 }
 
 #[tauri::command]
@@ -703,44 +682,46 @@ pub fn list_cached_islands() -> Result<Vec<IslandSummary>, String> {
 }
 
 #[tauri::command]
-pub fn get_minimap_island_objects(island_id: String) -> Result<Value, String> {
+pub async fn get_island_annotations(island_id: String, map_revision: String) -> Result<Value, String> {
     let dir = resolve_island_dir(&island_id)?;
-    Ok(read_json_limited(&dir.join("objects.json"))?.unwrap_or_else(|| json!({ "trees": [], "buildings": [] })))
+    catalog::check_revision(&dir, &map_revision)?;
+    let mut objects = read_json_limited(&dir.join("objects.json"))?.unwrap_or(Value::Null);
+    let overrides = read_json_limited(&dir.join("user_overrides.json"))?.unwrap_or_else(default_overrides_value);
+    catalog::check_revision(&dir, &map_revision)?;
+    Ok(json!({ "trees": objects.get_mut("trees").map(Value::take), "overrides": overrides }))
 }
 
-#[tauri::command]
-pub fn get_minimap_pano_data_url(island_id: String, full_size: Option<bool>) -> Result<String, String> {
-    let dir = resolve_island_dir(&island_id)?;
-    let preview = dir.join("pano_preview.jpg");
-    let full = dir.join("pano_rect.png");
-    let (path, mime) = if preview.is_file() && !(full_size == Some(true) && full.is_file()) {
-        (preview, "image/jpeg")
-    } else if full.is_file() {
-        (full, "image/png")
-    } else {
-        return Err("未找到岛屿全景底图 pano_rect.png。".into());
+fn read_island_image(dir: &Path, layer: &str, full_size: bool, revision: &str) -> Result<String, String> {
+    catalog::check_revision(dir, revision)?;
+    let (path, mime) = match layer {
+        "scan" => {
+            let preview = dir.join("pano_preview.jpg");
+            let full = dir.join("pano_rect.png");
+            if preview.is_file() && !(full_size && full.is_file()) {
+                (preview, "image/jpeg")
+            } else {
+                (full, "image/png")
+            }
+        }
+        "cache" => (dir.join("cache_terrain.png"), "image/png"),
+        _ => return Err("未知的地图图层。".into()),
     };
     let meta = std::fs::metadata(&path).map_err(|e| format!("读取底图元信息失败: {e}"))?;
     if meta.len() == 0 || meta.len() > MAX_PANO_BYTES {
         return Err(format!("底图体积非法（上限 {} MiB）。", MAX_PANO_BYTES / (1024 * 1024)));
     }
     let bytes = std::fs::read(&path).map_err(|e| format!("读取底图失败: {e}"))?;
-    Ok(format!("data:{mime};base64,{}", BASE64.encode(&bytes)))
+    catalog::check_revision(dir, revision)?;
+    Ok(format!("data:{mime};base64,{}", BASE64.encode(bytes)))
 }
 
 #[tauri::command]
-pub fn get_minimap_cache_layer_data_url(island_id: String) -> Result<String, String> {
+pub async fn get_island_image(
+    island_id: String, map_revision: String, layer: String, full_size: bool,
+) -> Result<String, String> {
     let dir = resolve_island_dir(&island_id)?;
-    let path = dir.join("cache_terrain.png");
-    if !path.is_file() {
-        return Err("未找到岛屿缓存地形底图 cache_terrain.png。".into());
-    }
-    let meta = std::fs::metadata(&path).map_err(|e| format!("读取缓存底图元信息失败: {e}"))?;
-    if meta.len() == 0 || meta.len() > MAX_PANO_BYTES {
-        return Err(format!("缓存底图体积非法（上限 {} MiB）。", MAX_PANO_BYTES / (1024 * 1024)));
-    }
-    let bytes = std::fs::read(&path).map_err(|e| format!("读取缓存底图失败: {e}"))?;
-    Ok(format!("data:image/png;base64,{}", BASE64.encode(&bytes)))
+    tauri::async_runtime::spawn_blocking(move || read_island_image(&dir, &layer, full_size, &map_revision))
+        .await.map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
@@ -766,41 +747,23 @@ pub fn clear_minimap_trail(app: AppHandle, state: State<'_, Arc<MinimapState>>) 
 }
 
 #[tauri::command]
-pub fn get_minimap_overrides(island_id: String) -> Result<Value, String> {
-    let path = resolve_island_dir(&island_id)?.join("user_overrides.json");
-    Ok(read_json_limited(&path)?.unwrap_or_else(default_overrides_value))
-}
-
-#[tauri::command]
-pub fn save_minimap_overrides(app: AppHandle, island_id: String, patch: MinimapOverridesPatch) -> Result<Value, String> {
+pub fn save_minimap_overrides(
+    app: AppHandle, state: State<'_, Arc<MinimapState>>, island_id: String, patch: MinimapOverridesPatch,
+) -> Result<Value, String> {
     let dir = resolve_island_dir(&island_id)?;
-    if !dir.is_dir() {
-        return Err("目标岛屿缓存目录不存在。".into());
-    }
     let path = dir.join("user_overrides.json");
+    // Serialize the read/merge/replace operation for both webviews.
+    let _writer = state.annotation_writer.lock().unwrap_or_else(|err| err.into_inner());
     let existing = read_json_limited(&path)?;
-    if let Some(expected) = patch.map_revision.as_deref() {
-        let map = IslandSummary::load(&island_id)?;
-        if expected.is_empty() || map.map_revision != expected {
-            return Err("地图已更新，请刷新后再编辑。".into());
-        }
-        if let Some(pins) = &patch.map_pins {
-            if pins.len() > 256 || pins.iter().any(|pin| pin.name.trim().is_empty()
-                || pin.name.chars().count() > 64 || !(0.0..map.pano_w as f64).contains(&pin.x)
-                || !(0.0..map.pano_h as f64).contains(&pin.y)) {
-                return Err("标记名称或坐标无效。".into());
-            }
-        }
-    }
     let revision = existing.as_ref().and_then(|v| v["revision"].as_u64()).unwrap_or_default();
-    if patch.expected_revision.is_some_and(|r| r != revision) {
-        return Err("标记已在其他窗口变更，请刷新后重试。".into());
-    }
+    let map = IslandSummary::load(&island_id)?;
+    map.validate_edits(&patch, revision)?;
     let merged = merge_overrides_json(existing.as_ref(), &patch);
     let mut payload = serde_json::to_string_pretty(&merged).map_err(|e| format!("序列化 overrides 失败: {e}"))?;
     payload.push('\n');
+    catalog::check_revision(&dir, &map.map_revision)?;
     write_atomic(&path, payload.as_bytes()).map_err(|e| format!("原子写入 user_overrides.json 失败: {e}"))?;
-    let _ = app.emit("minimap:overrides-updated", json!({ "island_id": island_id, "overrides": merged }));
+    let _ = app.emit("minimap:overrides-updated", json!({ "island_id": island_id, "map_revision": map.map_revision, "overrides": merged }));
     Ok(merged)
 }
 

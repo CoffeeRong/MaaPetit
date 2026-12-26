@@ -216,8 +216,8 @@ export function useAppHotkeys(bindings: AppBindings) {
       const DIALOGUE_TOGGLE_THROTTLE_MS = 400;
       const now = Date.now();
       if (action === 'minimapEdit') {
-        void invoke<boolean>('get_minimap_edit_mode')
-          .then((cur) => invoke('set_minimap_edit_mode', { editing: !cur }))
+        void invoke<{ editing: boolean }>('get_minimap_settings')
+          .then(({ editing }) => invoke('set_minimap_edit_mode', { editing: !editing }))
           .catch((err) => log.warn('切换小地图编辑态失败:', err));
       } else if (action === 'start') {
         if (now - lastStartTimeRef.current < GLOBAL_HOTKEY_THROTTLE_MS) return;

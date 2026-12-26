@@ -394,7 +394,7 @@ def test_nav_v2_stop_propagates_task_stopped_without_polluting_obstacles(tmp_pat
     assert not (cache_root / "navigation" / "learned_obstacles.json").exists()
 
 
-def _desktop_command(cache_root: Path, island_id: str) -> dict[str, Any]:
+def _desktop_command(island_id: str) -> dict[str, Any]:
     return {
         "session_id": "demo-1", "action": "start", "seq": 1, "island_id": island_id,
         "map_revision": "legacy", "overrides_revision": 0, "passes": 1, "return_to_start": False,
@@ -415,10 +415,12 @@ def _desktop_driver(lease: FakeNavLease) -> NavLiveDriver:
 def test_desktop_route_previews_and_executes_all_waypoints(tmp_path: Path) -> None:
     root, cid = _setup_island_cache(tmp_path)
     store = IslandCacheStore(root / "islands")
-    request = _desktop_command(root, cid)
+    request = _desktop_command(cid)
     result = preview_route(store, request)
     assert result["count"] == 2 and result["goals"] == request["goals"]
     assert result["meters"] > 0 and result["seconds"] > 0
+    border = preview_route(store, {**request, "goals": [{"x": 48, "y": 80}], "start": None})
+    assert border["goals"] == [{"x": 56, "y": 88}]
     assert result["path"][-1]["x"] == 184
     assert not (root / "runtime").exists()
     _publish_route(root, request)
@@ -437,7 +439,7 @@ def test_desktop_route_fails_closed_before_input(tmp_path: Path) -> None:
 
     root, cid = _setup_island_cache(tmp_path)
     store = IslandCacheStore(root / "islands")
-    request = _desktop_command(root, cid)
+    request = _desktop_command(cid)
     lease = FakeNavLease()
     for invalid, code in [
         ({"island_id": "other"}, "incomplete_cache"), ({"map_revision": "old"}, "MapChanged"),
@@ -469,7 +471,7 @@ def test_route_update_and_skip_have_versioned_receipts(tmp_path: Path) -> None:
 
     root, cid = _setup_island_cache(tmp_path)
     store = IslandCacheStore(root / "islands")
-    command = _desktop_command(root, cid)
+    command = _desktop_command(cid)
     _publish_route(root, command)
     island = IslandRouteMap.load(store, cid)
     live = LiveRoute(store, "demo-1")
@@ -477,13 +479,19 @@ def test_route_update_and_skip_have_versioned_receipts(tmp_path: Path) -> None:
     live.start(CellId(2, 2, 0))
     assert not live.checkpoint()
     _publish_route(root, {**command, "action": "skip", "cursor": 0, "seq": 2})
-    assert live.checkpoint() and live.skipped == 1 and len(live.remaining) == 1
+    assert live.checkpoint() and live.target().cell == CellId(11, 2, 0)
+    receipt = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
+    assert receipt["skipped"] == 1 and receipt["remaining"] == 1
     assert not live.checkpoint()
-    _publish_route(root, {**command, "action": "replace", "seq": 3, "passes": 2, "return_to_start": True})
-    assert live.checkpoint() and len(live.remaining) == 6 and live.remaining[-1].cell == CellId(2, 2, 0)
+    _publish_route(root, {**command, "action": "replace", "seq": 3, "cursor": 1, "passes": 2, "return_to_start": True})
+    assert live.checkpoint()
+    req = live.request(island.frame(CellId(2, 2, 0)))
+    assert len(req.goals) == 6 and req.goals[-1].cell == CellId(2, 2, 0)
     _publish_route(root, {**command, "action": "skip", "seq": 4, "cursor": 0})
-    with pytest.raises(NavPlanError, match="WaypointChanged"):
-        live.checkpoint()
+    assert not live.checkpoint()
+    receipt = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
+    assert receipt["reason"] == "WaypointChanged" and receipt["remaining"] == 6
+    assert receipt["pending_goals"][0] == command["goals"][0]
     store.save_meta(cid, {"map_revision": "new"})
     with pytest.raises(NavPlanError, match="MapChanged"):
         live.checkpoint()
@@ -491,9 +499,65 @@ def test_route_update_and_skip_have_versioned_receipts(tmp_path: Path) -> None:
 
 def test_route_focus_loss_stops_without_retry_or_residual_input(tmp_path: Path) -> None:
     root, cid = _setup_island_cache(tmp_path)
-    _publish_route(root, _desktop_command(root, cid))
+    _publish_route(root, _desktop_command(cid))
     lease = FakeNavLease()
     lease.focus_lost = True
     result = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
     assert not result.succeeded and result.reason == "FocusLost"
     assert not lease.held and not (root / "navigation" / "learned_obstacles.json").exists()
+
+def test_desktop_patrol_returns_to_live_origin_on_every_pass(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    request = {**_desktop_command(cid), "passes": 2, "return_to_start": True, "start": {"x": 72, "y": 40}}
+    preview = preview_route(IslandCacheStore(root / "islands"), request)
+    assert preview["count"] == 6 and preview["path"][-1]["x"] == 72
+    _publish_route(root, request)
+    lease = FakeNavLease()
+    res = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
+    assert res.succeeded and res.completed_goals == 6, res
+    receipt = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
+    assert receipt["done"] == 6 and receipt["remaining"] == 0
+    snap = json.loads((root / "runtime" / "minimap_state.json").read_text(encoding="utf-8"))
+    assert abs(snap["pose"]["x"] - 40) <= 16 and not lease.held
+
+
+def test_desktop_replaces_remaining_goals_after_first_arrival(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    request = _desktop_command(cid)
+    _publish_route(root, request)
+    lease = FakeNavLease()
+    wait = lease.wait_slice
+    changed = False
+
+    def update_during_walk(seconds: float) -> None:
+        nonlocal changed
+        wait(seconds)
+        if changed or not lease.held:
+            return
+        status = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
+        if status["done"] == 1:
+            changed = True
+            _publish_route(root, {**request, "action": "replace", "seq": 2, "cursor": 1, "goals": [{"x": 104, "y": 104}]})
+
+    lease.wait_slice = update_during_walk  # type: ignore[method-assign]
+    result = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
+    assert changed and result.succeeded and not lease.held, result
+    status = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
+    assert status["state"] == "arrived" and status["seq"] == 2 and status["remaining"] == 0
+    snap = json.loads((root / "runtime" / "minimap_state.json").read_text(encoding="utf-8"))
+    assert abs(snap["pose"]["y"] - 104) <= 16
+
+def test_developer_target_is_bound_to_its_reviewed_map(tmp_path: Path) -> None:
+    from maapetit.agent.file_io import write_json
+    from maapetit.agent.navigation.minimap_bridge import default_minimap_nav_target_path
+
+    root, cid = _setup_island_cache(tmp_path)
+    target = {"seq": 1, "x": 104, "y": 40, "map_revision": "legacy", "overrides_revision": 0, "island_id": cid}
+    path = default_minimap_nav_target_path(root)
+    write_json(path, target)
+    lease = FakeNavLease()
+    driver = _desktop_driver(lease)
+    assert run_nav_v2_goto(driver, mode="rehearse", cache_root=root / "islands").succeeded
+    write_json(path, {**target, "overrides_revision": 1})
+    assert run_nav_v2_goto(driver, mode="live", cache_root=root / "islands").reason == "MapChanged"
+    assert not lease.held and not lease.tapped_keys and not lease.camera_log

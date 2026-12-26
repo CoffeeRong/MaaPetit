@@ -1,5 +1,5 @@
 //! One catalog for the island page, overlay and navigation admission checks.
-use super::{read_json_limited, resolve_island_dir};
+use super::{read_json_limited, resolve_island_dir, MinimapOverridesPatch};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
@@ -33,7 +33,43 @@ fn revision(meta: &Value) -> &str {
         .unwrap_or("legacy")
 }
 
+/// Publication uses an updating marker while replacing files. Never hand an
+/// image or annotations read across that boundary to the previous canvas.
+pub(super) fn check_revision(dir: &Path, expected: &str) -> Result<(), String> {
+    let meta = read_json_limited(&dir.join("pano_meta.json"))?.ok_or("岛屿未初始化")?;
+    if expected.is_empty() || revision(&meta) != expected {
+        return Err("地图已更新，请刷新后重试。".into());
+    }
+    Ok(())
+}
+
 impl IslandSummary {
+    pub(super) fn validate_edits(&self, patch: &MinimapOverridesPatch, revision: u64) -> Result<(), String> {
+        if self.map_revision.is_empty() || patch.map_revision.as_deref() != Some(&self.map_revision) {
+            return Err("地图已更新，请刷新后再编辑。".into());
+        }
+        if patch.expected_revision != Some(revision) {
+            return Err("标记已在其他窗口变更，请刷新后重试。".into());
+        }
+        let (width, height) = (f64::from(self.pano_w), f64::from(self.pano_h));
+        if let Some(pins) = &patch.map_pins {
+            if pins.len() > 256 || pins.iter().any(|pin| {
+                pin.name.trim().is_empty() || pin.name.chars().count() > 64
+                    || !(0.0..width).contains(&pin.x) || !(0.0..height).contains(&pin.y)
+            }) {
+                return Err("标记名称或坐标无效。".into());
+            }
+        }
+        if let Some(blocks) = &patch.nav_blocks {
+            if blocks.len() > 256 || blocks.iter().any(|&[x, y, w, h]| {
+                !(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= width && y + h <= height)
+            }) {
+                return Err("禁行区超出地图范围或数量上限。".into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn load(id: &str) -> Result<Self, String> {
         let dir = resolve_island_dir(id)?;
         let meta = read_json_limited(&dir.join("pano_meta.json"))?.ok_or("岛屿未初始化")?;
@@ -137,6 +173,26 @@ impl IslandSummary {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn edits_require_current_map_and_revision_and_bounded_blocks() {
+        let map = IslandSummary::read(
+            "x", Path::new("."), &json!({"map_revision":"v2", "pano_w":64, "pano_h":32}), 0, 0,
+        );
+        let mut patch = MinimapOverridesPatch {
+            nav_blocks: Some(vec![[8.0, 8.0, 56.0, 24.0]]),
+            ..Default::default()
+        };
+        assert!(map.validate_edits(&patch, 0).is_err());
+        patch.map_revision = Some("v2".into());
+        patch.expected_revision = Some(1);
+        assert!(map.validate_edits(&patch, 1).is_ok());
+        assert!(map.validate_edits(&patch, 2).is_err());
+        patch.nav_blocks = Some(vec![[8.0, 8.0, 56.1, 24.0]]);
+        assert!(map.validate_edits(&patch, 1).is_err());
+        patch.nav_blocks = Some(vec![[1.0, 3.0, 5.0, -1.0]]);
+        assert!(map.validate_edits(&patch, 1).is_err());
+    }
 
     #[test]
     fn maps_are_versioned_and_incomplete_updates_are_not_ready() {

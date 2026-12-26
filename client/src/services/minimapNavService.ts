@@ -1,5 +1,5 @@
 import { toast } from 'sonner';
-import type { Itinerary } from '@/windows/islandRoute';
+import type { Itinerary } from '@/island/islandRoute';
 import { useAppStore } from '@/stores/appStore';
 import { EXPLORATION_INSTANCE_ID } from '@/types/exploration';
 import { normalizeAgentConfigs, type SelectedTask } from '@/types/interface';
@@ -165,14 +165,14 @@ async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<v
     useAppStore
       .getState()
       .registerCtrlIdName(INSTANCE_ID, ctrlId, connection.deviceName, connection.targetType);
-    if (await waitForCtrlResult(ctrlId) !== 'succeeded') throw new Error('连接游戏窗口失败。');
+    if (await waitForCtrlResult(ctrlId, 30000, signal) !== 'succeeded') throw new Error('连接游戏窗口失败。');
     check();
     const resources = await maaService.loadResource(
       INSTANCE_ID,
       computeResourcePaths(resource, controller, useAppStore.getState().basePath),
       runId,
     );
-    const loaded = await Promise.all(resources.map((value) => waitForResResult(value, 60000)));
+    const loaded = await Promise.all(resources.map((value) => waitForResResult(value, 60000, signal)));
     if (!resources.length || loaded.some((res) => res !== 'succeeded')) {
       throw new Error('定点寻路资源加载失败。');
     }
@@ -252,7 +252,10 @@ async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<v
       if (runId && !await stopInstanceTasks(INSTANCE_ID, runId,
         cleanup === 'preparationFailed' && signal.aborted ? 'preparationCancelled' : cleanup)) throw new Error("小地图导航尚未停止");
       if (created) await maaService.destroyInstance(INSTANCE_ID);
-      if (signal.aborted) outcome = 'stopped';
+      if (signal.aborted) {
+        outcome = 'stopped';
+        reason = undefined;
+      }
     } catch (err) {
       outcome = 'failed';
       reason = String(err);

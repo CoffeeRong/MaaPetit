@@ -57,12 +57,18 @@ def read_minimap_nav_target(cache_root: Path | str | None = None) -> dict[str, A
         return None
     if not (math.isfinite(x) and math.isfinite(y)):
         return None
-    return {
+    target: dict[str, Any] = {
         "seq": seq,
         "island_id": str(raw.get("island_id") or "").strip(),
         "x": x,
         "y": y,
     }
+    if "map_revision" in raw or "overrides_revision" in raw:
+        revision, edits = raw.get("map_revision"), raw.get("overrides_revision")
+        if not isinstance(revision, str) or not revision or type(edits) is not int or edits < 0:
+            return None
+        target.update(map_revision=revision, overrides_revision=edits)
+    return target
 
 
 def _append_pose_xyz_fields(out: dict[str, Any], getter: Any) -> dict[str, Any]:

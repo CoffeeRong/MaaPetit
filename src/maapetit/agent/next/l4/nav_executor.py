@@ -177,6 +177,8 @@ class RouteExecutor:
             while goal_idx < len(request.goals):
                 if self._driver.stopped:
                     raise TaskStopped("任务已停止")
+                if self._driver.focus_lost:
+                    return fail("FocusLost")
                 if not self._ground.settle():
                     return fail("RouteNotStationary")
                 if not active_turns and route_changed is not None and route_changed():
@@ -229,6 +231,8 @@ class RouteExecutor:
                 for seg_idx, seg in enumerate(plan.segments):
                     if self._driver.stopped:
                         raise TaskStopped("任务已停止")
+                    if self._driver.focus_lost:
+                        return fail("FocusLost")
                     if not active_turns and route_changed is not None and route_changed():
                         return fail("RouteChanged")
                     if self._overlay.version != plan.overlay_version:
@@ -375,6 +379,10 @@ class RouteExecutor:
 
                     # 段边界门控锚点检查
                     can_anchor_here = seg.can_anchor_after and not active_turns and suppression == Suppression.NONE
+                    # Consume edits issued during the last movement before confirming
+                    # that leg. After arrival its progress cursor is no longer valid.
+                    if reached_goal is not None and can_anchor_here and route_changed is not None and route_changed():
+                        return fail("RouteChanged")
                     anchor_changed = False
                     if can_anchor_here:
                         key_target = reached_goal.cell if (reached_goal is not None and reached_goal.key_target) else None
@@ -409,8 +417,10 @@ class RouteExecutor:
                 if not need_replan and next_local_goal == len(remaining):
                     break
         finally:
-            # 正常完成或单段失败时逆序恢复未关闭镜头；若已触发停止取消则严禁反向回转。
-            if not self._driver.stopped and (active_turns or self._camera.pending_depth > outer_depth):
+            # 失焦或取消时只释放已有输入，不能发送镜头反向回转。
+            if not self._driver.stopped and not self._driver.focus_lost and (
+                active_turns or self._camera.pending_depth > outer_depth
+            ):
                 for rec in self._camera.restore_to_depth(outer_depth):
                     self._record_turn(rec, "Restore")
                 active_turns.clear()
@@ -589,6 +599,7 @@ def run_nav_v2_goto(
     store = IslandCacheStore(cache_root)
     runtime_base = store.root.parent if store.root.name == "islands" else store.root
     nav_cmd = None if route else read_minimap_nav_target(runtime_base)
+    from_target_file = nav_cmd is not None and (target_x is None or target_y is None)
 
     if route is not None:
         cid = route.island_id
@@ -662,7 +673,12 @@ def run_nav_v2_goto(
         if route is not None:
             goals = route.bind(island, overlay)
         else:
-            goal_cell = island.resolve({"x": tx, "y": ty}, overlay.snapshot().blocked)
+            reviewed = from_target_file and nav_cmd is not None and "map_revision" in nav_cmd
+            if reviewed and nav_cmd is not None:
+                island.check(nav_cmd)
+            elif from_target_file and meta.get("map_revision"):
+                raise NavPlanError("MapChanged")
+            goal_cell = island.resolve({"x": tx, "y": ty}, overlay.snapshot().blocked, exact=reviewed)
             goals = (NavGoal(cell=goal_cell, tolerance_cells=0.85, key_target=True),)
     except (NavPlanError, OSError) as exc:
         reason = exc.code if isinstance(exc, NavPlanError) else "RouteStatusUnavailable"
@@ -679,7 +695,7 @@ def run_nav_v2_goto(
     active_plan: RoutePlan | None = None
 
     def _target() -> tuple[int, int]:
-        target = route.remaining[0] if route and route.remaining else goal
+        target = route.target() if route else goal
         return target.cell.col, target.cell.row
 
     def _publish_state(
@@ -922,10 +938,8 @@ def run_nav_v2_goto(
                 raise NavPlanError("UnsupportedStart")
             route.start(origin)
         while True:
-            remaining = route.remaining if route else goals
-            goal = remaining[-1]
             exec_res = executor.execute(
-                island.request(twin.current, remaining),
+                route.request(twin.current) if route else island.request(twin.current, goals),
                 on_arrival=route.arrived if route else None,
                 route_changed=route.checkpoint if route else None,
             )

@@ -1,5 +1,5 @@
 import { resolveMinimapStatus } from '@/windows/minimapStatus';
-import type { MinimapSnapshot } from '@/windows/minimapTypes';
+import type { MinimapSnapshot } from '@/island/minimapTypes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
@@ -8,7 +8,7 @@ import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import i18n from '@/i18n';
 import { makeWorkbenchDom, WorkbenchEvent } from './stubs/workbenchDom';
 import { formatMinimapPoseDisplay } from '@/windows/minimapPoseFormat';
-import { DEFAULT_MINIMAP_SETTINGS, type MinimapPose } from '@/windows/minimapTypes';
+import { DEFAULT_MINIMAP_SETTINGS, type MinimapPose } from '@/island/minimapTypes';
 import type { ProjectInterface, SelectedTask } from '@/types/interface';
 import { initializeAllOptionValues } from '@/stores/helpers';
 import { generateTaskPipelineOverride } from '@/utils/pipelineOverride';
@@ -317,6 +317,15 @@ describe('MinimapOverlay canvas invalidation', () => {
     dom.flushFrames();
     expect(clear).toHaveBeenCalledTimes(2);
     expect(dom.pendingFrames()).toBe(0);
+  });
+
+  it('never animates an old route on a different map revision', async () => {
+    await act(() => emit('minimap:state', snapshot({ island_id: 'home', map_revision: 'old', active: true })));
+    dom.flushFrames();
+    expect(dom.pendingFrames()).toBe(0);
+    await act(() => emit('minimap:state', snapshot({ island_id: 'home', map_revision: 'r1', active: true })));
+    dom.flushFrames();
+    expect(dom.pendingFrames()).toBe(1);
   });
 
   it('keeps a manually placed target pulsing before the task starts', async () => {

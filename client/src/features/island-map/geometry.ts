@@ -1,5 +1,5 @@
-import type { IslandSummary, MinimapSnapshot, RectTuple, ViewportTransform } from '@/windows/minimapTypes';
-import { screenToWorld } from '@/windows/minimapCanvas';
+import type { IslandSummary, MinimapSnapshot, RectTuple, ViewportTransform } from '@/island/minimapTypes';
+import { screenToWorld } from '@/island/minimapCanvas';
 
 export type Point = { x: number; y: number };
 export type MapLayer = 'scan' | 'cache' | 'blend';

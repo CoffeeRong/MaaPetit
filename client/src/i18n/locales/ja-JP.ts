@@ -1,7 +1,9 @@
 import notifications from './notifications/ja-JP';
 import chromeBundle from './chrome/ja-JP';
+import islandMap from './islandMap/ja-JP';
 
 export default {
+  islandMap,
   tileArt: {
     title: "ビーズアート設計",
     textureError: "タイルの模様を読み込めません。画像または CSV を再度読み込んでください。",

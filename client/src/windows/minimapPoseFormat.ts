@@ -1,5 +1,5 @@
 /** 悬浮小地图三维世界坐标（X/Y/Z）与诊断悬浮提示格式化（纯函数，兼容缺字段旧快照）。 */
-import type { MinimapPose } from './minimapTypes';
+import type { MinimapPose } from '@/island/minimapTypes';
 
 export interface MinimapPoseLabels {
   grid: string;

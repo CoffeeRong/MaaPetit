@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ROUTE_EVENT, type RouteCommand } from '@/windows/islandRoute';
+import { ROUTE_EVENT, type RouteCommand } from '@/island/islandRoute';
 import { useAppStore } from '@/stores/appStore';
 import { invoke } from '@tauri-apps/api/core';
 import i18n, { uiLanguage } from '@/i18n';
@@ -58,6 +58,12 @@ export function useMinimapSync(bindings: AppBindings) {
     let alive = true;
     let unlistenPrefs: (() => void) | null = null;
     let unlistenNav: (() => void) | null = null;
+    const stopRoute = () => {
+      void import('@/services/islandRouteService').then(({ stopActiveRoute }) => {
+        if (alive) stopActiveRoute();
+      });
+    };
+    document.addEventListener('mxu-stop-tasks', stopRoute);
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
       const fn = await listen<Record<string, unknown>>('minimap:prefs-changed', (event) => {
         if (!alive || !event.payload || typeof event.payload !== 'object') return;
@@ -88,6 +94,7 @@ export function useMinimapSync(bindings: AppBindings) {
     return () => {
       alive = false;
       if (unlistenPrefs) unlistenPrefs();
+      document.removeEventListener('mxu-stop-tasks', stopRoute);
       if (unlistenNav) unlistenNav();
     };
   }, []);

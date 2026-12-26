@@ -42,7 +42,7 @@
 }
 .atlas-page .atlas-primary, .atlas-page .atlas-primary:hover:not(:disabled) {
   background: var(--color-accent);
-  color: var(--color-text-on-accent, white);
+  color: var(--color-on-accent, white);
   border-color: transparent;
 }
 .atlas-group { display: flex; gap: 2px; background: var(--color-bg-tertiary); border-radius: 10px; padding: 3px; }
@@ -86,3 +86,39 @@
   .atlas-workspace > div:first-child { min-height: max(330px, 55vh); }
   .atlas-side { overflow: visible; }
 }
+.atlas-page input[type="checkbox"] { accent-color: var(--color-accent); min-height: 0; margin: 3px; }
+.atlas-page .atlas-icon { padding: 3px; min-height: 24px; border: 0; background-color: transparent; }
+.atlas-stops { max-height: 172px; overflow: auto; scrollbar-width: thin; }
+.atlas-stops li { padding: 4px 0; border-block-end: 1px solid var(--map-line); }
+.atlas-number {
+  background: #1d4ed8; color: white; font-size: 11px; font-weight: 650;
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+}
+.atlas-progress, .atlas-help { background: var(--map-tint); border-radius: 9px; padding: 10px; }
+.atlas-help { color: var(--color-text-secondary); font-size: 12px; }
+.atlas-page .atlas-stop { color: #be123c; background-color: #fff1f2; }
+.atlas-page .atlas-stop:hover:not(:disabled) { background: #ffe4e6; border-color: #e11d48; }
+.atlas-page .atlas-primary:disabled { opacity: .55; }
+.atlas-page aside button { font-size: 12px; }
+
+.atlas-options { position: relative; }
+.atlas-options summary {
+  border-radius: 8px;
+  padding: 6px 9px;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--map-line);
+  cursor: pointer;
+}
+.atlas-options[open] > div {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  position: absolute;
+  z-index: 15;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 154px;
+  color: var(--color-text-secondary);
+}
+.atlas-options label { display: flex; gap: 8px; align-items: center; }
+.atlas-page input[type="checkbox"] { min-height: 0; accent-color: var(--color-accent); }

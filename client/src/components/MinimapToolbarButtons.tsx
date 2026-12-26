@@ -65,10 +65,7 @@ export function MinimapToolbarButtons({
 
     void (async () => {
       try {
-        const [em, vis] = await Promise.all([
-          invoke<boolean>('get_minimap_edit_mode'),
-          invoke<boolean>('get_minimap_visible').catch(() => false),
-        ]);
+        const { editing: em, visible: vis } = await invoke<{ editing: boolean; visible: boolean }>('get_minimap_settings');
         if (alive) {
           setEditing(Boolean(em));
           setVisible(Boolean(vis));

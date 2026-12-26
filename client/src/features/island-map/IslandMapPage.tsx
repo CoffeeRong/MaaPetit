@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { Ban, Compass, Crosshair, Layers3, Map, MapPin, MonitorUp, Navigation, RefreshCw, ScanLine, Star, Trash2, Trees, Waypoints } from 'lucide-react';
+import { Ban, Compass, Crosshair, Layers3, Map, MonitorUp, RefreshCw, ScanLine, Star, Trash2, Trees, Waypoints } from 'lucide-react';
 import { toast } from 'sonner';
-import type { IslandSummary, MinimapOverridesPatch, RectTuple } from '@/windows/minimapTypes';
+import type { IslandSummary, MinimapOverridesPatch, RectTuple } from '@/island/minimapTypes';
 import { useIslandCatalog, useIslandLayers } from './useIslandMap';
 import { cellLabel, mapState, type MapLayer, type MapTool, type Point } from './geometry';
 import MapSurface from './MapSurface';
+import RoutePanel from './RoutePanel';
+import RouteBook from './RouteBook';
+import { useRouteEditor } from './useRouteEditor';
 import './islandMap.css';
 
 function IslandWorkspace({ island, generation }: { island: IslandSummary; generation: number }) {
@@ -16,17 +19,24 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
   const [tool, setTool] = useState<MapTool>('point');
   const [showTrees, setShowTrees] = useState(true);
   const [showTrail, setShowTrail] = useState(true);
+  const [showPlayer, setShowPlayer] = useState(true);
+  const [showPath, setShowPath] = useState(true);
+  const [showObstacles, setShowObstacles] = useState(true);
+  const [level, setLevel] = useState<number | null>(null);
+  const elevations = snapshot?.gps?.available_layers ?? [];
+  const layerFilter = level != null && elevations.includes(level) ? level : null;
   const [marker, setMarker] = useState<Point | null>(null);
   const [name, setName] = useState('');
-  const [origin, setOrigin] = useState<Point | null>(null);
-  const [selection, setSelection] = useState<Point | null>(null);
   const [saving, setSaving] = useState(false);
   const state = mapState(island, snapshot);
   const pins = atlas?.overrides.map_pins ?? [];
   const blocks = atlas?.overrides.nav_blocks ?? [];
+  const player = snapshot?.gps?.mode === 'rehearse' || !snapshot?.pose?.confidence ? null : snapshot.pose;
+  const editor = useRouteEditor(island, atlas?.overrides.revision ?? 0, !!blocks.length, player);
+  const { draft, checked } = editor;
 
   const save = async (patch: MinimapOverridesPatch) => {
-    if (saving) return;
+    if (saving || editor.active) return;
     setSaving(true);
     try {
       await saveEdits(patch);
@@ -43,13 +53,13 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
     setMarker(null);
     if (mode === 'block') { setTool(mode); return; }
     if (mode === 'marker') { setName(''); setMarker(point); }
-    if (mode === 'origin') setOrigin(point);
-    if (mode === 'point') setSelection(point);
+    if (mode === 'origin') editor.edit({ ...draft, start: point });
+    if (mode === 'point') editor.add(point);
     setTool('point');
   };
   const block = (rect: RectTuple) => void save({ nav_blocks: [...blocks, rect] });
   if (error || !atlas || (!atlas.scan && !atlas.cache)) {
-    return <p className="m-auto p-5 text-text-secondary" role="status">{error || t(atlas ? 'islandMap.imageError' : 'islandMap.loading')}</p>;
+    return <p className="m-auto p-5 text-text-secondary" role="status">{error || t(atlas?.imagesLoaded ? 'islandMap.imageError' : 'islandMap.loading')}</p>;
   }
   const source = ['pano', 'flat', 'game_cache', 'flat_cache'].includes(island.map_source)
     ? island.map_source : 'flat';
@@ -64,37 +74,42 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
           </div>
           <button aria-pressed={showTrees} onClick={() => setShowTrees(!showTrees)}><Trees />{t('islandMap.trees')}</button>
           <button aria-pressed={showTrail} onClick={() => setShowTrail(!showTrail)}><Waypoints />{t('islandMap.trail')}</button>
+          <details className="atlas-options">
+            <summary>{t('islandMap.layers')}</summary>
+            <div className="atlas-float">
+              <label><input type="checkbox" checked={showPlayer} onChange={() => setShowPlayer(!showPlayer)} />{t('islandMap.player')}</label>
+              <label><input type="checkbox" checked={showPath} onChange={() => setShowPath(!showPath)} />{t('islandMap.path')}</label>
+              <label><input type="checkbox" checked={showObstacles} onChange={() => setShowObstacles(!showObstacles)} />{t('islandMap.obstacles')}</label>
+              {elevations.length > 1 && <select aria-label={t('islandMap.elevation')} value={layerFilter ?? ''}
+                onChange={(ev) => setLevel(ev.target.value ? Number(ev.target.value) : null)}>
+                <option value="">{t('minimap.layerAll')}</option>
+                {elevations.map((l) => <option key={l} value={l}>L{l}</option>)}
+              </select>}
+            </div>
+          </details>
         </div>
-        <MapSurface {...{ island, atlas, snapshot, layer, tool, selection, origin, showTrees, showTrail }}
-          onPick={pick} onBlock={block} />
+        <MapSurface {...{ island, atlas, snapshot, layer, tool, showTrees, showTrail, showPlayer, showPath, showObstacles, layerFilter }}
+          selection={marker} origin={checked?.preview.start ?? draft.start} goals={draft.goals}
+          actualGoals={checked?.preview.goals} path={checked?.preview.path} onPick={pick} onBlock={block} />
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-text-muted">
           <span>{t(tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
             {snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :
-              snapshot?.pose ? cellLabel(snapshot.pose, island) : t('islandMap.notLocated')}</span>
+              player ? cellLabel(player, island) : t('islandMap.notLocated')}
+            {player && snapshot?.gps && <span>· L{snapshot.gps.display_layer}</span>}
+            {player && Number.isFinite(player.z) && <span>· {player.z!.toFixed(1)} m</span>}
+            {player && <span>· {t('islandMap.confidence')} {Math.round(player.confidence * 100)}%</span>}
+          </span>
         </div>
       </div>
       <aside className="atlas-side" aria-label={t('islandMap.route')}>
-        <section>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2><Navigation />{t('islandMap.route')}</h2>
-            <span className="atlas-state">{t('islandMap.' + state)}</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1">
-            <button aria-pressed={tool === 'origin'} onClick={() => setTool('origin')}><Crosshair />{t('islandMap.origin')}</button>
-            <button aria-pressed={tool === 'point'} onClick={() => setTool('point')}><MapPin />{t('islandMap.point')}</button>
-          </div>
-          <dl className="mt-3">
-            <dt>{t('islandMap.start')}</dt><dd>{origin ? cellLabel(origin, island) : t('islandMap.noStart')}</dd>
-            <dt>{t('islandMap.target')}</dt><dd>{selection ? cellLabel(selection, island) : t('islandMap.noPoint')}</dd>
-          </dl>
-          <p className="mt-2 text-xs text-text-muted">{t('islandMap.originHint')}</p>
-        </section>
+        <RoutePanel {...{ island, tool, setTool, editor, state, player }} />
+        <RouteBook island={island} editor={editor} />
         <section>
           <h2 className="mb-2"><Star />{t('islandMap.marks')}</h2>
           <div className="grid grid-cols-2 gap-1">
-            <button aria-pressed={tool === 'marker'} onClick={() => setTool('marker')}><Star />{t('islandMap.marker')}</button>
-            <button aria-pressed={tool === 'block'} onClick={() => setTool(tool === 'block' ? 'point' : 'block')}><Ban />{t('islandMap.block')}</button>
+            <button disabled={editor.active} aria-pressed={tool === 'marker'} onClick={() => setTool('marker')}><Star />{t('islandMap.marker')}</button>
+            <button disabled={editor.active} aria-pressed={tool === 'block'} onClick={() => setTool(tool === 'block' ? 'point' : 'block')}><Ban />{t('islandMap.block')}</button>
           </div>
           {marker && <form className="mt-2 flex flex-wrap gap-1" onSubmit={(event) => {
             event.preventDefault();
@@ -102,7 +117,7 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
           }}>
             <input autoFocus maxLength={64} className="w-full" aria-label={t('islandMap.name')} value={name}
               placeholder={t('islandMap.name') + '  ·  ' + cellLabel(marker, island)} onChange={(e) => setName(e.target.value)} />
-            <button disabled={saving || !name.trim()} className="atlas-primary">{t('islandMap.save')}</button>
+            <button disabled={saving || editor.active || !name.trim()} className="atlas-primary">{t('islandMap.save')}</button>
             <button type="button" onClick={() => setMarker(null)}>{t('islandMap.cancel')}</button>
           </form>}
           {!marker && !pins.length && !blocks.length && <p className="mt-2 text-xs text-text-muted">{t('islandMap.noMarks')}</p>}
@@ -110,11 +125,11 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
             <button title={t('islandMap.fitPin')} className="min-w-0 flex-1" onClick={() => pick(pin, 'point')}>
               <span className="flex-1 truncate text-left">{pin.name}</span><span className="text-xs text-text-muted">{cellLabel(pin, island)}</span>
             </button>
-            <button disabled={saving} title={t('islandMap.remove')} onClick={() => void save({ map_pins: pins.filter((_, idx) => idx !== i) })}><Trash2 /></button>
+            <button disabled={saving || editor.active} title={t('islandMap.remove')} onClick={() => void save({ map_pins: pins.filter((_, idx) => idx !== i) })}><Trash2 /></button>
           </div>)}
           {blocks.map(([x, y, w, h], i) => <div key={i} className="mt-1 flex items-center gap-2 text-xs text-text-secondary">
             <Ban /><span className="flex-1">{cellLabel({ x, y }, island)} · {Math.ceil(w / island.tile_px)} × {Math.ceil(h / island.tile_px)}</span>
-            <button disabled={saving} title={t('islandMap.remove')} onClick={() => void save({ nav_blocks: blocks.filter((_, idx) => idx !== i) })}><Trash2 /></button>
+            <button disabled={saving || editor.active} title={t('islandMap.remove')} onClick={() => void save({ nav_blocks: blocks.filter((_, idx) => idx !== i) })}><Trash2 /></button>
           </div>)}
         </section>
         <section>
@@ -135,7 +150,7 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
 
 export default function IslandMapPage({ onTasks }: { onTasks: () => void }) {
   const { t } = useTranslation();
-  const { islands, island, select, refresh, generation, error } = useIslandCatalog();
+  const { islands, island, select, refresh, generation, error, changed } = useIslandCatalog();
   const ready = island && island.map_revision && island.pano_w && island.pano_h;
   return (
     <div className="atlas-page">
@@ -150,6 +165,7 @@ export default function IslandMapPage({ onTasks }: { onTasks: () => void }) {
         <button disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })
           .catch((err) => toast.error(String(err)))}><MonitorUp />{t('islandMap.overlay')}</button>
       </header>
+      {changed && ready && <p className="text-xs text-text-secondary" role="status">{t('islandMap.nextMap')}</p>}
       {ready && !error ? <IslandWorkspace key={island.island_id + ':' + island.map_revision} island={island} generation={generation} />
         : <div className="m-auto flex max-w-sm flex-col items-center gap-4 p-4 text-center" role="status">
           <Compass className="text-accent" />

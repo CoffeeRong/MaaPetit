@@ -507,8 +507,8 @@ export interface AppState {
   setHotkeys: (hotkeys: HotkeySettings) => void;
 
   // 独立透明悬浮小地图配置
-  minimapSettings: import('../windows/minimapTypes').MinimapSettings;
-  updateMinimapSettings: (patch: Partial<import('../windows/minimapTypes').MinimapSettings>) => void;
+  minimapSettings: import('../island/minimapTypes').MinimapSettings;
+  updateMinimapSettings: (patch: Partial<import('../island/minimapTypes').MinimapSettings>) => void;
 
   // 全局快捷键注册失败信息（不落盘，仅本次运行）
   globalHotkeyError: GlobalHotkeyError | null;

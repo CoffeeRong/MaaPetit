@@ -1,7 +1,9 @@
 import notifications from './notifications/ko-KR';
 import chromeBundle from './chrome/ko-KR';
+import islandMap from './islandMap/ko-KR';
 
 export default {
+  islandMap,
   tileArt: {
     title: "비즈 아트 디자인",
     textureError: "타일 무늬를 불러오지 못했습니다. 이미지나 CSV를 다시 가져오세요.",

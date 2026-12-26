@@ -243,6 +243,7 @@ def run_minimap_goto(
     runtime_base = store.root.parent if store.root.name == "islands" else store.root
     nav_cmd = read_minimap_nav_target(runtime_base)
     active_seq = int(nav_cmd["seq"]) if nav_cmd is not None else 0
+    from_target_file = nav_cmd is not None and (target_x is None or target_y is None)
 
     if target_x is not None and target_y is not None:
         tx, ty = float(target_x), float(target_y)
@@ -273,8 +274,16 @@ def run_minimap_goto(
     grid = store.load_grid(cid)
     obj = store.load_objects(cid)
     overrides = store.load_overrides(cid)
-    if expected_map and (map_revision(meta) != expected_map or overrides["revision"] != expected_edits
-                         or overrides.get("nav_blocks") or meta.get("map_source") == "game_cache"):
+    def matches_map(cmd: dict[str, Any]) -> bool:
+        if "map_revision" not in cmd:
+            return not meta.get("map_revision")
+        return (str(cmd["map_revision"]), int(cmd["overrides_revision"])) == (map_revision(meta), int(overrides["revision"]))
+
+    if from_target_file and nav_cmd is not None and not matches_map(nav_cmd):
+        return MinimapGotoResult(False, island_id=cid, reason="MapChanged")
+    if overrides.get("nav_blocks") or meta.get("map_source") == "game_cache" or (
+        expected_map and (map_revision(meta) != expected_map or overrides["revision"] != expected_edits)
+    ):
         return MinimapGotoResult(False, island_id=cid, reason="MapChanged")
     cal = store.load_calibration(cid)
     if pano is None or grid is None:
@@ -511,7 +520,7 @@ def run_minimap_goto(
                 last_poll_t = now
                 latest = None if expected_map else read_minimap_nav_target(runtime_base)
                 if latest is not None and int(latest["seq"]) != active_seq:
-                    if not latest["island_id"] or latest["island_id"] == cid:
+                    if (not latest["island_id"] or latest["island_id"] == cid) and matches_map(latest):
                         active_seq = int(latest["seq"])
                         tx, ty = float(latest["x"]), float(latest["y"])
                         driver.move(0.0, 0.0)

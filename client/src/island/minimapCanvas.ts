@@ -37,6 +37,7 @@ export interface MinimapRenderInput {
   pulsePhase: number;
   gps?: MinimapGpsState | null;
   showTrail?: boolean;
+  showObstacles?: boolean;
   layerFilter?: number | null;
   planRevealT?: number;
 }
@@ -602,7 +603,7 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
   }
   if (draftRect) drawHatchRect(ctx, draftRect.rect, vp, draftRect.kind, true);
 
-  if (gps) {
+  if (gps && input.showObstacles !== false) {
     drawGpsObstaclesAndSteps(ctx, gps, vp, tilePx, layerFilter);
   }
 

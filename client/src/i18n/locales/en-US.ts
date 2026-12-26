@@ -1,6 +1,5 @@
 import notifications from './notifications/en-US';
 import chromeBundle from './chrome/en-US';
-
 import islandMap from './islandMap/en-US';
 
 export default {

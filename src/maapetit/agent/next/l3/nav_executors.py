@@ -542,6 +542,10 @@ class NavLiveDriver:
     def stopped(self) -> bool:
         return self._bus.stopped
 
+    @property
+    def focus_lost(self) -> bool:
+        return self._bus.focus_lost
+
     def now_ms(self) -> int:
         return self._bus.now_ms()
 

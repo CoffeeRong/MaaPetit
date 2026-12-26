@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { worldToScreen, screenToWorld } from '@/windows/minimapCanvas';
-import type { IslandSummary, MinimapSnapshot } from '@/windows/minimapTypes';
-import { contains, liveSnapshot, mapState, rectangle, viewport, zoomAt } from './geometry';
+import { worldToScreen, screenToWorld } from '@/island/minimapCanvas';
+import type { IslandSummary, MinimapSnapshot } from '@/island/minimapTypes';
+import { contains, liveSnapshot, mapState, rectangle, viewport, zoomAt } from '@/features/island-map/geometry';
 
 const map: IslandSummary = {
   island_id: 'test', planet_name: '岛', updated_at: '', map_source: 'flat_cache', map_revision: 'r2',

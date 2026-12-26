@@ -1,5 +1,5 @@
 /** 悬浮小地图状态栏文案解析（纯函数，便于回归空闲态与无缓存态的判定）。 */
-import type { MinimapSnapshot } from './minimapTypes';
+import type { MinimapSnapshot } from '@/island/minimapTypes';
 
 export interface MinimapStatusLabels {
   idle: string;

@@ -1,5 +1,5 @@
-import { isNavigating, makeItinerary, pointShifted, previewRoute, sendRoute, useRouteStatus, type Coordinate } from './islandRoute';
-import { mapTrees } from './minimapObjects';
+import { pointShifted, useIslandRoute, type RoutePreview } from '@/island/islandRoute';
+import { useIslandAtlas } from '@/island/useIslandAtlas';
 import { Slider } from '@/components/ui/Slider';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 /** Tauri v2 独立透明置顶悬浮小地图子窗口（运行态鼠标穿透 / 编辑态点选排除与矩形框选）。 */
@@ -10,7 +10,7 @@ import { emitTo, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { subscribeDevicePixelRatioChange } from '@/utils/overlaySizing';
 import { AppWindow, Camera, Compass, Eraser, Eye, Layers, Lock, Map as MapIcon, Maximize2, MousePointerClick, Navigation, Route, Shield, SquareDashed, SquareX, Trash2, X } from 'lucide-react';
-import { pickTreeAtScreen, renderMinimapCanvas, screenToWorld } from './minimapCanvas';
+import { pickTreeAtScreen, renderMinimapCanvas, screenToWorld } from '@/island/minimapCanvas';
 import { formatMinimapPoseDisplay } from './minimapPoseFormat';
 import { resolveMinimapStatus } from './minimapStatus';
 import {
@@ -19,7 +19,6 @@ import {
   type IslandSummary,
   type MinimapBaseLayer,
   type MinimapEditTool,
-  type MinimapOverrides,
   type MinimapOverridesPatch,
   type MinimapPose,
   type MinimapSettings,
@@ -29,10 +28,11 @@ import {
   type MinimapWindowMode,
   type RectTuple,
   type ViewportTransform,
-} from './minimapTypes';
+} from '@/island/minimapTypes';
 
 const PREFS_STORAGE_KEY = 'maapetit:minimap_prefs';
-type SyncedMinimapConfig = Partial<MinimapSettings> & { language?: string | null };
+type SyncedMinimapConfig = Partial<MinimapSettings> & { language?: string | null; previewIsland?: string; editing?: boolean };
+const NO_TREES: MinimapTreeItem[] = [];
 
 function loadStoredPrefs(): Partial<MinimapSettings> {
   try {
@@ -73,17 +73,14 @@ export const MinimapOverlay: React.FC = () => {
   const [layerFilter, setLayerFilter] = useState<number | null>(null);
   const [trailClearBaseline, setTrailClearBaseline] = useState<{ runId: string; trailLen: number; fixSeq: number } | null>(null);
   const [captureNotice, setCaptureNotice] = useState<string>('');
-  const cacheLayerFetchKeyRef = useRef<string>('');
   const noticeTimerRef = useRef<number | null>(null);
 
-  const [snapshot, setSnapshot] = useState<MinimapSnapshot | null>(null);
+  const [received, setSnapshot] = useState<MinimapSnapshot | null>(null);
   const [islands, setIslands] = useState<IslandSummary[]>([]);
   const [previewIslandId, setPreviewIslandId] = useState<string>('');
-  const [previewTrees, setPreviewTrees] = useState<MinimapTreeItem[]>([]);
-  const [overrides, setOverrides] = useState<MinimapOverrides>(EMPTY_OVERRIDES);
   const [draftRect, setDraftRect] = useState<{ kind: 'include' | 'exclude'; rect: RectTuple } | null>(null);
-  const routeStatus = useRouteStatus();
-  const [landing, setLanding] = useState<Coordinate>();
+  const [review, setReview] = useState<{ plan: RoutePreview; simulated: boolean }>();
+  const landing = review?.plan.goals[0];
   const [checking, setChecking] = useState(false);
   const [pendingTarget, setPendingTarget] = useState<[number, number] | null>(null);
 
@@ -91,17 +88,9 @@ export const MinimapOverlay: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const requestDrawRef = useRef<(() => void) | null>(null);
   const vpRef = useRef<ViewportTransform>({ scale: 1, offsetX: 0, offsetY: 0, worldW: 1, worldH: 1 });
-  const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const cacheImgMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const [panoImg, setPanoImg] = useState<HTMLImageElement | null>(null);
-  const [cacheImg, setCacheImg] = useState<HTMLImageElement | null>(null);
-  const panoImgRef = useRef<HTMLImageElement | null>(null);
-  panoImgRef.current = panoImg;
   const planRevealStartRef = useRef<number>(0);
   const lastPathSigRef = useRef<string>('');
   const [panoReloadTick, setPanoReloadTick] = useState(0);
-  const lastReadyMsRef = useRef<number | null>(null);
-  const lastDimReloadKeyRef = useRef<string>('');
   const lastSnapIslandRef = useRef<string>('');
   const lastReadyStatusKeyRef = useRef<string>('');
   const islandListReqRef = useRef(0);
@@ -109,12 +98,10 @@ export const MinimapOverlay: React.FC = () => {
   const dragStartRef = useRef<[number, number] | null>(null);
 
   const activeIslandId = useMemo(() => {
-    if (snapshot?.active && snapshot.island_id) return snapshot.island_id;
-    return previewIslandId || snapshot?.island_id || islands[0]?.island_id || '';
-  }, [snapshot, previewIslandId, islands]);
+    if (received?.active && received.island_id) return received.island_id;
+    return previewIslandId || received?.island_id || islands[0]?.island_id || '';
+  }, [received, previewIslandId, islands]);
 
-  const activeIslandIdRef = useRef<string>(activeIslandId);
-  activeIslandIdRef.current = activeIslandId;
   const i18nRef = useRef(i18n);
   i18nRef.current = i18n;
 
@@ -123,6 +110,15 @@ export const MinimapOverlay: React.FC = () => {
     [islands, activeIslandId],
   );
 
+  // Keep pre-versioned task snapshots compatible. Never draw another
+  // island's position, path or trees on a newly rebuilt or previewed map.
+  const snapshot = received && (!received.island_id || received.island_id === activeIslandId)
+    && (!received.map_revision || received.map_revision === activeIslandMeta?.map_revision) ? received : null;
+  const { atlas, saveEdits, error: atlasError } = useIslandAtlas(activeIslandMeta, snapshot, false, panoReloadTick);
+  const previewTrees = atlas?.trees ?? NO_TREES;
+  const overrides = atlas?.overrides ?? EMPTY_OVERRIDES;
+  const panoImg = atlas?.scan ?? null;
+  const cacheImg = atlas?.cache ?? null;
   const trees = useMemo<MinimapTreeItem[]>(() => {
     if (snapshot?.active && snapshot.island_id === activeIslandId && snapshot.trees.length > 0) {
       return snapshot.trees;
@@ -186,24 +182,32 @@ export const MinimapOverlay: React.FC = () => {
       else unsub();
     };
 
+    const refreshIslands = () => {
+      const req = ++islandListReqRef.current;
+      void invoke<IslandSummary[]>('list_cached_islands')
+        .then((list) => {
+          if (alive && req === islandListReqRef.current) setIslands(list);
+        })
+        .catch(() => {});
+    };
+
     const bootstrap = async () => {
       try {
-        const [snap, em, list, synced, preferred] = await Promise.all([
+        const [snap, list, synced] = await Promise.all([
           invoke<MinimapSnapshot | null>('get_minimap_snapshot'),
-          invoke<boolean>('get_minimap_edit_mode'),
           invoke<IslandSummary[]>('list_cached_islands'),
           invoke<SyncedMinimapConfig>('get_minimap_settings'),
-          invoke<string | null>('get_minimap_preview_island'),
         ]);
         if (!alive) return;
         applyConfig(synced);
-        if (snap) setSnapshot(snap);
-        lastSnapIslandRef.current = snap?.island_id ?? '';
+        if (snap && (!snap.active || Math.abs(Date.now() - snap.updated_at_ms) < 5000)) setSnapshot(snap);
+        lastSnapIslandRef.current = snap ? JSON.stringify([snap.island_id, snap.map_revision]) : '';
         if (snap?.phase === 'ready') {
           lastReadyStatusKeyRef.current = `${snap.island_id}:${snap.updated_at_ms}`;
         }
-        setEditMode(Boolean(em));
+        setEditMode(Boolean(synced?.editing));
         setIslands(list);
+        const preferred = synced?.previewIsland;
         if (preferred && list.some((i) => i.island_id === preferred)) {
           setPreviewIslandId(preferred);
         } else if (!snap?.island_id && list.length > 0) {
@@ -223,18 +227,17 @@ export const MinimapOverlay: React.FC = () => {
             // 初始化/更新任务在悬浮窗打开之后才落盘缓存：快照就绪或岛屿变化时补拉岛屿列表，
             // 否则状态栏会一直停留在「无缓存，请先运行自动化任务」。
             // ready 状态每 100ms 都会随快照重发，必须按 updated_at_ms 取边沿；并发请求用序号丢弃过期响应。
-            const islandChanged = next.island_id !== lastSnapIslandRef.current;
+            const identity = JSON.stringify([next.island_id, next.map_revision]);
+            const islandChanged = identity !== lastSnapIslandRef.current;
             const readyKey = next.phase === 'ready' ? `${next.island_id}:${next.updated_at_ms}` : '';
             const readyEdge = Boolean(readyKey) && readyKey !== lastReadyStatusKeyRef.current;
             if (readyEdge || islandChanged) {
-              lastSnapIslandRef.current = next.island_id;
-              if (readyEdge) lastReadyStatusKeyRef.current = readyKey;
-              const req = ++islandListReqRef.current;
-              void invoke<IslandSummary[]>('list_cached_islands')
-                .then((list) => {
-                  if (alive && req === islandListReqRef.current) setIslands(list);
-                })
-                .catch(() => {});
+              lastSnapIslandRef.current = identity;
+              if (readyEdge) {
+                lastReadyStatusKeyRef.current = readyKey;
+                setPanoReloadTick((v) => v + 1);
+              }
+              refreshIslands();
             }
           }),
         ),
@@ -243,26 +246,18 @@ export const MinimapOverlay: React.FC = () => {
             if (!alive) return;
             const next = Boolean(ev.payload);
             setEditMode(next);
-            if (next) {
-              void invoke<IslandSummary[]>('list_cached_islands')
-                .then((list) => { if (alive) setIslands(list); })
-                .catch(() => {});
-            }
+            if (next) refreshIslands();
           }),
         ),
         register(listen<string>('minimap:preview', ({ payload }) => {
-          if (alive) setPreviewIslandId(payload);
+          if (alive) {
+            setPreviewIslandId(payload);
+            refreshIslands();
+          }
         })),
         register(
           listen<SyncedMinimapConfig>('minimap:config', (ev) => {
             if (alive) applyConfig(ev.payload);
-          }),
-        ),
-        register(
-          listen<{ island_id: string; overrides: MinimapOverrides }>('minimap:overrides-updated', (ev) => {
-            if (alive && ev.payload?.overrides && ev.payload.island_id === activeIslandIdRef.current) {
-              setOverrides(ev.payload.overrides);
-            }
           }),
         ),
       ]);
@@ -318,133 +313,12 @@ export const MinimapOverlay: React.FC = () => {
     };
   }, [syncPrefsToMain]);
 
-  // 切换岛屿时重置同尺寸重载去重标记与高程层过滤，避免新岛轨迹被旧层号隐藏。
   useEffect(() => {
-    lastDimReloadKeyRef.current = '';
-    cacheLayerFetchKeyRef.current = '';
+    smoothPoseRef.current = null;
     setLayerFilter(null);
-  }, [activeIslandId]);
-
-  // 同岛重建底图（phase="ready" 时间戳更新）或快照画布尺寸与内存底图不一致时，主动清缓存并重载底图/树点/岛屿列表。
-  useEffect(() => {
-    if (!snapshot || !activeIslandId || snapshot.island_id !== activeIslandId) return;
-    const curImg = panoImgRef.current;
-    const readyUpdated = snapshot.phase === 'ready' && snapshot.updated_at_ms !== lastReadyMsRef.current;
-    const hadPrevReady = lastReadyMsRef.current !== null;
-    if (readyUpdated) {
-      lastReadyMsRef.current = snapshot.updated_at_ms;
-      lastDimReloadKeyRef.current = '';
-    }
-    const dimKey = snapshot.pano_w > 0 && snapshot.pano_h > 0 ? `${activeIslandId}:${snapshot.pano_w}x${snapshot.pano_h}` : '';
-    const aspectMismatch = Boolean(
-      curImg && dimKey && curImg.naturalHeight > 0 && snapshot.pano_h > 0
-      && Math.abs(curImg.naturalWidth / curImg.naturalHeight - snapshot.pano_w / snapshot.pano_h) > 0.03,
-    );
-    // 同一目标尺寸仅触发一次重载（底图预览 pano_preview.jpg 为降采样等比图，仅在宽高比真正改变或 ready 更新时清缓存重载）。
-    const shouldDimReload = aspectMismatch && lastDimReloadKeyRef.current !== dimKey;
-    const shouldReload = shouldDimReload || (readyUpdated && (hadPrevReady || imgCacheRef.current.has(activeIslandId) || curImg !== null));
-    if (!shouldReload) return;
-    if (shouldDimReload) {
-      lastDimReloadKeyRef.current = dimKey;
-    }
-    let alive = true;
-    imgCacheRef.current.delete(activeIslandId);
-    cacheImgMapRef.current.delete(activeIslandId);
-    cacheLayerFetchKeyRef.current = '';
-    setPanoImg(null);
-    setCacheImg(null);
-    setPanoReloadTick((t) => t + 1);
-    void invoke<IslandSummary[]>('list_cached_islands')
-      .then((list) => { if (alive) setIslands(list); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [snapshot, activeIslandId]);
-
-  // 按 island_id 缓存加载底图、缓存地形层、overrides 与空闲树点清单。
-  useEffect(() => {
-    if (!activeIslandId) {
-      setPanoImg(null);
-      setCacheImg(null);
-      setPreviewTrees([]);
-      setOverrides(EMPTY_OVERRIDES);
-      return;
-    }
-    let alive = true;
-    const cached = imgCacheRef.current.get(activeIslandId);
-    if (cached) {
-      setPanoImg(cached);
-    } else {
-      void invoke<string>('get_minimap_pano_data_url', { islandId: activeIslandId })
-        .then((dataUrl) => {
-          if (!alive) return;
-          const img = new Image();
-          img.onload = () => {
-            imgCacheRef.current.set(activeIslandId, img);
-            if (alive) setPanoImg(img);
-          };
-          img.src = dataUrl;
-        })
-        .catch(() => { if (alive) setPanoImg(null); });
-    }
-
-    const cachedTerrain = cacheImgMapRef.current.get(activeIslandId);
-    if (cachedTerrain) {
-      setCacheImg(cachedTerrain);
-    } else {
-      void invoke<string>('get_minimap_cache_layer_data_url', { islandId: activeIslandId })
-        .then((dataUrl) => {
-          if (!alive) return;
-          const img = new Image();
-          img.onload = () => {
-            cacheImgMapRef.current.set(activeIslandId, img);
-            if (alive) setCacheImg(img);
-          };
-          img.src = dataUrl;
-        })
-        .catch(() => { if (alive) setCacheImg(null); });
-    }
-
-    void invoke<MinimapOverrides>('get_minimap_overrides', { islandId: activeIslandId })
-      .then((ov) => { if (alive && ov) setOverrides({ ...EMPTY_OVERRIDES, ...ov }); })
-      .catch(() => { if (alive) setOverrides(EMPTY_OVERRIDES); });
-
-    void invoke<{ trees?: Array<Record<string, unknown>> }>('get_minimap_island_objects', { islandId: activeIslandId })
-      .then((obj) => {
-        if (!alive) return;
-        setPreviewTrees(mapTrees(obj));
-      })
-      .catch(() => { if (alive) setPreviewTrees([]); });
-
-    return () => { alive = false; };
-  }, [activeIslandId, snapshot?.overrides_revision, panoReloadTick]);
-
-  // 延迟生成 cache_terrain.png 后（如首次运行寻路），在切换到缓存层或快照宣告缓存层可用时自动补拉。
-  const cacheLayerAdvertised = activeIslandMeta?.has_preview || Boolean(
-    snapshot?.gps
-    && (!snapshot.island_id || snapshot.island_id === activeIslandId)
-    && Array.isArray(snapshot.gps.base_layer_available)
-    && snapshot.gps.base_layer_available.includes('cache'),
-  );
-  useEffect(() => {
-    if (!activeIslandId || cacheImg) return;
-    if (baseLayer !== 'cache' && !cacheLayerAdvertised) return;
-    const fetchKey = `${activeIslandId}:${baseLayer}:${cacheLayerAdvertised ? 1 : 0}`;
-    if (cacheLayerFetchKeyRef.current === fetchKey) return;
-    cacheLayerFetchKeyRef.current = fetchKey;
-    let alive = true;
-    void invoke<string>('get_minimap_cache_layer_data_url', { islandId: activeIslandId })
-      .then((dataUrl) => {
-        if (!alive) return;
-        const img = new Image();
-        img.onload = () => {
-          cacheImgMapRef.current.set(activeIslandId, img);
-          if (alive) setCacheImg(img);
-        };
-        img.src = dataUrl;
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [activeIslandId, baseLayer, cacheImg, cacheLayerAdvertised]);
+    setDraftRect(null);
+    dragStartRef.current = null;
+  }, [activeIslandId, activeIslandMeta?.map_revision]);
 
   // 切到单层或可用层不包含当前 layerFilter 时自动复位到全层。
   const rawGpsForLayer = snapshot?.gps && (!snapshot.island_id || snapshot.island_id === activeIslandId)
@@ -503,14 +377,12 @@ export const MinimapOverlay: React.FC = () => {
         }
 
         const hasSnapDims = Boolean(snapshot?.island_id === activeIslandId && snapshot.pano_w > 0 && snapshot.pano_h > 0);
-        const snapDimKey = hasSnapDims && snapshot ? `${activeIslandId}:${snapshot.pano_w}x${snapshot.pano_h}` : '';
         const dimMismatch = Boolean(
           panoImg && hasSnapDims && snapshot && panoImg.naturalHeight > 0 && snapshot.pano_h > 0
           && Math.abs(panoImg.naturalWidth / panoImg.naturalHeight - snapshot.pano_w / snapshot.pano_h) > 0.03,
         );
         // 仅宽高比不匹配的旧图重载途中隐藏；pano_preview.jpg 为等比缩略图，绘制到完整逻辑世界尺寸 [worldW, worldH]。
-        const hideStaleImg = dimMismatch && (Boolean(snapshot?.active) || lastDimReloadKeyRef.current !== snapDimKey);
-        const drawImg = hideStaleImg ? null : panoImg;
+        const drawImg = dimMismatch ? null : panoImg;
         const worldW = (hasSnapDims ? snapshot!.pano_w : 0) || activeIslandMeta?.pano_w || drawImg?.naturalWidth || cacheImg?.naturalWidth || 800;
         const worldH = (hasSnapDims ? snapshot!.pano_h : 0) || activeIslandMeta?.pano_h || drawImg?.naturalHeight || cacheImg?.naturalHeight || 400;
         const rawGps = snapshot?.gps && (!snapshot.island_id || snapshot.island_id === activeIslandId)
@@ -521,7 +393,7 @@ export const MinimapOverlay: React.FC = () => {
           ((snapshot?.active || keepRehearsePath) && snapshot?.target_xy && snapshot.target_xy.length >= 2)
             ? [snapshot.target_xy[0], snapshot.target_xy[1]]
             : pendingTarget;
-        const activePath = (snapshot?.active || keepRehearsePath) ? (snapshot?.current_path ?? []) : [];
+        const activePath = review?.plan.path ?? ((snapshot?.active || keepRehearsePath) ? (snapshot?.current_path ?? []) : []);
         const pathSig = activePath.length >= 2
           ? `${activePath.length}:${Math.round(activePath[0].x)}:${Math.round(activePath[0].y)}:${Math.round(activePath[activePath.length - 1].x)}:${Math.round(activePath[activePath.length - 1].y)}`
           : '';
@@ -550,7 +422,7 @@ export const MinimapOverlay: React.FC = () => {
             currentPath: activePath,
             remainingRouteIds: snapshot?.active ? snapshot.remaining_route_ids : [],
             currentTargetId: snapshot?.active ? snapshot.current_target_id : null,
-            targetPoint: liveTarget,
+            targetPoint: landing ? [landing.x, landing.y] : liveTarget,
             draftRect,
             pulsePhase: ts * 0.006,
             gps: sameIslandGps,
@@ -570,7 +442,7 @@ export const MinimapOverlay: React.FC = () => {
       requestDrawRef.current = null;
       cancel();
     };
-  }, [panoImg, cacheImg, baseLayer, showTrail, layerFilter, trailClearBaseline, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget]);
+  }, [panoImg, cacheImg, baseLayer, showTrail, layerFilter, trailClearBaseline, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget, review, landing]);
 
   // 工具栏显隐也会改变画布的可用高度；避免在每次任务快照到达时重绑监听。
   useEffect(() => {
@@ -597,35 +469,30 @@ export const MinimapOverlay: React.FC = () => {
     };
   }, []);
 
-  const applyOverridesPatch = useCallback(
-    async (patch: MinimapOverridesPatch) => {
-      if (!activeIslandId) return;
-      try {
-        const next = await invoke<MinimapOverrides>('save_minimap_overrides', { islandId: activeIslandId, patch });
-        setOverrides({ ...EMPTY_OVERRIDES, ...next });
-      } catch {
-        // 写盘失败时保留原状态。
-      }
-    },
-    [activeIslandId],
-  );
-
   useEffect(() => () => {
     if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
   }, []);
 
   const isWindowed = windowMode === 'windowed';
   const interactive = editMode || isWindowed;
-  const navigating = isNavigating(routeStatus);
-  const canReplace = routeStatus?.state === 'running' && !routeStatus.legacy
-    && routeStatus.island_id === activeIslandId && routeStatus.map_revision === activeIslandMeta?.map_revision;
+  const route = useIslandRoute(activeIslandMeta, overrides.revision);
+  const { status: routeStatus, active: navigating, changing: canReplace } = route;
   const requestNo = useRef(0);
   useEffect(() => {
     requestNo.current++;
     setChecking(false);
     setPendingTarget(null);
-    setLanding(undefined);
+    setReview(undefined);
   }, [activeIslandId, activeIslandMeta?.map_revision, overrides.revision]);
+
+  const applyOverridesPatch = async (patch: MinimapOverridesPatch) => {
+    try {
+      await saveEdits(patch);
+    } catch (err) {
+      showNotice(String(err));
+      setPanoReloadTick((n) => n + 1);
+    }
+  };
 
   const showNotice = useCallback((msg: string) => {
     setCaptureNotice(msg);
@@ -677,16 +544,24 @@ export const MinimapOverlay: React.FC = () => {
 
     if (tool === 'navigate') {
       const [rawWx, rawWy] = screenToWorld(sx, sy, vpRef.current);
-      if (!activeIslandMeta || rawWx < 0 || rawWy < 0 || rawWx >= activeIslandMeta.pano_w || rawWy >= activeIslandMeta.pano_h) return;
+      if (!atlas || !activeIslandMeta || rawWx < 0 || rawWy < 0 || rawWx >= activeIslandMeta.pano_w || rawWy >= activeIslandMeta.pano_h) return;
       if (!activeIslandMeta.has_scan) { showNotice(t('islandMap.ScanRequired')); return; }
       if (navigating && !canReplace) { showNotice(t('islandMap.busy')); return; }
       const request = ++requestNo.current;
       setPendingTarget([rawWx, rawWy]);
-      setLanding(undefined);
+      setReview(undefined);
       setChecking(true);
-      const route = makeItinerary(activeIslandMeta, overrides.revision, [{ x: rawWx, y: rawWy }]);
-      void previewRoute(route).then((preview) => {
-        if (request === requestNo.current) setLanding(preview.goals[0]);
+      const chosen = [{ x: rawWx, y: rawWy }];
+      const player = snapshot?.active && snapshot.island_id === activeIslandId &&
+        snapshot.map_revision === activeIslandMeta.map_revision && snapshot.gps?.mode !== 'rehearse'
+        && snapshot.pose?.confidence && Math.abs(Date.now() - snapshot.updated_at_ms) < 5000 ? snapshot.pose : null;
+      const origin = player ?? { x: activeIslandMeta.pano_w / 2, y: activeIslandMeta.pano_h / 2 };
+      void route.preview(chosen, origin).catch((err) => {
+        if (request !== requestNo.current || player || !['NoPath', 'UnsupportedStart', 'goal_unreachable'].includes(String(err))) throw err;
+        // A synthetic origin can lie in water or on a separate island.
+        return route.preview(chosen);
+      }).then((plan) => {
+        if (request === requestNo.current) setReview({ plan, simulated: !player });
       }).catch((err) => {
         if (request !== requestNo.current) return;
         setPendingTarget(null);
@@ -797,7 +672,7 @@ export const MinimapOverlay: React.FC = () => {
     snapshot,
     activeIslandId,
     activeIslandMeta?.planet_name,
-    captureNotice,
+    captureNotice || atlasError,
     { idle: t('minimap.idle'), noCache: t('minimap.noCache') },
   );
   // 仅展示与当前视图同岛（或快照未标注岛屿）的三维坐标，避免编辑态切换预览岛时错显旧岛坐标。
@@ -1014,22 +889,33 @@ export const MinimapOverlay: React.FC = () => {
           <span className="flex-1">{!landing ? t('islandMap.checking') :
             pointShifted({ x: pendingTarget[0], y: pendingTarget[1] }, landing, activeIslandMeta.tile_px)
               ? t('islandMap.landing') + ' ' + Math.floor(landing.x / activeIslandMeta.tile_px) + ', ' + Math.floor(landing.y / activeIslandMeta.tile_px)
-              : t('islandMap.selectOnly')}</span>
+              : t('islandMap.selectOnly')}
+            {review && <span className="block text-slate-300">{review.plan.seconds == null
+              ? t('islandMap.landingOnly')
+              : (review.simulated ? t('islandMap.simulate') : t('islandMap.currentPos')) + ' · ' +
+                review.plan.meters + ' m · ' + review.plan.seconds + ' s'}</span>}
+          </span>
+          {landing && !navigating && <button className="rounded bg-slate-700 px-1.5 py-1"
+            title={t('islandMap.markHelp')} onClick={() => {
+              void route.markTarget(landing).then(() => {
+                setPendingTarget(null);
+                setReview(undefined);
+                showNotice(t('islandMap.marked'));
+              }).catch((err) => showNotice(t('islandMap.' + String(err), String(err))));
+            }}>{t('islandMap.markOnly')}</button>}
           <button className="rounded bg-cyan-600 px-1.5 py-1 disabled:opacity-40"
             disabled={!landing || (navigating && !canReplace)}
             onClick={() => {
               if (!landing) return;
-              const route = makeItinerary(activeIslandMeta, overrides.revision, [landing]);
-              void sendRoute(canReplace && routeStatus ? { action: 'replace', session: routeStatus.session_id, route }
-                : { action: 'start', route }).catch((err) => showNotice(String(err)));
+              void route.launch([landing]).catch((err) => showNotice(String(err)));
               setPendingTarget(null);
-              setLanding(undefined);
+              setReview(undefined);
             }}>{t(canReplace ? 'islandMap.replace' : 'islandMap.begin')}</button>
-          <button className="p-1" onClick={() => { requestNo.current++; setPendingTarget(null); setLanding(undefined); }}
+          <button className="p-1" onClick={() => { requestNo.current++; setPendingTarget(null); setReview(undefined); }}
             aria-label={t('islandMap.cancel')}><X size={12} /></button>
         </div>
       )}
-      {routeStatus && (navigating || routeStatus.island_id === activeIslandId) && (
+      {routeStatus && (navigating || (!pendingTarget && route.sameMap)) && (
         <div role="status" className="flex shrink-0 items-center gap-1 bg-slate-950/95 px-2 py-1 text-[10px] text-white">
           <span className="min-w-0 flex-1 truncate">
             {t('islandMap.' + routeStatus.state)}
@@ -1037,7 +923,7 @@ export const MinimapOverlay: React.FC = () => {
               : navigating && !routeStatus.legacy ? ' · ' + t('islandMap.remaining', { count: routeStatus.remaining }) : ''}
           </span>
           {interactive && navigating && <button className="rounded bg-rose-600 px-1.5 py-1" disabled={routeStatus.state === 'stopping'}
-            onClick={() => void sendRoute({ action: 'stop', session: routeStatus.session_id })}>{t('islandMap.stop')}</button>}
+            onClick={() => void route.control('stop').catch((err) => showNotice(String(err)))}>{t('islandMap.stop')}</button>}
         </div>
       )}
       {poseDisplay && (

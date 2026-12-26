@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Crosshair, LocateFixed, Minus, Plus, Scan } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { renderMinimapCanvas, screenToWorld, worldToScreen } from '@/windows/minimapCanvas';
-import type { IslandSummary, MinimapSnapshot, MinimapWaypoint, RectTuple, ViewportTransform } from '@/windows/minimapTypes';
+import { renderMinimapCanvas, screenToWorld, worldToScreen } from '@/island/minimapCanvas';
+import type { IslandSummary, MinimapSnapshot, MinimapWaypoint, RectTuple, ViewportTransform } from '@/island/minimapTypes';
 import { cellLabel, contains, rectangle, viewport, zoomAt, type Camera, type MapLayer, type MapTool, type Point } from './geometry';
-import type { Atlas } from './useIslandMap';
+import { pointShifted } from '@/island/islandRoute';
+import type { Atlas } from '@/island/useIslandAtlas';
 
 interface SurfaceProps {
   island: IslandSummary;
@@ -15,6 +16,10 @@ interface SurfaceProps {
   selection: Point | null;
   showTrees: boolean;
   showTrail: boolean;
+  showPlayer: boolean;
+  showPath: boolean;
+  showObstacles: boolean;
+  layerFilter: number | null;
   onPick: (point: Point, tool: MapTool) => void;
   onBlock: (rect: RectTuple) => void;
   origin?: Point | null;
@@ -55,8 +60,9 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
     ctx, cssW, cssH, dpr, viewport: vp, panoImg: atlas.scan, cacheImg: atlas.cache,
     baseLayer: layer === 'cache' ? 'cache' : 'scan', terrainOpacity: layer === 'blend' ? 0.52 : 0,
     worldW: island.pano_w, worldH: island.pano_h, tilePx: island.tile_px, viewMode: 'overview', zoom: 1,
-    displayPose: live?.pose ?? null, trees: showTrees ? live?.trees?.length ? live.trees : atlas.trees : [],
-    overrides: atlas.overrides, currentPath: live?.current_path?.length ? live.current_path : path ?? [],
+    displayPose: props.showPlayer ? live?.pose ?? null : null, trees: showTrees ? live?.trees?.length ? live.trees : atlas.trees : [],
+    overrides: atlas.overrides, currentPath: props.showPath ? path?.length ? path : live?.current_path ?? [] : [],
+    layerFilter: props.layerFilter, showObstacles: props.showObstacles,
     remainingRouteIds: [], currentTargetId: live?.current_target_id ?? null, gps: snapshot?.gps, showTrail,
     targetPoint: selection ? [selection.x, selection.y] : live?.target_xy,
     draftRect: rect && { kind: 'exclude', rect }, pulsePhase: 0,
@@ -66,7 +72,7 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
   if (origin) drawPin(ctx, vp, origin, 'S', '#0f766e');
   goals?.forEach((goal, i) => {
     const landing = actualGoals?.[i];
-    if (landing && Math.hypot(goal.x - landing.x, goal.y - landing.y) > island.tile_px) {
+    if (landing && pointShifted(goal, landing, island.tile_px)) {
       ctx.beginPath();
       ctx.moveTo(...worldToScreen(goal.x, goal.y, vp));
       ctx.lineTo(...worldToScreen(landing.x, landing.y, vp));
@@ -77,7 +83,8 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
       ctx.setLineDash([]);
       drawPin(ctx, vp, landing, '✓', '#b45309');
     }
-    drawPin(ctx, vp, goal, String(i + 1), '#1d4ed8');
+    const mark = landing && !pointShifted(goal, landing, island.tile_px) ? landing : goal;
+    drawPin(ctx, vp, mark, String(i + 1), '#1d4ed8');
   });
   ctx.restore();
 }
@@ -97,6 +104,13 @@ export default function MapSurface(props: SurfaceProps) {
   const { island, snapshot, tool, onPick, onBlock } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<Drag | null>(null);
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  const pendingPick = useRef<{ timer: number; point: Point; screen: Point } | null>(null);
+  useEffect(() => () => {
+    if (pendingPick.current) window.clearTimeout(pendingPick.current.timer);
+    pendingPick.current = null;
+  }, [tool]);
   const initial = { x: island.pano_w / 2, y: island.pano_h / 2, zoom: 1 };
   const [camera, setCamera] = useState<Camera>(initial);
   const [frame, setFrame] = useState({ width: 1, height: 1 });
@@ -156,7 +170,19 @@ export default function MapSurface(props: SurfaceProps) {
       const zone = rectangle(unproject(current.start, current.view), point);
       if (zone[2] >= island.tile_px && zone[3] >= island.tile_px) onBlock(zone);
     } else if (Math.hypot(pos.x - current.start.x, pos.y - current.start.y) < 4) {
-      onPick(point, tool);
+      // A double click focuses the camera and must not also add a waypoint.
+      const queued = pendingPick.current;
+      if (queued) {
+        window.clearTimeout(queued.timer);
+        pendingPick.current = null;
+        if (Math.hypot(queued.screen.x - pos.x, queued.screen.y - pos.y) < 5) return;
+        pick.current(queued.point, tool);
+      }
+      const timer = window.setTimeout(() => {
+        pendingPick.current = null;
+        pick.current(point, tool);
+      }, 240);
+      pendingPick.current = { timer, point, screen: pos };
     }
   }
 
@@ -175,6 +201,8 @@ export default function MapSurface(props: SurfaceProps) {
           drag.current = { id: event.pointerId, start, view: vp, draw: tool === 'block' };
         }}
         onDoubleClick={(event) => {
+          if (pendingPick.current) window.clearTimeout(pendingPick.current.timer);
+          pendingPick.current = null;
           const p = unproject(localPoint(event), vp);
           if (contains(island, p)) setCamera({ ...p, zoom: Math.max(camera.zoom, 3) });
         }}
@@ -190,7 +218,7 @@ export default function MapSurface(props: SurfaceProps) {
         {(['point', 'origin', 'marker', 'block'] as const).map((mode) =>
           <button key={mode} type="button" onClick={() => { onPick(menu.point, mode); setMenu(undefined); }}>{t('islandMap.' + mode)}</button>)}
       </div>}
-      <div className="atlas-float absolute right-3 top-3 grid">
+      <div className="atlas-float absolute right-3 top-8 grid">
         <button title={t('islandMap.zoomIn')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1.4))}><Plus /></button>
         <button title={t('islandMap.zoomOut')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1 / 1.4))}><Minus /></button>
         <button title={t('islandMap.fit')} onClick={() => setCamera(initial)}><Scan /></button>

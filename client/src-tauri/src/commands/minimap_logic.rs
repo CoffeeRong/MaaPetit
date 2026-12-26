@@ -49,6 +49,13 @@ pub struct MapPin {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MinimapSyncedSettings {
+    /// Read-only startup state. Preference updates cannot change the open window.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub editing: Option<bool>,
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub preview_island: Option<String>,
     pub auto_show: Option<bool>,
     pub x: Option<f64>,
     pub y: Option<f64>,

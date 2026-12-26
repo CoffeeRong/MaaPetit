@@ -43,6 +43,7 @@ impl Itinerary {
         }
         if !(1..=64).contains(&self.goals.len())
             || !(1..=20).contains(&self.passes)
+            || self.goals.len() * usize::from(self.passes) > 256
             || self.goals.iter().chain(self.start.iter()).any(|p| {
                 !(0.0..map.pano_w as f64).contains(&p.x) || !(0.0..map.pano_h as f64).contains(&p.y)
             })
@@ -141,6 +142,28 @@ pub fn get_island_route_status(session_id: String) -> Result<Option<Value>, Stri
     Ok(status.filter(|v| v["session_id"] == session_id))
 }
 
+/// Explicitly set the destination consumed by the standalone developer
+/// tasks. Reviewing or starting a desktop route must not retarget those tasks.
+#[tauri::command]
+pub fn save_minimap_target(route: Itinerary) -> Result<(), String> {
+    route.check(true)?;
+    if route.goals.len() != 1 || route.start.is_some() || route.passes != 1 || route.return_to_start {
+        return Err("InvalidRoute".into());
+    }
+    let path = runtime_path("minimap_nav_target.json")?;
+    let _lock = OWNER.lock().map_err(|_| "StaleRequest")?;
+    let seq = read_json_limited(&path)?.and_then(|v| v["seq"].as_u64()).unwrap_or_default();
+    let body = serde_json::json!({
+        "seq": seq.wrapping_add(1), "island_id": route.island_id, "map_revision": route.map_revision,
+        "overrides_revision": route.overrides_revision, "x": route.goals[0].x, "y": route.goals[0].y,
+    });
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    write_atomic(&path, &serde_json::to_vec(&body).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn publish_island_route(
     route: Itinerary,
@@ -165,6 +188,8 @@ pub fn publish_island_route(
             if ack["seq"] != *last
                 || ack["state"] != "running"
                 || ack["island_id"] != route.island_id
+                || ack["map_revision"] != route.map_revision
+                || ack["done"].as_u64().and_then(|n| n.checked_add(ack["skipped"].as_u64()?)) != Some(cursor)
             {
                 return Err("StaleRequest".into());
             }
@@ -224,6 +249,10 @@ mod tests {
         route.goals[0].y = 40.0;
         assert_eq!(route.validate(&map, 2).unwrap_err(), "InvalidRoute");
         route.goals[0].y = 20.0;
+        route.passes = 20;
+        route.goals = (0..13).map(|_| Point { x: 8.0, y: 8.0 }).collect();
+        assert_eq!(route.validate(&map, 2).unwrap_err(), "InvalidRoute");
+        route.passes = 1;
         route.island_id = "other".into();
         assert_eq!(route.validate(&map, 2).unwrap_err(), "MapChanged");
     }

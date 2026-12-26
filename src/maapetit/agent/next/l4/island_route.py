@@ -9,7 +9,7 @@ from maapetit.agent.file_io import read_json, write_json
 from maapetit.agent.navigation.game_cache import WorldGrid
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
 from maapetit.agent.navigation.v2_contracts import (
-    Arrival, CellId, KeyMask, MotionPhase, NavGoal, NavGridSnapshot, NavPlanError,
+    Arrival, CellId, GridPoint, KeyMask, MotionPhase, NavGoal, NavGridSnapshot, NavPlanError,
     RoutePlan, RoutePolicy, RouteRequest, SegmentKind, TravelMode, TwinFrame, TwinState, build_nav_grid_from_weighted,
 )
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
@@ -96,7 +96,9 @@ class IslandRouteMap:
     def resolve(self, point: Any, blocked: frozenset[CellId], *, exact: bool = False) -> CellId:
         spec = self.grid.metadata.spec
         x, y = _checked_point(point, self.terrain.pano_w, self.terrain.pano_h)
-        at = spec.px_to_cell(x, y)
+        # Pixel selections use half-open cells, like the canvas. Rounding the
+        # fractional grid coordinate would send exact borders to even cells.
+        at = GridPoint(math.floor(x / spec.resolution_px), math.floor(y / spec.resolution_px))
         cell = self.grid.nearest_walkable(at, max_radius=12, blocked=blocked | self.policy.forbidden)
         if cell is None:
             raise NavPlanError("goal_unreachable")
@@ -186,15 +188,15 @@ class LiveRoute:
         self.store = store
         self.runtime = store.root.parent / "runtime"
         self.session_id = session_id
-        self.command = self._read()
-        if self.command.get("action") != "start":
+        self._command = self._read()
+        if self._command.get("action") != "start" or self._command["seq"] != 1:
             raise NavPlanError("StaleRequest")
-        self.island_id = str(self.command.get("island_id", ""))
-        if not self.island_id or not self.command.get("map_revision"):
+        self.island_id = str(self._command.get("island_id", ""))
+        if not self.island_id or not self._command.get("map_revision"):
             raise NavPlanError("InvalidRoute")
         self.completed = 0
-        self.skipped = 0
-        self.remaining: tuple[NavGoal, ...] = ()
+        self._skipped = 0
+        self._remaining: tuple[NavGoal, ...] = ()
         self._island: IslandRouteMap | None = None
         self._overlay: SessionObstacleOverlay | None = None
         self._origin: CellId | None = None
@@ -208,31 +210,41 @@ class LiveRoute:
 
     def report(self, state: str, reason: str = "") -> None:
         write_json(self.runtime / "island_route_status.json", {
-            "session_id": self.session_id, "seq": self.command["seq"],
-            "island_id": self.island_id, "map_revision": self.command["map_revision"],
-            "state": state, "reason": reason, "done": self.completed, "skipped": self.skipped,
-            "remaining": len(self.remaining),
+            "session_id": self.session_id, "seq": self._command["seq"],
+            "island_id": self.island_id, "map_revision": self._command["map_revision"],
+            "state": state, "reason": reason, "done": self.completed, "skipped": self._skipped,
+            "remaining": len(self._remaining),
+            "pending_goals": [self._island.point(g.cell) for g in self._remaining] if self._island else [],
         })
 
     def bind(self, island: IslandRouteMap, overlay: SessionObstacleOverlay) -> tuple[NavGoal, ...]:
         if not island.grid.metadata.supports_map_ui:
             raise NavPlanError("ScanRequired")
         self._island, self._overlay = island, overlay
-        self.remaining = island.goals(self.command, overlay.snapshot().blocked, exact=True)
-        itinerary(self.remaining, self.command, self.remaining[0].cell)
+        self._remaining = island.goals(self._command, overlay.snapshot().blocked, exact=True)
+        itinerary(self._remaining, self._command, self._remaining[0].cell)
         self.report("locating")
-        return self.remaining
+        return self._remaining
 
     def start(self, origin: CellId) -> None:
         self._origin = origin
-        self.remaining = itinerary(self.remaining, self.command, origin)
+        self._remaining = itinerary(self._remaining, self._command, origin)
         self.report("running")
 
-    def arrived(self, arrival: Arrival) -> None:
-        if not self.remaining or self.remaining[0] != arrival.goal:
+    def request(self, frame: TwinFrame) -> RouteRequest:
+        if self._island is None or not self._remaining:
             raise NavPlanError("StaleRequest")
+        return self._island.request(frame, self._remaining)
+
+    def target(self) -> NavGoal:
+        return self._remaining[0] if self._remaining else self._last_arrival
+
+    def arrived(self, arrival: Arrival) -> None:
+        if not self._remaining or self._remaining[0] != arrival.goal:
+            raise NavPlanError("StaleRequest")
+        self._last_arrival = arrival.goal
         self.completed += 1
-        self.remaining = self.remaining[1:]
+        self._remaining = self._remaining[1:]
         self.report("running")
 
     def checkpoint(self) -> bool:
@@ -243,22 +255,28 @@ class LiveRoute:
         if revision != island.grid.metadata.map_revision or self.store.load_overrides(self.island_id)["revision"] != island.edits:
             raise NavPlanError("MapChanged")
         latest = self._read()
-        if latest["seq"] == self.command["seq"]:
+        if latest["seq"] == self._command["seq"]:
             return False
-        if latest["seq"] < self.command["seq"]:
+        if latest["seq"] != self._command["seq"] + 1:
             raise NavPlanError("StaleRequest")
         island.check(latest)
+        if latest.get("cursor") != self.completed + self._skipped:
+            # An arrival raced a UI command. Acknowledge the stale edit without
+            # skipping the next unreviewed point or replaying a completed leg.
+            self._command["seq"] = latest["seq"]
+            self.report("running", "WaypointChanged")
+            return False
         if latest.get("action") == "skip":
-            if latest.get("cursor") != self.completed + self.skipped or len(self.remaining) < 2:
+            if len(self._remaining) < 2:
                 raise NavPlanError("WaypointChanged")
-            self.skipped += 1
-            self.remaining = self.remaining[1:]
+            self._skipped += 1
+            self._remaining = self._remaining[1:]
         elif latest.get("action") == "replace":
             goals = island.goals(latest, overlay.snapshot().blocked, exact=True)
-            self.remaining = itinerary(goals, latest, self._origin)
+            self._remaining = itinerary(goals, latest, self._origin)
         else:
             raise NavPlanError("StaleRequest")
-        self.command = latest
+        self._command = latest
         self.report("running")
         return True
 

@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
-import { STATUS_EVENT, type RouteCommand, type RouteStatus, type Itinerary } from '@/windows/islandRoute';
+import { STATUS_EVENT, type RouteCommand, type RouteStatus, type Itinerary } from '@/island/islandRoute';
 import { startMinimapNavigation, stopMinimapNavigation } from './minimapNavService';
 
 type State = RouteStatus['state'];
@@ -25,7 +25,8 @@ class Run {
   constructor(private route: Itinerary, private legacy: boolean) {
     this.status = {
       session_id: this.session, island_id: route.island_id, map_revision: route.map_revision,
-      state: 'preparing', seq: 0, done: 0, skipped: 0, remaining: route.goals.length, legacy,
+      state: 'preparing', seq: 0, done: 0, skipped: 0,
+      remaining: (route.goals.length + Number(route.return_to_start)) * route.passes, legacy,
     };
   }
 
@@ -45,16 +46,21 @@ class Run {
     return invoke<RouteStatus | null>('get_island_route_status', { sessionId: this.session });
   }
 
+  private belongsToRoute(ack: RouteStatus | null): ack is RouteStatus {
+    return ack !== null && ack.session_id === this.session && ack.island_id === this.route.island_id
+      && ack.map_revision === this.route.map_revision && ack.seq === this.expected;
+  }
+
   private async poll() {
     try {
       const ack = await this.receipt();
       if (this.closing || active !== this || this.status.state === 'stopping') return;
-      if (ack && ack.seq === this.expected && ack.session_id === this.session &&
+      if (this.belongsToRoute(ack) &&
           (ack.state === 'running' || ack.state === 'locating') &&
           (ack.seq !== this.status.seq || ack.state !== this.status.state ||
            ack.done !== this.status.done || ack.remaining !== this.status.remaining)) {
         this.status = ack;
-        this.notify(ack.state);
+        this.notify(ack.state, ack.reason);
       }
     } catch (err) {
       console.warn('Route receipt', err);
@@ -63,13 +69,17 @@ class Run {
   }
 
   async handle(command: Exclude<RouteCommand, { action: 'start' | 'subscribe' }>) {
-    if (command.session !== this.session || this.closing) return;
+    if (command.session !== this.session || this.closing || this.status.state === 'stopping') return;
     if (command.action === 'stop') {
       this.notify('stopping');
       stopMinimapNavigation();
       return;
     }
     if (this.legacy || this.status.state !== 'running') return;
+    if (command.cursor !== this.status.done + this.status.skipped) {
+      this.notify('running', 'WaypointChanged');
+      return;
+    }
     const updated = command.action === 'replace' ? command.route : this.route;
     if (updated.island_id !== this.route.island_id || updated.map_revision !== this.route.map_revision) {
       this.notify('running', 'MapChanged');
@@ -113,15 +123,15 @@ class Run {
       this.closing = true;
       if (!this.legacy && ['arrived', 'failed'].includes(finalState)) {
         const ack = await this.receipt();
-        if (ack && ack.session_id === this.session) {
+        if (this.belongsToRoute(ack)) {
           this.status = ack;
-          if (ack.state !== 'arrived' || ack.seq !== this.expected) {
+          if (ack.state !== 'arrived' || ack.remaining !== 0 || !(ack.done > 0)) {
             finalState = 'failed';
             reason ||= ack.reason || 'StaleRequest';
           }
         } else {
           finalState = 'failed';
-          reason ||= 'MissingReceipt';
+          reason ||= ack ? 'StaleRequest' : 'MissingReceipt';
         }
       }
     } catch (err) {
@@ -134,6 +144,10 @@ class Run {
       if (active === this) active = undefined;
     }
   }
+}
+
+export function stopActiveRoute() {
+  if (active && recent) void active.handle({ action: 'stop', session: recent.session_id, cursor: recent.done + recent.skipped });
 }
 
 export function handleRouteCommand(command: RouteCommand) {

@@ -98,72 +98,47 @@ export function startGlobalCallbackListener(): Promise<void> {
   return globalListenerPromise;
 }
 
-/**
- * 等待控制器连接结果（先查缓存，没有则等待回调）
- */
-export async function waitForCtrlResult(
-  ctrlId: number,
-  timeoutMs: number = 30000,
+/** Consume the cached callback once. Cancellation releases the waiter even
+ * while the native controller or resource is still being prepared. */
+async function waitForPreparation(
+  cache: Map<number, CallbackResult>, id: number, timeoutMs: number, signal?: AbortSignal,
 ): Promise<CallbackResult> {
+  if (signal?.aborted) throw createAbortError();
   void startGlobalCallbackListener().catch(() => {});
-
-  // 先检查缓存
-  const cached = ctrlCallbackCache.get(ctrlId);
+  const cached = cache.get(id);
   if (cached) {
-    ctrlCallbackCache.delete(ctrlId);
+    cache.delete(id);
     return cached;
   }
-
-  // 缓存中没有，等待回调
-  return new Promise((resolve) => {
-    const startTime = Date.now();
-
-    const checkInterval = setInterval(() => {
-      const result = ctrlCallbackCache.get(ctrlId);
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearInterval(poll);
+      clearTimeout(expiry);
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      cleanup();
+      reject(createAbortError());
+    };
+    const poll = setInterval(() => {
+      const result = cache.get(id);
       if (result) {
-        clearInterval(checkInterval);
-        ctrlCallbackCache.delete(ctrlId);
+        cleanup();
+        cache.delete(id);
         resolve(result);
-      } else if (Date.now() - startTime > timeoutMs) {
-        clearInterval(checkInterval);
-        resolve('failed'); // 超时视为失败
       }
     }, 50);
+    const expiry = setTimeout(() => { cleanup(); resolve('failed'); }, timeoutMs);
+    signal?.addEventListener('abort', abort, { once: true });
   });
 }
 
-/**
- * 等待资源加载结果（先查缓存，没有则等待回调）
- */
-export async function waitForResResult(
-  resId: number,
-  timeoutMs: number = 30000,
-): Promise<CallbackResult> {
-  void startGlobalCallbackListener().catch(() => {});
+export function waitForCtrlResult(ctrlId: number, timeoutMs = 30000, signal?: AbortSignal) {
+  return waitForPreparation(ctrlCallbackCache, ctrlId, timeoutMs, signal);
+}
 
-  // 先检查缓存
-  const cached = resCallbackCache.get(resId);
-  if (cached) {
-    resCallbackCache.delete(resId);
-    return cached;
-  }
-
-  // 缓存中没有，等待回调
-  return new Promise((resolve) => {
-    const startTime = Date.now();
-
-    const checkInterval = setInterval(() => {
-      const result = resCallbackCache.get(resId);
-      if (result) {
-        clearInterval(checkInterval);
-        resCallbackCache.delete(resId);
-        resolve(result);
-      } else if (Date.now() - startTime > timeoutMs) {
-        clearInterval(checkInterval);
-        resolve('failed');
-      }
-    }, 50);
-  });
+export function waitForResResult(resId: number, timeoutMs = 30000, signal?: AbortSignal) {
+  return waitForPreparation(resCallbackCache, resId, timeoutMs, signal);
 }
 
 export class TaskResultWaitAbortedError extends Error {
