@@ -1,7 +1,10 @@
 import notifications from './notifications/zh-CN';
 import chromeBundle from './chrome/zh-CN';
 
+import islandMap from './islandMap/zh-CN';
+
 export default {
+  islandMap,
   tileArt: {
     title: "拼豆设计",
     textureError: "地砖纹理加载失败，请重新导入图片或清单以重试。",

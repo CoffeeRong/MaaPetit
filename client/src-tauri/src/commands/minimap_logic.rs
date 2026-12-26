@@ -28,11 +28,22 @@ pub struct MonitorRect {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MinimapOverridesPatch {
+    pub map_revision: Option<String>,
+    pub expected_revision: Option<u64>,
+    pub map_pins: Option<Vec<MapPin>>,
+    pub nav_blocks: Option<Vec<[f64; 4]>>,
     pub excluded_ids: Option<Vec<String>>,
     pub forced_ids: Option<Vec<String>>,
     pub include_rects: Option<Vec<[f64; 4]>>,
     pub exclude_rects: Option<Vec<[f64; 4]>>,
     pub restore_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MapPin {
+    pub x: f64,
+    pub y: f64,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -251,6 +262,12 @@ pub fn merge_overrides_json(existing: Option<&Value>, patch: &MinimapOverridesPa
         Some(r) => sanitize_rects(r),
         None => read_existing_rects(obj, "exclude_rects"),
     };
+    let nav_blocks = match &patch.nav_blocks {
+        Some(r) => sanitize_rects(r),
+        None => read_existing_rects(obj, "nav_blocks"),
+    };
+    let map_pins = patch.map_pins.as_ref().map(|pins| json!(pins))
+        .or_else(|| obj.and_then(|m| m.get("map_pins")).cloned()).unwrap_or_else(|| json!([]));
     let mc_val: Map<String, Value> = miss_counts.into_iter().map(|(k, v)| (k, Value::from(v))).collect();
     json!({
         "revision": prev_rev.saturating_add(1),
@@ -258,6 +275,8 @@ pub fn merge_overrides_json(existing: Option<&Value>, patch: &MinimapOverridesPa
         "forced_ids": forced.into_iter().collect::<Vec<_>>(),
         "runtime_false_positives": fps.into_iter().collect::<Vec<_>>(),
         "miss_counts": Value::Object(mc_val),
+        "map_pins": map_pins,
+        "nav_blocks": nav_blocks,
         "include_rects": include_rects,
         "exclude_rects": exclude_rects,
     })
@@ -305,6 +324,8 @@ mod tests {
     fn merge_overrides_preserves_runtime_fp_increments_rev_and_restores() {
         let existing = json!({
             "revision": 4,
+            "map_pins": [{"x":20,"y":30,"name":"码头"}],
+            "nav_blocks": [[30.0, 26.0, 20.0, 32.0]],
             "excluded_ids": ["tree_0001"],
             "forced_ids": [],
             "runtime_false_positives": ["tree_0008", "tree_0009"],
@@ -318,9 +339,12 @@ mod tests {
             include_rects: Some(vec![[5.0, 6.0, 50.0, 40.0], [1.0, 1.0, -3.0, 10.0]]),
             exclude_rects: None,
             restore_ids: Some(vec!["tree_0008".into()]),
+            ..Default::default()
         };
         let merged = merge_overrides_json(Some(&existing), &patch);
         assert_eq!(merged["revision"], 5);
+        assert_eq!(merged["map_pins"], existing["map_pins"]);
+        assert_eq!(merged["nav_blocks"], existing["nav_blocks"]);
         assert_eq!(merged["excluded_ids"], json!(["tree_0001", "tree_0002"]));
         assert_eq!(merged["runtime_false_positives"], json!(["tree_0009"]));
         assert_eq!(merged["miss_counts"], json!({ "tree_0009": 3 }));

@@ -18,6 +18,7 @@ import { ConnectPopover } from './ConnectPopover';
 import { useShell } from './ShellContext';
 import { WorkbenchBackPill } from '@/components/handbook/HandbookUI';
 
+const IslandMapPage = lazy(() => import('@/features/island-map/IslandMapPage'));
 const TileArtPage = lazy(() => import('@/components/TileArtPage'));
 
 const CropWorkbenchModal = lazy(() =>
@@ -228,6 +229,12 @@ export function DesktopAppShell({
       case 'album':
       case 'tileArt':
         return null;
+      case 'islandMap':
+        return isTauri() ? (
+          <Suspense fallback={loadingFallback}>
+            <IslandMapPage onTasks={() => { returnToMain(); if (!showAddTaskPanel) toggleAddTaskPanel(); }} />
+          </Suspense>
+        ) : mainWorkspace;
       case 'minigames':
         return isTauri() && detectPlatform() === 'windows' ? <MiniGamesPage /> : mainWorkspace;
       case 'assist':

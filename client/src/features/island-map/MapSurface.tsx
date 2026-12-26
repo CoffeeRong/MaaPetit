@@ -1,0 +1,204 @@
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { Crosshair, LocateFixed, Minus, Plus, Scan } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { renderMinimapCanvas, screenToWorld, worldToScreen } from '@/windows/minimapCanvas';
+import type { IslandSummary, MinimapSnapshot, MinimapWaypoint, RectTuple, ViewportTransform } from '@/windows/minimapTypes';
+import { cellLabel, contains, rectangle, viewport, zoomAt, type Camera, type MapLayer, type MapTool, type Point } from './geometry';
+import type { Atlas } from './useIslandMap';
+
+interface SurfaceProps {
+  island: IslandSummary;
+  atlas: Atlas;
+  snapshot: MinimapSnapshot | null;
+  layer: MapLayer;
+  tool: MapTool;
+  selection: Point | null;
+  showTrees: boolean;
+  showTrail: boolean;
+  onPick: (point: Point, tool: MapTool) => void;
+  onBlock: (rect: RectTuple) => void;
+  origin?: Point | null;
+  goals?: Point[];
+  path?: MinimapWaypoint[];
+  actualGoals?: Point[];
+}
+
+type Drag = { id: number; start: Point; view: ViewportTransform; draw: boolean };
+
+function drawPin(ctx: CanvasRenderingContext2D, vp: ViewportTransform, point: Point, title: string, accent: string) {
+  const [x, y] = worldToScreen(point.x, point.y, vp);
+  ctx.beginPath();
+  ctx.arc(x, y, 11, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.strokeStyle = 'white';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.fillStyle = 'white';
+  ctx.font = 'bold 12px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, x, y);
+}
+
+function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceProps, rect: RectTuple | null) {
+  const { island, atlas, snapshot, layer, showTrees, showTrail, selection, goals, origin, actualGoals, path } = props;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth;
+  const cssH = canvas.clientHeight;
+  if (canvas.width !== Math.round(cssW * dpr)) canvas.width = Math.round(cssW * dpr);
+  if (canvas.height !== Math.round(cssH * dpr)) canvas.height = Math.round(cssH * dpr);
+  const live = snapshot?.gps?.mode !== 'rehearse' ? snapshot : null;
+  renderMinimapCanvas({
+    ctx, cssW, cssH, dpr, viewport: vp, panoImg: atlas.scan, cacheImg: atlas.cache,
+    baseLayer: layer === 'cache' ? 'cache' : 'scan', terrainOpacity: layer === 'blend' ? 0.52 : 0,
+    worldW: island.pano_w, worldH: island.pano_h, tilePx: island.tile_px, viewMode: 'overview', zoom: 1,
+    displayPose: live?.pose ?? null, trees: showTrees ? live?.trees?.length ? live.trees : atlas.trees : [],
+    overrides: atlas.overrides, currentPath: live?.current_path?.length ? live.current_path : path ?? [],
+    remainingRouteIds: [], currentTargetId: live?.current_target_id ?? null, gps: snapshot?.gps, showTrail,
+    targetPoint: selection ? [selection.x, selection.y] : live?.target_xy,
+    draftRect: rect && { kind: 'exclude', rect }, pulsePhase: 0,
+  });
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (origin) drawPin(ctx, vp, origin, 'S', '#0f766e');
+  goals?.forEach((goal, i) => {
+    const landing = actualGoals?.[i];
+    if (landing && Math.hypot(goal.x - landing.x, goal.y - landing.y) > island.tile_px) {
+      ctx.beginPath();
+      ctx.moveTo(...worldToScreen(goal.x, goal.y, vp));
+      ctx.lineTo(...worldToScreen(landing.x, landing.y, vp));
+      ctx.strokeStyle = '#ffedd5';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawPin(ctx, vp, landing, '✓', '#b45309');
+    }
+    drawPin(ctx, vp, goal, String(i + 1), '#1d4ed8');
+  });
+  ctx.restore();
+}
+
+function localPoint(event: Pick<PointerEvent<HTMLCanvasElement>, 'currentTarget' | 'clientX' | 'clientY'>) {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+}
+
+function unproject(position: Point, vp: ViewportTransform) {
+  const [x, y] = screenToWorld(position.x, position.y, vp);
+  return { x, y };
+}
+
+export default function MapSurface(props: SurfaceProps) {
+  const { t } = useTranslation();
+  const { island, snapshot, tool, onPick, onBlock } = props;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const initial = { x: island.pano_w / 2, y: island.pano_h / 2, zoom: 1 };
+  const [camera, setCamera] = useState<Camera>(initial);
+  const [frame, setFrame] = useState({ width: 1, height: 1 });
+  const [draft, setDraft] = useState<RectTuple | null>(null);
+  const [menu, setMenu] = useState<{ screen: Point; point: Point }>();
+  const [hover, setHover] = useState<Point>();
+  const vp = viewport(frame, island, camera);
+  const middle = { x: frame.width / 2, y: frame.height / 2 };
+  const actor = snapshot?.gps?.mode !== 'rehearse' ? snapshot?.pose : null;
+  useLayoutEffect(() => {
+    const node = canvas.current!;
+    const measure = () => setFrame({ width: node.clientWidth, height: node.clientHeight });
+    const resize = new ResizeObserver(measure);
+    measure();
+    resize.observe(node);
+    return () => resize.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (canvas.current) paint(canvas.current, vp, props, draft);
+  }, [props, frame, camera, draft]);
+  useEffect(() => {
+    const node = canvas.current!;
+    const wheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      const bounds = node.getBoundingClientRect();
+      const focus = { x: ev.clientX - bounds.left, y: ev.clientY - bounds.top };
+      setMenu(undefined);
+      setCamera((prev) => zoomAt(frame, island, prev, focus, ev.deltaY < 0 ? 1.25 : 0.8));
+    };
+    node.addEventListener('wheel', wheel, { passive: false });
+    return () => node.removeEventListener('wheel', wheel);
+  }, [island, frame]);
+
+  function move(event: PointerEvent<HTMLCanvasElement>) {
+    const pos = localPoint(event);
+    const at = unproject(pos, vp);
+    const current = drag.current;
+    setHover(contains(island, at) ? at : undefined);
+    if (!current || current.id !== event.pointerId) return;
+    if (current.draw) {
+      if (contains(island, at)) setDraft(rectangle(unproject(current.start, current.view), at));
+    } else {
+      const center = unproject({ x: middle.x + current.start.x - pos.x, y: middle.y + current.start.y - pos.y }, current.view);
+      setCamera((prev) => ({ ...center, zoom: prev.zoom }));
+    }
+  }
+
+  function finish(event: PointerEvent<HTMLCanvasElement>) {
+    const current = drag.current;
+    if (!current || event.pointerId !== current.id) return;
+    drag.current = null;
+    setDraft(null);
+    const pos = localPoint(event);
+    const point = unproject(pos, current.view);
+    if (!contains(island, point)) return;
+    if (current.draw) {
+      const zone = rectangle(unproject(current.start, current.view), point);
+      if (zone[2] >= island.tile_px && zone[3] >= island.tile_px) onBlock(zone);
+    } else if (Math.hypot(pos.x - current.start.x, pos.y - current.start.y) < 4) {
+      onPick(point, tool);
+    }
+  }
+
+  return (
+    <div className="atlas-surface relative min-h-0 min-w-0 overflow-hidden rounded-xl border border-border">
+      <canvas ref={canvas} className="absolute inset-0 size-full touch-none cursor-crosshair"
+        aria-label={t('islandMap.title')} onPointerMove={move} onPointerUp={finish}
+        onPointerLeave={() => setHover(undefined)}
+        onPointerCancel={() => { setDraft(null); drag.current = null; }}
+        onPointerDown={(event) => {
+          setMenu(undefined);
+          if (event.button !== 0 || drag.current) return;
+          const start = localPoint(event);
+          if (tool === 'block' && !contains(island, unproject(start, vp))) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { id: event.pointerId, start, view: vp, draw: tool === 'block' };
+        }}
+        onDoubleClick={(event) => {
+          const p = unproject(localPoint(event), vp);
+          if (contains(island, p)) setCamera({ ...p, zoom: Math.max(camera.zoom, 3) });
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          const screen = localPoint(event);
+          const point = unproject(screen, vp);
+          if (contains(island, point)) setMenu({ screen, point });
+        }} />
+      {menu && <div role="group" className="absolute z-10 grid gap-1 rounded-lg border border-border bg-bg-primary p-1 shadow-lg"
+        style={{ left: Math.max(0, Math.min(menu.screen.x, frame.width - 155)), top: Math.max(0, Math.min(menu.screen.y, frame.height - 155)) }}
+        onKeyDown={(event) => { if (event.key === 'Escape') setMenu(undefined); }}>
+        {(['point', 'origin', 'marker', 'block'] as const).map((mode) =>
+          <button key={mode} type="button" onClick={() => { onPick(menu.point, mode); setMenu(undefined); }}>{t('islandMap.' + mode)}</button>)}
+      </div>}
+      <div className="atlas-float absolute right-3 top-3 grid">
+        <button title={t('islandMap.zoomIn')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1.4))}><Plus /></button>
+        <button title={t('islandMap.zoomOut')} onClick={() => setCamera(zoomAt(frame, island, camera, middle, 1 / 1.4))}><Minus /></button>
+        <button title={t('islandMap.fit')} onClick={() => setCamera(initial)}><Scan /></button>
+        <button title={t('islandMap.locate')} disabled={!actor} onClick={() => actor && setCamera({ x: actor.x, y: actor.y, zoom: Math.max(camera.zoom, 3) })}><LocateFixed /></button>
+      </div>
+      <div className="atlas-float pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 px-2 py-1 font-mono text-xs tabular-nums">
+        <Crosshair />{hover ? cellLabel(hover, island) : '—'} <span className="text-text-muted">{Math.round(camera.zoom * 100)}%</span>
+      </div>
+    </div>
+  );
+}

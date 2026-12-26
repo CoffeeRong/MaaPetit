@@ -103,6 +103,8 @@ def default_overrides() -> dict[str, Any]:
         "forced_ids": [],
         "runtime_false_positives": [],
         "miss_counts": {},
+        "nav_blocks": [],
+        "map_pins": [],
         "include_rects": [],
         "exclude_rects": [],
     }
@@ -180,10 +182,17 @@ def _normalize_overrides(raw: Any) -> dict[str, Any]:
         vals = raw.get(key, ())
         if isinstance(vals, list):
             base[key] = sorted({str(v) for v in vals if str(v)})
+    pins = raw.get("map_pins")
+    if isinstance(pins, list):
+        base["map_pins"] = [
+            {"name": pin["name"][:64], "x": pin["x"], "y": pin["y"]}
+            for pin in pins if isinstance(pin, dict) and isinstance(pin.get("name"), str)
+            and all(isinstance(pin.get(k), (int, float)) and np.isfinite(pin[k]) for k in ("x", "y"))
+        ]
     mc = raw.get("miss_counts", {})
     if isinstance(mc, dict):
         base["miss_counts"] = {str(k): max(0, int(v)) for k, v in mc.items() if str(k)}
-    for rkey in ("include_rects", "exclude_rects"):
+    for rkey in ("include_rects", "exclude_rects", "nav_blocks"):
         rects = raw.get(rkey, ())
         if isinstance(rects, list):
             clean: list[list[float]] = []
@@ -486,13 +495,17 @@ def shift_overrides_rects(
     if abs(sx) < 1e-4 and abs(sy) < 1e-4:
         return norm
     changed = False
-    for rkey in ("include_rects", "exclude_rects"):
+    for rkey in ("include_rects", "exclude_rects", "nav_blocks"):
         if norm[rkey]:
             norm[rkey] = [
                 [round(r[0] + sx, 2), round(r[1] + sy, 2), r[2], r[3]]
                 for r in norm[rkey]
             ]
             changed = True
+    for pin in norm["map_pins"]:
+        pin["x"] = round(pin["x"] + sx, 2)
+        pin["y"] = round(pin["y"] + sy, 2)
+        changed = True
     if changed:
         norm["revision"] += 1
     return norm

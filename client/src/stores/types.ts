@@ -70,6 +70,7 @@ export const PAGE_VIEWS = [
   'settings',
   'statistics',
   'aggregator',
+  'islandMap',
   'tileArt',
   'crop',
   'flower',

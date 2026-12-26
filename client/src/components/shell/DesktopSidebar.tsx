@@ -47,6 +47,7 @@ const HANDBOOK_ITEMS: SidebarNavItem[] = [
 ];
 
 const COMMUNITY_TOOL_ITEMS: SidebarNavItem[] = [
+  { page: 'islandMap', labelKey: 'islandMap.title', fallback: '岛屿地图', iconSrc: GAME_ICONS.homeWorld, desktopOnly: true },
   { page: 'aggregator', labelKey: 'redesign.nav.marketShort', fallback: '聚合站', iconSrc: GAME_ICONS.ticket },
   {
     page: 'assist',

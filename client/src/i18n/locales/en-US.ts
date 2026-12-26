@@ -1,7 +1,10 @@
 import notifications from './notifications/en-US';
 import chromeBundle from './chrome/en-US';
 
+import islandMap from './islandMap/en-US';
+
 export default {
+  islandMap,
   tileArt: {
     title: "Bead Art Designer",
     textureError: "Could not load tile textures. Import the image or CSV again to retry.",

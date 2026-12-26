@@ -31,6 +31,7 @@ pub use catalog::IslandSummary;
 #[derive(Debug)]
 struct MinimapInner {
     edit_mode: bool,
+    preview_island: Option<String>,
     pinned_open: bool,
     auto_show: bool,
     last_geom: Option<WindowRect>,
@@ -48,6 +49,7 @@ impl Default for MinimapInner {
     fn default() -> Self {
         Self {
             edit_mode: false,
+            preview_island: None,
             pinned_open: false,
             auto_show: false,
             last_geom: None,
@@ -339,6 +341,7 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
 pub async fn open_minimap_window(
     app: AppHandle, state: State<'_, Arc<MinimapState>>,
     x: Option<f64>, y: Option<f64>, width: Option<f64>, height: Option<f64>, edit_mode: Option<bool>,
+    island_id: Option<String>,
 ) -> Result<WindowRect, String> {
     log::info!("open_minimap_window invoked (edit_mode={:?}, geom=({:?},{:?},{:?},{:?}))", edit_mode, x, y, width, height);
     ensure_watcher_started(&app, state.inner());
@@ -346,7 +349,14 @@ pub async fn open_minimap_window(
         (None, None, None, None) => None,
         _ => Some(WindowRect { x: x.unwrap_or(f64::NAN), y: y.unwrap_or(f64::NAN), width: width.unwrap_or(DEFAULT_W), height: height.unwrap_or(DEFAULT_H) }),
     };
+    let selected = island_id.as_deref().map(validate_island_id).transpose()?;
+    if selected.is_some() {
+        lock_inner(state.inner()).preview_island = selected.clone();
+    }
     let win = ensure_minimap_window(&app, state.inner(), geom)?;
+    if let Some(id) = selected {
+        let _ = app.emit_to(MINIMAP_WINDOW_LABEL, "minimap:preview", id);
+    }
     let (editing, window_mode, allow_capture) = {
         let mut g = lock_inner(state.inner());
         g.pinned_open = true;
@@ -664,6 +674,11 @@ pub fn set_minimap_auto_show(app: AppHandle, state: State<'_, Arc<MinimapState>>
 }
 
 #[tauri::command]
+pub fn get_minimap_preview_island(state: State<'_, Arc<MinimapState>>) -> Option<String> {
+    lock_inner(state.inner()).preview_island.clone()
+}
+
+#[tauri::command]
 pub fn get_minimap_snapshot() -> Result<Option<Value>, String> {
     read_json_limited(&state_json_path()?)
 }
@@ -694,11 +709,11 @@ pub fn get_minimap_island_objects(island_id: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn get_minimap_pano_data_url(island_id: String) -> Result<String, String> {
+pub fn get_minimap_pano_data_url(island_id: String, full_size: Option<bool>) -> Result<String, String> {
     let dir = resolve_island_dir(&island_id)?;
     let preview = dir.join("pano_preview.jpg");
     let full = dir.join("pano_rect.png");
-    let (path, mime) = if preview.is_file() {
+    let (path, mime) = if preview.is_file() && !(full_size == Some(true) && full.is_file()) {
         (preview, "image/jpeg")
     } else if full.is_file() {
         (full, "image/png")
@@ -764,11 +779,28 @@ pub fn save_minimap_overrides(app: AppHandle, island_id: String, patch: MinimapO
     }
     let path = dir.join("user_overrides.json");
     let existing = read_json_limited(&path)?;
+    if let Some(expected) = patch.map_revision.as_deref() {
+        let map = IslandSummary::load(&island_id)?;
+        if expected.is_empty() || map.map_revision != expected {
+            return Err("地图已更新，请刷新后再编辑。".into());
+        }
+        if let Some(pins) = &patch.map_pins {
+            if pins.len() > 256 || pins.iter().any(|pin| pin.name.trim().is_empty()
+                || pin.name.chars().count() > 64 || !(0.0..map.pano_w as f64).contains(&pin.x)
+                || !(0.0..map.pano_h as f64).contains(&pin.y)) {
+                return Err("标记名称或坐标无效。".into());
+            }
+        }
+    }
+    let revision = existing.as_ref().and_then(|v| v["revision"].as_u64()).unwrap_or_default();
+    if patch.expected_revision.is_some_and(|r| r != revision) {
+        return Err("标记已在其他窗口变更，请刷新后重试。".into());
+    }
     let merged = merge_overrides_json(existing.as_ref(), &patch);
     let mut payload = serde_json::to_string_pretty(&merged).map_err(|e| format!("序列化 overrides 失败: {e}"))?;
     payload.push('\n');
     write_atomic(&path, payload.as_bytes()).map_err(|e| format!("原子写入 user_overrides.json 失败: {e}"))?;
-    let _ = app.emit_to(MINIMAP_WINDOW_LABEL, "minimap:overrides-updated", json!({ "island_id": island_id, "overrides": merged }));
+    let _ = app.emit("minimap:overrides-updated", json!({ "island_id": island_id, "overrides": merged }));
     Ok(merged)
 }
 

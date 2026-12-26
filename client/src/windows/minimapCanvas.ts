@@ -19,6 +19,8 @@ export interface MinimapRenderInput {
   panoImg: HTMLImageElement | null;
   cacheImg?: HTMLImageElement | null;
   baseLayer?: MinimapBaseLayer;
+  viewport?: ViewportTransform;
+  terrainOpacity?: number;
   worldW: number;
   worldH: number;
   tilePx?: number;
@@ -565,7 +567,7 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const vp = computeViewportTransform(cssW, cssH, worldW, worldH, viewMode, zoom, displayPose);
+  const vp = input.viewport ?? computeViewportTransform(cssW, cssH, worldW, worldH, viewMode, zoom, displayPose);
 
   const wantCache = baseLayer === 'cache';
   const activeImg = wantCache
@@ -574,6 +576,12 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
 
   if (activeImg && activeImg.complete && activeImg.naturalWidth > 0) {
     ctx.drawImage(activeImg, vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
+    if (!wantCache && input.terrainOpacity && cacheImg?.naturalWidth && activeImg !== cacheImg) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, Math.max(0, input.terrainOpacity));
+      ctx.drawImage(cacheImg, vp.offsetX, vp.offsetY, vp.worldW * vp.scale, vp.worldH * vp.scale);
+      ctx.restore();
+    }
     if (!wantCache && gps) {
       // 扫描底图上叠加轻微暗幕，提升金色规划路径与天蓝 GPS 轨迹的可读性。
       ctx.fillStyle = 'rgba(15, 23, 42, 0.15)';
@@ -586,6 +594,12 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
 
   for (const r of overrides.include_rects) drawHatchRect(ctx, r, vp, 'include');
   for (const r of overrides.exclude_rects) drawHatchRect(ctx, r, vp, 'exclude');
+  for (const zone of overrides.nav_blocks ?? []) {
+    drawHatchRect(ctx, zone, vp, 'exclude');
+    const [x, y] = worldToScreen(zone[0], zone[1], vp);
+    ctx.fillStyle = '#be123c';
+    ctx.fillRect(x, y, zone[2] * vp.scale, 3);
+  }
   if (draftRect) drawHatchRect(ctx, draftRect.rect, vp, draftRect.kind, true);
 
   if (gps) {
@@ -684,6 +698,24 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
   for (const t of trees) {
     const eff = resolveEffectiveState(t, currentTargetId, excludedSet, forcedSet, fpSet);
     drawTreeMarker(ctx, t, eff, vp, pulsePhase);
+  }
+
+  for (const pin of overrides.map_pins ?? []) {
+    const [x, y] = worldToScreen(pin.x, pin.y, vp);
+    ctx.save();
+    ctx.fillStyle = '#fde68a';
+    ctx.strokeStyle = '#422006';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 5, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.fill();
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(pin.name, x + 9, y + 4);
+    ctx.fillText(pin.name, x + 9, y + 4);
+    ctx.restore();
   }
 
   if (targetPoint) {

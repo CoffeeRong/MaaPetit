@@ -270,6 +270,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         minimap::sync_minimap_settings,
         minimap::get_minimap_settings,
         minimap::set_minimap_auto_show,
+        minimap::get_minimap_preview_island,
         minimap::get_minimap_snapshot,
         minimap::list_cached_islands,
         minimap::get_minimap_island_objects,

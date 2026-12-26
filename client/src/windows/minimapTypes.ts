@@ -170,7 +170,11 @@ export interface MinimapSnapshot {
 
 export type RectTuple = [number, number, number, number];
 
+export interface MapPin { x: number; y: number; name: string }
+
 export interface MinimapOverrides {
+  nav_blocks?: RectTuple[];
+  map_pins?: MapPin[];
   revision: number;
   excluded_ids: string[];
   forced_ids: string[];
@@ -181,6 +185,8 @@ export interface MinimapOverrides {
 }
 
 export interface MinimapOverridesPatch {
+  nav_blocks?: RectTuple[];
+  map_pins?: MapPin[];
   excluded_ids?: string[];
   forced_ids?: string[];
   include_rects?: RectTuple[];

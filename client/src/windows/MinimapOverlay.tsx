@@ -1,3 +1,4 @@
+import { mapTrees } from './minimapObjects';
 import { Slider } from '@/components/ui/Slider';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 /** Tauri v2 独立透明置顶悬浮小地图子窗口（运行态鼠标穿透 / 编辑态点选排除与矩形框选）。 */
@@ -183,11 +184,12 @@ export const MinimapOverlay: React.FC = () => {
 
     const bootstrap = async () => {
       try {
-        const [snap, em, list, synced] = await Promise.all([
+        const [snap, em, list, synced, preferred] = await Promise.all([
           invoke<MinimapSnapshot | null>('get_minimap_snapshot'),
           invoke<boolean>('get_minimap_edit_mode'),
           invoke<IslandSummary[]>('list_cached_islands'),
           invoke<SyncedMinimapConfig>('get_minimap_settings'),
+          invoke<string | null>('get_minimap_preview_island'),
         ]);
         if (!alive) return;
         applyConfig(synced);
@@ -198,7 +200,9 @@ export const MinimapOverlay: React.FC = () => {
         }
         setEditMode(Boolean(em));
         setIslands(list);
-        if (!snap?.island_id && list.length > 0) {
+        if (preferred && list.some((i) => i.island_id === preferred)) {
+          setPreviewIslandId(preferred);
+        } else if (!snap?.island_id && list.length > 0) {
           setPreviewIslandId(list[0].island_id);
         }
       } catch {
@@ -242,6 +246,9 @@ export const MinimapOverlay: React.FC = () => {
             }
           }),
         ),
+        register(listen<string>('minimap:preview', ({ payload }) => {
+          if (alive) setPreviewIslandId(payload);
+        })),
         register(
           listen<SyncedMinimapConfig>('minimap:config', (ev) => {
             if (alive) applyConfig(ev.payload);
@@ -400,19 +407,7 @@ export const MinimapOverlay: React.FC = () => {
     void invoke<{ trees?: Array<Record<string, unknown>> }>('get_minimap_island_objects', { islandId: activeIslandId })
       .then((obj) => {
         if (!alive) return;
-        const list = (obj?.trees ?? [])
-          .filter((item) => !item.removed)
-          .map((item) => ({
-            id: String(item.id ?? ''),
-            x: Number(item.x ?? 0),
-            y: Number(item.y ?? 0),
-            approach_x: Number(item.approach_x ?? item.x ?? 0),
-            approach_y: Number(item.approach_y ?? item.y ?? 0),
-            species: (item.species === 'fruit' ? 'fruit' : 'plain') as 'plain' | 'fruit',
-            has_fruit_now: Boolean(item.has_fruit_now),
-            state: 'pending',
-          }));
-        setPreviewTrees(list);
+        setPreviewTrees(mapTrees(obj));
       })
       .catch(() => { if (alive) setPreviewTrees([]); });
 

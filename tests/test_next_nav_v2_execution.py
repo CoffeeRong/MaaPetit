@@ -9,7 +9,7 @@ import numpy as np
 
 from maapetit.agent.navigation.jump_edges import HeightTerrain, JumpTable
 from maapetit.agent.navigation.map_objects import MapObjectResult
-from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
+from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision, shift_overrides_rects
 from maapetit.agent.navigation.terrain_cost import TERRAIN_FLAT
 from maapetit.agent.navigation.v2_contracts import (
     CellId,
@@ -211,6 +211,13 @@ def test_map_publication_versions_static_layers_without_losing_edits(tmp_path: P
     assert store.resolve_import_id(cid, meta) == cid
     assert store.resolve_import_id(cid, {"game_cache": {**meta["game_cache"], "uid": 456}}) != cid
     assert not map_revision({**meta, "updating": True})
+    edited = shift_overrides_rects({
+        **overrides, "map_pins": [{"x": 20, "y": 30, "name": "码头"}],
+        "nav_blocks": [[10, 10, 8, 9]],
+    }, (3, -2))
+    assert edited["map_pins"] == [{"x": 23, "y": 28, "name": "码头"}]
+    assert edited["nav_blocks"] == [[13, 8, 8, 9]]
+    assert edited["exclude_rects"] == []
 
 
 def test_reversible_camera_net_dx_zero_and_no_counter_rotate_on_cancel() -> None:
