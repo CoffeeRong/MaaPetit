@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     io::{Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{mpsc, Mutex},
     time::Duration,
@@ -67,9 +67,7 @@ impl Itinerary {
     }
 }
 
-fn offline_plan(route: Itinerary) -> Result<Value, String> {
-    route.check(false)?;
-    let app = get_exe_directory()?;
+fn planner_command(app: &Path, islands: &Path) -> Command {
     let python =
         maapetit_maa::resolve_agent_exec_path("./python/python.exe", &app.to_string_lossy());
     let mut cmd = Command::new(python);
@@ -78,16 +76,27 @@ fn offline_plan(route: Itinerary) -> Result<Value, String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
-    let request = serde_json::to_vec(&route).map_err(|e| e.to_string())?;
-    let mut child = cmd
-        .args(["-m", "maapetit.agent.next.l4.island_route"])
-        .arg(islands_root_dir()?)
-        .current_dir(&app)
-        .env("MAAPETIT_ROOT", &app)
+    // Packaged wheels have their DLLs moved out of maa/bin. Unlike an
+    // agent task this module starts without the agent's bootstrap.
+    let binaries = app.join("maafw");
+    if binaries.is_dir() {
+        cmd.env("MAAFW_BINARY_PATH", binaries);
+    }
+    cmd.args(["-B", "-m", "maapetit.agent.next.l4.island_route"])
+        .arg(islands)
+        .current_dir(app)
+        .env("MAAPETIT_ROOT", app)
         .env("PYTHONUTF8", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    cmd
+}
+
+fn offline_plan(route: Itinerary) -> Result<Value, String> {
+    route.check(false)?;
+    let request = serde_json::to_vec(&route).map_err(|e| e.to_string())?;
+    let mut child = planner_command(&get_exe_directory()?, &islands_root_dir()?)
         .spawn()
         .map_err(|e| format!("PlannerUnavailable: {e}"))?;
     let (send, recv) = mpsc::sync_channel(1);
@@ -147,12 +156,15 @@ pub fn get_island_route_status(session_id: String) -> Result<Option<Value>, Stri
 #[tauri::command]
 pub fn save_minimap_target(route: Itinerary) -> Result<(), String> {
     route.check(true)?;
-    if route.goals.len() != 1 || route.start.is_some() || route.passes != 1 || route.return_to_start {
+    if route.goals.len() != 1 || route.start.is_some() || route.passes != 1 || route.return_to_start
+    {
         return Err("InvalidRoute".into());
     }
     let path = runtime_path("minimap_nav_target.json")?;
     let _lock = OWNER.lock().map_err(|_| "StaleRequest")?;
-    let seq = read_json_limited(&path)?.and_then(|v| v["seq"].as_u64()).unwrap_or_default();
+    let seq = read_json_limited(&path)?
+        .and_then(|v| v["seq"].as_u64())
+        .unwrap_or_default();
     let body = serde_json::json!({
         "seq": seq.wrapping_add(1), "island_id": route.island_id, "map_revision": route.map_revision,
         "overrides_revision": route.overrides_revision, "x": route.goals[0].x, "y": route.goals[0].y,
@@ -160,8 +172,11 @@ pub fn save_minimap_target(route: Itinerary) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    write_atomic(&path, &serde_json::to_vec(&body).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())
+    write_atomic(
+        &path,
+        &serde_json::to_vec(&body).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -189,7 +204,10 @@ pub fn publish_island_route(
                 || ack["state"] != "running"
                 || ack["island_id"] != route.island_id
                 || ack["map_revision"] != route.map_revision
-                || ack["done"].as_u64().and_then(|n| n.checked_add(ack["skipped"].as_u64()?)) != Some(cursor)
+                || ack["done"]
+                    .as_u64()
+                    .and_then(|n| n.checked_add(ack["skipped"].as_u64()?))
+                    != Some(cursor)
             {
                 return Err("StaleRequest".into());
             }
@@ -219,6 +237,26 @@ pub fn publish_island_route(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn planner_uses_packaged_libraries_without_changing_source_wheels() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("Portable Map");
+        let islands = tmp.path().join("cache/islands");
+        std::fs::create_dir(&app).unwrap();
+        let source = planner_command(&app, &islands);
+        assert!(!source.get_envs().any(|(key, _)| key == "MAAFW_BINARY_PATH"));
+
+        let native = app.join("maafw");
+        std::fs::create_dir(&native).unwrap();
+        let packaged = planner_command(&app, &islands);
+        assert_eq!(packaged.get_current_dir(), Some(app.as_path()));
+        assert!(packaged.get_envs().any(|(key, value)| {
+            key == "MAAFW_BINARY_PATH" && value == Some(native.as_os_str())
+        }));
+        assert_eq!(packaged.get_args().last(), Some(islands.as_os_str()));
+        assert!(packaged.get_args().any(|arg| arg == "-B"));
+    }
 
     #[test]
     fn reject_mismatched_map_edits_or_out_of_range_goals() {
