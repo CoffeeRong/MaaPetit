@@ -4,11 +4,12 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 import heapq
-import json
 import math
 from pathlib import Path
+import time
 from typing import Any
 
 from maapetit.agent.file_io import read_json, write_json
@@ -24,6 +25,7 @@ from maapetit.agent.navigation.v2_contracts import (
     NavGridSnapshot,
     NavPlanError,
     ObstacleView,
+    Passage,
     PlannedFix,
     RecoveryAction,
     RecoveryDecision,
@@ -76,8 +78,6 @@ class AnchorPolicy:
         self._distance_m: float = float(initial_distance_m)
         self.map_opens: int = 0
         self.failures: int = 0
-        self._targets: set[CellId] = set()
-        self._pending_targets: set[CellId] = set()
         self._pending: FixReason | None = None
         self._active: AnchorPermit | None = None
         self._issued: int = 0
@@ -99,6 +99,13 @@ class AnchorPolicy:
             return self._pending.name
         return f"LongDistance({self._distance_m:.1f}/{self._threshold:.0f}m)"
 
+    def interval(self, terrain: Passage) -> float:
+        # Multipliers apply to the island's own calibrated distance, not to a
+        # second, independent timer. Unsafe cells accumulate debt until dry land.
+        if terrain is Passage.OPEN:
+            return self._threshold * 1.4
+        return self._threshold * (0.45 if terrain.cautious else 1.0)
+
     def queue_layer_change(self) -> None:
         self._queue(FixReason.RECOVERY)
 
@@ -110,6 +117,7 @@ class AnchorPolicy:
         suppressed: Suppression = Suppression.NONE,
         key_target: CellId | None = None,
         confirmed_fault: bool = False,
+        passage: Passage = Passage.ROAD,
         north_and_pitch_ready: bool = True,
     ) -> AnchorPermit | None:
         if traveled_m < 0.0 or not math.isfinite(traveled_m):
@@ -117,10 +125,9 @@ class AnchorPolicy:
         if self._active is not None:
             raise RuntimeError("Anchor permit already outstanding")
         self._distance_m += float(traveled_m)
-        if self._distance_m >= self._threshold:
+        if self._distance_m >= self.interval(passage):
             self._queue(FixReason.LONG_DISTANCE)
-        if key_target is not None and key_target not in self._targets:
-            self._pending_targets.add(key_target)
+        if key_target is not None:
             self._queue(FixReason.KEY_TARGET)
         if confirmed_fault:
             self._queue(FixReason.RECOVERY)
@@ -149,8 +156,6 @@ class AnchorPolicy:
             return
         self._distance_m = 0.0
         self.anchored = True
-        self._targets.update(self._pending_targets)
-        self._pending_targets.clear()
         self._pending = None
 
     def _check(self, permit: AnchorPermit) -> None:
@@ -172,10 +177,15 @@ class SessionObstacleOverlay:
         persistence_path: Path | str | None = None,
         confirmation_count: int = 2,
         soft_penalty_s: float = 4.5,
+        clock: Callable[[], float] = time.time,
+        lifetime_s: float = 24 * 3600,
     ) -> None:
         self.grid = grid
         self.persistence_path = Path(persistence_path) if persistence_path is not None else None
-        self.confirmation_count = max(1, int(confirmation_count))
+        self.confirmation_count = max(2, int(confirmation_count))
+        self._now = clock
+        self._lifetime = max(1.0, float(lifetime_s))
+        self._expiry: dict[CellId, float] = {}
         self.soft_penalty_s = max(0.5, float(soft_penalty_s))
         self._version: int = 1
         self._blocked: set[CellId] = set()
@@ -189,6 +199,13 @@ class SessionObstacleOverlay:
         return self._version
 
     def snapshot(self) -> ObstacleView:
+        now = self._now()
+        for cell, expiry in list(self._expiry.items()):
+            if expiry <= now:
+                del self._expiry[cell]
+                self._blocked.discard(cell)
+                self._hit_counts.pop(cell, None)
+                self._version += 1
         return ObstacleView(
             version=self._version,
             blocked=frozenset(self._blocked),
@@ -196,25 +213,35 @@ class SessionObstacleOverlay:
             blocked_steps=frozenset(self._blocked_steps),
         )
 
-    def report_contact(self, cell: CellId) -> ObstacleView:
+    def report_contact(self, cell: CellId, *, confirmed: bool = True) -> ObstacleView:
         """首次碰撞记为软障碍（高代价绕行），累计达到 ``confirmation_count`` 升格硬障碍并落盘。"""
-        hits = self._hit_counts.get(cell, 0) + 1
+        if not self.grid.has_walkable(cell) or cell in self._blocked:
+            return self.snapshot()
+        hits = self._hit_counts.get(cell, 0) + int(confirmed)
         self._hit_counts[cell] = hits
         if hits >= self.confirmation_count:
+            self._expiry[cell] = self._now() + self._lifetime
             self._blocked.add(cell)
             self._risk.pop(cell, None)
             self._save_persisted()
         else:
-            self._risk[cell] = max(self._risk.get(cell, 0.0), self.soft_penalty_s * hits)
+            self._risk[cell] = max(self._risk.get(cell, 0.0), self.soft_penalty_s * max(1, hits))
         self._version += 1
         return self.snapshot()
 
+    def crossed(self, cells: tuple[CellId, ...]) -> None:
+        """A successful traversal breaks a run of consecutive contacts."""
+        for cell in cells:
+            self._hit_counts.pop(cell, None)
+            if self._risk.pop(cell, None) is not None:
+                self._version += 1
+
     def block_hard(self, cell: CellId) -> ObstacleView:
+        """A forced block has no visual confirmation. Keep it local to this run."""
         if cell not in self._blocked:
             self._blocked.add(cell)
             self._risk.pop(cell, None)
             self._version += 1
-            self._save_persisted()
         return self.snapshot()
 
     def block_step(self, edge: NavEdge) -> ObstacleView:
@@ -230,25 +257,23 @@ class SessionObstacleOverlay:
         raw = read_json(self.persistence_path, default=None)
         if not isinstance(raw, dict):
             return
-        map_key = self.grid.metadata.map_id
-        entries = raw.get(map_key)
-        if isinstance(entries, dict):
-            if entries.get("revision") != self.grid.metadata.map_revision:
-                return
-            entries = entries.get("blocked")
-        elif self.grid.metadata.map_revision:
-            # 旧文件未注明地形版本，不能将其碰撞记录套用到新的栅格。
+        entry = raw.get(self.grid.metadata.map_id)
+        if not isinstance(entry, dict) or entry.get("revision") != self.grid.metadata.map_revision:
             return
+        entries = entry.get("confirmed")
         if not isinstance(entries, list):
-            return
+            return  # legacy records lack age/evidence, never promote them indefinitely
+        now = self._now()
         for item in entries:
-            if isinstance(item, (list, tuple)) and len(item) == 3:
-                try:
-                    cid = CellId(int(item[0]), int(item[1]), int(item[2]))
-                except (TypeError, ValueError):
-                    continue
-                if self.grid.get(cid) is not None:
-                    self._blocked.add(cid)
+            if not isinstance(item, list) or len(item) != 4 or not all(type(v) is int for v in item[:3]):
+                continue
+            x, y, layer, expires = item
+            if type(expires) not in (int, float) or not now < expires <= now + self._lifetime:
+                continue
+            cid = CellId(x, y, layer)
+            if self.grid.has_walkable(cid):
+                self._expiry[cid] = expires
+                self._blocked.add(cid)
 
     def _save_persisted(self) -> None:
         if self.persistence_path is None:
@@ -258,7 +283,7 @@ class SessionObstacleOverlay:
             payload: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
             payload[self.grid.metadata.map_id] = {
                 "revision": self.grid.metadata.map_revision,
-                "blocked": sorted([c.col, c.row, c.layer] for c in self._blocked),
+                "confirmed": sorted([c.col, c.row, c.layer, expiry] for c, expiry in self._expiry.items()),
             }
             write_json(self.persistence_path, payload)
         except (OSError, TypeError, ValueError):
@@ -411,17 +436,26 @@ class RoutePreRehearsalPlanner:
                 continue
             raw_edges, leg_cost = self._search.search(grid, overlay, request.policy, cur_cell, goal.cell)
             total_cost_s += leg_cost
-            grouped = self._group_edges(raw_edges, pose.camera_yaw_deg, gait_mask)
+            grouped = self._group_edges(grid, raw_edges, pose.camera_yaw_deg, gait_mask, anchor_sim)
+            # Request a fix on the last safe approach, never on the bridge or jump itself.
+            approaches: set[int] = set()
+            safe: int | None = None
+            for i, (kind, _, group, terrain) in enumerate(grouped):
+                if kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP) or not terrain.can_stop:
+                    if safe is not None:
+                        approaches.add(safe)
+                    safe = None
+                elif grid.cells[group[-1].dst].safe_anchor:
+                    safe = i
 
-            for kind, keys, edge_group in grouped:
+            for index, (kind, keys, edge_group, passage) in enumerate(grouped):
                 seg_dist_m = sum(e.length_m for e in edge_group)
                 end_cell = edge_group[-1].dst
                 end_nav = grid.get(end_cell)
                 end_elev = end_nav.elevation_m if (end_nav and end_nav.elevation_m is not None) else pose.elevation_m
                 can_anchor = bool(
                     end_nav is not None
-                    and not end_nav.narrow
-                    and not end_nav.step_seam
+                    and end_nav.safe_anchor
                     and kind not in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP, SegmentKind.TURN, SegmentKind.RESTORE)
                 )
 
@@ -441,16 +475,19 @@ class RoutePreRehearsalPlanner:
                         expected_end=pose,
                         drift_after_cells=pose.estimated_drift_cells,
                         can_anchor_after=False,
+                        passage=Passage.SEAM,
                     )
                     segments.append(seg)
                     trajectory.append(TracePoint(elapsed_s, pose))
+                    anchor_sim.queue_layer_change()
                     anchor_sim.evaluate(
                         seg_dist_m,
                         safe_stop=False,
                         suppressed=Suppression.DOUBLE_STEP if step_count == 2 else Suppression.SINGLE_STEP,
                     )
                 else:
-                    target_heading = model.heading_deg(keys, pose.camera_yaw_deg) or pose.body_yaw_deg
+                    heading = model.heading_deg(keys, pose.camera_yaw_deg)
+                    target_heading = pose.body_yaw_deg if heading is None else heading
                     pre_ms = self.profile.pre_turn_ms(pose.body_yaw_deg, target_heading)
                     hold_s = model.hold_seconds_for_distance(
                         seg_dist_m, keys, from_body_deg=pose.body_yaw_deg, camera_yaw_deg=pose.camera_yaw_deg,
@@ -478,6 +515,7 @@ class RoutePreRehearsalPlanner:
                         expected_end=pose,
                         drift_after_cells=pose.estimated_drift_cells,
                         can_anchor_after=can_anchor,
+                        passage=passage,
                     )
                     segments.append(seg)
                     trajectory.append(TracePoint(elapsed_s, pose))
@@ -485,6 +523,8 @@ class RoutePreRehearsalPlanner:
                     permit = anchor_sim.evaluate(
                         seg_dist_m,
                         safe_stop=can_anchor,
+                        passage=passage,
+                        confirmed_fault=index in approaches,
                         suppressed=Suppression.NONE if can_anchor else Suppression.NARROW_LANDING,
                         key_target=goal.cell if (goal.key_target and end_cell == goal.cell) else None,
                     )
@@ -546,36 +586,36 @@ class RoutePreRehearsalPlanner:
 
     @staticmethod
     def _group_edges(
-        edges: tuple[NavEdge, ...], camera_yaw_deg: float, gait_mask: KeyMask,
-    ) -> list[tuple[SegmentKind, KeyMask, tuple[NavEdge, ...]]]:
-        """将连续同向地面边合并为单段，并将相邻同向双台阶合并为 ``DOUBLE_STEP``。"""
-        out: list[tuple[SegmentKind, KeyMask, list[NavEdge]]] = []
+        grid: NavGridSnapshot, edges: tuple[NavEdge, ...], camera_yaw_deg: float,
+        gait_mask: KeyMask, anchor: AnchorPolicy,
+    ) -> list[tuple[SegmentKind, KeyMask, tuple[NavEdge, ...], Passage]]:
+        """Cut straight stretches at risk boundaries and before the next distance check."""
+        out: list[tuple[SegmentKind, KeyMask, list[NavEdge], Passage]] = []
+        distance = anchor.distance_m
         for edge in edges:
             b = bearing_deg(edge.src.col, edge.src.row, edge.dst.col, edge.dst.row)
-            dir_keys = MotionModel.keys_for_world_bearing(b, camera_yaw_deg)
-            full_keys = dir_keys if edge.kind is SegmentKind.SINGLE_STEP else (dir_keys | gait_mask)
+            direction = MotionModel.keys_for_world_bearing(b, camera_yaw_deg)
+            terrain = grid.cells[edge.dst].passage
+            jump = edge.kind is SegmentKind.SINGLE_STEP
+            slow = terrain in (Passage.BRIDGE, Passage.BANK) or grid.cells[edge.src].passage is Passage.BRIDGE
+            keys = direction if jump else (direction | (KeyMask.CTRL if slow else gait_mask))
             if out:
-                prev_kind, prev_keys, prev_edges = out[-1]
-                # 合并同向地面段（Axis / Diagonal45 / Stair）
-                if prev_kind is edge.kind and prev_keys == full_keys and edge.kind in (
-                    SegmentKind.AXIS,
-                    SegmentKind.DIAGONAL45,
-                    SegmentKind.STAIR,
-                ):
-                    prev_edges.append(edge)
+                prev_kind, prev_keys, previous, prev_terrain = out[-1]
+                if jump and prev_kind is SegmentKind.SINGLE_STEP and prev_keys == direction:
+                    previous.append(edge)
+                    out[-1] = (SegmentKind.DOUBLE_STEP, direction, previous, Passage.SEAM)
+                    distance = 0.0
                     continue
-                # 相邻两个同向单台阶合并为 DoubleStep
-                if (
-                    prev_kind is SegmentKind.SINGLE_STEP
-                    and edge.kind is SegmentKind.SINGLE_STEP
-                    and len(prev_edges) == 1
-                    and prev_keys.direction_only == dir_keys
-                ):
-                    prev_edges.append(edge)
-                    out[-1] = (SegmentKind.DOUBLE_STEP, dir_keys, prev_edges)
+                if (not jump and prev_kind is edge.kind and prev_keys == keys and terrain is prev_terrain
+                        and distance < anchor.interval(terrain)):
+                    previous.append(edge)
+                    distance += edge.length_m
                     continue
-            out.append((edge.kind, full_keys, [edge]))
-        return [(k, m, tuple(es)) for k, m, es in out]
+            if out and distance >= anchor.interval(out[-1][3]) and grid.cells[edge.src].safe_anchor:
+                distance = 0.0
+            out.append((edge.kind, keys, [edge], terrain))
+            distance += edge.length_m
+        return [(k, m, tuple(es), t) for k, m, es, t in out]
 
 
 class RecoveryPolicy:
@@ -622,7 +662,11 @@ class RecoveryPolicy:
             )
 
         if contact_cell is not None:
-            overlay.report_contact(contact_cell)
+            overlay.report_contact(
+                contact_cell,
+                confirmed=assessment.state in (CollisionState.WALL_STOP, CollisionState.STUCK)
+                and assessment.valid_blocks > 0 and assessment.consecutive_low_flow > 0,
+            )
 
         retreat = next(
             (c for c in reversed(recent_verified) if c != contact_cell and self.is_safe_dry_standing_cell(grid, c)),

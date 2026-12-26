@@ -25,6 +25,7 @@ const MAX_PANO_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
 mod catalog;
+pub mod history;
 pub mod route;
 pub use catalog::IslandSummary;
 

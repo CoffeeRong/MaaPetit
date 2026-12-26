@@ -9,6 +9,8 @@ import { cellLabel, mapState, type MapLayer, type MapTool, type Point } from './
 import MapSurface from './MapSurface';
 import RoutePanel from './RoutePanel';
 import RouteBook from './RouteBook';
+import ReplayPanel from './ReplayPanel';
+import type { ReplayFrame } from './replay';
 import { useRouteEditor } from './useRouteEditor';
 import './islandMap.css';
 
@@ -16,6 +18,8 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
   const { t } = useTranslation();
   const { atlas, error, snapshot, saveEdits } = useIslandLayers(island, generation);
   const [layer, setLayer] = useState<MapLayer>(island.has_scan ? 'scan' : 'cache');
+  const [mode, setMode] = useState<'route' | 'replay'>('route');
+  const [replay, setReplay] = useState<ReplayFrame>();
   const [tool, setTool] = useState<MapTool>('point');
   const [showTrees, setShowTrees] = useState(true);
   const [showTrail, setShowTrail] = useState(true);
@@ -34,6 +38,8 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
   const player = snapshot?.gps?.mode === 'rehearse' || !snapshot?.pose?.confidence ? null : snapshot.pose;
   const editor = useRouteEditor(island, atlas?.overrides.revision ?? 0, !!blocks.length, player);
   const { draft, checked } = editor;
+  const activeMode = editor.active ? 'route' : mode;
+  const planning = activeMode === 'route';
 
   const save = async (patch: MinimapOverridesPatch) => {
     if (saving || editor.active) return;
@@ -73,7 +79,7 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
                 onClick={() => setLayer(item)}>{item === 'blend' && <Layers3 />}{t('islandMap.' + item)}</button>)}
           </div>
           <button aria-pressed={showTrees} onClick={() => setShowTrees(!showTrees)}><Trees />{t('islandMap.trees')}</button>
-          <button aria-pressed={showTrail} onClick={() => setShowTrail(!showTrail)}><Waypoints />{t('islandMap.trail')}</button>
+          {activeMode !== 'replay' && <button aria-pressed={showTrail} onClick={() => setShowTrail(!showTrail)}><Waypoints />{t('islandMap.trail')}</button>}
           <details className="atlas-options">
             <summary>{t('islandMap.layers')}</summary>
             <div className="atlas-float">
@@ -88,11 +94,12 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
             </div>
           </details>
         </div>
-        <MapSurface {...{ island, atlas, snapshot, layer, tool, showTrees, showTrail, showPlayer, showPath, showObstacles, layerFilter }}
-          selection={marker} origin={checked?.preview.start ?? draft.start} goals={draft.goals}
-          actualGoals={checked?.preview.goals} path={checked?.preview.path} onPick={pick} onBlock={block} />
+        <MapSurface key={activeMode} {...{ island, atlas, layer, tool, showTrees, showTrail, showPlayer, showPath, showObstacles, layerFilter }}
+          snapshot={activeMode === 'replay' ? null : snapshot} replay={activeMode === 'replay' ? replay : undefined} readOnly={activeMode === 'replay'}
+          selection={planning ? marker : null} origin={planning ? checked?.preview.start ?? draft.start : null} goals={planning ? draft.goals : []}
+          actualGoals={planning ? checked?.preview.goals : undefined} path={planning ? checked?.preview.path : undefined} onPick={pick} onBlock={block} />
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-text-muted">
-          <span>{t(tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
+          <span>{t(activeMode === 'replay' ? 'islandMap.replayHint' : tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
             {snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :
               player ? cellLabel(player, island) : t('islandMap.notLocated')}
@@ -103,6 +110,15 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
         </div>
       </div>
       <aside className="atlas-side" aria-label={t('islandMap.route')}>
+        <div className="atlas-group mb-2" role="group" aria-label={t('islandMap.title')}>
+          {(['route', 'replay'] as const).map((item) =>
+            <button className="flex-1" key={item} disabled={editor.active && item !== 'route'}
+              aria-pressed={activeMode === item} onClick={() => { if (item !== mode) { setMode(item); setTool('point'); setMarker(null); setReplay(undefined); } }}>
+              {t('islandMap.' + item)}
+            </button>)}
+        </div>
+        {activeMode === 'replay' && <ReplayPanel island={island} onFrame={setReplay} />}
+        {planning && <>
         <RoutePanel {...{ island, tool, setTool, editor, state, player }} />
         <RouteBook island={island} editor={editor} />
         <section>
@@ -132,6 +148,7 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
             <button disabled={saving || editor.active} title={t('islandMap.remove')} onClick={() => void save({ nav_blocks: blocks.filter((_, idx) => idx !== i) })}><Trash2 /></button>
           </div>)}
         </section>
+        </>}
         <section>
           <h2 className="mb-2"><Layers3 />{t('islandMap.details')}</h2>
           <dl>

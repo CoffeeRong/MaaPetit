@@ -273,6 +273,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         minimap::get_island_image,
         minimap::clear_minimap_trail,
         minimap::save_minimap_overrides,
+        minimap::history::island_navigation_history,
         minimap::route::preview_island_route,
         minimap::route::get_island_route_status,
         minimap::route::publish_island_route,

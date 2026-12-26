@@ -288,7 +288,8 @@ class GroundMotion:
                 if self._bus.focus_lost:
                     paused_focus = True
                     break
-                step_s = min(self._flow_poll_s, target_s - elapsed)
+                poll = self._flow_poll_s * (0.65 if segment.passage.cautious else 1.0)
+                step_s = min(poll, target_s - elapsed)
                 self._bus.wait_slice(step_s)
                 elapsed += step_s
                 cur = self._twin.current

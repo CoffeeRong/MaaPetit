@@ -13,7 +13,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -30,6 +30,7 @@ import numpy as np
 
 from maapetit.agent.file_io import write_json
 from maapetit.agent.img_types import Frame
+from .nav_replay import NavReplay
 from .terrain_cost import (
     TERRAIN_BRIDGE,
     TERRAIN_BUILDING,
@@ -349,12 +350,14 @@ class NavEventWriter:
         cache_root: Path | str | None = None,
         enabled: bool = True,
         max_retained_runs: int = MAX_RETAINED_RUNS,
+        clock_ms: Callable[[], int] | None = None,
     ) -> None:
         raw_id = str(run_id or make_run_id())
         safe_id = "".join(c for c in raw_id if c.isalnum() or c in ("_", "-"))[:64]
         self.run_id = safe_id or make_run_id()
         self.enabled = bool(enabled)
         self._lock = threading.Lock()
+        self._replay = NavReplay(clock_ms or (lambda: time.monotonic_ns() // 1_000_000))
         self._error_samples: list[float] = []
         self._total_distance_m: float = 0.0
         self._fix_count: int = 0
@@ -393,6 +396,10 @@ class NavEventWriter:
 
     def write_plan(self, plan_payload: dict[str, Any]) -> None:
         self._write_json("plan.json", plan_payload)
+        self._replay.plan(plan_payload)
+
+    def record_prediction(self, col: float, row: float) -> None:
+        self._replay.position(col, row)
 
     def write_state_change(
         self, seq: int, mono_ms: int, from_state: str, to_state: str, detail: str | None = None,
@@ -429,6 +436,8 @@ class NavEventWriter:
         err_cells = math.hypot(dx, dy) if has_pred else 0.0
         with self._lock:
             self._fix_count += 1
+            self._replay.mark("fix", obs_cell[0], obs_cell[1])
+            self._replay.position(obs_cell[0], obs_cell[1], force=True)
             if has_pred and math.isfinite(err_cells):
                 self._error_samples.append(err_cells)
         self._write_event({
@@ -524,6 +533,8 @@ class NavEventWriter:
     ) -> None:
         with self._lock:
             self._recovery_count += 1
+            if contact_cell is not None:
+                self._replay.mark("collision", contact_cell[0], contact_cell[1])
         self._write_event({
             "run": self.run_id,
             "seq": int(seq),
@@ -555,6 +566,7 @@ class NavEventWriter:
     ) -> None:
         with self._lock:
             self._total_distance_m += max(0.0, float(distance_m))
+            self._replay.position(col, row, force=True)
         self._write_event({
             "run": self.run_id,
             "seq": int(seq),
@@ -635,7 +647,11 @@ class NavEventWriter:
                 recovery_count=self._recovery_count,
                 diagnostics_incomplete=self.diagnostics_incomplete,
             )
-        self._write_json("summary.json", summary.to_dict())
+        replay = self._replay.finish(outcome in ("Failed", "ReleaseFault"))
+        self._write_json("replay.json", replay)
+        self._write_json("summary.json", {
+            **summary.to_dict(), "replanCount": replay["replanCount"], "elapsedMs": replay["elapsedMs"],
+        })
         return summary
 
     def close(self) -> None:

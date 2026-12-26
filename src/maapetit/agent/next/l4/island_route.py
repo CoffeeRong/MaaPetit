@@ -131,10 +131,11 @@ class IslandRouteMap:
 def plan_summary(plan: RoutePlan) -> dict[str, Any]:
     return {
         "map": f"{plan.map_id}@{plan.map_revision}", "overlayVersion": plan.overlay_version,
+        "origin": [plan.trajectory[0].pose.col, plan.trajectory[0].pose.row] if plan.trajectory else None,
         "profileId": plan.profile_id, "totalSeconds": round(plan.total_seconds, 2),
         "costSeconds": round(plan.cost_seconds, 2), "goalEnds": list(plan.goal_end_indices),
         "segments": [
-            {"index": idx, "kind": s.kind.value, "keys": str(s.keys),
+            {"index": idx, "kind": s.kind.value, "keys": str(s.keys), "passage": s.passage.value,
              "preTurnMs": round(s.pre_turn_ms, 1), "holdMs": round(s.hold_ms, 1),
              "lengthM": round(s.length_m, 2), "endCol": round(s.expected_end.col, 2),
              "endRow": round(s.expected_end.row, 2), "endLayer": s.expected_end.layer}

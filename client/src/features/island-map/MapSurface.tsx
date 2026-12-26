@@ -5,6 +5,7 @@ import { renderMinimapCanvas, screenToWorld, worldToScreen } from '@/island/mini
 import type { IslandSummary, MinimapSnapshot, MinimapWaypoint, RectTuple, ViewportTransform } from '@/island/minimapTypes';
 import { cellLabel, contains, rectangle, viewport, zoomAt, type Camera, type MapLayer, type MapTool, type Point } from './geometry';
 import { pointShifted } from '@/island/islandRoute';
+import { paintReplay, type ReplayFrame } from './replay';
 import type { Atlas } from '@/island/useIslandAtlas';
 
 interface SurfaceProps {
@@ -13,6 +14,8 @@ interface SurfaceProps {
   snapshot: MinimapSnapshot | null;
   layer: MapLayer;
   tool: MapTool;
+  replay?: ReplayFrame;
+  readOnly?: boolean;
   selection: Point | null;
   showTrees: boolean;
   showTrail: boolean;
@@ -69,6 +72,7 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
   });
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (props.replay) paintReplay(ctx, vp, island.tile_px, props.replay);
   if (origin) drawPin(ctx, vp, origin, 'S', '#0f766e');
   goals?.forEach((goal, i) => {
     const landing = actualGoals?.[i];
@@ -169,7 +173,7 @@ export default function MapSurface(props: SurfaceProps) {
     if (current.draw) {
       const zone = rectangle(unproject(current.start, current.view), point);
       if (zone[2] >= island.tile_px && zone[3] >= island.tile_px) onBlock(zone);
-    } else if (Math.hypot(pos.x - current.start.x, pos.y - current.start.y) < 4) {
+    } else if (!props.readOnly && Math.hypot(pos.x - current.start.x, pos.y - current.start.y) < 4) {
       // A double click focuses the camera and must not also add a waypoint.
       const queued = pendingPick.current;
       if (queued) {
@@ -210,7 +214,7 @@ export default function MapSurface(props: SurfaceProps) {
           event.preventDefault();
           const screen = localPoint(event);
           const point = unproject(screen, vp);
-          if (contains(island, point)) setMenu({ screen, point });
+          if (!props.readOnly && contains(island, point)) setMenu({ screen, point });
         }} />
       {menu && <div role="group" className="absolute z-10 grid gap-1 rounded-lg border border-border bg-bg-primary p-1 shadow-lg"
         style={{ left: Math.max(0, Math.min(menu.screen.x, frame.width - 155)), top: Math.max(0, Math.min(menu.screen.y, frame.height - 155)) }}

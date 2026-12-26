@@ -14,10 +14,12 @@ import math
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 from .jump_edges import LEVEL_M, STEP_DOWN_FREE, WALK_STEP_TOL
 from .terrain_cost import (
     TERRAIN_BRIDGE,
+    TERRAIN_FLAT,
     TERRAIN_RIVER_NARROW,
     TERRAIN_WATER_DEEP,
 )
@@ -55,6 +57,25 @@ class Surface(str, Enum):
     BUFFER = "Buffer"
     SUPPORTED_EDGE = "SupportedEdge"
     BLOCKED = "Blocked"
+
+
+class Passage(str, Enum):
+    """Terrain around a usable cell. A bridge and a river bank need different stop rules."""
+
+    OPEN = "open"
+    ROAD = "road"
+    TIGHT = "tight"
+    BRIDGE = "bridge"
+    BANK = "bank"
+    SEAM = "seam"
+
+    @property
+    def cautious(self) -> bool:
+        return self not in (Passage.OPEN, Passage.ROAD)
+
+    @property
+    def can_stop(self) -> bool:
+        return self not in (Passage.BRIDGE, Passage.SEAM)
 
 
 class Region(IntFlag):
@@ -222,6 +243,12 @@ class NavCell:
     cost_weight: float = 1.0
     narrow: bool = False
     step_seam: bool = False
+    passage: Passage = Passage.ROAD
+
+    @property
+    def safe_anchor(self) -> bool:
+        return (not self.narrow and not self.step_seam and self.passage.can_stop
+                and not self.region & (Region.BRIDGE | Region.WATER | Region.OCEAN))
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,6 +433,7 @@ class RouteSegment:
     can_anchor_after: bool
     turn_deg: float = 0.0
     turn_pair_id: int | None = None
+    passage: Passage = Passage.ROAD
 
     @property
     def length_m(self) -> float:
@@ -612,6 +640,17 @@ def build_nav_grid_from_weighted(
     layers_seen: set[int] = set()
 
     walkable_mask = np.isfinite(grid.cost)
+    # Water and blocked trunks are absent from the walk graph. Keep their
+    # neighbourhood when building it so route compilation can still see a bank.
+    water = np.isin(grid.terrain_code, (TERRAIN_WATER_DEEP, TERRAIN_RIVER_NARROW))
+    clear = (grid.terrain_code == TERRAIN_FLAT) & (grid.cost <= 1.25) & (grid.jump_mask == 0)
+
+    def neighbourhood(mask: NDArray[np.bool_], size: int) -> NDArray[np.bool_]:
+        return np.lib.stride_tricks.sliding_window_view(np.pad(mask, size // 2), (size, size))
+
+    bank = neighbourhood(water, 3).any(axis=(-2, -1))
+    open_area = neighbourhood(clear, 5).all(axis=(-2, -1))
+    close_obstacle = ~neighbourhood(walkable_mask, 3).all(axis=(-2, -1))
     for row in range(gh):
         for col in range(gw):
             if not walkable_mask[row, col]:
@@ -640,6 +679,18 @@ def build_nav_grid_from_weighted(
             surface = Surface.CLEAR if cost_w <= 1.25 else Surface.BUFFER
             if int(grid.jump_mask[row, col]) > 0:
                 surface = Surface.SUPPORTED_EDGE
+            if tc == TERRAIN_BRIDGE:
+                passage = Passage.BRIDGE
+            elif grid.jump_mask[row, col]:
+                passage = Passage.SEAM
+            elif bank[row, col]:
+                passage = Passage.BANK
+            elif close_obstacle[row, col] or cost_w > 1.25:
+                passage = Passage.TIGHT
+            elif open_area[row, col]:
+                passage = Passage.OPEN
+            else:
+                passage = Passage.ROAD
             cid = CellId(col, row, layer)
             cells[cid] = NavCell(
                 id=cid,
@@ -648,6 +699,7 @@ def build_nav_grid_from_weighted(
                 elevation_m=elev,
                 cost_weight=max(0.5, cost_w),
                 narrow=(nb4 <= 1),
+                passage=passage,
                 step_seam=bool(grid.jump_mask[row, col] > 0),
             )
             coord_to_id[(col, row)] = cid
@@ -743,6 +795,7 @@ __all__ = [
     "NavGridSnapshot",
     "NavPlanError",
     "ObstacleView",
+    "Passage",
     "PlannedFix",
     "PositionFix",
     "RecoveryAction",
