@@ -95,7 +95,7 @@ def _pine_profile(hsv: Frame, green: list[tuple[Box, MaskBool]], scale: float) -
     return median, max(38.0, min(45.0, float(np.median(hues)) - 12.0))
 
 
-def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown], float]:
+def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = False) -> tuple[list[Crown], float]:
     """Use repeated mature crowns to recover the optical scale on a 3-D scan.
     Flat maps and scans without a clear population keep the general detector.
     """
@@ -104,6 +104,11 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     hue, sat, val = cv2.split(hsv)
     leaves = valid & (hue >= 30) & (hue <= 86) & (sat >= 93) & (val >= 60)
+    if planar:
+        # A narrow strip of cliff or fence can join a crown to the bank.
+        diameter = 2 * max(1, round(5 * scale)) + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
+        leaves = cv2.morphologyEx(leaves.astype(np.uint8), cv2.MORPH_OPEN, kernel) > 0
     green = list(_components(leaves, scale))
     profile = _pine_profile(hsv, green, scale)
     if profile is None:
@@ -112,7 +117,13 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown
     # Bright square crowns and warm blossom crowns can appear with a much
     # smaller width than a conifer. The latter sit next to similarly warm sand.
     pink = valid & (hue >= 3) & (hue <= 21) & (sat >= 50) & (sat <= 168) & (val >= 149)
-    gold = valid & (hue >= 23) & (hue <= 30) & (sat >= 194) & (val >= 206)
+    # The shadow between lobes of a yellow crown is darker than its sunlit tips.
+    # Keep it connected for shape measurement. The median still has to be bright.
+    gold = valid & (hue >= 23) & (hue <= 30) & (sat >= 194) & (val >= (180 if planar else 206))
+    if planar:
+        diameter = 2 * max(1, round(.1 * width)) + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
+        gold = valid & (cv2.morphologyEx(gold.astype(np.uint8), cv2.MORPH_CLOSE, kernel) > 0)
     crowns: list[Crown] = []
     for group, parts in (("leaf", green), ("blossom", _components(pink, scale)), ("gold", _components(gold, scale))):
         for (x, y, _, h), mask in parts:

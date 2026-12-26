@@ -609,9 +609,13 @@ def load_homography(meta: dict[str, Any], sw: int, sh: int) -> Frame:
     """从 pano_meta.json 还原 3×3 单应性矩阵；缺失时按 rectify 配置重建梯形单应矩阵。"""
     raw_h = meta.get("H_rect")
     if isinstance(raw_h, list) and len(raw_h) == 3:
-        arr = np.asarray(raw_h, dtype=np.float64)
-        if arr.shape == (3, 3) and np.all(np.isfinite(arr)):
-            return arr
+        try:
+            arr = np.asarray(raw_h, dtype=np.float64)
+        except (TypeError, ValueError, OverflowError):
+            pass
+        else:
+            if arr.shape == (3, 3) and np.all(np.isfinite(arr)) and abs(np.linalg.det(arr)) > 1e-10:
+                return arr
     cfg = RectifyConfig.from_dict(meta.get("rectify"))
     return build_trapezoid_homography(
         sw, sh, cfg.top_width_ratio, cfg.center_x_ratio,

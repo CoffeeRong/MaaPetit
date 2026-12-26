@@ -12,11 +12,12 @@ import pytest
 from maapetit.agent.file_io import read_json, write_json
 from maapetit.agent.navigation.island_cache import IslandCacheStore
 from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject
-from maapetit.agent.navigation.v2_contracts import NavPlanError
+from maapetit.agent.navigation.v2_contracts import NavPlanError, ObstacleView
 from maapetit.agent.next.l2.nav_perception import trunk_ahead
 from maapetit.agent.next.l3.station import LoggingJob, StationResult
+from maapetit.agent.next.l4.island_route import IslandRouteMap
 from maapetit.agent.next.l4.nav_executor import run_map_patrol
-from maapetit.agent.next.l4.patrol.plan import preview_patrol
+from maapetit.agent.next.l4.patrol.plan import compile_patrol, preview_patrol
 from maapetit.agent.task_control import TaskStopped
 from tests.test_next_nav_v2_execution import _setup_island_cache, FakeNavLease, _desktop_driver
 
@@ -77,6 +78,31 @@ def test_cannot_reach_tree_on_isolated_ground(tmp_path: Path) -> None:
     store.save_grid(selection["island_id"], grid)
     result = preview_patrol(store, {**selection, "start": {"x": 24, "y": 24}})
     assert {row["id"] for row in result["sites"] if row["state"] == "unreachable"} == {"B", "C"}
+
+
+def test_patrol_chooses_a_returnable_side_before_a_preferred_dead_end(tmp_path: Path) -> None:
+    store, selection = island(tmp_path)
+    selection["start"] = {"x": 24, "y": 24}
+    island_map = IslandRouteMap.load(store, selection["island_id"])
+    first = preview_patrol(store, selection)["sites"][0]
+    trap = island_map.resolve(first["stand"], frozenset(), exact=True)
+    steps = frozenset((trap, edge.dst) for edge in island_map.grid.edges_by_src[trap])
+    obstacles = ObstacleView(1, frozenset(), {}, steps)
+    sites = compile_patrol(store, island_map, obstacles, selection).preview["sites"]
+    assert len(sites) == 3 and all(site["state"] == "pending" for site in sites)
+    assert sites[0]["stand"] != first["stand"]
+
+
+def test_patrol_defers_an_unavoidable_one_way_descent(tmp_path: Path) -> None:
+    store, selection = island(tmp_path)
+    selection["start"] = {"x": 136, "y": 72}
+    island_map = IslandRouteMap.load(store, selection["island_id"])
+    # Only A lies west of the ledge. A drop to the west cannot be climbed back up.
+    steps = frozenset((cell, edge.dst) for cell, edges in island_map.grid.edges_by_src.items()
+                      for edge in edges if cell.col < 8 <= edge.dst.col)
+    obstacles = ObstacleView(1, frozenset(), {}, steps)
+    plan = compile_patrol(store, island_map, obstacles, selection)
+    assert len(plan.visits) == 3 and plan.visits[-1].id == "A"
 
 
 def test_patrol_consumes_reviewed_stations_with_a_fresh_fix_between_visits(tmp_path: Path) -> None:

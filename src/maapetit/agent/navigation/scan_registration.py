@@ -1,6 +1,7 @@
 """Apply the same world-grid registration to a scan and its saved annotations."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 import math
 from typing import Any
@@ -15,6 +16,32 @@ from .scan_alignment import ScanAlignment
 
 class ScanRegistrationError(ValueError):
     """Publishing a scan would invalidate existing map coordinates."""
+
+
+def adjust_scan_geometry(meta: dict[str, Any], affine: Frame, *, resize: bool = False) -> None:
+    """图块使用当前采样比例下的局部像素，地图地标使用输出画布像素。"""
+    def point(xy: Sequence[float] | Frame) -> list[float]:
+        x, y = affine @ np.array([xy[0], xy[1], 1.])
+        return [float(x), float(y)]
+
+    tiles = {}
+    for key, raw in (meta.get("tile_transforms") or {}).items():
+        matrix = np.asarray(raw, dtype=np.float64)
+        linear = matrix[:, :2] if resize else affine[:, :2] @ matrix[:, :2]
+        tiles[key] = np.column_stack((linear, point(matrix[:, 2]))).tolist()
+    if tiles:
+        meta["tile_transforms"] = tiles
+    if "origin_px" in meta:
+        meta["origin_px"] = point(meta["origin_px"])
+    if "landmarks" in meta:
+        meta["landmarks"] = {key: point(p) for key, p in meta["landmarks"].items()}
+    if "walkable_bounds" in meta:
+        left, top, right, bottom = meta["walkable_bounds"]
+        corners = [point((x, y)) for x in (left, right) for y in (top, bottom)]
+        xs, ys = zip(*corners)
+        meta["walkable_bounds"] = [min(xs), min(ys), max(xs), max(ys)]
+    if "south_pier" in meta.get("landmarks", {}):
+        meta["pier_x"] = meta["landmarks"]["south_pier"][0]
 
 
 def _project_objects(objects: MapObjectResult, transform: ScanAlignment) -> MapObjectResult:
@@ -71,6 +98,11 @@ class RegisteredScan:
     old_objects: MapObjectResult | None
     overrides: dict[str, Any]
     alignment: ScanAlignment
+
+    def shoreline_coverage(self, beach: MaskBool) -> float:
+        """Measure observed beach cells independently of the contour match score."""
+        coverage = cv2.resize(self.valid.astype(np.float32), beach.shape[::-1], interpolation=cv2.INTER_AREA)
+        return float(np.count_nonzero(beach & (coverage >= .8)) / max(1, np.count_nonzero(beach)))
 
 
 def remap_tree_marks(
@@ -138,11 +170,15 @@ def register_scan(
                 raise ScanRegistrationError("WorldGridChanged")
         else:
             migration = ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
-            if not migration:
+            if migration:
+                if old_objects:
+                    old_objects = _project_objects(old_objects, migration)
+                overrides = _project_marks(overrides, migration)
+            elif any(value for key, value in overrides.items() if key != "revision"):
                 raise ScanRegistrationError("PreviousAlignmentUnavailable")
-            if old_objects:
-                old_objects = _project_objects(old_objects, migration)
-            overrides = _project_marks(overrides, migration)
+            else:
+                # 旧错位图只有自动检测结果时允许重建，不能沿用其错误的树木坐标或编号。
+                old_objects = None
     warped = alignment.render(image)
     valid = cv2.erode((warped.max(axis=2) > 6).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     return RegisteredScan(warped, _project_objects(objects, alignment), valid, old_objects, overrides, alignment)

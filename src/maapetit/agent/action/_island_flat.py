@@ -15,7 +15,9 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import F32Array, Frame, MaskBool
+from maapetit.agent.navigation.bundle_stitcher import largest_valid_rect
 from maapetit.agent.navigation.flat_map import FlatMapBundle
+from maapetit.agent.navigation.scan_registration import adjust_scan_geometry
 from maapetit.agent.navigation.island_cache import (
     IslandCacheStore, default_calibration, default_overrides,
 )
@@ -547,7 +549,42 @@ def try_flat_map_source[T](
     )
 
 
-from maapetit.agent.navigation.bundle_stitcher import largest_valid_rect as _largest_valid_rect
+def prepare_scan_canvas(
+    image: Frame, meta: dict[str, Any], log: Callable[[str], None] | None, *,
+    valid_mask: Frame | None = None, max_dim: int = 4096,
+) -> tuple[Frame, Frame | None]:
+    """所有扫描入口共用半开矩形。图像、有效掩膜与图块原点使用相同的缩放和裁边。"""
+    h, w = image.shape[:2]
+    if valid_mask is not None and valid_mask.shape[:2] != (h, w):
+        raise ValueError("valid mask shape mismatch")
+    if max(h, w) > max_dim:
+        scale = max_dim / max(h, w)
+        size = (max(1, round(w * scale)), max(1, round(h * scale)))
+        image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+        if valid_mask is not None:
+            valid_mask = cv2.resize(valid_mask.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST)
+        meta["scale"] = float(meta.get("scale", 1.)) * scale
+        for key in ("tile_w", "tile_h"):
+            if key in meta:
+                meta[key] = round(meta[key] * scale)
+        # 图块坐标自身也按新比例缩放，矩阵的线性部分不需重复缩放。
+        adjust_scan_geometry(meta, np.array([[size[0]/w, 0., 0.], [0., size[1]/h, 0.]]), resize=True)
+        if log:
+            log(f"拼接画布过大（{w}×{h}），已缩放到 {size[0]}×{size[1]} 后继续。")
+        h, w = image.shape[:2]
+
+    if not (meta.get("already_cropped_valid") or meta.get("stitch_mode") == "flat_wasd_rows"):
+        valid = valid_mask if valid_mask is not None else image.max(axis=2) > 6
+        left, top, right, bottom = largest_valid_rect(valid)
+        if right - left >= 32 and bottom - top >= 32 and (right - left, bottom - top) != (w, h):
+            image = np.ascontiguousarray(image[top:bottom, left:right])
+            if valid_mask is not None:
+                valid_mask = np.ascontiguousarray(valid_mask[top:bottom, left:right])
+            adjust_scan_geometry(meta, np.array([[1., 0., -left], [0., 1., -top]]))
+            if log:
+                log(f"已裁掉外围未覆盖黑边：{w}×{h} → {right-left}×{bottom-top}。")
+    meta.update(canvas_h=image.shape[0], canvas_w=image.shape[1])
+    return image, valid_mask
 
 
 def _repair_black_holes(img: Frame) -> tuple[Frame, int]:
@@ -584,25 +621,11 @@ def rectify_flat_pano(pano_cache: Any, log: Callable[[str], None] | None = None)
     img = getattr(pano_cache, "pano_bgr", None)
     if img is None or img.size == 0:
         return False
-    # 自动扫描可能因拖拽方向误差拼出超大画布；先限边，避免 4 亿像素图把识别拖死。
+    meta = dict(getattr(pano_cache, "meta", {}) or {})
     max_dim = 4096
-    h, w = img.shape[:2]
-    if max(h, w) > max_dim:
-        scale = max_dim / float(max(h, w))
-        img = cv2.resize(img, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
-        pano_cache._set_pano_images(img)
-        if log is not None:
-            log(f"自动平面扫描画布过大（{w}×{h}），已缩放到 {img.shape[1]}×{img.shape[0]} 后继续。")
-    # 先裁掉扫描未覆盖的外围黑边，再做网格检测；否则黑边会被当成有效内容参与拼接。
-    valid = img.max(axis=2) > 6
-    rect = _largest_valid_rect(valid)
-    if rect is not None:
-        x, y, rw, rh = rect
-        if rw >= 32 and rh >= 32 and (rw * rh) < (w * h):
-            img = np.ascontiguousarray(img[y : y + rh, x : x + rw])
-            pano_cache._set_pano_images(img)
-            if log is not None:
-                log(f"已裁掉外围未覆盖黑边：{w}×{h} → {rw}×{rh}。")
+    img, _ = prepare_scan_canvas(img, meta, log, max_dim=max_dim)
+    pano_cache._set_pano_images(img)
+    pano_cache.meta = meta
     grid = detect_chunk_grid(img)
     if grid is None:
         repaired, n_holes = _repair_black_holes(img)

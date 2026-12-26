@@ -15,6 +15,7 @@ from maapetit.agent.navigation.map_player_locator import (
     locate_map_player,
     locate_player_on_map_closed_loop,
     plan_pan_direction,
+    scan_player_mask,
     to_normalized_1280x720,
 )
 
@@ -154,6 +155,15 @@ def _draw_off_screen_marker(
         stroke_bgr=_PLATE_STROKE_BGR,
         stroke_thickness=max(3, int(round(5 * scale))),
     )
+
+
+def test_whole_scan_masks_only_the_arrow_with_a_nameplate() -> None:
+    frame = _blank_map(2600, 2300)
+    _draw_in_view_player(frame, 560, 480, facing_screen_deg=0., scale=1., with_nameplate=False)
+    assert not scan_player_mask(frame, 1.).any()
+    _draw_in_view_player(frame, 1290, 1400, facing_screen_deg=-90., scale=2/3)
+    mask = scan_player_mask(frame, 1.)
+    assert mask[1400, 1290] and not mask[:900].any()
 
 
 @pytest.mark.parametrize(

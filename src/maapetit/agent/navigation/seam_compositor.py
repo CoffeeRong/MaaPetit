@@ -135,7 +135,11 @@ def fit_viewport_shading(
     return _shading_gain_field(param, h, w)
 
 
-def _apply_gain(image: Frame, gain: Frame) -> Frame:
+def _apply_gain(image: Frame, gain: Frame, *, protect_highlights: bool = False) -> Frame:
+    if protect_highlights:
+        # 雪地亮度接近白场。按最亮通道平滑收回增益，三通道同倍率，避免硬截断改变树冠色相。
+        peak = image.max(axis=2).astype(np.float32) / 255.
+        gain = gain / (1. + np.maximum(gain - 1., 0.) * peak**2)
     out = np.rint(image.astype(np.float32) * gain[:, :, None])
     return np.clip(out, 0, 255).astype(np.uint8)
 
@@ -317,6 +321,7 @@ def composite_rows(
     row_ids: Sequence[Sequence[int]],
     pairs: Sequence[tuple[int, int]],
     tile_valid_mask: Frame | None = None,
+    *, protect_highlights: bool = False, skip_blank_pixels: bool = False,
 ) -> tuple[Frame, Frame]:
     """先逐行横向接缝合成条带，再转置复用同一套逻辑竖向合成整图。"""
     if not images:
@@ -337,11 +342,16 @@ def composite_rows(
         left = origins[ordered[0]][0]
         right = origins[ordered[-1]][0] + w
         row_tiles = [
-            _apply_gain(images[idx], gain) if gain is not None else images[idx] for idx in ordered
+            _apply_gain(images[idx], gain, protect_highlights=protect_highlights) if gain is not None else images[idx]
+            for idx in ordered
         ]
         row_starts = [origins[idx][0] - left for idx in ordered]
         row_spans = [(0, h)] * len(ordered)
         row_masks = [use_mask] * len(ordered) if use_mask is not None else None
+        if skip_blank_pixels and use_mask is not None:
+            # 对单张视口的黑色缺口，优先使用相邻视口实拍像素，不能跨缺口羽化。
+            lower, upper = np.zeros(3, np.uint8), np.full(3, 6, np.uint8)
+            row_masks = [cv2.bitwise_and(use_mask, cv2.bitwise_not(cv2.inRange(t, lower, upper))) for t in row_tiles]
         strip, strip_cov = _join_strips(row_tiles, row_starts, row_spans, strip_masks=row_masks)
         padded = np.zeros((width, h, 3), dtype=np.uint8)
         padded[left:right] = np.transpose(strip, (1, 0, 2))

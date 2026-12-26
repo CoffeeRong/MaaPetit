@@ -48,6 +48,10 @@ def test_shore_registration_moves_every_layer_and_preserves_ids() -> None:
     assert first and first.old_objects
     assert first.image.shape == (56 * 16, 64 * 16, 3)
     assert not first.valid[0, 0] and first.valid[300, 300]
+    assert first.shoreline_coverage(beach) == 1.
+    clipped = first.valid.copy()
+    clipped[:, :96] = False
+    assert replace(first, valid=clipped).shoreline_coverage(beach) < .99
     assert old_marks["revision"] == 3 and first.overrides["revision"] == 4
     px, py = first.objects.trees[0].x, first.objects.trees[0].y
     pin = first.overrides["map_pins"][0]
@@ -88,6 +92,19 @@ def test_missing_or_mismatched_shore_never_replaces_registered_geometry() -> Non
     with pytest.raises(ScanRegistrationError, match="MarkerOutsideMap"):
         register_scan(image, MapObjectResult(), beach, previous=image,
                       overrides={"map_pins": [{"name": "gone", "x": -500, "y": 10}]})
+
+
+def test_rebuild_discards_only_unmarked_detections_when_old_shore_is_broken() -> None:
+    image, beach = island()
+    broken = np.full_like(image, 88)
+    old = MapObjectResult(trees=[tree("stale", 123, 241)])
+    result = register_scan(image, MapObjectResult(), beach, previous=broken,
+                           old_objects=old, overrides=default_overrides())
+    assert result and not result.old_objects and result.overrides == default_overrides()
+    for change in ({"map_pins": [{"x": 32, "y": 120}]}, {"forced_ids": ["stale"]}, {"nav_blocks": [[2, 4, 6, 8]]}):
+        with pytest.raises(ScanRegistrationError, match="PreviousAlignmentUnavailable"):
+            register_scan(image, MapObjectResult(), beach, previous=broken, old_objects=old,
+                          overrides={**default_overrides(), **change})
 
 
 def test_merge_consolidates_duplicate_exclusions_and_never_reuses_a_marked_id() -> None:
@@ -160,6 +177,24 @@ def test_shaded_canopies_set_scale_across_lighting_and_reject_post_and_hedge(pin
     assert 29 <= result.meta["canopy_px"] <= 32
     assert [round(t.x) for t in result.trees if t.species == "plain"] == [40, 110, 180, 250, 320, 390]
     assert [round(t.x) for t in result.trees if t.species == "fruit"] == [42, 156]
+
+
+def test_planar_crowns_separate_fences_and_keep_a_shaded_yellow_tree_intact() -> None:
+    hsv = np.full((252, 460, 3), (25, 14, 240), np.uint8)
+    for x in range(40, 440, 70):
+        cv2.ellipse(hsv, (x, 65), (15, 21), 0, 0, 360, (68, 158, 190), -1)
+    hsv[66:92, :, 2] = 105
+    # A fence joins two pine crowns. A nearby dark stripe splits a gold crown.
+    hsv[62:66, 40:110] = (50, 156, 119)
+    cv2.ellipse(hsv, (240, 176), (12, 15), 0, 0, 360, (26, 218, 243), -1)
+    hsv[160:192, 238:242] = (26, 213, 189)
+    hsv[160:192, 320:342] = (26, 213, 187)
+    crowns, _ = scan_crowns(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), np.ones(hsv.shape[:2], bool), 1., planar=True)
+    assert sum(c.species == "plain" for c in crowns) == 6
+    fruit = [c for c in crowns if c.species == "fruit"]
+    assert len(fruit) == 1
+    left, _, width, _ = fruit[0].box
+    assert left < 240 < left + width
 
 
 def test_registered_scan_verifies_tree_support_without_erasing_shore_or_small_holes():

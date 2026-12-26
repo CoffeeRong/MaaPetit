@@ -595,9 +595,12 @@ class ClassicalVoxelObjectDetector:
         # The navigation grid is resampled independently from the camera.
         # On pitched scans its cell size severely underestimates mature crowns.
         unwarp = md.get("unwarp")
-        crowns, optical = (scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)))
-                           if isinstance(unwarp, dict) and unwarp.get("model") == "spherical_pinhole_v2"
-                           and not md.get("flat_rectified") and "canopy_px" not in md else ([], 0.0))
+        planar = bool(md.get("planar_grid"))
+        pitched = isinstance(unwarp, dict) and unwarp.get("model") == "spherical_pinhole_v2"
+        if (planar or pitched) and not md.get("flat_rectified") and "canopy_px" not in md:
+            crowns, optical = scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)), planar=planar)
+        else:
+            crowns, optical = [], 0.
         canopy_px = optical or self._estimate_canopy_scale(canopy_mask, meta)
         a_ref = canopy_px * canopy_px
 

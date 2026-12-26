@@ -317,21 +317,34 @@ def _available_edges(
     return neighbors
 
 
-def reachable_cells(
+def patrol_reachability(
     grid: NavGridSnapshot, overlay: ObstacleView, policy: RoutePolicy, start: CellId,
-) -> frozenset[CellId]:
-    """Discard isolated stands before choosing which side of a tree to use."""
+) -> tuple[frozenset[CellId], frozenset[CellId]]:
+    """Return reachable cells and the subset from which a patrol can also get back."""
     if not grid.has_walkable(start) or start in overlay.blocked or start in policy.forbidden:
         raise NavPlanError("UnsupportedStart")
     neighbors = _available_edges(grid, overlay, policy)
     reached = {start}
+    incoming: dict[CellId, list[CellId]] = {}
     pending = [start]
     while pending:
-        for edge in neighbors(pending.pop()):
+        src = pending.pop()
+        for edge in neighbors(src):
+            incoming.setdefault(edge.dst, []).append(src)
             if edge.dst not in reached:
                 pending.append(edge.dst)
                 reached.add(edge.dst)
-    return frozenset(reached)
+
+    # Only reverse edges that were actually allowed on the outward search. A drop
+    # or a blocked step may be passable in just one direction.
+    returning = {start}
+    pending.append(start)
+    while pending:
+        for src in incoming.get(pending.pop(), ()):
+            if src not in returning:
+                pending.append(src)
+                returning.add(src)
+    return frozenset(reached), frozenset(returning)
 
 
 class TimeCostSearch:

@@ -12,7 +12,7 @@ from typing import Any
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
 from maapetit.agent.navigation.v2_contracts import CellId, GridPoint, NavPlanError, ObstacleView
 from maapetit.agent.next.l4.island_route import IslandRouteMap
-from maapetit.agent.next.l4.nav_planner import SessionObstacleOverlay, TimeCostSearch, reachable_cells
+from maapetit.agent.next.l4.nav_planner import SessionObstacleOverlay, TimeCostSearch, patrol_reachability
 from maapetit.agent.next.l4.patrol.sites import PatrolGround, Site, tree_sites
 
 
@@ -69,8 +69,8 @@ def compile_patrol(
     validate(selection, selection["kind"])
     island.check(selection)
     start = _origin(island, obstacles.blocked | island.policy.forbidden, selection)
-    reachable = reachable_cells(island.grid, obstacles, island.policy, start)
-    ground = PatrolGround(island, obstacles.blocked, reachable)
+    reachable, returning = patrol_reachability(island.grid, obstacles, island.policy, start)
+    ground = PatrolGround(island, obstacles.blocked, reachable, returning)
     sites = tree_sites(store, ground, selection)
     if len(sites) > 4000:
         raise NavPlanError("NarrowArea")
@@ -82,13 +82,13 @@ def compile_patrol(
     visits: list[Site] = []
     path = [island.point(cursor)]
     meters = 0.0
-    # Visit the nearest remaining stand, checking reachability against the same V2
-    # overlay as live movement. A disconnected island cannot consume the visit limit.
+    # Leave unavoidable one-way descents until after the round-trip stands.
     while pending and len(visits) < limit:
-        def cost(site: Site) -> float:
+        def cost(site: Site) -> tuple[bool, float]:
             stand = site.stand
-            return (math.hypot(stand.col - cursor.col, stand.row - cursor.row)
-                    + abs(stand.layer - cursor.layer) * 2) if stand else math.inf
+            assert stand is not None
+            distance = math.hypot(stand.col - cursor.col, stand.row - cursor.row)
+            return stand not in returning, distance + abs(stand.layer - cursor.layer) * 2
         next_site = min(pending.values(), key=cost)
         del pending[next_site.id]
         stand = next_site.stand

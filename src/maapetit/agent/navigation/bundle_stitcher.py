@@ -353,7 +353,7 @@ def largest_valid_rect(valid_mask: Frame) -> tuple[int, int, int, int]:
     h, w = valid_mask.shape[:2]
     heights = np.zeros(w, dtype=np.int32)
     best_area = 0
-    best = (0, 0, w, h)
+    best = (0, 0, 0, 0)
     for y in range(h):
         heights = np.where(valid_mask[y] > 0, heights + 1, 0)
         stack_start: list[int] = []

@@ -25,7 +25,10 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from maapetit.agent.task_control import TaskStopped
-from .map_rectify import tile_rectifier, transform_points
+from .map_rectify import (
+    RectifyConfig, build_rectify_valid_mask, build_trapezoid_homography, load_homography, tile_rectifier, transform_points,
+)
+from ._panorama_planar import GridAlignmentError, stitch_zoom_grid
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
 from ._panorama_graph import (
@@ -187,7 +190,9 @@ class IslandPanoramaCache:
         md.setdefault("north_y", 0.0)
         pc.meta = md
         raw_h = md_in.get("H_rect")
-        if bool(md_in.get("flat_rectified")) or not isinstance(raw_h, list):
+        if md.get("stitch_mode") == "planar_grid":
+            h_rect = pc._plane_rect()
+        elif bool(md_in.get("flat_rectified")) or not isinstance(raw_h, list):
             h_rect = np.eye(3, dtype=np.float64)
         else:
             try:
@@ -340,6 +345,26 @@ class IslandPanoramaCache:
         """只更新当前采集帧比例；已落盘的全景几何/单应矩阵保持建图时不变。"""
         self.runtime_hs = clamp_hs(horizontal_scale)
 
+    def max_zoom_rectification(self) -> tuple[RectifyConfig, Frame]:
+        """用采集时的自然画幅和相机中心确定最大倍率校正，超宽屏只增加横向视野。"""
+        left, _, w, h = self.viewport_roi
+        # 720p 最大倍率相邻视口的实测水平视差梯度为 0.00018 / px。
+        # 梯形顶底宽比 (1 - k*h/2)/(1 + k*h/2) 在 398px 高的视口约为 0.931。
+        half = .00018 * (h - 1) / 2
+        config = RectifyConfig(
+            top_width_ratio=(1 - half) / (1 + half), center_x_ratio=(640 / self.horizontal_scale - left) / (w - 1),
+            normalize_aspect=False, source="planar_grid",
+        )
+        return config, build_trapezoid_homography(
+            w, h, config.top_width_ratio, config.center_x_ratio, normalize_aspect=False,
+        )
+
+    def _plane_rect(self) -> Frame:
+        # 缓存缺少单应矩阵时，由建图时的视口和校正参数还原同一投影。
+        if "rectify" not in self.meta and "H_rect" not in self.meta:
+            return self.max_zoom_rectification()[1]
+        return load_homography(self.meta, *self.viewport_roi[2:])
+
     def _canonical_strip_size(self) -> tuple[int, int]:
         """当前缓存全景期望的条带尺寸（落盘 tile_w/tile_h 优先）。"""
         md = self.meta if isinstance(self.meta, dict) else {}
@@ -476,6 +501,20 @@ class IslandPanoramaCache:
             orb_shift_fn=_orb_ransac_shift, phase_correlate_fn=cv2.phaseCorrelate,
         )
 
+    def _canvas_metadata(self, pano: Frame, num_tiles: int, tile_size: tuple[int, int]) -> dict[str, Any]:
+        ch, cw = pano.shape[:2]
+        tw, th = tile_size
+        return {
+            "version": PANO_SCHEMA_VERSION, "coord_frame": "north_up_pano_px",
+            "viewport_roi": list(self.viewport_roi), "scale": self.scale,
+            "viewport_roi_ref": list(self._ref_viewport_roi),
+            "capture_horizontal_scale": round(float(self.horizontal_scale), 4),
+            "tile_w": int(tw), "tile_h": int(th), "canvas_w": int(cw), "canvas_h": int(ch),
+            "tile_count": num_tiles, "raw_tile_count": num_tiles, "rejected_count": 0,
+            "west_x": 0., "east_x": float(cw),
+            "updated_at": _dt.datetime.now().isoformat(timespec="seconds"),
+        }
+
     def stitch_tiles(
         self, frames: Sequence[Frame], *, shifts: Sequence[tuple[float, float]] | None = None,
         expected_signs: Sequence[tuple[int, int] | None] | None = None, grid_coords: Sequence[tuple[int, int]] | None = None,
@@ -591,12 +630,8 @@ class IslandPanoramaCache:
             ch, cw = pano.shape[:2]
         west_x, east_x, pier_x = detect_pano_coast_bounds(pano)
         meta: dict[str, Any] = {
-            "version": PANO_SCHEMA_VERSION, "coord_frame": "north_up_pano_px",
-            "origin_px": [round(float(-min_x), 2) + 0.0, round(float(-min_y), 2) + 0.0],
-            "viewport_roi": list(self.viewport_roi), "scale": self.scale,
-            "viewport_roi_ref": list(self._ref_viewport_roi),
-            "capture_horizontal_scale": round(float(self.horizontal_scale), 4),
-            "tile_w": int(tw), "tile_h": int(th), "canvas_w": int(cw), "canvas_h": int(ch),
+            **self._canvas_metadata(pano, len(frames), (tw, th)),
+            "origin_px": [round(float(-min_x), 2), round(float(-min_y), 2)],
             "west_x": round(float(west_x), 2), "east_x": round(float(east_x), 2),
             "pier_x": round(float(pier_x), 2) if pier_x is not None else None,
             "walkable_bounds": [round(float(west_x), 2), 0.0, round(float(east_x), 2), float(ch)],
@@ -607,9 +642,8 @@ class IslandPanoramaCache:
             },
             "grid_resolution_px": None,
             "zoom": str(zoom), "tile_count": len(used_indices),
-            "raw_tile_count": len(frames), "rejected_count": len(rejections),
+            "rejected_count": len(rejections),
             "rejections": [[int(i), str(r), float(c)] for i, r, c in rejections[:10]],
-            "updated_at": _dt.datetime.now().isoformat(timespec="seconds"),
             **rigid_meta,
         }
         if zoom == "max" and grid_coords and len(grid_coords) == len(strips):
@@ -707,6 +741,11 @@ class IslandPanoramaCache:
             strip, q_vm = unwarp_spherical_strip(
                 strip, self.viewport_roi, sp, return_mask=True, extend_border=self.uses_max_zoom,
             )
+        if self.meta.get("stitch_mode") == "planar_grid":
+            plane = self._plane_rect()
+            if tile_preprocessor is None:
+                tile_preprocessor = tile_rectifier(plane)
+            q_vm = build_rectify_valid_mask(strip.shape[1], strip.shape[0], plane) > 0
         if tile_preprocessor is not None:
             strip = tile_preprocessor(strip)
             if q_vm is not None and q_vm.shape[:2] != strip.shape[:2]:
@@ -734,6 +773,8 @@ class IslandPanoramaCache:
             points = np.asarray([project_frame_pt_to_unwarped(x, y, roi, spec) for x, y in strip_points], dtype=np.float64)
         else:
             points = np.asarray(strip_points, dtype=np.float64) - roi[:2]
+        if self.meta.get("stitch_mode") == "planar_grid":
+            h_rect = self._plane_rect()
         rectify = tile_rectifier(h_rect)
         if rectify is not None and h_rect is not None:
             points = transform_points(points, h_rect)
@@ -1086,7 +1127,7 @@ class IslandPanoramaCache:
         player_mask_fn: Callable[[Frame], Frame | None] | None = None,
         rigid_mode: bool = False, max_angle_deg: float = 10.5, min_overlap_ncc: float = 0.38,
         auto_expand: bool = False, max_expand_rows: int = 12, max_expand_cols: int = 8, spherical_unwarp: Any = None,
-        max_zoom: bool = False,
+        max_zoom: bool = False, plane_rect: Frame | None = None,
     ) -> bool:
         """多行蛇形 2D 全岛全景拖扫拼接（居中保守步长 + 2D 多父节点图配准；`auto_expand=True` 扫至四边见海或尽头）。"""
         if not callable(getattr(runtime, "swipe", None)) or initial_frame is None or runtime.stopped or rows < 1 or cols < 1:
@@ -1184,6 +1225,25 @@ class IslandPanoramaCache:
             extra["capture_horizontal_scale"] = round(hs, 4)
         if callable(log_fn := getattr(runtime, "log", None)):
             log_fn(f"已扫完 {len(tiles)} 块（{eff_rows}×{eff_cols}），正在拼接全岛全景，请稍候…")
+        if plane_rect is not None:
+            strips = tiles if cropped else [self.crop_map_strip(frame) for frame in tiles]
+            self.last_raw_tiles = strips
+            self.last_stitch_rejections, self.last_rigid_edges = [], []
+            try:
+                pano, geometry = stitch_zoom_grid(
+                    strips, grid_coords, plane_rect, step=(h_swipe_px, v_swipe_px), scale=self.scale,
+                    canvas_limit=(2 * self.config.max_canvas_w, 2 * self.config.max_canvas_h),
+                )
+            except GridAlignmentError as exc:
+                return interrupt(str(exc))
+            th, tw = strips[0].shape[:2]
+            meta = self._canvas_metadata(pano, len(strips), (round(tw * self.scale), round(th * self.scale)))
+            meta.update(geometry, zoom="max", **extra)
+            if callable(log_fn):
+                quality = geometry["stitch_quality"]
+                log_fn(f"高清拼接通过 {geometry['valid_edge_count']} 条连接，每次换行至少 {min(quality['row_support'])} 列核验，"
+                       f"裁切保留 {quality['retained']:.1%}，有效区域 {pano.shape[1]}×{pano.shape[0]}。")
+            return self.save(pano, meta)
         pano, meta = self.stitch_tiles(
             tiles, expected_signs=signs, grid_coords=grid_coords,
             zoom="max" if max_zoom else ("min" if normalize_zoom else "default"), cropped=cropped,

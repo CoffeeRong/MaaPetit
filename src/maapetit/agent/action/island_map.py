@@ -42,20 +42,21 @@ from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher
 from maapetit.agent.navigation.pose_fusion import (
     locate_player_on_pano_720p, locate_player_on_pano_detailed, reprobe_player_on_map,
 )
-from maapetit.agent.navigation._panorama_spherical import SphericalUnwarpSpec, build_rigid_valid_mask_with_unwarp, clamp_reprobe_grid
+from maapetit.agent.navigation._panorama_spherical import build_rigid_valid_mask_with_unwarp, clamp_reprobe_grid
 from maapetit.agent.navigation._panorama_sweep import format_coverage_summary
 from maapetit.agent.navigation.map_zoom import centered, seek_zoom
 from maapetit.agent.navigation.tree_canopy import confirm_scan_trees
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, MAP_ZOOM_OUT_PT, StitchedPanorama, estimate_bg_shift_robust
+from maapetit.agent.navigation.map_player_locator import scan_player_mask
 from maapetit.agent.navigation.map_rectify import (
     RectifyConfig, build_island_id, build_player_overlay_mask, build_trapezoid_homography,
     compute_center_dhash, estimate_trapezoid_from_image, mask_player_overlay,
     match_existing_island_id, rectify_map_tile, same_planet_name, slugify_planet_name,
 )
 from maapetit.agent.navigation.map_session import MapViewSession
-from maapetit.agent.navigation.scan_registration import ScanRegistrationError, register_scan, remap_tree_marks
+from maapetit.agent.navigation.scan_registration import ScanRegistrationError, adjust_scan_geometry, register_scan, remap_tree_marks
 from ._island_flat import (
-    attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, try_flat_map_source,
+    attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, prepare_scan_canvas, try_flat_map_source,
 )
 from maapetit.agent.navigation.motion_calibration import (
     DEFAULT_DEG_PER_MOUSE_PX, DEG_PER_MOUSE_PX_MAX, DEG_PER_MOUSE_PX_MIN, find_open_calibration_corridor,
@@ -203,8 +204,11 @@ def _player_mask_for_strip(strip_bgr: Frame) -> Frame | None:
     return None if pose is None else build_player_overlay_mask(strip_bgr, pose, pad_px=4)
 
 
-def _clean_residual_player(pano_bgr: Frame) -> Frame:
+def _clean_residual_player(pano_bgr: Frame, *, scan_scale: float | None = None) -> Frame:
     """若单帧区域无重叠瓦片覆盖导致玩家三角残留，用 inpaint 清理供物体检测。"""
+    if scan_scale is not None:
+        mask = scan_player_mask(pano_bgr, scan_scale)
+        return cv2.inpaint(pano_bgr, mask, 5., cv2.INPAINT_TELEA) if mask.any() else pano_bgr
     pose = detect_map_player_pose(pano_bgr, apply_ui_mask=False)
     return pano_bgr if pose is None else mask_player_overlay(pano_bgr, pose, pad_px=4)
 
@@ -430,8 +434,8 @@ def _refresh_approach_points(obj_result: MapObjectResult, grid: WeightedTraversa
     return replace(obj_result, trees=trees)
 
 
-def _dump_debug_tiles(target_dir: Path, tiles: list[Frame], *, max_tiles: int = 48) -> str:
-    """将调试瓦片经 `diagnostic_image(..., full_frame=True)` 右下角 UID 脱敏后原子写入 `debug_tiles/`（最多 48 块）。"""
+def _dump_debug_tiles(target_dir: Path, tiles: list[Frame], *, max_tiles: int = 96) -> str:
+    """将调试瓦片经 `diagnostic_image(..., full_frame=True)` 右下角 UID 脱敏后原子写入 `debug_tiles/`（最多 96 块）。"""
     if not tiles:
         return ""
     try:
@@ -459,19 +463,37 @@ def _dump_debug_tiles(target_dir: Path, tiles: list[Frame], *, max_tiles: int = 
         return ""
 
 
+def _scan_rejected(
+    runtime: Any, store: IslandCacheStore, island_id: str, planet_name: str, reason: str,
+    tiles: list[Frame] | None,
+) -> IslandMapTaskResult:
+    detail = {
+        "ShorelineMismatch": "未能匹配游戏缓存中的海滩轮廓",
+        "ShorelineClipped": "裁边后海滩覆盖不完整",
+        "ScanAlignmentLost": "新图未能匹配原地图的地形",
+        "TerrainUnavailable": "未能加载地形高程",
+        "PreviousAlignmentUnavailable": "旧图含有个人标记，无法可靠换算其位置",
+        "MarkerOutsideMap": "个人标记超出新地图范围",
+    }.get(reason, "无法确认新旧地图的坐标关系")
+    runtime.log(f"{detail}（{reason}），已取消保存并保留原地图与标记。请检查游戏缓存和扫描范围。")
+    if tiles:
+        dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", tiles)
+        if dumped:
+            runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
+    return IslandMapTaskResult(False, island_id, planet_name, reason=reason)
+
+
 def _sweep_2d_rectified(
     pano_cache: IslandPanoramaCache, runtime: Any, center_frame: Frame, session: MapViewSession,
     h_rect: Frame, rows: int, cols: int, *, rigid_mode: bool = True, auto_expand: bool = True,
-    spherical_unwarp: Any = None,
 ) -> bool:
     is_eye = bool(np.allclose(np.asarray(h_rect, dtype=np.float64), np.eye(3), atol=1e-5))
-    unwarp = SphericalUnwarpSpec() if (rigid_mode and is_eye and spherical_unwarp is None) else spherical_unwarp
     ok = pano_cache.build_2d_grid_from_open_map(
         runtime, center_frame, rows=rows, cols=cols, anchor_nw=True,
         is_map_visible_fn=lambda fr: session.is_visible(fr, runtime=runtime), normalize_zoom=False,
-        tile_preprocessor=None if is_eye else (lambda s: rectify_map_tile(s, h_rect)),
+        tile_preprocessor=None if is_eye or rigid_mode else (lambda s: rectify_map_tile(s, h_rect)),
         player_mask_fn=_player_mask_for_strip, rigid_mode=bool(rigid_mode),
-        auto_expand=bool(auto_expand), max_expand_rows=30, max_expand_cols=16, spherical_unwarp=unwarp,
+        auto_expand=bool(auto_expand), max_expand_rows=30, max_expand_cols=16, plane_rect=h_rect if rigid_mode else None,
         max_zoom=True, h_swipe_px=440, v_swipe_px=215,
     )
     if ok and pano_cache.ready and not pano_cache.is_collapsed():
@@ -515,36 +537,12 @@ PANO_MAX_DIM = 4096
 
 def _rectify_pano_by_chunk_grid(
     runtime: Any, pano: Frame, resolution_px: int, *,
-    already_cropped_valid: bool = False, valid_mask: Frame | None = None,
+    valid_mask: Frame | None = None,
     cache_world: Any = None,
 ) -> tuple[Frame, Frame | None, dict[str, Any] | None]:
     """裁黑边 → 检测 16×16 区块网格（有游戏缓存时逐区块/逐格锁定全岛范围，含北部扩建区块）→ 分段线性拉正 → 填黑块。"""
     from maapetit.agent.navigation.flat_map import detect_chunk_grid, rectify_to_square_chunks
-    from ._island_flat import _largest_valid_rect, _repair_black_holes
-
-    # 限边：扫描拼出来的画布可能有几亿像素，检测会卡死。
-    h, w = pano.shape[:2]
-    if max(h, w) > PANO_MAX_DIM:
-        scale = PANO_MAX_DIM / float(max(h, w))
-        new_size = (max(1, int(w * scale)), max(1, int(h * scale)))
-        pano = cv2.resize(pano, new_size, interpolation=cv2.INTER_AREA)
-        if valid_mask is not None and valid_mask.shape[:2] == (h, w):
-            valid_mask = cv2.resize(valid_mask, new_size, interpolation=cv2.INTER_NEAREST)
-        runtime.log(f"拼接画布过大（{w}×{h}），已缩放到 {pano.shape[1]}×{pano.shape[0]} 后继续。")
-
-    # 仅对未做几何掩膜裁剪的旧拼接图做亮度裁黑边；BPP 蛇形拼接已用几何 valid_mask 裁完，
-    # 再按亮度 `<= 6` 裁会把底部深色阴影/悬崖误判为黑边从而切掉整条下方地图。
-    if not already_cropped_valid:
-        h, w = pano.shape[:2]
-        valid_px = pano.max(axis=2) > 6
-        rect_box = _largest_valid_rect(valid_px)
-        if rect_box is not None:
-            x, y, rw, rh = rect_box
-            if rw >= 32 and rh >= 32 and (rw * rh) < (w * h):
-                pano = np.ascontiguousarray(pano[y:y + rh, x:x + rw])
-                if valid_mask is not None and valid_mask.shape[:2] == (h, w):
-                    valid_mask = np.ascontiguousarray(valid_mask[y:y + rh, x:x + rw])
-                runtime.log(f"已裁掉外围未覆盖黑边：{w}×{h} → {rw}×{rh}。")
+    from ._island_flat import _repair_black_holes
 
     grid = detect_chunk_grid(pano)
     if grid is None:
@@ -653,19 +651,18 @@ def _assemble_island_scan(
 ) -> _IslandScan:
     """检测在原生扫描分辨率进行。树木、标记、导航栅格和定位统一在最终底图坐标系发布。"""
     meta = source.metadata
-    # Live tiles must undergo the same scale change as the working canvas.
-    # Trimming an empty outer margin only translates its origin.
-    shrink = min(1.0, PANO_MAX_DIM / max(source.image.shape[:2]))
-    if shrink < 1.0:
-        meta["scale"] = float(meta["scale"]) * shrink
-        for key in ("tile_w", "tile_h"):
-            if key in meta:
-                meta[key] = round(meta[key] * shrink)
-    image, chunk_valid, chunks = _rectify_pano_by_chunk_grid(
-        runtime, _clean_residual_player(source.image), RECT_CELL_PX,
-        already_cropped_valid=bool(meta.get("already_cropped_valid") or meta.get("stitch_mode") == "flat_wasd_rows"),
-        valid_mask=source.valid_mask, cache_world=cache_world,
+    planar = meta.get("stitch_mode") == "planar_grid"
+    image = _clean_residual_player(source.image, scan_scale=meta["scale"] if planar else None)
+    image, valid_mask = prepare_scan_canvas(
+        image, meta, runtime.log, valid_mask=source.valid_mask, max_dim=PANO_MAX_DIM,
     )
+    if planar:
+        # 最大倍率按海滩在整岛范围配准，局部围栏、地砖等直线不能作为区块网格再次拉伸。
+        chunks, chunk_valid = None, None
+    else:
+        image, chunk_valid, chunks = _rectify_pano_by_chunk_grid(
+            runtime, image, RECT_CELL_PX, valid_mask=valid_mask, cache_world=cache_world,
+        )
     if chunks is not None:
         meta.update(chunk_grid=chunks, flat_rectified=True)
         h_rect = np.eye(3, dtype=np.float64)
@@ -673,24 +670,22 @@ def _assemble_island_scan(
         resolution_px = RECT_CELL_PX
     exact = (cache_world is not None and chunks is not None and image.shape[:2] ==
              (cache_world.grid.height * resolution_px, cache_world.grid.width * resolution_px))
-    spherical = (chunks is None and meta.get("stitch_mode") == "rigid_3dof"
-                 and (meta.get("unwarp") or {}).get("model") == "spherical_pinhole_v2")
+    camera_scan = planar or (chunks is None and meta.get("stitch_mode") == "rigid_3dof"
+                             and (meta.get("unwarp") or {}).get("model") == "spherical_pinhole_v2")
     valid: MaskBool | None = None
-    if spherical:
-        # The tile transforms still include the cropped margin. Reusing them
-        # as a visibility mask here would cut trees off the south/east edges.
+    if camera_scan:
         valid = image.max(axis=2) > 6
     elif not exact:
         valid = (chunk_valid > 0) if chunk_valid is not None else _build_rigid_valid_mask(image, meta)
     optical_scale, optical_cell = float(meta["scale"]), float(resolution_px)
-    if spherical and meta.get("zoom") == "max":
+    if camera_scan and meta.get("zoom") == "max":
         # 镜头倍率和全景缩放是两个独立量。用全岛跨度估算成像格距，
         # 仅供树冠检测选择采样率，导航仍使用配准后的真实格距。
         columns = getattr(getattr(cache_world, "grid", None), "width", 208)
         optical_cell = image.shape[1] / max(1, columns)
         optical_scale = optical_cell / 10.
     objects = detector.detect(image, meta={
-        "scale": optical_scale, "tile_px": optical_cell, "unwarp": meta.get("unwarp"),
+        "scale": optical_scale, "tile_px": optical_cell, "unwarp": meta.get("unwarp"), "planar_grid": planar,
         "flat_rectified": chunks is not None, "chunk_grid": chunks,
         **({"valid_mask": valid} if valid is not None else {}),
     })
@@ -706,16 +701,25 @@ def _assemble_island_scan(
         before, now = old_meta.get("world_grid") or {}, meta.get("world_grid") or {}
         if any(before.get(key) != now.get(key) for key in bounds):
             raise ScanRegistrationError("WorldGridChanged")
-    if spherical and beach is not None:
+    if camera_scan and beach is not None:
         registration = register_scan(
             image, objects, beach.mask, previous=previous, previous_meta=old_meta,
             old_objects=old_objects, overrides=overrides,
         )
+    if planar and cache_world is not None and registration is None:
+        raise ScanRegistrationError("ShorelineMismatch")
     if registration is not None:
         image, objects, valid = registration.image, registration.objects, registration.valid
         old_objects, overrides = registration.old_objects, registration.overrides
         resolution_px, exact = registration.alignment.cell_px, True
         meta["scan_alignment"] = registration.alignment.describe()
+        if planar and beach is not None:
+            # 高重合度不能证明四边都扫全。用地形网格独立检查海滩的有效像素覆盖。
+            coverage = registration.shoreline_coverage(beach.mask)
+            if coverage < .99:
+                raise ScanRegistrationError("ShorelineClipped")
+            meta["scan_alignment"]["beach_coverage"] = round(coverage, 4)
+        adjust_scan_geometry(meta, np.asarray(meta["scan_alignment"]["to_map"]))
         confidence = meta["scan_alignment"]["beach_iou"]
         runtime.log(f"已按海滩轮廓校正方向与格距，轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
     elif old_meta.get("scan_alignment"):
@@ -729,7 +733,7 @@ def _assemble_island_scan(
             raise ScanRegistrationError("MapGeometryChanged")
         else:
             runtime.log("底图特征配准置信度不足，保持原坐标，请核对诊断图。")
-    if spherical and not registration:
+    if camera_scan and not registration:
         runtime.log("[警告] 缺少可靠的海滩配准，保留原始扫描方向与格距。")
     if exact:
         objects = confirm_scan_trees(objects, image, cache_world, resolution_px)
@@ -752,11 +756,13 @@ def _assemble_island_scan(
     )
     if grid.terrain is None:
         if exact and chosen_cache is not None:
-            attach_terrain(
+            attached = attach_terrain(
                 runtime, grid, cache_world, float(cache_world.grid.meters_per_cell),
                 store.island_dir(island_id), nav_path=chosen_cache.nav_path, fuse_exact_cells=True,
                 scan_valid=valid if registration else None,
             )
+            if planar and not attached:
+                raise ScanRegistrationError("TerrainUnavailable")
         else:
             attach_terrain_from_meta(runtime, grid, meta)
     ph, pw = image.shape[:2]
@@ -820,7 +826,7 @@ def run_island_map_init(
     detector: MapObjectDetector | None = None, map_session: MapViewSession | None = None,
     motion_driver: Any | None = None, map_source: str = "pano", flat_map_dir: str | Path | None = None, game_cache_root: str | Path | None = None,
 ) -> IslandMapTaskResult:
-    """执行岛屿地图初始化/重建：开图 → 3-DOF 刚性 2D 蛇形拼接 → 识别 → 建栅格 → 可选标定 → 落盘。"""
+    """执行岛屿地图初始化/重建：开图 → 最大倍率蛇形拼接 → 识别 → 建栅格 → 可选标定 → 落盘。"""
     # 判据是「M 图能不能打开」，不是「有没有回家按钮」——禾夏等主星球也带暖色按钮，
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
@@ -833,7 +839,7 @@ def run_island_map_init(
     use_rigid = bool(rigid_mode) and not bool(auto_estimate_rectify) and not is_flat_src
     rect_cfg = (
         RectifyConfig(top_width_ratio=1.0, source="flat_chunk_grid") if is_flat_src
-        else (RectifyConfig(top_width_ratio=1.0, source="rigid_3dof") if use_rigid else RectifyConfig())
+        else RectifyConfig()
     )
     planet_name = "home"
     self_name = load_player_name(store.root)
@@ -855,8 +861,9 @@ def run_island_map_init(
             if views is None:
                 return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
             center_rect, center_frame = views
-            if use_rigid or is_flat_src:
-                # 球面 2D 全岛与平面 WASD 区块拉正均禁止额外强套梯形 H_rect（避免二次透视畸变）。
+            if use_rigid:
+                rect_cfg, h_rect = pano_cache.max_zoom_rectification()
+            elif is_flat_src:
                 h_rect = np.eye(3, dtype=np.float64)
             else:
                 strip = pano_cache.crop_map_strip(center_frame)
@@ -921,8 +928,9 @@ def run_island_map_init(
             rect_cfg=rect_cfg, h_rect=h_rect, preserve=bool(existing_id and preserve_overrides),
         )
     except ScanRegistrationError as exc:
-        runtime.log(f"无法安全换算原地图坐标，已保留原地图与标记（{exc}）。请检查游戏缓存和扫描范围。")
-        return IslandMapTaskResult(False, island_id, planet_name, reason=str(exc))
+        return _scan_rejected(
+            runtime, store, island_id, planet_name, str(exc), pano_cache.last_raw_tiles if export_diagnostic else None,
+        )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
     obj_result, overrides = scan.objects, scan.overrides
     prev_cal = store.load_calibration(island_id) if existing_id else default_calibration()
@@ -1016,7 +1024,7 @@ def run_island_map_update(
     tmp_dir = store.root / "_tmp_stitch"
     pano_cache = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=scale)
     planet_name, island_id = "home", None
-    rect_cfg = RectifyConfig(top_width_ratio=1.0, source="rigid_3dof") if rigid_mode else RectifyConfig()
+    rect_cfg = RectifyConfig()
     center_rect: Frame | None = None
     h_rect: Frame | None = None
 
@@ -1042,7 +1050,7 @@ def run_island_map_update(
                 runtime.log(f"未找到星球「{planet_name}」的既有地图缓存，请先执行「岛屿地图初始化」。")
                 return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="cache_not_found")
             if rigid_mode:
-                h_rect = np.eye(3, dtype=np.float64)
+                rect_cfg, h_rect = pano_cache.max_zoom_rectification()
             else:
                 sh, sw = pano_cache.crop_map_strip(center_frame).shape[:2]
                 rect_cfg = RectifyConfig.from_dict((store.load_meta(island_id) or {}).get("rectify"))
@@ -1070,8 +1078,9 @@ def run_island_map_update(
             rect_cfg=rect_cfg, h_rect=h_rect, preserve=True, match_radius_px=match_radius_px,
         )
     except ScanRegistrationError as exc:
-        runtime.log(f"无法安全换算原地图坐标，已保留原地图与标记（{exc}）。请检查游戏缓存和扫描范围。")
-        return IslandMapTaskResult(False, island_id, planet_name, reason=str(exc))
+        return _scan_rejected(
+            runtime, store, island_id, planet_name, str(exc), pano_cache.last_raw_tiles if export_diagnostic else None,
+        )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
     merged, updated_ov = scan.objects, scan.overrides
     shift_xy = meta["align_shift_xy"]

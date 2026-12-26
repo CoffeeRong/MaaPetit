@@ -148,6 +148,11 @@ class MapPlayerDetection:
     is_near_viewport_edge: bool = False
     foot_pos: tuple[float, float] | None = None
 
+    def center_error(self, width: int, height: int) -> tuple[float, float]:
+        """拖图和选择最佳定位帧都按画面中的玩家图标计算归一化偏移，脚底仅用于落点。"""
+        x, y = self.player_pos
+        return x / max(1, width) - TARGET_CENTER_X, y / max(1, height) - TARGET_CENTER_Y
+
     @property
     def effective_foot_pos(self) -> tuple[float, float]:
         """统一脚底坐标（与 `player_locator.py` 对齐），缺失时回退 `player_pos`。"""
@@ -1080,6 +1085,23 @@ def _squash_detection(det: MapPlayerDetection, hs: float) -> MapPlayerDetection:
     )
 
 
+def scan_player_mask(image: Frame, scale: float) -> Frame:
+    """只清理有铭牌和对应箭头的角色。整岛拼图不能用画布高度推算 UI 尺寸。"""
+    ui = scale * 720. / REF_HEIGHT
+    mask = np.zeros(image.shape[:2], np.uint8)
+    plates, _, _ = _detect_nameplate_candidates(image, np.full_like(mask, 255), ui)
+    pad = max(2, round(5 * ui))
+    for plate in plates:
+        arrow = _find_local_orange_arrow(image, plate, ui)
+        if arrow is None:
+            continue
+        for x, y, w, h in (plate, arrow.bbox):
+            cv2.rectangle(mask, (x - pad, y - pad), (x + w + pad, y + h + pad), 255, -1)
+        x, y = _estimate_player_center(plate, arrow, ui)
+        cv2.circle(mask, (round(x), round(y)), max(4, round(24 * ui)), (255,), -1)
+    return mask
+
+
 def locate_map_player(
     frame_bgr: Frame,
     *,
@@ -1285,10 +1307,7 @@ def plan_pan_direction(
 
     if result.state == MapPlayerLocateState.IN_VIEW and result.primary is not None:
         det = result.primary
-        nx = det.player_pos[0] / float(fw)
-        ny = det.player_pos[1] / float(fh)
-        ex = nx - TARGET_CENTER_X
-        ey = ny - TARGET_CENTER_Y
+        ex, ey = det.center_error(fw, fh)
         is_blurred = bool(det.orange_arrow is not None and det.orange_arrow.is_blurred)
         tol_x = (BLUR_TOL_X if is_blurred else CLEAR_TOL_X) * tol_mul
         tol_y = (BLUR_TOL_Y if is_blurred else CLEAR_TOL_Y) * tol_mul
@@ -1328,10 +1347,7 @@ def plan_pan_direction(
 
     if result.state == MapPlayerLocateState.OFF_SCREEN and result.primary is not None:
         det = result.primary
-        nx = det.player_pos[0] / float(fw)
-        ny = det.player_pos[1] / float(fh)
-        ex = nx - TARGET_CENTER_X
-        ey = ny - TARGET_CENTER_Y
+        ex, ey = det.center_error(fw, fh)
         vx, vy = det.white_arrow.direction_vec if det.white_arrow is not None else (0.0, 0.0)
         pull_x = vx * 0.70 + max(-1.0, min(1.0, ex * 1.8)) * 0.65
         pull_y = vy * 0.70 + max(-1.0, min(1.0, ey * 1.8)) * 0.65
@@ -1560,11 +1576,7 @@ def locate_player_on_map_closed_loop(
             )
             last_result = result
             if zoomed_to_max and result.state == MapPlayerLocateState.IN_VIEW and result.primary is not None:
-                fw_r, fh_r = float(max(1, result.frame_width)), float(max(1, result.frame_height))
-                err_r = math.hypot(
-                    result.primary.player_pos[0] / fw_r - TARGET_CENTER_X,
-                    result.primary.player_pos[1] / fh_r - TARGET_CENTER_Y,
-                )
+                err_r = math.hypot(*result.primary.center_error(result.frame_width, result.frame_height))
                 if best_zoomed_hit is None or err_r < best_zoomed_hit[0]:
                     best_zoomed_hit = (err_r, frame, result)
 
@@ -1722,5 +1734,6 @@ __all__ = [
     "locate_map_player",
     "locate_player_on_map_closed_loop",
     "plan_pan_direction",
+    "scan_player_mask",
     "to_normalized_1280x720",
 ]

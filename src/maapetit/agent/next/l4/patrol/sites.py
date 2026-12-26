@@ -34,9 +34,13 @@ class Site:
 class PatrolGround:
     """Single source of admissible standing cells for a specific map snapshot."""
 
-    def __init__(self, island: IslandRouteMap, blocked: frozenset[CellId], reachable: frozenset[CellId]) -> None:
+    def __init__(
+        self, island: IslandRouteMap, blocked: frozenset[CellId],
+        reachable: frozenset[CellId], returning: frozenset[CellId],
+    ) -> None:
         self.island = island
         self._reachable = reachable
+        self._returning = returning
         self.closed = blocked | island.policy.forbidden
         self.size = island.grid.metadata.spec.resolution_px
 
@@ -78,7 +82,7 @@ class PatrolGround:
                 cost = (abs(0.99 - distance) + 0.1 * math.hypot(sx - preferred[0], sy - preferred[1]) / res
                         + (0.4 if sy < y else 0) + 0.2 * self.island.grid.cells[cell].cost_weight)
                 candidates.append((cost, cell))
-        return min(candidates, key=lambda p: p[0])[1] if candidates else None
+        return min(candidates, key=lambda p: (p[1] not in self._returning, p[0]))[1] if candidates else None
 
     def _clear_to_tree(self, stand: CellId, x: int, y: int) -> bool:
         steps = max(abs(stand.col - x), abs(stand.row - y)) * 2
