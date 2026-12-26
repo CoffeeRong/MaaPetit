@@ -141,6 +141,7 @@ def _fallback_via_map_player_locator(
     self_name: str | None = None,
     predicted_frame_xy: tuple[float, float] | None = None,
     horizontal_scale: float = 1.0,
+    require_unique_plate: bool = False,
 ) -> tuple[Any | None, tuple[tuple[float, float], str] | None]:
     """铭牌锚定色度与纯视觉离屏白箭头兜底（应对边缘景深暗角模糊、无 OCR 离屏箭头或放大后 OCR 漏读）。"""
     reader = None
@@ -161,10 +162,21 @@ def _fallback_via_map_player_locator(
         horizontal_scale=horizontal_scale,
     )
     det = mpl.primary
+    if require_unique_plate:
+        # Do not let an unrelated badge or a global orange decoration break
+        # a tie. A known player may still be resolved by their name.
+        visible = [d for d in mpl.all_detections if d.state == MapPlayerLocateState.IN_VIEW]
+        if len(visible) > 1:
+            from ._player_adaptive import fuzzy_name_similarity
+            named = [d for d in visible if self_name and d.name_text
+                     and fuzzy_name_similarity(d.name_text, self_name) >= 0.5]
+            if len(named) != 1:
+                return None, None
+            det = named[0]
     if det is not None:
-        if mpl.state == MapPlayerLocateState.OFF_SCREEN and det.white_arrow is not None:
+        if det.state == MapPlayerLocateState.OFF_SCREEN and det.white_arrow is not None:
             return (None, (det.white_arrow.direction_vec, str(det.name_text or "")))
-        if mpl.state == MapPlayerLocateState.IN_VIEW:
+        if det.state == MapPlayerLocateState.IN_VIEW:
             oa = det.orange_arrow
             syn = SimpleNamespace(
                 found=True,
@@ -180,7 +192,7 @@ def _fallback_via_map_player_locator(
 
     # 已有先验屏幕坐标（如闭环刚居中放大）但名字 OCR 抖动导致铭牌锚定未命中时，
     # 启用全局橙箭头搜索并仅接受距 predicted_frame_xy 最近的候选，避免错锁无关装饰。
-    if predicted_frame_xy is not None:
+    if not require_unique_plate and predicted_frame_xy is not None:
         mpl_g = locate_map_player(
             full_720, target_name=None, ocr_reader=None, enable_global_fallback=True,
             horizontal_scale=horizontal_scale,
@@ -224,7 +236,12 @@ def locate_player_on_pano_detailed(
         full_720, ocr_fn=ocr_fn, self_name=self_name, planet_name=planet_name, predicted_xy=predicted_frame_xy,
         horizontal_scale=hs,
     )
-    if not res.found or res.foot_xy is None:
+    # A matched background alone says nothing about which orange object
+    # is the player. Registered scans can span several levels in one frame.
+    alignment = getattr(pano_cache, "scan_alignment", None)
+    registered = alignment is not None
+    needs_plate = registered and (not res.discovered_name or res.ambiguous)
+    if not res.found or res.foot_xy is None or needs_plate:
         if res.offscreen and res.offscreen_dir_xy is not None:
             return DetailedPanoLocate(
                 pano_xy=None, yaw_deg=_wrap_deg(fallback_yaw_deg), yaw_known=False, confidence=0.0,
@@ -233,7 +250,7 @@ def locate_player_on_pano_detailed(
             )
         syn_res, white_off = _fallback_via_map_player_locator(
             full_720, ocr_fn=ocr_fn, self_name=self_name, predicted_frame_xy=predicted_frame_xy,
-            horizontal_scale=hs,
+            horizontal_scale=hs, require_unique_plate=registered,
         )
         if white_off is not None:
             return DetailedPanoLocate(
@@ -267,8 +284,11 @@ def locate_player_on_pano_detailed(
         sc_x, sc_y = sc if isinstance(sc, tuple) else (sc, sc)
         tw_m = float(meta.get("tile_w") or (vp_roi[2] * sc_x))
         th_m = float(meta.get("tile_h") or (vp_roi[3] * sc_y))
-        cx_h = float(hint_pano_xy[0]) - sx_p + tw_m * 0.5
-        cy_h = float(hint_pano_xy[1]) - sy_p + th_m * 0.5
+        dx, dy = tw_m * 0.5 - sx_p, th_m * 0.5 - sy_p
+        if alignment is not None:
+            dx, dy = alignment.map_delta(dx, dy)
+        cx_h = float(hint_pano_xy[0]) + dx
+        cy_h = float(hint_pano_xy[1]) + dy
         pw = float(meta.get("canvas_w") or (pano_cache.pano_gray.shape[1] if pano_cache.pano_gray is not None else 0.0))
         ph = float(meta.get("canvas_h") or (pano_cache.pano_gray.shape[0] if pano_cache.pano_gray is not None else 0.0))
         if 0.0 <= cx_h < pw and 0.0 <= cy_h < ph:

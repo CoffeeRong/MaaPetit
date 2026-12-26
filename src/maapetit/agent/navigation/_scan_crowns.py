@@ -1,0 +1,145 @@
+"""Crown geometry in tilted M-map scans, independent of pathfinding cell size."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+import math
+from typing import Literal
+
+import cv2
+import numpy as np
+
+from maapetit.agent.img_types import Frame, MaskBool
+
+
+Box = tuple[int, int, int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class Crown:
+    box: Box
+    species: Literal["plain", "fruit"]
+    confidence: float
+
+    def overlaps(self, box: Box) -> bool:
+        """Consolidate fragments, not two adjacent crowns or an enclosing building."""
+        x, y, w, h = self.box
+        bx, by, bw, bh = box
+        if bw > 1.65 * w or bh > 1.65 * h:
+            return False
+        dx = min(x + w, bx + bw) - max(x, bx)
+        dy = min(y + h, by + bh) - max(y, by)
+        return dx > 0 and dy > 0 and dx * dy > 0.45 * min(w * h, bw * bh)
+
+
+def _split_row(mask: MaskBool, width: float) -> list[tuple[int, int]]:
+    """A vertical light/dark gradient is common within one crown. Split only
+    across a horizontal gap separating substantial, independently round lobes.
+    """
+    h, w = mask.shape
+    if w <= max(1.5 * width, 1.65 * h):
+        return [(0, w)]
+    distance = cv2.distanceTransform(np.pad(mask.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    peaks = distance.max(axis=0)
+    centers: list[int] = []
+    for i in np.argsort(-peaks):
+        if peaks[i] < 0.21 * width:
+            break
+        if all(abs(i - c) > 0.88 * width for c in centers):
+            centers.append(int(i))
+    centers.sort()
+    cuts = [0]
+    for left, right in zip(centers, centers[1:]):
+        valley = left + int(np.argmin(peaks[left:right]))
+        if peaks[valley] <= 0.65 * min(peaks[left], peaks[right]):
+            cuts.append(valley)
+    cuts.append(w)
+    return list(zip(cuts, cuts[1:]))
+
+
+def _components(mask: MaskBool, scale: float) -> Iterator[tuple[Box, MaskBool]]:
+    side = max(3, round(2 * scale) * 2 + 1)
+    clean = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((side, side), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(clean)
+    for idx in range(1, count):
+        x, y, w, h, area = map(int, stats[idx])
+        if 12 * scale <= w <= 160 * scale and 12 * scale <= h <= 66 * scale and area > 145 * scale**2:
+            yield (x, y, w, h), labels[y:y + h, x:x + w] == idx
+
+
+def _crown_width(hsv: Frame, green: list[tuple[Box, MaskBool]], scale: float) -> float | None:
+    widths = []
+    for (x, y, w, h), mask in green:
+        if not (20 * scale <= w <= 42 * scale and 0.57 <= w / h <= 1.16 and mask.mean() >= 0.60):
+            continue
+        hue, sat, value = np.median(hsv[y:y + h, x:x + w][mask], axis=0)
+        if 38 <= hue <= 65 and 112 <= sat <= 195 and value > 96:
+            widths.append(w)
+    if len(widths) < 4:
+        return None
+    median = float(np.median(widths))
+    if np.median(np.abs(np.asarray(widths) - median)) > 0.2 * median:
+        return None
+    return median
+
+
+def scan_crowns(image: Frame, valid: MaskBool, scale: float) -> tuple[list[Crown], float]:
+    """Use repeated mature crowns to recover the optical scale on a 3-D scan.
+    Flat maps and scans without a clear population keep the general detector.
+    """
+    if not math.isfinite(scale) or scale <= 0:
+        return [], 0
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    hue, sat, val = cv2.split(hsv)
+    leaves = valid & (hue >= 30) & (hue <= 69) & (sat >= 98) & (val >= 65)
+    green = list(_components(leaves, scale))
+    width = _crown_width(hsv, green, scale)
+    if not width:
+        return [], 0
+    # Bright square crowns and warm blossom crowns can appear with a much
+    # smaller width than a conifer. The latter sit next to similarly warm sand.
+    pink = valid & (hue >= 8) & (hue <= 22) & (sat >= 63) & (sat <= 168) & (val >= 158)
+    gold = valid & (hue >= 23) & (hue <= 30) & (sat >= 194) & (val >= 206)
+    crowns: list[Crown] = []
+    for group, parts in (("leaf", green), ("blossom", _components(pink, scale)), ("gold", _components(gold, scale))):
+        for (x, y, _, h), mask in parts:
+            # On a seam the same conifer can have two overlapping tips.
+            # A full, narrow silhouette still belongs to a single trunk.
+            max_height = 2.05 if group == "leaf" and mask.mean() > 0.76 else 1.83
+            if not 0.66 * width <= h <= max_height * width:
+                continue
+            sections = _split_row(mask, width)
+            max_width = 1.48 if len(sections) > 1 else 1.32
+            for a, b in sections:
+                w = b - a
+                if not (0.55 * width <= w <= max_width * width and 0.48 <= w / h <= 1.40):
+                    continue
+                filled = mask[:, a:b]
+                if filled.mean() < (0.50 if group == "gold" or len(sections) > 1 else 0.56):
+                    continue
+                pixels = hsv[y:y+h, x+a:x+b][filled]
+                color, saturation, light = np.median(pixels, axis=0)
+                if group == "leaf":
+                    if not (32 <= color <= 66 and 112 <= saturation <= 197 and light >= 96):
+                        continue
+                    if color >= 38:
+                        # Pine crowns have a shaded base. Flat grass and river
+                        # texture with a similar hue do not have this profile.
+                        rows = np.nonzero(filled)[0]
+                        top = pixels[rows < h * 0.45, 2]
+                        bottom = pixels[rows >= h * 0.55, 2]
+                        if not len(top) or not len(bottom) or np.median(top) - np.median(bottom) < 15:
+                            continue
+                    elif light < 148:
+                        continue
+                elif group == "blossom":
+                    if saturation > 132 or light < 182 or w > width or h < 0.82 * w:
+                        continue
+                elif light < 221:
+                    continue
+                plain = group == "leaf" and color >= 38
+                score = min(0.96, 0.55 + float(filled.mean()) * 0.45)
+                candidate = Crown((x + a, y, w, h), "plain" if plain else "fruit", score)
+                if not any(c.overlaps(candidate.box) for c in crowns):
+                    crowns.append(candidate)
+    return crowns, width

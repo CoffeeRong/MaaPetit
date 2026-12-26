@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
-from ._panorama_rigid import compose_rigid_2x3, invert_rigid_2x3, prepare_rigid_tile_features
+from ._panorama_rigid import check_short_pan, compose_rigid_2x3, invert_rigid_2x3, prepare_rigid_tile_features
 from ._panorama_sweep import (
     border_land_ratio, compute_outer_border_land_ratios, expand_2d_grid_edges,
     format_coverage_summary, sweep_2d_grid_adaptive,
@@ -556,6 +556,21 @@ def solve_tile_transforms_rigid_graph(
                 strips, transforms, kept_edges, seed,
                 tile_valid_mask=tile_valid_mask, dyn_masks=dyn_masks, player_masks=player_masks,
             )
+
+    if use_irls and feats is not None and use_gc is not None:
+        # The outer tile is the clipped swipe. Keep the interior pose anchored.
+        sr, sc = use_gc[seed]
+        for u, v in cand_edges:
+            if u not in transforms or v not in transforms:
+                continue
+            ru, cu = use_gc[u]
+            rv, cv = use_gc[v]
+            if abs(ru - sr) + abs(cu - sc) > abs(rv - sr) + abs(cv - sc):
+                u, v = v, u
+            relative = compose_rigid_2x3(cv2.invertAffineTransform(transforms[v]), transforms[u])
+            direct = check_short_pan(feats[u], feats[v], relative)
+            if direct is not None:
+                transforms[v] = compose_rigid_2x3(transforms[u], invert_rigid_2x3(direct))
 
     used_indices = sorted(transforms.keys())
     out_mats = [transforms[i] for i in used_indices]

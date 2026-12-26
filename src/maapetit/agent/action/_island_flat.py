@@ -208,7 +208,7 @@ def filter_buildings_by_nav_world(
 
 def attach_terrain(
     runtime: Any, grid: Any, world: Any, cell_meters: float, cache_dir: Path | None = None,
-    nav_path: Path | str | None = None, *, fuse_exact_cells: bool = False,
+    nav_path: Path | str | None = None, *, fuse_exact_cells: bool = False, scan_valid: MaskBool | None = None,
 ) -> bool:
     """把 world grid 高程 + 跳边挂到加权栅格；不可用时只告警、绝不阻断建图（纯 2D 退化）。"""
     nav = getattr(world, "nav", None)
@@ -298,6 +298,10 @@ def attach_terrain(
             f"地形硬掩膜已启用：封 {counts['blocked']} 格（海面 {counts['sea']} / "
             f"navmesh 外虚空 {counts['unmapped']}），可走 {counts['walkable_before']} -> {counts['walkable_after']}"
         )
+    if scan_valid is not None:
+        # NVDB 的可行域可能超出已扫描范围。未观测区域不能成为路线或跳跃的落点。
+        coverage = cv2.resize(scan_valid.astype(np.float32), grid.shape[::-1], interpolation=cv2.INTER_AREA)
+        grid.cost[coverage < 0.80] = np.inf
     walkable = np.isfinite(grid.cost)
     walk_crc = zlib.crc32(np.packbits(np.ascontiguousarray(walkable).reshape(-1)).tobytes()) & 0xFFFFFFFF
     cell_m = float(cell_meters)

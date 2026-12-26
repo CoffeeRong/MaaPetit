@@ -313,7 +313,7 @@ class IslandCacheStore:
         """最后提交可用版本。更新中或中途失败的文件集不能被当成上一版继续导航。"""
         revision = uuid4().hex
         self.save_meta(island_id, {**meta, "map_revision": revision, "updating": True})
-        self.save_pano(island_id, pano)
+        self.save_pano(island_id, pano, transparent_edges=bool(meta.get("scan_alignment")))
         self.save_center_thumb(island_id, center)
         self.save_grid(island_id, grid)
         self.save_objects(island_id, objects)
@@ -330,18 +330,31 @@ class IslandCacheStore:
         meta.pop("updating", None)
         self.save_meta(island_id, meta)
 
-    def save_pano(self, island_id: str, pano_rect_bgr: Frame) -> Path:
-        out_path = _write_png_atomic(self.island_dir(island_id) / "pano_rect.png", pano_rect_bgr)
+    def save_pano(self, island_id: str, pano_rect_bgr: Frame, *, transparent_edges: bool = False) -> Path:
+        # Keep unseen world-grid margins transparent in the atlas without
+        # shifting its origin. Localization still decodes the original BGR.
+        image = pano_rect_bgr
+        if transparent_edges:
+            image = cv2.cvtColor(pano_rect_bgr, cv2.COLOR_BGR2BGRA)
+            image[:, :, 3] = np.where(pano_rect_bgr.max(axis=2) > 6, 255, 0)
+        out_path = _write_png_atomic(self.island_dir(island_id) / "pano_rect.png", image)
         # 超大底图（如 6144×6144）同步写出 2048px 级轻量化预览图，供悬浮小地图秒开且避免触发体积上限。
         preview_path = out_path.with_name("pano_preview.jpg")
-        ph, pw = pano_rect_bgr.shape[:2]
+        alpha_preview = preview_path.with_suffix(".png")
+        ph, pw = image.shape[:2]
+        if not transparent_edges or max(ph, pw) <= 2048:
+            alpha_preview.unlink(missing_ok=True)
         if max(ph, pw) > 2048:
             scale = 2048.0 / float(max(ph, pw))
             prev = cv2.resize(
-                pano_rect_bgr,
+                image,
                 (max(1, int(round(pw * scale))), max(1, int(round(ph * scale)))),
                 interpolation=cv2.INTER_AREA,
             )
+            if transparent_edges:
+                _write_png_atomic(alpha_preview, prev)
+                preview_path.unlink(missing_ok=True)
+                return out_path
             ok_jpg, buf_jpg = cv2.imencode(".jpg", prev, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
             if ok_jpg:
                 tmp_jpg = preview_path.with_suffix(".jpg.tmp")

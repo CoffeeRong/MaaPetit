@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import datetime as _dt
@@ -25,6 +26,7 @@ import numpy as np
 from maapetit.agent.img_types import Frame, MaskBool
 from maapetit.agent.task_control import TaskStopped
 from .models import GameWindowClosed, MapPose
+from .scan_alignment import ScanAlignment
 from ._panorama_graph import (
     blend_translation_tiles, compute_outer_border_land_ratios, solve_tile_positions_graph,
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
@@ -109,6 +111,15 @@ def estimate_bg_shift_robust(ref_img: Frame, curr_img: Frame) -> tuple[bool, flo
     )
 
 
+@dataclass(frozen=True, slots=True)
+class StitchedPanorama:
+    """Pixels and source geometry for one import. Only metadata is copied for enrichment."""
+
+    image: Frame
+    metadata: dict[str, Any]
+    valid_mask: Frame | None
+
+
 class IslandPanoramaCache:
     """通用 `M` 地图全景缓存与单帧定位器（支持 1D 海岸带与 2D 多行全岛全景）。"""
 
@@ -132,16 +143,19 @@ class IslandPanoramaCache:
         self.horizontal_scale = 1.0
         self.runtime_hs = 1.0
         self.scale = float(max(0.2, min(1.0, config.scale if scale is None else scale)))
+        self.valid_mask: Frame | None = None
         self.pano_bgr: Frame | None = None
         self.pano_gray: Frame | None = None
         self._pano_hp: Frame | None = None
         self._pano_hp_src_id: int = 0
+        self._scan_view: tuple[ScanAlignment, Frame, Frame] | None = None
         self.meta: dict[str, Any] = {}
         self.last_stitch_rejections: list[tuple[int, str, float]] = []
         self.last_raw_tiles: list[Frame] = []
         self.last_rigid_edges: list[tuple[int, int, float, float]] = []
 
     def _set_pano_images(self, img: Frame) -> None:
+        self._scan_view = None
         self.pano_bgr = img
         self.pano_gray = _to_gray(img).copy()
         self._pano_hp = _highpass_map_feature(self.pano_gray, as_uint8=False)
@@ -182,6 +196,43 @@ class IslandPanoramaCache:
                 h_rect = np.eye(3, dtype=np.float64)
         return pc, h_rect
 
+    def stitched_panorama(self, previous: dict[str, Any] | None = None) -> StitchedPanorama:
+        """Keep cache identity for updates without modifying the source scan."""
+        if self.pano_bgr is None:
+            raise ValueError("Panorama unavailable")
+        metadata = dict(self.meta)
+        metadata.setdefault("scale", self.scale)
+        if previous:
+            for key in ("game_cache", "world_grid"):
+                if key in previous:
+                    metadata.setdefault(key, previous[key])
+        return StitchedPanorama(self.pano_bgr, metadata, self.valid_mask)
+
+    def stitch_diagnostics(self) -> tuple[int, int, str]:
+        total = int(self.meta.get("raw_tile_count", len(self.last_raw_tiles)) or 0)
+        used = int(self.meta.get("tile_count", 0) or 0)
+        rejected = self.last_stitch_rejections or self.meta.get("rejections") or ()
+        reasons = Counter(str(row[1]) for row in rejected if isinstance(row, (list, tuple)) and len(row) >= 2)
+        summary = ", ".join(f"{reason}×{n}" for reason, n in reasons.most_common(5))
+        return total, used, summary or "collapsed_or_aborted"
+
+    def reprobe_geometry(
+        self, target: tuple[float, float], viewport: tuple[float, float] | None,
+    ) -> tuple[tuple[float, float], tuple[float, float]]:
+        """Return the drag offset and viewport dimensions in the original scan's pixels."""
+        tw = float(self.meta.get("tile_w", self.viewport_roi[2] * self.scale))
+        th = float(self.meta.get("tile_h", self.viewport_roi[3] * self.scale))
+        if viewport is None:
+            cx = float(self.meta.get("canvas_w", tw)) * 0.5
+            cy = float(self.meta.get("canvas_h", th)) * 0.5
+        else:
+            cx, cy = viewport[0] + tw * 0.5, viewport[1] + th * 0.5
+        offset = (target[0] - cx, target[1] - cy)
+        alignment = self.scan_alignment
+        if alignment is not None:
+            offset = alignment.scan_delta(*offset)
+        return offset, (tw, th)
+
     def reprobe_profile(self, default_rows: int = 4, default_cols: int = 4) -> tuple[int, int, tuple[str, ...]]:
         """返回适配当前底图几何的 ``(grid_rows, grid_cols, zoom_modes)``，避免调用方穿透读取 ``meta``。"""
         from ._panorama_spherical import clamp_reprobe_grid
@@ -191,6 +242,27 @@ class IslandPanoramaCache:
         is_flat_max = bool(md.get("flat_rectified")) or md.get("stitch_mode") == "flat_wasd_rows"
         zoom_modes: tuple[str, ...] = ("max",) if is_flat_max else ("max", "min")
         return (eff_r, eff_c, zoom_modes)
+
+    @property
+    def scan_alignment(self) -> ScanAlignment | None:
+        if self._scan_view is not None:
+            return self._scan_view[0]
+        if self.pano_gray is None:
+            return None
+        h, w = self.pano_gray.shape[:2]
+        return ScanAlignment.restore(self.meta, w, h)
+
+    def _native_scan(self, gray: Frame) -> tuple[ScanAlignment, Frame, Frame] | None:
+        # Matching a pitched viewport directly against the world-grid image
+        # distorts its aspect ratio. Restore the original sampling once and
+        # project only successful matches back to the grid.
+        if self._scan_view is None:
+            alignment = self.scan_alignment
+            if alignment is None:
+                return None
+            raw = alignment.restore_scan(gray)
+            self._scan_view = (alignment, raw, _highpass_map_feature(raw, as_uint8=False))
+        return self._scan_view
 
     def _get_pano_hp(self) -> Frame | None:
         if self.pano_gray is None or self.pano_gray.size == 0:
@@ -618,17 +690,30 @@ class IslandPanoramaCache:
             return (False, eye, 0.0)
         eff_ang = 14.0 if (max_angle_deg is None and self.meta.get("stitch_mode") == "rigid_3dof") else float(max_angle_deg or 0.0)
         strip_s, q_vm = self._prep_strip_scaled(frame, tile_preprocessor, return_mask=True)
-        if eff_ang > 0.0:
-            pano_hp = self._get_pano_hp()
-            if pano_hp is None:
+        alignment = None
+        if self.meta.get("scan_alignment"):
+            native = self._native_scan(self.pano_gray)
+            if native is None:
                 return (False, eye, 0.0)
-            return match_frame_rigid_to_pano(
-                self.pano_gray, pano_hp, strip_s, player_mask_fn=player_mask_fn, query_valid_mask=q_vm,
-                min_conf=min_conf, max_angle_deg=eff_ang, hint_xy=hint_xy, hint_yaw_deg=hint_yaw_deg)
-        ok, vx, vy, conf = self._match_frame_translation(strip_s, min_conf=min_conf, player_mask_fn=player_mask_fn)
-        if not ok:
-            return (False, eye, conf)
-        return (True, np.array([[1.0, 0.0, float(vx)], [0.0, 1.0, float(vy)]], dtype=np.float64), conf)
+            alignment, source, highpass = native
+            hint_xy = alignment.to_scan(hint_xy)
+        elif eff_ang > 0:
+            source, highpass = self.pano_gray, self._get_pano_hp()
+            if highpass is None:
+                return (False, eye, 0.0)
+        else:
+            ok, vx, vy, conf = self._match_frame_translation(strip_s, min_conf=min_conf, player_mask_fn=player_mask_fn)
+            if ok:
+                eye[:, 2] = (vx, vy)
+            return ok, eye, conf
+
+        ok, mat, score = match_frame_rigid_to_pano(
+            source, highpass, strip_s, player_mask_fn=player_mask_fn, query_valid_mask=q_vm,
+            min_conf=min_conf, max_angle_deg=eff_ang, hint_xy=hint_xy, hint_yaw_deg=hint_yaw_deg,
+        )
+        if ok and alignment is not None:
+            mat = alignment.map_transform(mat)
+        return ok, mat if ok else eye, score
 
     def _match_frame_translation(
         self, strip_s: Frame, *, min_conf: float, player_mask_fn: Callable[[Frame], Frame | None] | None,
@@ -685,7 +770,7 @@ class IslandPanoramaCache:
             return (False, 0.0, 0.0, 0.0)
         eff_ang = 14.0 if (max_angle_deg is None and self.meta.get("stitch_mode") == "rigid_3dof") else float(max_angle_deg or 0.0)
         strip_s = self._prep_strip_scaled(frame, tile_preprocessor)
-        if eff_ang <= 0.0:
+        if eff_ang <= 0.0 and not self.meta.get("scan_alignment"):
             return self._match_frame_translation(strip_s, min_conf=min_conf, player_mask_fn=player_mask_fn)
         ok, mat, conf = self.match_frame_transform(
             frame, min_conf=min_conf, max_angle_deg=eff_ang,

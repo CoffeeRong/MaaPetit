@@ -20,6 +20,8 @@ from typing import Any
 import cv2
 import numpy as np
 
+from .scan_alignment import ScanAlignment
+
 DEFAULT_TOP_WIDTH_RATIO: float = 0.896
 DEFAULT_CENTER_X_RATIO: float = 0.473
 DEFAULT_REF_ASPECT: float = 489.0 / 1024.0
@@ -495,6 +497,10 @@ def match_existing_island_id(
         if thumb is not None:
             ncc = max(ncc, _compute_thumb_ncc(query_center, thumb))
         pano_g = _decode_gray_image(entry / "pano_rect.png")
+        if pano_g is not None and meta.get("scan_alignment"):
+            # The thumbnail and incoming viewport are still in camera pixels.
+            alignment = ScanAlignment.restore(meta, pano_g.shape[1], pano_g.shape[0])
+            pano_g = alignment.restore_scan(pano_g) if alignment else None
         if pano_g is not None:
             tw_m, th_m = int(meta.get("tile_w", 0) or 0), int(meta.get("tile_h", 0) or 0)
             t_wh = (tw_m, th_m) if (tw_m > 0 and th_m > 0) else None

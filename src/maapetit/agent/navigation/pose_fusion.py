@@ -1001,18 +1001,15 @@ def reprobe_player_on_map(
             if anc is not None or not still_vis:
                 return anc
 
-        tw = float(pano_cache.meta.get("tile_w", pano_cache.viewport_roi[2] * pano_cache.scale))
-        th = float(pano_cache.meta.get("tile_h", pano_cache.viewport_roi[3] * pano_cache.scale))
-        step_xy = (tw * 0.62, th * 0.62) if viewport_step_xy is None else (float(viewport_step_xy[0]), float(viewport_step_xy[1]))
-
         directed: list[tuple[int, int, int, int]] = []
         if predicted_xy is not None:
             ok_c, vp_x, vp_y, _ = pano_cache.match_frame(
                 center_frame, min_conf=0.28, tile_preprocessor=_tile_preproc(h_rect), player_mask_fn=_strip_player_mask,
             )
-            center_xy = (vp_x + tw * 0.5, vp_y + th * 0.5) if ok_c else (float(pano_cache.meta.get("canvas_w", tw)) * 0.5, float(pano_cache.meta.get("canvas_h", th)) * 0.5)
+            offset, (tw, th) = pano_cache.reprobe_geometry(predicted_xy, (vp_x, vp_y) if ok_c else None)
+            step_xy = viewport_step_xy if viewport_step_xy is not None else (tw * 0.62, th * 0.62)
             directed = compute_directed_swipes(
-                center_xy, predicted_xy, step_xy, max_swipes=max_directed_swipes, horizontal_scale=hs,
+                (0.0, 0.0), offset, step_xy, max_swipes=max_directed_swipes, horizontal_scale=hs,
             )
 
         for sx1, sy1, sx2, sy2 in directed:

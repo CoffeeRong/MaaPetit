@@ -1,0 +1,211 @@
+"""Coordinate safety for pitched island scans, independent of any recorded player map."""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from maapetit.agent.navigation._panorama_rigid import check_short_pan, prepare_rigid_tile_features
+from maapetit.agent.navigation._scan_crowns import scan_crowns
+from maapetit.agent.navigation.island_cache import IslandCacheStore, default_overrides
+from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject, merge_objects_incremental
+from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
+from maapetit.agent.navigation.scan_alignment import ScanAlignment
+from maapetit.agent.navigation.scan_registration import ScanRegistrationError, register_scan, remap_tree_marks
+
+
+def island():
+    mask = np.zeros((56, 64), np.uint8)
+    mask[5:51, 4:58] = 1
+    mask[10:46, 9:53] = 0
+    mask[5:7, 4:9] = 0
+    mask[44:48, 38:46] = 1
+    image = np.zeros((560, 640, 3), np.uint8)
+    image[:] = (152, 120, 45)
+    image[cv2.resize(mask, (640, 560), interpolation=cv2.INTER_NEAREST) > 0] = (128, 210, 230)
+    return image, mask > 0
+
+
+def tree(uid: str, x: float, y: float) -> TreeObject:
+    return TreeObject(uid, x, y, x, y + 12, "plain", False, 0.95, 0.1, (int(x) - 12, int(y) - 14, 24, 28))
+
+
+def test_shore_registration_moves_every_layer_and_preserves_ids() -> None:
+    image, beach = island()
+    rotate = cv2.getRotationMatrix2D((320, 280), 2, 1.0)
+    moved = cv2.warpAffine(image, rotate, (640, 560))
+    x, y = rotate @ np.array([182., 240., 1.])
+    previous = MapObjectResult(trees=[tree("known", 182, 240)])
+    objects = MapObjectResult(trees=[tree("redetected", x, y)])
+    old_marks = {**default_overrides(), "revision": 3, "map_pins": [{"name": "home", "x": 182, "y": 240}],
+                 "nav_blocks": [[168, 226, 28, 28]]}
+    first = register_scan(moved, objects, beach, previous=image, old_objects=previous, overrides=old_marks)
+    assert first and first.old_objects
+    assert first.image.shape == (56 * 16, 64 * 16, 3)
+    assert not first.valid[0, 0] and first.valid[300, 300]
+    assert old_marks["revision"] == 3 and first.overrides["revision"] == 4
+    px, py = first.objects.trees[0].x, first.objects.trees[0].y
+    pin = first.overrides["map_pins"][0]
+    assert (pin["x"], pin["y"]) == pytest.approx((px, py), abs=5)
+    left, top, w, h = first.overrides["nav_blocks"][0]
+    assert left < px < left + w and top < py < top + h
+    assert merge_objects_incremental(first.old_objects, first.objects).trees[0].id == "known"
+
+    meta = {"scan_alignment": first.alignment.describe()}
+    restored = ScanAlignment.restore(meta, first.image.shape[1], first.image.shape[0])
+    assert restored and restored.to_scan((px, py)) == pytest.approx((x, y))
+    # Matching uses the map for anchor hints but the original scan for drag distances.
+    center = restored.to_map(x + 214, y - 63)
+    delta = restored.map_delta(214, -63)
+    assert (px + delta[0], py + delta[1]) == pytest.approx(center)
+    assert restored.scan_delta(*delta) == pytest.approx((214, -63))
+    assert restored.map_transform(rotate) @ np.array([182., 240., 1.]) == pytest.approx((px, py))
+    again = register_scan(moved, objects, beach, previous=first.image, previous_meta=meta,
+                          old_objects=first.objects, overrides=first.overrides)
+    assert again and again.overrides == first.overrides
+    assert again.old_objects == first.objects
+
+
+def test_missing_or_mismatched_shore_never_replaces_registered_geometry() -> None:
+    image, beach = island()
+    empty = np.zeros_like(image)
+    assert ScanAlignment.fit(empty, beach) is None
+    assert ScanAlignment.fit(image, np.zeros_like(beach)) is None
+    assert ScanAlignment.fit(image, np.triu(np.ones_like(beach), k=8)) is None
+    fit = ScanAlignment.fit(image, beach)
+    assert fit
+    aligned = fit.render(image)
+    bad = {"scan_alignment": {**fit.describe(), "to_map": [[1, 0, np.inf], [0, 1, 0]]}}
+    assert ScanAlignment.restore(bad, aligned.shape[1], aligned.shape[0]) is None
+    with pytest.raises(ScanRegistrationError, match="ScanAlignmentLost"):
+        register_scan(empty, MapObjectResult(), beach, previous=aligned,
+                      previous_meta={"scan_alignment": fit.describe()}, overrides=default_overrides())
+    with pytest.raises(ScanRegistrationError, match="MarkerOutsideMap"):
+        register_scan(image, MapObjectResult(), beach, previous=image,
+                      overrides={"map_pins": [{"name": "gone", "x": -500, "y": 10}]})
+
+
+def test_merge_consolidates_duplicate_exclusions_and_never_reuses_a_marked_id() -> None:
+    old = MapObjectResult(trees=[tree("top", 50, 76), tree("bottom", 50, 95), tree("removed", 37, 180)])
+    fresh = MapObjectResult(trees=[tree("new", 50, 90), tree("other", 93, 201)])
+    merged = merge_objects_incremental(old, fresh, reserved_ids=frozenset({"tree_0001"}))
+    assert [t.id for t in merged.trees] == ["bottom", "tree_0002"]
+    marks = {**default_overrides(), "excluded_ids": ["top", "removed"], "forced_ids": ["bottom"],
+             "miss_counts": {"top": 1, "bottom": 2}}
+    result = remap_tree_marks(old, merged, marks, 16)
+    assert result["excluded_ids"] == ["bottom", "removed"]
+    assert not result["forced_ids"] and result["miss_counts"] == {"bottom": 2}
+    assert result["revision"] == 1 and marks["revision"] == 0
+
+
+def test_clipped_pan_repairs_only_a_better_unambiguous_overlap() -> None:
+    noise = np.random.default_rng(12).integers(0, 256, (240, 384), dtype=np.uint8)
+    left, right = prepare_rigid_tile_features([noise[:, :360], noise[:, 24:]])
+    bad = cv2.getRotationMatrix2D((180., 120.), 4, 1.0)
+    repair = check_short_pan(left, right, bad)
+    assert repair is not None and np.allclose(repair, [[1, 0, -24], [0, 1, 0]])
+    assert check_short_pan(left, right, repair) is None
+    assert check_short_pan(left, replace(right, hp=np.zeros_like(right.hp)), bad) is None
+    repeated = np.tile(noise[:, :12], (1, 31))
+    a, b = prepare_rigid_tile_features([repeated[:, :360], repeated[:, 5:365]])
+    assert check_short_pan(a, b, bad) is None
+
+
+def test_pitched_crowns_use_optical_width_and_ignore_grass_roofs_and_hidden_parts() -> None:
+    hsv = np.zeros((280, 440, 3), np.uint8)
+    hsv[:] = (25, 16, 244)
+    for x in (50, 118, 188, 256, 324, 392):
+        cv2.ellipse(hsv, (x, 68), (15, 21), 0, 0, 360, (48, 156, 199), -1)
+    hsv[69:93, :, 2] = 119
+    cv2.rectangle(hsv, (31, 155), (72, 197), (53, 141, 175), -1)
+    cv2.rectangle(hsv, (111, 155), (148, 193), (38, 219, 178), -1)
+    cv2.ellipse(hsv, (227, 161), (12, 15), 0, 0, 360, (16, 115, 218), -1)
+    for x in (290, 330):
+        cv2.ellipse(hsv, (x, 174), (16, 15), 0, 0, 360, (35, 161, 199), -1)
+    hsv[171:177, 302:317] = (35, 161, 199)
+    valid = np.ones(hsv.shape[:2], dtype=bool)
+    valid[:, 370:] = False
+    bgr = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    crowns, width = scan_crowns(bgr, valid, 1.0)
+    assert 28 <= width <= 32
+    assert sum(c.species == "plain" for c in crowns) == 5
+    assert sum(c.species == "fruit" for c in crowns) == 3
+    assert scan_crowns(bgr, np.zeros_like(valid), 1.0) == ([], 0)
+
+
+
+def test_registered_scan_and_preview_keep_margins_clear_without_changing_localization(tmp_path: Path) -> None:
+    store = IslandCacheStore(tmp_path)
+    image = np.zeros((96, 2304, 3), np.uint8)
+    image[:, 16:-16] = (33, 99, 177)
+    full = store.save_pano("island", image, transparent_edges=True)
+    thumb = full.with_name("pano_preview.png")
+    for file in (full, thumb):
+        decoded = cv2.imdecode(np.frombuffer(file.read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
+        assert decoded.shape[2] == 4
+        assert decoded[30, 0, 3] == 0 and decoded[30, 200, 3] == 255
+    np.testing.assert_array_equal(store.load_pano("island"), image)
+    store.save_pano("island", image)
+    assert not thumb.exists() and thumb.with_suffix(".jpg").is_file()
+    store.save_pano("island", image[:, :1024], transparent_edges=True)
+    assert not thumb.exists() and not thumb.with_suffix(".jpg").exists()
+
+
+
+def test_panorama_reprobe_and_publication_use_a_common_source_frame(tmp_path: Path) -> None:
+    image, beach = island()
+    fit = ScanAlignment.fit(image, beach)
+    assert fit
+    aligned = fit.render(image)
+    meta = {
+        "scan_alignment": fit.describe(), "tile_w": 320, "tile_h": 144,
+        "canvas_w": aligned.shape[1], "canvas_h": aligned.shape[0],
+    }
+    cache, _ = IslandPanoramaCache.from_memory(aligned, meta, cache_dir=tmp_path)
+    x, y = fit.to_map(300, 240)
+    target = fit.to_map(409, 202)
+    delta, viewport = cache.reprobe_geometry(target, (x - 160, y - 72))
+    assert delta == pytest.approx((109, -38)) and viewport == (320, 144)
+    snapshot = cache.stitched_panorama({"game_cache": {"id": 7}, "map_revision": "previous"})
+    assert snapshot.metadata["game_cache"] == {"id": 7} and "map_revision" not in snapshot.metadata
+    assert "game_cache" not in cache.stitched_panorama().metadata
+
+
+
+def test_registration_requires_marker_evidence_independent_of_background_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from maapetit.agent.navigation import _pose_reprobe as probe
+    from maapetit.agent.navigation._player_adaptive import AdaptivePlayerResult
+    from maapetit.agent.navigation.map_player_locator import MapPlayerLocateState
+
+    frame, beach = island()
+    alignment = ScanAlignment.fit(frame, beach)
+    assert alignment
+    cache, rect = IslandPanoramaCache.from_memory(
+        alignment.render(frame), {"scan_alignment": alignment.describe()}, cache_dir=tmp_path,
+    )
+    identity = np.eye(2, 3, dtype=np.float64)
+    monkeypatch.setattr(cache, "match_frame_transform", lambda *args, **kwargs: (True, identity, 0.98))
+    # A high-scoring decoration with an excellent map match is not a player.
+    arrow = AdaptivePlayerResult(found=True, source="arrow", foot_xy=(500., 290.))
+    monkeypatch.setattr(probe, "_locate_player_adaptive", lambda *args, **kwargs: arrow)
+    plates = SimpleNamespace(primary=None, all_detections=())
+    monkeypatch.setattr(probe, "locate_map_player", lambda *args, **kwargs: plates)
+    assert probe.locate_player_on_pano_detailed(cache, frame, rect) is None
+    arrow = replace(arrow, ambiguous=True, discovered_name="candidate")
+    plate = SimpleNamespace(
+        state=MapPlayerLocateState.IN_VIEW, effective_foot_pos=(610., 330.), name_text=None,
+        orange_arrow=SimpleNamespace(compass_heading_deg=90., is_blurred=False), source="nameplate_anchor",
+    )
+    plates.primary = plate
+    plates.all_detections = (plate,)
+    result = probe.locate_player_on_pano_detailed(cache, frame, rect)
+    assert result and result.frame_xy == plate.effective_foot_pos
+    plates.all_detections = (plate, plate)
+    assert probe.locate_player_on_pano_detailed(cache, frame, rect) is None

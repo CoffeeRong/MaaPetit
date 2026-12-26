@@ -723,7 +723,7 @@ def render_cache_terrain_image(grid: WeightedTraversableGrid, *, max_side_px: in
         h = grid.terrain.height
         finite_land = walkable & np.isfinite(h) & (tc != TERRAIN_WATER_DEEP) & (tc != TERRAIN_BRIDGE)
         if np.any(finite_land):
-            layers = np.clip(np.round(h / LEVEL_HEIGHT_M), -1, 5).astype(np.int32)
+            layers = np.clip(np.round(np.where(finite_land, h, 0.) / LEVEL_HEIGHT_M), -1, 5).astype(np.int32)
             base_b = np.clip(52 + layers * 6, 36, 98).astype(np.uint8)
             base_g = np.clip(62 + layers * 12, 46, 138).astype(np.uint8)
             base_r = np.clip(54 + layers * 8, 40, 108).astype(np.uint8)

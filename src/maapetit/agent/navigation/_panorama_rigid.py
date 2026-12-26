@@ -240,6 +240,46 @@ def prepare_rigid_tile_features(
     return feats
 
 
+def check_short_pan(
+    previous: RigidTileFeature, current: RigidTileFeature, relative: Frame,
+) -> Frame | None:
+    """Recheck the final, travel-limited pan using its large common interior.
+
+    A partly clipped swipe may fall below the normal graph step threshold. An
+    indirect path across the last row can then accumulate a large rotation even
+    though these two tiles show nearly the same view. Accept a replacement only
+    if it also explains the overlap outside the template.
+    """
+    h, w = previous.shape
+    if min(h, w) < 100 or current.shape != previous.shape:
+        return None
+    center = np.array([0.5 * w, 0.5 * h, 1.0])
+    dx, dy = relative @ center - center[:2]
+    if abs(dx) > w * 0.20 or abs(dy) > h * 0.25:
+        return None
+    mx, my = int(0.16 * w), int(0.20 * h)
+    inner = current.hp[my:-my, mx:-mx]
+    scores = cv2.matchTemplate(previous.hp, inner, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if not math.isfinite(score) or score < 0.60 or math.hypot(mx - x, my - y) < 2:
+        return None
+    # Reject repeated texture with a competing peak at a different displacement.
+    pad = max(4, round(min(w, h) * 0.02))
+    scores[max(0, y-pad):y+pad+1, max(0, x-pad):x+pad+1] = -1
+    if float(scores.max()) >= score - 0.08:
+        return None
+    direct = np.array([[1., 0., mx - x], [0., 1., my - y]])
+    def overlap(matrix: Frame) -> float:
+        value, count = overlap_rigid_highpass_ncc(
+            previous.hp, current.hp, matrix, prev_dyn=previous.dyn, curr_dyn=current.dyn,
+        )
+        return value if count > h * w * 0.30 else 0.
+    improved = overlap(direct)
+    if improved >= 0.70 and improved > overlap(relative) + 0.12:
+        return direct
+    return None
+
+
 def _match_orb_kp_rigid(
     kp1: Sequence[Any], des1: Frame | None, kp2: Sequence[Any], des2: Frame | None,
     *, max_angle_deg: float, min_inliers: int, min_ratio: float, ratio_test: float,

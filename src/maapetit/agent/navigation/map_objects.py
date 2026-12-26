@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool, U8Array
+from ._scan_crowns import scan_crowns
 from ._map_diagnostic import render_diagnostic_overlay
 from .weighted_grid import capture_building_mask, decode_building_mask, encode_building_mask
 
@@ -577,7 +578,13 @@ class ClassicalVoxelObjectDetector:
             canopy_bool |= valid_bool & (~water_mask) & autumn_pink
 
         canopy_mask = cv2.morphologyEx(canopy_bool.astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((3, 3), dtype=np.uint8))
-        canopy_px = self._estimate_canopy_scale(canopy_mask, meta)
+        # The navigation grid is resampled independently from the camera.
+        # On pitched scans its cell size severely underestimates mature crowns.
+        unwarp = md.get("unwarp")
+        crowns, optical = (scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)))
+                           if isinstance(unwarp, dict) and unwarp.get("model") == "spherical_pinhole_v2"
+                           and not md.get("flat_rectified") and "canopy_px" not in md else ([], 0.0))
+        canopy_px = optical or self._estimate_canopy_scale(canopy_mask, meta)
         a_ref = canopy_px * canopy_px
 
         n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(canopy_mask, connectivity=8)
@@ -716,6 +723,26 @@ class ClassicalVoxelObjectDetector:
 
         self._append_non_green_buildings(buildings, hsv, dc_bg, valid_bool, water_mask, canopy_bool, a_ref, lab_u8=lab_u8)
 
+        if crowns:
+            # A full crown wins over both a rejected building footprint and the
+            # vertical fragments made by the cluster splitter. Keep independent
+            # detections of other foliage that passed the regular trunk checks.
+            buildings = [b for b in buildings if not any(c.overlaps(b.bbox) for c in crowns)]
+            trees = [t for t in trees if not any(c.overlaps(t.bbox) for c in crowns)]
+            for crown in crowns:
+                x, y, w, h = crown.box
+                cx, cy = x + w * 0.5, y + h * 0.56
+                sp, dot, _ = _score_fruit_spots(
+                    lab_cie, canopy_bool, crown.box, canopy_px,
+                    combo_thresh=self.fruit_combo_thresh, da_thresh=self.fruit_da_thresh,
+                )
+                trees.append(TreeObject(
+                    id="", x=cx, y=cy, approach_x=cx,
+                    approach_y=min(float(h_img - 1), y + h + 0.35 * canopy_px),
+                    species=crown.species, has_fruit_now=crown.species == sp == "fruit",
+                    confidence=crown.confidence, dot_score=dot, bbox=crown.box,
+                    detector="scan_crown_v1",
+                ))
         row_bin = max(8.0, canopy_px * 0.6)
         trees.sort(key=lambda t: (int(t.y // row_bin), t.x))
         for i, t in enumerate(trees, start=1):
@@ -804,7 +831,7 @@ def _next_tree_id(used_ids: set[str]) -> str:
 def merge_objects_incremental(
     old_result: MapObjectResult, new_result: MapObjectResult,
     shift_xy: tuple[float, float] = (0.0, 0.0), match_radius_px: float = 18.0,
-    *, keep_removed: bool = False,
+    *, keep_removed: bool = False, reserved_ids: frozenset[str] = frozenset(),
 ) -> MapObjectResult:
     """增量合并新旧岛屿物体清单（`old_xy + shift_xy` 对齐到 `new` 坐标系）。
 
@@ -829,7 +856,7 @@ def merge_objects_incremental(
             matched_old.add(oi)
             matched_new[ni] = oi
 
-    used_ids = {t.id for t in old_result.trees}
+    used_ids = {t.id for t in old_result.trees} | reserved_ids
     merged: list[TreeObject] = []
     preserved_fruit = 0
     for ni, nt in enumerate(new_active):
@@ -855,6 +882,9 @@ def merge_objects_incremental(
 
     meta = dict(new_result.meta)
     meta.update({
+        "plain_count": sum(t.species == "plain" and not t.removed for t in merged),
+        "fruit_count": sum(t.species == "fruit" and not t.removed for t in merged),
+        "building_count": len(new_result.buildings),
         "merged_from_old": len(old_active), "matched_count": len(matched_new),
         "added_count": len(new_active) - len(matched_new), "removed_ids": removed_ids,
         "preserved_fruit_count": preserved_fruit, "shift_xy": [round(sx, 2), round(sy, 2)],
