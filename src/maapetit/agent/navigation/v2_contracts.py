@@ -370,7 +370,8 @@ class MotionEvent:
     kind: MotionEventKind
     keys: KeyMask = KeyMask.NONE
     camera_dx: float = 0.0
-    dt_seconds: float = 0.0
+    # None derives an interval from timestamps. Explicit zero is a stationary sample.
+    dt_seconds: float | None = None
     landing: CellId | None = None
     fix: PositionFix | None = None
 
@@ -409,6 +410,12 @@ class NavGoal:
     key_target: bool = True
     facing_deg: float | None = None
     allow_perimeter_stop: bool = False
+
+    def contains(self, state: TwinState) -> bool:
+        return (
+            state.layer == self.cell.layer
+            and cell_distance(state.col - self.cell.col, state.row - self.cell.row) <= self.tolerance_cells
+        )
 
 
 @dataclass(frozen=True)

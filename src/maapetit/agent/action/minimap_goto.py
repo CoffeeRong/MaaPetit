@@ -254,7 +254,7 @@ def run_minimap_goto(
         tx, ty = float(nav_cmd["x"]), float(nav_cmd["y"])
         cid = str(island_id or nav_cmd["island_id"] or "").strip()
     else:
-        runtime.log("定点寻路中止：尚未在小地图上点击目标点（也未指定 target_x / target_y 参数）。")
+        runtime.log("未设置定点目标。请在「岛屿地图」添加一个航点，预演后点击「设为定点目标」，或在悬浮小地图选点后点击「仅设目标」，再启动此任务。")
         return MinimapGotoResult(False, reason="no_target")
 
     if not cid:

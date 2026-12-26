@@ -27,6 +27,24 @@ def _opt_float(raw: object) -> float | None:
     return None
 
 
+@agent_action("maapetit.island_route")
+class IslandRouteAction(CustomAction):
+    """Desktop routes accept only their session ID, never a free-form test destination."""
+
+    def run(self, context, argv):
+        try:
+            params = parse_custom_param(getattr(argv, "custom_action_param", None), "岛屿地图路线")
+        except ValueError:
+            return False
+        if set(params) != {"route_session"}:
+            return False
+        session = params["route_session"]
+        if not isinstance(session, str) or not session.strip() or session != session.strip():
+            return False
+        driver = NavLiveDriver(NavPerceptionBus(runtime_nav_input(context)))
+        return run_desktop_route(driver, session).succeeded
+
+
 @agent_action("maapetit.nav_v2_goto")
 class NavV2GotoAction(CustomAction):
     """Navigation V2 全自动寻路实机 / 离线预演独立开发者动作。"""
@@ -53,4 +71,4 @@ class NavV2GotoAction(CustomAction):
         return res.succeeded
 
 
-__all__ = ["NavV2GotoAction"]
+__all__ = ["IslandRouteAction", "NavV2GotoAction"]

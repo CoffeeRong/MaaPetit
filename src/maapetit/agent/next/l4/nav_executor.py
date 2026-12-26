@@ -68,6 +68,7 @@ from maapetit.agent.next.l4.nav_planner import (
     RoutePreRehearsalPlanner,
     SessionObstacleOverlay,
 )
+from maapetit.agent.next.l4.patrol.route import PatrolRoute, StationJob
 from maapetit.agent.task_control import TaskStopped
 
 
@@ -190,6 +191,7 @@ class RouteExecutor:
         self,
         request: RouteRequest,
         *,
+        initial_fix: PositionFix | None = None,
         on_arrival: Callable[[Arrival], None] | None = None,
         route_changed: Callable[[], bool] | None = None,
     ) -> RouteExecutionResult:
@@ -197,12 +199,13 @@ class RouteExecutor:
         outer_depth = self._camera.pending_depth
         active_turns: dict[int, CameraReceipt] = {}
         verified_recent: list[CellId] = []
-        last_fix: PositionFix | None = None
+        last_fix = initial_fix
         last_err: float | None = None
         goal_idx = 0
         start_rechecked = False
         step_replans = 0
         missed_targets = 0
+        drift_replans: dict[CellId, int] = {}
         self._recovery.begin_new_leg()
 
         def fail(code: str) -> RouteExecutionResult:
@@ -234,6 +237,10 @@ class RouteExecutor:
                         on_arrival(arr)
                     goal_idx += 1
                     self._recovery.begin_new_leg()
+                    drift_replans.clear()
+                    start_rechecked = False
+                    step_replans = 0
+                    missed_targets = 0
                     continue
 
                 sub_req = replace(
@@ -246,7 +253,7 @@ class RouteExecutor:
                     plan = self._planner.rehearse(self._grid, ov_snap, sub_req)
                 except NavPlanError as exc:
                     if (
-                        exc.code in ("UnsupportedStart", "NoPath", "UnsafeEndpoint")
+                        exc.code in ("UnsupportedStart", "NoPath", "UnsafeEndpoint", "ArrivalUnconfirmed")
                         and not start_rechecked
                         and self._driver.has_localizer
                         and self._camera.pending_depth == outer_depth
@@ -424,6 +431,7 @@ class RouteExecutor:
                     # that leg. After arrival its progress cursor is no longer valid.
                     if reached_goal is not None and can_anchor_here and route_changed is not None and route_changed():
                         return fail("RouteChanged")
+                    arrival_fix: PositionFix | None = None
                     anchor_changed = False
                     if seg.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
                         landing = seg.landing_cell()
@@ -437,7 +445,7 @@ class RouteExecutor:
                             confirmed_fault=seg_idx in precision_stops or self._twin.current.state.estimated_drift_cells > 2.0,
                         )
                         if fix is not None:
-                            last_fix = fix
+                            last_fix = arrival_fix = fix
                             if reached_goal is not None and not self._within_tolerance(reached_goal, self._twin.current):
                                 missed_targets += 1
                                 if missed_targets > 3:
@@ -453,16 +461,24 @@ class RouteExecutor:
                         next_local_goal += 1
                         err = self._goal_error(g, self._twin.current)
                         last_err = err
-                        arr = Arrival(g, self._twin.current, last_fix, err)
+                        arr = Arrival(g, self._twin.current, arrival_fix, err)
                         arrivals.append(arr)
                         if on_arrival is not None:
                             on_arrival(arr)
                         goal_idx += 1
                         self._recovery.begin_new_leg()
+                        drift_replans.clear()
                         start_rechecked = False
                         step_replans = 0
                         missed_targets = 0
                     if anchor_changed and seg_idx + 1 < len(plan.segments):
+                        # A repeated fix at the same cell may indicate no progress
+                        # even if the optical flow appeared normal on every hold.
+                        corrected = self._current_cell(self._twin.current)
+                        if corrected is not None:
+                            drift_replans[corrected] = drift_replans.get(corrected, 0) + 1
+                            if drift_replans[corrected] > 3:
+                                return fail("ArrivalUnconfirmed")
                         need_replan = True
                         break
 
@@ -542,6 +558,20 @@ class RouteExecutor:
         self._emit_progress(self._twin.current, None, fix, f"MapFix:{fix.reason.name}", seg, 0, "Fix", pred_pt)
         return fix
 
+    def relocalize_after_work(self) -> PositionFix:
+        if self._driver.stopped:
+            raise TaskStopped("任务已停止")
+        if self._driver.focus_lost:
+            raise NavPlanError("FocusLost")
+        if not self._ground.settle():
+            raise NavPlanError("RouteNotStationary")
+        if self._relock_pitch is not None and not self._relock_pitch():
+            raise NavPlanError("PitchUnverified")
+        fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True)
+        if fix is None:
+            raise NavPlanError("AnchorUnavailable")
+        return fix
+
     def _record_turn(self, receipt: CameraReceipt, scope: str) -> None:
         if self._writer is not None:
             self._writer.write_turn(
@@ -586,11 +616,7 @@ class RouteExecutor:
         return cell_distance(frame.state.col - goal.cell.col, frame.state.row - goal.cell.row)
 
     def _within_tolerance(self, goal: NavGoal, frame: TwinFrame) -> bool:
-        return (
-            frame.position_valid
-            and frame.state.layer == goal.cell.layer
-            and self._goal_error(goal, frame) <= goal.tolerance_cells
-        )
+        return frame.position_valid and goal.contains(frame.state)
 
 
 def _plan_to_waypoints_px(plan: RoutePlan | None, grid: NavGridSnapshot) -> list[dict[str, Any]]:
@@ -645,7 +671,7 @@ def run_nav_v2_goto(
     anchor_meters: float = 25.0,
     travel_mode: str = "walk",
     cache_root: Path | str | None = None,
-    route: LiveRoute | None = None,
+    route: LiveRoute | PatrolRoute | None = None,
 ) -> NavV2RunResult:
     """Navigation V2 独立入口协调器（支持 ``rehearse`` 离线预演与 ``live`` 实机执行）。"""
     eff_mode = "rehearse" if str(mode).strip().lower() == "rehearse" else "live"
@@ -715,7 +741,7 @@ def run_nav_v2_goto(
     writer = NavEventWriter(run_id, cache_root=runtime_base, clock_ms=driver.now_ms)
     writer.write_manifest(NavRunManifest(
         run_id=run_id,
-        case="NavV2Goto",
+        case="IslandPatrol" if isinstance(route, PatrolRoute) else "NavV2Goto",
         mode=eff_mode,
         map_id=cid,
         map_revision=nav_grid.metadata.map_revision,
@@ -984,16 +1010,37 @@ def run_nav_v2_goto(
         while True:
             exec_res = executor.execute(
                 route.request(twin.current) if route else island.request(twin.current, goals),
+                initial_fix=start_fix if isinstance(route, PatrolRoute) else None,
                 on_arrival=route.arrived if route else None,
                 route_changed=route.checkpoint if route else None,
             )
+            if isinstance(route, PatrolRoute):
+                if not route.finish_leg(exec_res.failure_code):
+                    break
+                active_plan = None
+                start_fix = executor.relocalize_after_work()
+                continue
             if not route or (exec_res.failure_code != "RouteChanged" and not (exec_res.succeeded and route.checkpoint())):
                 break
             active_plan = None
         map_opens = exec_res.map_opens
         completed_goals = route.completed if route else exec_res.completed_goals
         arrival_err = exec_res.arrival_error_cells
-        if exec_res.succeeded:
+        if isinstance(route, PatrolRoute):
+            arrival_err = None
+            success = completed_goals > 0
+            if success:
+                outcome = "Completed"
+            else:
+                failure_code = "NoConfirmedTrees"
+            status = f"地图伐木巡回结束，已执行 {completed_goals}，未执行 {route.skipped}，开图 {map_opens} 次。"
+            driver.log(status)
+            _publish_state(twin.current, None, None, map_opens, status, 0, 0, "PatrolEnd", force=True)
+            run_result = NavV2RunResult(
+                success, eff_mode, island_id=cid, run_id=run_id, completed_goals=completed_goals,
+                map_opens=map_opens, reason=failure_code or "ok",
+            )
+        elif exec_res.succeeded:
             outcome = "Completed"
             _publish_state(
                 twin.current, active_plan, None, map_opens,
@@ -1062,6 +1109,39 @@ def run_nav_v2_goto(
                    map_opens=map_opens, completed_goals=completed_goals)
 
 
+def run_map_patrol(
+    driver: NavLiveDriver, kind: str, job: StationJob, *, cache_root: Path | str | None = None,
+) -> bool:
+    """Only a plan explicitly saved for this task can authorize station work."""
+    route: PatrolRoute | None = None
+    try:
+        route = PatrolRoute(IslandCacheStore(cache_root), kind, job, driver.now_ms, driver.log)
+        result = run_nav_v2_goto(driver, route=route, cache_root=cache_root)
+        route.finish("completed" if result.succeeded else "failed", "" if result.succeeded else result.reason)
+        if not result.succeeded:
+            driver.log(f"[{kind}] 巡回中止 · {result.reason}")
+        return result.succeeded
+    except TaskStopped:
+        if route is not None:
+            try:
+                route.finish("stopped")
+            except OSError as exc:
+                driver.log(f"巡回停止回执写入失败 · {exc}")
+        raise
+    except (NavPlanError, OSError, ValueError, KeyError, TypeError) as exc:
+        reason = exc.code if isinstance(exc, NavPlanError) else "InvalidRoute"
+        driver.log(f"请在「岛屿地图」重新预演并保存巡回计划 · {reason}")
+        if route is not None:
+            route.finish("failed", reason)
+        return False
+    except Exception:
+        if route is not None:
+            route.finish("failed", "StationFailed")
+        raise
+    finally:
+        job.release()
+
+
 def run_desktop_route(
     driver: NavLiveDriver, session_id: str, *, cache_root: Path | str | None = None,
 ) -> NavV2RunResult:
@@ -1086,6 +1166,7 @@ def run_desktop_route(
 
 
 __all__ = [
+    "run_map_patrol",
     "run_desktop_route",
     "NavV2RunResult",
     "RouteExecutionResult",

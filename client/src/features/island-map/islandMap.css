@@ -11,6 +11,11 @@
   font-size: 13px;
   container-type: inline-size;
 }
+.atlas-page > .mp-page-header {
+  height: auto;
+  padding-inline-start: 0;
+  gap: 8px;
+}
 .atlas-page svg { width: 15px; height: 15px; flex-shrink: 0; }
 .atlas-page h1 svg { width: 21px; height: 21px; }
 .atlas-page h2 { display: flex; align-items: center; gap: 6px; font-weight: 650; font-size: 14px; }

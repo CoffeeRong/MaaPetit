@@ -516,6 +516,15 @@ class RuntimeNavInput:
         return None
 
 
+def patrol_inputs(context: Any):
+    """Build both leases over the same game's Runtime and logical bindings."""
+    from maapetit.agent.daily.runtime import Runtime
+    from .patrol_controls import PatrolControls
+
+    runtime = Runtime(context)
+    return RuntimeNavInput(runtime), PatrolControls(runtime)
+
+
 def runtime_nav_input(context: Any, *, profile: Any | None = None) -> RuntimeNavInput:
     """导航 V2 L1 输入适配器工厂（仅由 ``maapetit.agent.next.wiring`` 调用）。"""
     from maapetit.agent.daily.runtime import Runtime

@@ -1,18 +1,11 @@
 //! The desktop owns the requested itinerary. Only the agent publishes execution progress.
-use super::{islands_root_dir, read_json_limited, resolve_island_dir, IslandSummary};
-use maapetit_storage::{get_app_data_dir, get_exe_directory, write_atomic};
+use super::{planner::Planner, read_json_limited, resolve_island_dir, IslandSummary};
+use maapetit_storage::{get_app_data_dir, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    io::{Read, Write},
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{mpsc, Mutex},
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Mutex};
 
 static OWNER: Mutex<Option<(String, u64)>> = Mutex::new(None);
-static PLANNER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Point {
@@ -67,78 +60,12 @@ impl Itinerary {
     }
 }
 
-fn planner_command(app: &Path, islands: &Path) -> Command {
-    let python =
-        maapetit_maa::resolve_agent_exec_path("./python/python.exe", &app.to_string_lossy());
-    let mut cmd = Command::new(python);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
-    // Packaged wheels have their DLLs moved out of maa/bin. Unlike an
-    // agent task this module starts without the agent's bootstrap.
-    let binaries = app.join("maafw");
-    if binaries.is_dir() {
-        cmd.env("MAAFW_BINARY_PATH", binaries);
-    }
-    cmd.args(["-B", "-m", "maapetit.agent.next.l4.island_route"])
-        .arg(islands)
-        .current_dir(app)
-        .env("MAAPETIT_ROOT", app)
-        .env("PYTHONUTF8", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    cmd
-}
-
-fn offline_plan(route: Itinerary) -> Result<Value, String> {
-    route.check(false)?;
-    let request = serde_json::to_vec(&route).map_err(|e| e.to_string())?;
-    let mut child = planner_command(&get_exe_directory()?, &islands_root_dir()?)
-        .spawn()
-        .map_err(|e| format!("PlannerUnavailable: {e}"))?;
-    let (send, recv) = mpsc::sync_channel(1);
-    let out = child.stdout.take().ok_or("PlannerUnavailable")?;
-    let mut input = child.stdin.take().ok_or("PlannerUnavailable")?;
-    std::thread::spawn(move || {
-        let mut response = Vec::new();
-        let result = input.write_all(&request).and_then(|_| {
-            drop(input);
-            out.take(8 * 1024 * 1024 + 1).read_to_end(&mut response)
-        });
-        let _ = send.send(result.map(|_| response));
-    });
-    let result = recv.recv_timeout(Duration::from_secs(90));
-    if !matches!(result, Ok(Ok(_))) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("PlannerUnavailable".into());
-    }
-    let bytes = result
-        .map_err(|_| "PlannerUnavailable")?
-        .map_err(|e| e.to_string())?;
-    if !child.wait().map_err(|e| e.to_string())?.success() || bytes.len() > 8 * 1024 * 1024 {
-        return Err("PlannerUnavailable".into());
-    }
-    let response: Value = serde_json::from_slice(&bytes).map_err(|_| "PlannerUnavailable")?;
-    if let Some(error) = response["error"].as_str() {
-        return Err(error.to_owned());
-    }
-    route.check(false)?;
-    Ok(response)
-}
-
 #[tauri::command]
 pub async fn preview_island_route(route: Itinerary) -> Result<Value, String> {
-    let permit = PLANNER.try_acquire().map_err(|_| "PlannerBusy")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = permit;
-        offline_plan(route)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    route.check(false)?;
+    let response = Planner::Navigation.run(&route).await?;
+    route.check(false)?;
+    Ok(response)
 }
 
 fn runtime_path(name: &str) -> Result<PathBuf, String> {
@@ -237,26 +164,6 @@ pub fn publish_island_route(
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn planner_uses_packaged_libraries_without_changing_source_wheels() {
-        let tmp = tempfile::tempdir().unwrap();
-        let app = tmp.path().join("Portable Map");
-        let islands = tmp.path().join("cache/islands");
-        std::fs::create_dir(&app).unwrap();
-        let source = planner_command(&app, &islands);
-        assert!(!source.get_envs().any(|(key, _)| key == "MAAFW_BINARY_PATH"));
-
-        let native = app.join("maafw");
-        std::fs::create_dir(&native).unwrap();
-        let packaged = planner_command(&app, &islands);
-        assert_eq!(packaged.get_current_dir(), Some(app.as_path()));
-        assert!(packaged.get_envs().any(|(key, value)| {
-            key == "MAAFW_BINARY_PATH" && value == Some(native.as_os_str())
-        }));
-        assert_eq!(packaged.get_args().last(), Some(islands.as_os_str()));
-        assert!(packaged.get_args().any(|arg| arg == "-B"));
-    }
 
     #[test]
     fn reject_mismatched_map_edits_or_out_of_range_goals() {

@@ -127,3 +127,43 @@ def test_replay_includes_intermediate_plans_and_failure(tmp_path: Path) -> None:
     assert data["elapsedMs"] == 550 and data["replanCount"] == 1
     assert [e["kind"] for e in data["events"]] == ["plan","collision","replan","failure"]
     assert data["positions"] == [[400,2,2]]
+
+
+
+def test_corrected_heading_changes_hold_time_without_changing_distance() -> None:
+    from maapetit.agent.next.l3.nav_twin import NavigationDigitalTwin
+
+    terrain = _make_sample_grid()
+    grid = build_nav_grid_from_weighted(terrain, map_id="A")
+    # Rehearsal faces east. At the next anchor the avatar is looking south.
+    segment = _plan(terrain).segments[0]
+    start = TwinFrame(0, 0, TwinState(2, 5, 0, 0, 0, 180, 0, KeyMask.NONE, 0), MotionPhase.IDLE)
+    twin = NavigationDigitalTwin(grid, MotionProfile(), start)
+    lease = FakeNavLease()
+    bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
+    ground = NavLiveDriver(bus).build_ground_motion(twin)
+    result = ground.execute_segment(segment)
+    assert result.completed and not lease.held
+    assert result.held_ms > segment.hold_ms
+    assert twin.current.state.col == pytest.approx(segment.expected_end.col)
+    assert twin.current.state.row == pytest.approx(segment.expected_end.row)
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_snapping_to_target_needs_a_real_fix_before_arrival(tmp_path: Path, recover: bool) -> None:
+    cache, cid = _setup_island_cache(tmp_path)
+    lease = FakeNavLease()
+    bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
+
+    class WrongLayer(FixedLocalizer):
+        def locate(self, *args, **kwargs):
+            fix = super().locate(*args, **kwargs)
+            assert self.map_open_count <= 2
+            return fix if recover and self.map_open_count == 2 else replace(fix, layer=3)
+
+    driver = NavLiveDriver(bus, localizer=WrongLayer(bus, GridPoint(2, 2)))
+    result = run_nav_v2_goto(driver, island_id=cid, target_x=40, target_y=40, cache_root=cache / "islands")
+    assert result.map_opens == 2 and result.succeeded == recover
+    if not recover:
+        assert result.reason == "ArrivalUnconfirmed" and not result.completed_goals
+    assert not lease.held and not lease.tapped_keys

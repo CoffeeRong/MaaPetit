@@ -1,0 +1,14 @@
+{
+  "task": [
+    {
+      "name": "island_logging",
+      "label": "$task.island_logging.label",
+      "description": "$task.island_logging.description",
+      "group": ["experimental"],
+      "default_check": false,
+      "entry": "MaaPetit_IslandLogging",
+      "controller": ["petit_windows", "petit_linux_gamescope", "petit_linux_portal", "petit_macos"],
+      "option": []
+    }
+  ]
+}

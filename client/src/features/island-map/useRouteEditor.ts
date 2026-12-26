@@ -6,7 +6,7 @@ import { emptyDraft, MAX_POINTS, type Draft } from './routeDraft';
 
 type Review = { draft: Draft; edits: number; preview: RoutePreview; simulated: boolean };
 
-export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: boolean, player?: Point | null) {
+export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: boolean, player?: Point | null, devMode = false) {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [history, setHistory] = useState<Draft[]>([]);
   const [review, setReview] = useState<Review>();
@@ -23,7 +23,7 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
   const [stale, setStale] = useState(false);
   const [dismissed, setDismissed] = useState('');
   const checked = !stale && review?.draft === draft && review.edits === edits ? review : undefined;
-  const legacyAllowed = !active && !hasBlocks && draft.goals.length === 1 && draft.passes === 1 && !draft.returnToStart;
+  const legacyAllowed = devMode && !active && !hasBlocks && draft.goals.length === 1 && draft.passes === 1 && !draft.returnToStart;
   const canLaunch = island.has_scan && !!checked && !pending && (changing || !active)
     && (!legacy || legacyAllowed);
   const passesAllowed = Math.min(20, Math.floor(256 / Math.max(1, draft.goals.length)));
@@ -122,6 +122,22 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
     }
   }
 
+  async function markTarget() {
+    if (active || pending || !checked || checked.preview.goals.length !== 1) return;
+    const token = ++operation.current;
+    setError('');
+    setNotice('');
+    setPending(true);
+    try {
+      await route.markTarget(checked.preview.goals[0]);
+      if (operation.current === token) setNotice('targetSaved');
+    } catch (err) {
+      if (operation.current === token) setError(String(err));
+    } finally {
+      if (operation.current === token) setPending(false);
+    }
+  }
+
   async function launch() {
     if (!checked || !canLaunch) return;
     setError('');
@@ -133,7 +149,7 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
   }
   return {
     draft, edit, undo, hasHistory: history.length > 0, add, replaceAt, setReplaceAt,
-    pending, checked, changes, rehearse, launch, canLaunch, passesAllowed,
+    pending, checked, changes, rehearse, launch, markTarget, canLaunch, passesAllowed,
     legacy, setLegacy, legacyAllowed, status: !active && status?.session_id === dismissed ? undefined : status,
     sameMap, active, changing, control, stale, syncRemaining, liveStart,
     error, setError, notice, setNotice,

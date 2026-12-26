@@ -1,4 +1,6 @@
 {
+  "task.island_logging.label": "Island logging patrol",
+  "task.island_logging.description": "Choose trees and an area in Island Map. Preview and save a logging plan. Start on the matching island with the camera facing north. V2 navigates to each tree. The task checks for a trunk before using the axe and for a pickup prompt before interacting.",
   "setting.game_engine.label": "Display & Vision Engine",
   "setting.uid_cover.label": "UID cover",
   "setting.task_behavior.label": "Task Execution Policy",
@@ -587,7 +589,7 @@
   "option.MapLocate_CloseOnFinish.label": "Close Map on Finish",
   "option.MapLocate_CloseOnFinish.description": "When off (default), keeps the M-map open so you can visually verify centering; when on, presses M to close the map after locating.",
   "task.minimap_goto.label": "Minimap Point-to-Point Navigation Test",
-  "task.minimap_goto.description": "Click any target on the Minimap using the Point-to-Point Navigation tool to locate the player, plan a 2.5D jump-aware A* path, stream real-time route logs, and walk there (supports live mid-walk re-targeting).",
+  "task.minimap_goto.description": "On the island map, preview one waypoint and select “Set task destination”, or choose “Set target” on the minimap. Run this task to locate your character and walk to the saved destination. You can change targets on the way.",
   "task.nav_v2_goto.label": "Auto Navigation V2 (Live / Rehearse)",
   "task.nav_v2_goto.description": "Standalone developer entry (16:9): north-locked 8-way segment compilation, digital twin tracking, gated M-map fixes, single/double step jump confirmation, optical-flow obstacle recovery, and live GPS trail logging; supports zero-input offline rehearsal.",
   "option.NavV2_Mode.label": "Run Mode",

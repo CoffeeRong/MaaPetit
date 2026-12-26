@@ -128,12 +128,17 @@ export default function RoutePanel({ island, editor, tool, state, setTool, playe
         {island.has_scan && <button className="atlas-primary" disabled={!canLaunch} onClick={() => void launch()}>
           <Play />{t(changing ? 'islandMap.replace' : adjusted ? 'islandMap.confirmLanding' : 'islandMap.begin')}
         </button>}
+        {island.has_scan && goals.length === 1 && !active && <button disabled={pending || !preview}
+          title={t('islandMap.markHelp')} onClick={() => void editor.markTarget()}>
+          {t('islandMap.setTarget')}{preview && ' · ' + cellLabel(preview.goals[0], island)}
+        </button>}
         {legacyAllowed && island.has_scan && <label className="flex items-center gap-1 text-xs text-text-secondary" title={t('islandMap.legacyHint')}>
           <input type="checkbox" checked={legacy} onChange={() => setLegacy(!legacy)} />{t('islandMap.legacy')}
         </label>}
       </div>
       {error && <p className="mt-2 break-words text-xs text-red-500" role="alert">{t('islandMap.' + error, error)}</p>}
-      {notice && <p className="mt-2 text-xs" role="status">{t('islandMap.' + notice)}</p>}
+      {notice && <p className="mt-2 text-xs" role="status">{t('islandMap.' + notice)}
+        {notice === 'targetSaved' && preview && ' · ' + cellLabel(preview.goals[0], island)}</p>}
       <p className="mt-2 text-xs text-text-muted">
         {t(!island.has_scan ? 'islandMap.terrainNotice' : changing ? 'islandMap.willRestart' : active ? 'islandMap.beforeMove' : 'islandMap.liveHint')}
       </p>

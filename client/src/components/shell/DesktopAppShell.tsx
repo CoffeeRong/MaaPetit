@@ -88,6 +88,7 @@ export function DesktopAppShell({
   toaster,
 }: DesktopAppShellProps) {
   const { t } = useTranslation();
+  const devMode = useAppStore((s) => s.devMode);
   const currentPage = useAppStore((s) => s.currentPage);
   const interfaceMotionEnabled = useAppStore((s) => s.interfaceMotionEnabled);
   const winterSnowEnabled = useAppStore((s) => s.winterSnowEnabled);
@@ -232,7 +233,7 @@ export function DesktopAppShell({
       case 'islandMap':
         return isTauri() ? (
           <Suspense fallback={loadingFallback}>
-            <IslandMapPage onTasks={() => { returnToMain(); if (!showAddTaskPanel) toggleAddTaskPanel(); }} />
+            <IslandMapPage devMode={devMode} onTasks={() => { returnToMain(); if (!showAddTaskPanel) toggleAddTaskPanel(); }} />
           </Suspense>
         ) : mainWorkspace;
       case 'minigames':

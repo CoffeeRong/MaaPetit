@@ -720,10 +720,10 @@ describe('desktop navigation launch', () => {
     expect(launch.accepted).toHaveBeenCalledOnce();
     expect(launch.finished).toHaveBeenCalledWith('succeeded', undefined);
     const task = mocks.maa.startTasks.mock.calls[0][1][0];
-    expect(task.task_name).toBe('nav_v2_goto');
-    expect(task.entry).toBe('MaaPetit_NavV2Goto');
+    expect(task.task_name).toBe('island_route');
+    expect(task.entry).toBe('MaaPetit_IslandRoute');
     expect(JSON.parse(task.pipeline_override).at(-1)).toEqual({
-      MaaPetit_NavV2Goto: { custom_action_param: { mode: 'live', route_session: 'request-1' } },
+      MaaPetit_IslandRoute: { custom_action_param: { route_session: 'request-1' } },
     });
   });
 

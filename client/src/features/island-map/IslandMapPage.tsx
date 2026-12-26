@@ -9,16 +9,18 @@ import { cellLabel, mapState, type MapLayer, type MapTool, type Point } from './
 import MapSurface from './MapSurface';
 import RoutePanel from './RoutePanel';
 import RouteBook from './RouteBook';
+import { usePatrol } from './usePatrol';
+import PatrolPanel from './PatrolPanel';
 import ReplayPanel from './ReplayPanel';
 import type { ReplayFrame } from './replay';
 import { useRouteEditor } from './useRouteEditor';
 import './islandMap.css';
 
-function IslandWorkspace({ island, generation }: { island: IslandSummary; generation: number }) {
+function IslandWorkspace({ island, generation, onTasks, devMode }: { island: IslandSummary; generation: number; devMode: boolean; onTasks: () => void }) {
   const { t } = useTranslation();
   const { atlas, error, snapshot, saveEdits } = useIslandLayers(island, generation);
   const [layer, setLayer] = useState<MapLayer>(island.has_scan ? 'scan' : 'cache');
-  const [mode, setMode] = useState<'route' | 'replay'>('route');
+  const [mode, setMode] = useState<'route' | 'patrol' | 'replay'>('route');
   const [replay, setReplay] = useState<ReplayFrame>();
   const [tool, setTool] = useState<MapTool>('point');
   const [showTrees, setShowTrees] = useState(true);
@@ -36,10 +38,12 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
   const pins = atlas?.overrides.map_pins ?? [];
   const blocks = atlas?.overrides.nav_blocks ?? [];
   const player = snapshot?.gps?.mode === 'rehearse' || !snapshot?.pose?.confidence ? null : snapshot.pose;
-  const editor = useRouteEditor(island, atlas?.overrides.revision ?? 0, !!blocks.length, player);
+  const editor = useRouteEditor(island, atlas?.overrides.revision ?? 0, !!blocks.length, player, devMode);
   const { draft, checked } = editor;
   const activeMode = editor.active ? 'route' : mode;
   const planning = activeMode === 'route';
+  const patrolling = activeMode === 'patrol';
+  const patrol = usePatrol(island, atlas?.overrides.revision, patrolling ? 'logging' : undefined);
 
   const save = async (patch: MinimapOverridesPatch) => {
     if (saving || editor.active) return;
@@ -63,7 +67,12 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
     if (mode === 'point') editor.add(point);
     setTool('point');
   };
-  const block = (rect: RectTuple) => void save({ nav_blocks: [...blocks, rect] });
+  const block = (rect: RectTuple) => {
+    if (patrolling && tool === 'area') {
+      patrol.edit({ area: rect });
+      setTool('point');
+    } else if (planning && tool === 'block') void save({ nav_blocks: [...blocks, rect] });
+  };
   if (error || !atlas || (!atlas.scan && !atlas.cache)) {
     return <p className="m-auto p-5 text-text-secondary" role="status">{error || t(atlas?.imagesLoaded ? 'islandMap.imageError' : 'islandMap.loading')}</p>;
   }
@@ -96,10 +105,12 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
         </div>
         <MapSurface key={activeMode} {...{ island, atlas, layer, tool, showTrees, showTrail, showPlayer, showPath, showObstacles, layerFilter }}
           snapshot={activeMode === 'replay' ? null : snapshot} replay={activeMode === 'replay' ? replay : undefined} readOnly={activeMode === 'replay'}
+          patrol={patrolling ? patrol.layer : undefined} onSite={patrol.focus}
           selection={planning ? marker : null} origin={planning ? checked?.preview.start ?? draft.start : null} goals={planning ? draft.goals : []}
           actualGoals={planning ? checked?.preview.goals : undefined} path={planning ? checked?.preview.path : undefined} onPick={pick} onBlock={block} />
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-text-muted">
-          <span>{t(activeMode === 'replay' ? 'islandMap.replayHint' : tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
+          <span>{t(activeMode === 'replay' ? 'islandMap.replayHint' :
+            patrolling ? tool === 'area' ? 'islandMap.areaHint' : 'islandMap.patrolHint' : tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
             {snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :
               player ? cellLabel(player, island) : t('islandMap.notLocated')}
@@ -111,13 +122,14 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
       </div>
       <aside className="atlas-side" aria-label={t('islandMap.route')}>
         <div className="atlas-group mb-2" role="group" aria-label={t('islandMap.title')}>
-          {(['route', 'replay'] as const).map((item) =>
+          {(['route', 'patrol', 'replay'] as const).map((item) =>
             <button className="flex-1" key={item} disabled={editor.active && item !== 'route'}
               aria-pressed={activeMode === item} onClick={() => { if (item !== mode) { setMode(item); setTool('point'); setMarker(null); setReplay(undefined); } }}>
               {t('islandMap.' + item)}
             </button>)}
         </div>
         {activeMode === 'replay' && <ReplayPanel island={island} onFrame={setReplay} />}
+        {patrolling && <PatrolPanel {...{ island, patrol, tool, setTool, onTasks }} />}
         {planning && <>
         <RoutePanel {...{ island, tool, setTool, editor, state, player }} />
         <RouteBook island={island} editor={editor} />
@@ -165,13 +177,13 @@ function IslandWorkspace({ island, generation }: { island: IslandSummary; genera
   );
 }
 
-export default function IslandMapPage({ onTasks }: { onTasks: () => void }) {
+export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: () => void; devMode?: boolean }) {
   const { t } = useTranslation();
   const { islands, island, select, refresh, generation, error, changed } = useIslandCatalog();
   const ready = island && island.map_revision && island.pano_w && island.pano_h;
   return (
     <div className="atlas-page">
-      <header className="flex flex-wrap items-center gap-2">
+      <header className="mp-page-header flex flex-wrap items-center gap-2">
         <h1 className="mr-2 flex items-center gap-2 text-lg font-semibold"><Map className="text-accent" />{t('islandMap.title')}</h1>
         {island && <select className="min-w-0 max-w-[220px]" value={island.island_id} onChange={(event) => select(event.target.value)} aria-label={t('islandMap.activeMap')}>
           {islands?.map((entry) => <option key={entry.island_id} value={entry.island_id}>{entry.planet_name} · {entry.island_id.slice(-6)}</option>)}
@@ -183,7 +195,7 @@ export default function IslandMapPage({ onTasks }: { onTasks: () => void }) {
           .catch((err) => toast.error(String(err)))}><MonitorUp />{t('islandMap.overlay')}</button>
       </header>
       {changed && ready && <p className="text-xs text-text-secondary" role="status">{t('islandMap.nextMap')}</p>}
-      {ready && !error ? <IslandWorkspace key={island.island_id + ':' + island.map_revision} island={island} generation={generation} />
+      {ready && !error ? <IslandWorkspace key={island.island_id + ':' + island.map_revision} island={island} generation={generation} onTasks={onTasks} devMode={devMode} />
         : <div className="m-auto flex max-w-sm flex-col items-center gap-4 p-4 text-center" role="status">
           <Compass className="text-accent" />
           <h2>{error || t(!islands ? 'islandMap.working' : island ? 'islandMap.' + mapState(island, null) : 'islandMap.empty')}</h2>

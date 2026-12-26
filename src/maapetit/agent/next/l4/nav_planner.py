@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 import heapq
 import math
@@ -290,6 +290,50 @@ class SessionObstacleOverlay:
             pass
 
 
+def _available_edges(
+    grid: NavGridSnapshot, overlay: ObstacleView, policy: RoutePolicy,
+) -> Callable[[CellId], Iterator[NavEdge]]:
+    """One movement rule for reachability and time-cost search."""
+    blocked = policy.forbidden | overlay.blocked
+    blocked_xy = {(cell.col, cell.row) for cell in blocked}
+
+    def neighbors(cur: CellId) -> Iterator[NavEdge]:
+        for edge in grid.edges_by_src.get(cur, ()):
+            nxt = edge.dst
+            if nxt in blocked or (edge.src, nxt) in overlay.blocked_steps:
+                continue
+            if edge.kind is SegmentKind.DIAGONAL45:
+                if not policy.allow_diagonal:
+                    continue
+                if (cur.col, nxt.row) in blocked_xy or (nxt.col, cur.row) in blocked_xy:
+                    continue
+            if blocked_xy and edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
+                span = max(abs(nxt.col - cur.col), abs(nxt.row - cur.row))
+                if any((round(cur.col + (nxt.col - cur.col) * i / span),
+                        round(cur.row + (nxt.row - cur.row) * i / span)) in blocked_xy for i in range(1, span)):
+                    continue
+            yield edge
+
+    return neighbors
+
+
+def reachable_cells(
+    grid: NavGridSnapshot, overlay: ObstacleView, policy: RoutePolicy, start: CellId,
+) -> frozenset[CellId]:
+    """Discard isolated stands before choosing which side of a tree to use."""
+    if not grid.has_walkable(start) or start in overlay.blocked or start in policy.forbidden:
+        raise NavPlanError("UnsupportedStart")
+    neighbors = _available_edges(grid, overlay, policy)
+    reached = {start}
+    pending = [start]
+    while pending:
+        for edge in neighbors(pending.pop()):
+            if edge.dst not in reached:
+                pending.append(edge.dst)
+                reached.add(edge.dst)
+    return frozenset(reached)
+
+
 class TimeCostSearch:
     """多高程时间代价 A* 搜索（单位：秒），严格遵守动态障碍、步态与台阶边。"""
 
@@ -311,7 +355,7 @@ class TimeCostSearch:
         if not grid.has_walkable(goal) or goal in overlay.blocked or goal in policy.forbidden:
             raise NavPlanError("UnsafeEndpoint", f"Goal cell {goal} is blocked or unwalkable")
 
-        blocked_xy = {(cell.col, cell.row) for cell in policy.forbidden | overlay.blocked}
+        neighbors = _available_edges(grid, overlay, policy)
         speed = self._speed_for_mode(policy.travel_mode)
         meters_per_cell = grid.metadata.spec.meters_per_cell
         inv_speed = 1.0 / max(0.1, speed)
@@ -340,22 +384,8 @@ class TimeCostSearch:
             if cur_g > g_score.get(cur, float("inf")) + 1e-9:
                 continue
 
-            for edge in grid.edges_by_src.get(cur, ()):
-                if not policy.allow_diagonal and edge.kind is SegmentKind.DIAGONAL45:
-                    continue
+            for edge in neighbors(cur):
                 nxt = edge.dst
-                if nxt in overlay.blocked or nxt in policy.forbidden:
-                    continue
-                if blocked_xy and edge.kind is SegmentKind.DIAGONAL45:
-                    if (cur.col, nxt.row) in blocked_xy or (nxt.col, cur.row) in blocked_xy:
-                        continue
-                if blocked_xy and edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
-                    span = max(abs(nxt.col - cur.col), abs(nxt.row - cur.row))
-                    if any((round(cur.col + (nxt.col - cur.col) * i / span),
-                            round(cur.row + (nxt.row - cur.row) * i / span)) in blocked_xy for i in range(1, span)):
-                        continue
-                if (edge.src, edge.dst) in overlay.blocked_steps:
-                    continue
                 step_s = self._edge_seconds(edge, inv_speed, overlay, policy)
                 ng = cur_g + step_s
                 if ng + 1e-9 < g_score.get(nxt, float("inf")):
@@ -432,6 +462,10 @@ class RoutePreRehearsalPlanner:
 
         for goal in request.goals:
             if cur_cell == goal.cell:
+                # A snapped start is useful for searching, but cannot confirm
+                # arrival, or let a later leg run before this goal is reached.
+                if not goal.contains(pose):
+                    raise NavPlanError("ArrivalUnconfirmed")
                 goal_end_indices.append(len(segments) - 1)
                 continue
             raw_edges, leg_cost = self._search.search(grid, overlay, request.policy, cur_cell, goal.cell)
@@ -486,14 +520,8 @@ class RoutePreRehearsalPlanner:
                         suppressed=Suppression.DOUBLE_STEP if step_count == 2 else Suppression.SINGLE_STEP,
                     )
                 else:
-                    heading = model.heading_deg(keys, pose.camera_yaw_deg)
-                    target_heading = pose.body_yaw_deg if heading is None else heading
-                    pre_ms = self.profile.pre_turn_ms(pose.body_yaw_deg, target_heading)
-                    hold_s = model.hold_seconds_for_distance(
-                        seg_dist_m, keys, from_body_deg=pose.body_yaw_deg, camera_yaw_deg=pose.camera_yaw_deg,
-                    )
-                    # 预演按中点 + 终点写入轨迹，保证折线平滑可读
-                    pose = model.advance_ground(pose, keys, hold_s, include_turn_loss=True)
+                    timing = model.ground_timing(pose, keys, seg_dist_m)
+                    pose = model.advance_ground(pose, keys, timing.moving_s)
                     pose = replace(
                         pose,
                         col=float(end_cell.col),
@@ -503,14 +531,14 @@ class RoutePreRehearsalPlanner:
                         speed_mps=0.0,
                         active_keys=KeyMask.NONE,
                     )
-                    dur_s = hold_s + pre_ms / 1000.0
+                    dur_s = timing.hold_s + timing.pre_turn_ms / 1000.0
                     elapsed_s += dur_s
                     seg = RouteSegment(
                         kind=kind,
                         keys=keys,
                         edges=edge_group,
-                        pre_turn_ms=pre_ms,
-                        hold_ms=hold_s * 1000.0,
+                        pre_turn_ms=timing.pre_turn_ms,
+                        hold_ms=timing.hold_s * 1000.0,
                         expected_seconds=dur_s,
                         expected_end=pose,
                         drift_after_cells=pose.estimated_drift_cells,

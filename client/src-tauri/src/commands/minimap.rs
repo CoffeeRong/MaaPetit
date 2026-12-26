@@ -26,6 +26,8 @@ const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
 mod catalog;
 pub mod history;
+pub mod patrol;
+mod planner;
 pub mod route;
 pub use catalog::IslandSummary;
 
@@ -698,7 +700,10 @@ fn read_island_image(dir: &Path, layer: &str, full_size: bool, revision: &str) -
         "scan" => {
             let preview = dir.join("pano_preview.jpg");
             let full = dir.join("pano_rect.png");
-            if preview.is_file() && !(full_size && full.is_file()) {
+            let transparent = dir.join("pano_preview.png");
+            if transparent.is_file() && !(full_size && full.is_file()) {
+                (transparent, "image/png")
+            } else if preview.is_file() && !(full_size && full.is_file()) {
                 (preview, "image/jpeg")
             } else {
                 (full, "image/png")

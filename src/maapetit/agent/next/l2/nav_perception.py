@@ -22,6 +22,8 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame
 from maapetit.agent.jump_vision import has_jump_prompt
+from maapetit.agent.next.l1.patrol_controls import PatrolControls
+from maapetit.agent.tree_chopping.vision import PLAYER_TILE_CENTER_XY, detect_adjacent_tree_trunk_xy
 from maapetit.agent.navigation.v2_contracts import (
     CollisionAssessment,
     CollisionState,
@@ -369,6 +371,58 @@ class CollisionClassifier:
             sample.valid_blocks, self._consecutive_low_flow, self._consecutive_slide, 0,
             f"Transient:ratio={ratio:.2f}",
         )
+
+
+def trunk_ahead(frame: Frame) -> tuple[float, float] | None:
+    trunk = detect_adjacent_tree_trunk_xy(frame)
+    if trunk is None:
+        return None
+    ox, oy = PLAYER_TILE_CENTER_XY
+    x, y = trunk
+    if not (24 <= oy - y <= 178 and abs(x - ox) <= max(22, (oy - y) * 0.48)):
+        return None
+    return x, y
+
+
+class LoggingTools:
+    def __init__(self, controls: PatrolControls) -> None:
+        self._controls = controls
+
+    def prepare(self, auto_eat: bool) -> None:
+        self._controls.ensure_stamina(auto_eat)
+        self._controls.equip_axe()
+
+    def confirmed(self) -> bool:
+        frame = self._controls.frame()
+        first = trunk_ahead(frame)
+        if not first or not self._controls.axe_ready(frame):
+            return False
+        self._controls.wait(0.12)
+        fresh = self._controls.frame()
+        second = trunk_ahead(fresh)
+        return bool(second and math.dist(first, second) <= 22 and self._controls.axe_ready(fresh))
+
+    def face(self) -> None:
+        self._controls.pulse("forward", 0.06)
+        self._controls.wait(0.18)
+
+    def swing(self) -> None:
+        self._controls.pulse("primary_action", 0.08)
+        self._controls.wait(1.55)
+
+    def collect(self) -> bool:
+        if not self._controls.can_collect():
+            return False
+        self._controls.pulse("interact", 1.0)
+        self._controls.wait(0.2)
+        return True
+
+    def release(self) -> None:
+        self._controls.release()
+
+    def guard(self) -> None:
+        self._controls.guard()
+
 
 
 class StepPromptObserver:

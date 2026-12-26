@@ -1,4 +1,6 @@
 {
+  "task.island_logging.label": "マップ巡回伐採",
+  "task.island_logging.description": "島マップで樹種と範囲を選び、プレビューして伐採計画を保存してください。該当する島でカメラを北に向けて開始します。V2 で移動し、幹を確認してから伐採し、表示に従い拾います。",
   "setting.game_engine.label": "画面と認識エンジン",
   "setting.uid_cover.label": "UID の隠し",
   "setting.task_behavior.label": "タスク実行方針",
@@ -545,7 +547,7 @@
   "option.MapLocate_CloseOnFinish.label": "測位後に大マップを閉じる",
   "option.MapLocate_CloseOnFinish.description": "オフ（標準）では確認用に大マップを開いたままにします。オンで終了時に M を押して閉じます。",
   "task.minimap_goto.label": "ミニマップ指定地点ナビテスト",
-  "task.minimap_goto.description": "ミニマップの指定地点ナビで任意の場所をクリックすると、現在地測位・2.5D ジャンプ経路計画を行い自動で移動します（移動中の目標変更にも対応）。",
+  "task.minimap_goto.description": "島マップで1地点を予行し「タスクの目的地に設定」を選ぶか、ミニマップで「目標のみ設定」を選択します。このタスクを実行すると現在地を測位し、保存した目的地へ移動します。途中でも目標を変更できます。",
   "task.coastal_route_test.label": "自動海岸巡回ルート＆海向き歩行テスト",
   "task.coastal_route_test.description": "島の外周海岸ループを自動抽出して coastal_patrol_route.png を出力し、カメラを海へ向けたまま海岸ルート沿いに巡回歩行します。",
   "option.TreeChopping_Blind.name": "ブラインド伐採（2 列ジグザグ）",

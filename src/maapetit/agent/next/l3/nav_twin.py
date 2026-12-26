@@ -103,6 +103,17 @@ class MotionProfile:
         return self.pulse_ms
 
 
+@dataclass(frozen=True, slots=True)
+class GroundTiming:
+    pre_turn_ms: float
+    delay_s: float
+    moving_s: float
+
+    @property
+    def hold_s(self) -> float:
+        return self.delay_s + self.moving_s
+
+
 class MotionModel:
     """8 方向 WASD 运动学积分与漂移传播模型（纯函数，无副作用）。"""
 
@@ -144,22 +155,24 @@ class MotionModel:
         )
         return table[sector]
 
-    def hold_seconds_for_distance(self, distance_m: float, keys: KeyMask, *, from_body_deg: float, camera_yaw_deg: float) -> float:
-        speed, _ = self.profile.gait(keys)
-        target_heading = self.heading_deg(keys, camera_yaw_deg)
-        loss = self.profile.turn_loss_seconds(from_body_deg, target_heading) if target_heading is not None else 0.0
-        return max(0.0, float(distance_m) / max(0.1, speed) + loss)
-
-    def advance_ground(self, state: TwinState, keys: KeyMask, dt_seconds: float, *, include_turn_loss: bool = False) -> TwinState:
-        dt = max(0.0, float(dt_seconds))
+    def ground_timing(self, state: TwinState, keys: KeyMask, distance_m: float) -> GroundTiming:
+        """Budget a hold from the latest observed heading, including one startup delay."""
         heading = self.heading_deg(keys, state.camera_yaw_deg)
-        if heading is None or dt <= 0.0:
+        if heading is None or distance_m <= 0:
+            return GroundTiming(0.0, 0.0, 0.0)
+        speed, _ = self.profile.gait(keys)
+        return GroundTiming(
+            self.profile.pre_turn_ms(state.body_yaw_deg, heading),
+            self.profile.turn_loss_seconds(state.body_yaw_deg, heading),
+            distance_m / max(0.1, speed),
+        )
+
+    def advance_ground(self, state: TwinState, keys: KeyMask, dt_seconds: float) -> TwinState:
+        eff_dt = max(0.0, float(dt_seconds))
+        heading = self.heading_deg(keys, state.camera_yaw_deg)
+        if heading is None or eff_dt <= 0.0:
             return replace(state, speed_mps=0.0, active_keys=keys)
         speed, drift = self.profile.gait(keys)
-        eff_dt = dt
-        if include_turn_loss:
-            loss = self.profile.turn_loss_seconds(state.body_yaw_deg, heading)
-            eff_dt = max(0.0, dt - loss)
         dist_m = speed * eff_dt
         ux, uy = angle_unit(heading)
         dist_cells = dist_m / self.meters_per_cell
@@ -218,6 +231,9 @@ class NavigationDigitalTwin:
         with self._lock:
             return self._current
 
+    def ground_timing(self, keys: KeyMask, distance_m: float) -> GroundTiming:
+        return self.model.ground_timing(self.current.state, keys, distance_m)
+
     def subscribe(self, listener: Callable[[TwinFrame], None]) -> None:
         with self._lock:
             self._listeners.append(listener)
@@ -232,7 +248,7 @@ class NavigationDigitalTwin:
             cur = self._current
             st = cur.state
             mono_ms = max(cur.mono_ms, int(event.mono_ms))
-            dt_s = float(event.dt_seconds) if event.dt_seconds > 0 else max(0.0, (mono_ms - cur.mono_ms) / 1000.0)
+            dt_s = float(event.dt_seconds) if event.dt_seconds is not None else max(0.0, (mono_ms - cur.mono_ms) / 1000.0)
             phase = cur.phase
             pos_valid = cur.position_valid
             north_trusted = cur.north_trusted
@@ -249,8 +265,9 @@ class NavigationDigitalTwin:
                     phase = MotionPhase.MOVING
             elif event.kind is MotionEventKind.TICK:
                 if phase is MotionPhase.MOVING and st.active_keys.direction_only != KeyMask.NONE:
-                    st = self.model.advance_ground(st, st.active_keys, dt_s)
-                    st = self._clamp_and_update_elevation(st)
+                    if dt_s > 0:
+                        st = self.model.advance_ground(st, st.active_keys, dt_s)
+                        st = self._clamp_and_update_elevation(st)
             elif event.kind is MotionEventKind.UP:
                 if phase is MotionPhase.MOVING and st.active_keys.direction_only != KeyMask.NONE and dt_s > 0:
                     st = self.model.advance_ground(st, st.active_keys, dt_s)

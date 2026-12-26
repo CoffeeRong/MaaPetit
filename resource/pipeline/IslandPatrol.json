@@ -1,0 +1,16 @@
+{
+  "MaaPetit_IslandRoute": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.island_route",
+    "custom_action_param": {},
+    "timeout": 7200000
+  },
+  "MaaPetit_IslandLogging": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.island_logging",
+    "custom_action_param": {},
+    "timeout": 7200000
+  }
+}

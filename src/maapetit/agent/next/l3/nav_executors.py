@@ -179,7 +179,7 @@ class ReversibleCamera:
         sent: list[int] = []
         interval_s = max(0.002, self._bus.profile.yaw_interval_ms / 1000.0)
         for dx in steps:
-            if self._bus.stopped:
+            if self._bus.stopped or self._bus.focus_lost:
                 return (tuple(sent), False)
             if not self._bus.send_relative_camera(int(dx), 0):
                 return (tuple(sent), False)
@@ -191,7 +191,7 @@ class ReversibleCamera:
             self._bus.wait_slice(interval_s)
         if self._settle_s > 0.0 and not self._bus.stopped:
             self._bus.wait_slice(self._settle_s)
-        return (tuple(sent), not self._bus.stopped)
+        return (tuple(sent), not self._bus.stopped and not self._bus.focus_lost)
 
 
 @dataclass(frozen=True)
@@ -260,12 +260,15 @@ class GroundMotion:
         if segment.kind not in (SegmentKind.AXIS, SegmentKind.DIAGONAL45, SegmentKind.STAIR):
             raise ValueError(f"Unsupported ground segment kind: {segment.kind}")
 
+        # An anchor may have corrected the body heading since rehearsal, even
+        # when the player is still in the same cell. Keep the planned distance.
+        timing = self._twin.ground_timing(segment.keys, segment.length_m)
         pre_turned = False
-        if segment.pre_turn_ms > 0.0 and segment.keys.direction_only != KeyMask.NONE:
-            pre_turned = self._bus.tap_key_mask(segment.keys.direction_only, hold_ms=segment.pre_turn_ms)
+        if timing.pre_turn_ms > 0.0:
+            pre_turned = self._bus.tap_key_mask(segment.keys.direction_only, hold_ms=timing.pre_turn_ms)
             self._bus.wait_slice(0.02)
 
-        target_s = max(0.0, float(segment.hold_ms) / 1000.0)
+        target_s = timing.hold_s
         if target_s <= 0.0:
             return GroundMotionResult(True, free, 0.0, pre_turned)
 
@@ -279,6 +282,9 @@ class GroundMotion:
 
         try:
             cur = self._twin.current
+            # The planner includes the measured acceleration/turn delay once per
+            # hold. Split it across flow samples, independent of polling frequency.
+            delay_s = timing.delay_s
             self._bus.key_down_mask(segment.keys)
             self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.DOWN, segment.keys))
             while elapsed < target_s:
@@ -291,9 +297,11 @@ class GroundMotion:
                 poll = self._flow_poll_s * (0.65 if segment.passage.cautious else 1.0)
                 step_s = min(poll, target_s - elapsed)
                 self._bus.wait_slice(step_s)
+                moving_s = max(0.0, step_s - delay_s)
+                delay_s = max(0.0, delay_s - step_s)
                 elapsed += step_s
                 cur = self._twin.current
-                self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.TICK, segment.keys, dt_seconds=step_s))
+                self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.TICK, segment.keys, dt_seconds=moving_s))
 
                 flow_obs = self._bus.sample_ground_flow(dt_seconds=step_s, move_keys=segment.keys)
                 latest = self._classifier.observe(flow_obs, elapsed_moving_seconds=elapsed)

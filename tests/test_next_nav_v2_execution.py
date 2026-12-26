@@ -58,23 +58,18 @@ class FakeNavLease:
         self.now_ms_val: int = 0
         self.ocr_text = ocr_text
         self._prompt_seq = list(prompt_seq or [])
-        self._frame_idx = 0
+        self._scroll_x = self._scroll_y = 0
         rng = np.random.default_rng(42)
         self._base_frame = rng.integers(40, 210, size=(360, 640, 3), dtype=np.uint8)
 
     def capture_frame(self) -> np.ndarray:
         # 每次按方向键采集帧时模拟稳定地面移动光流，避免误判卡墙
-        self._frame_idx += 1
-        shift = self._frame_idx * 10
-        if KeyMask.D in self.held:
-            return np.roll(self._base_frame, shift=-shift, axis=1)
-        if KeyMask.A in self.held:
-            return np.roll(self._base_frame, shift=shift, axis=1)
-        if KeyMask.W in self.held:
-            return np.roll(self._base_frame, shift=shift, axis=0)
-        if KeyMask.S in self.held:
-            return np.roll(self._base_frame, shift=-shift, axis=0)
-        return self._base_frame.copy()
+        # A hold is a combined mask, including diagonal and slow-walk keys.
+        # Preserve the scroll offset between captures and while stationary.
+        for keys in self.held:
+            self._scroll_x += 8 * (bool(keys & KeyMask.A) - bool(keys & KeyMask.D))
+            self._scroll_y += 8 * (bool(keys & KeyMask.W) - bool(keys & KeyMask.S))
+        return np.roll(self._base_frame, (self._scroll_y, self._scroll_x), axis=(0, 1))
 
     def key_down_mask(self, keys: KeyMask) -> bool:
         self.held.add(keys)
@@ -561,3 +556,42 @@ def test_developer_target_is_bound_to_its_reviewed_map(tmp_path: Path) -> None:
     write_json(path, {**target, "overrides_revision": 1})
     assert run_nav_v2_goto(driver, mode="live", cache_root=root / "islands").reason == "MapChanged"
     assert not lease.held and not lease.tapped_keys and not lease.camera_log
+
+
+
+def test_desktop_route_cannot_reuse_a_claimed_session(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    request = _desktop_command(cid)
+    _publish_route(root, request)
+    result = run_desktop_route(_desktop_driver(FakeNavLease()), "demo-1", cache_root=root / "islands")
+    assert result.succeeded
+    receipt = root / "runtime" / "island_route_status.json"
+    prior = receipt.read_bytes()
+    lease = FakeNavLease()
+    retry = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
+    assert not retry.succeeded and retry.reason == "StaleRequest"
+    assert receipt.read_bytes() == prior
+    assert not lease.held and not lease.camera_log and not lease.tapped_keys
+
+
+def test_desktop_route_entry_only_accepts_a_session(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from maapetit.agent.next.wiring import nav_v2_goto as wiring
+
+    runtime_input = Mock(return_value=FakeNavLease())
+    submit = Mock(return_value=SimpleNamespace(succeeded=True))
+    monkeypatch.setattr(wiring, "runtime_nav_input", runtime_input)
+    monkeypatch.setattr(wiring, "run_desktop_route", submit)
+    action = wiring.IslandRouteAction()
+
+    def run(params):
+        return action.run.__wrapped__(action, None, SimpleNamespace(custom_action_param=params))
+
+    for invalid in [None, "[]", "{", {"route_session": 1}, {"route_session": "  "},
+                    {"route_session": "demo-1", "target_x": 42}, {"mode": "live"}]:
+        assert run(invalid) is False
+    assert not runtime_input.called and not submit.called
+    assert run('{"route_session":"demo-1"}') is True
+    assert submit.call_count == 1 and submit.call_args.args[1] == "demo-1"

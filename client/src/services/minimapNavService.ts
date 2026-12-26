@@ -10,6 +10,7 @@ import {
 } from '@/utils/controller';
 import { computeResourcePaths } from '@/utils/resourcePath';
 import { generateTaskPipelineOverride } from '@/utils/pipelineOverride';
+import { loggers } from '@/utils/logger';
 import { buildPiEnvVars } from '@/utils/piEnv';
 import { getInterfaceLangKey } from '@/i18n';
 import { isTauri } from '@/utils/paths';
@@ -179,11 +180,11 @@ async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<v
     check();
     const latest = useAppStore.getState();
     const v2 = launch && !launch.legacy;
-    const entry = v2 ? 'MaaPetit_NavV2Goto' : 'MaaPetit_MinimapGoto';
+    const entry = v2 ? 'MaaPetit_IslandRoute' : 'MaaPetit_MinimapGoto';
     const label = v2 ? '岛屿地图 · V2 导航' : '小地图定点寻路测试';
     const task: SelectedTask = {
       id: INSTANCE_ID,
-      taskName: v2 ? 'nav_v2_goto' : 'minimap_goto',
+      taskName: v2 ? 'island_route' : 'minimap_goto',
       enabled: true,
       expanded: false,
       optionValues: {},
@@ -197,9 +198,12 @@ async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<v
       translations: latest.interfaceTranslations[getInterfaceLangKey(latest.language)],
     });
     latest.registerEntryTaskName(entry, label);
+    // The map has its own session-bound entry. Do not inherit developer-only
+    // destination, mode or north-reset options from the standalone test task.
+    const definition = v2 ? { ...pi, task: [...pi.task, { name: task.taskName, label, entry }] } : pi;
     const baseOverrides = generateTaskPipelineOverride(
       task,
-      pi,
+      definition,
       controller.name,
       resource.name,
       latest.globalOptionValues,
@@ -207,7 +211,7 @@ async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<v
     let pipeline = baseOverrides;
     if (launch) {
       const route = launch.route;
-      const params = v2 ? { mode: 'live', route_session: launch.session } : {
+      const params = v2 ? { route_session: launch.session } : {
         island_id: route.island_id, target_x: route.goals[0].x, target_y: route.goals[0].y,
         map_revision: route.map_revision, overrides_revision: route.overrides_revision, standby_sec: 0,
       };
@@ -246,7 +250,10 @@ async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<v
   } catch (error) {
     outcome = 'failed';
     reason = String(error instanceof Error ? error.message : error);
-    if (!signal.aborted && !launch) toast.error(reason);
+    if (!signal.aborted) {
+      loggers.maa.warn('地图导航启动或执行失败', reason);
+      if (!launch) toast.error(reason);
+    }
   } finally {
     try {
       if (runId && !await stopInstanceTasks(INSTANCE_ID, runId,

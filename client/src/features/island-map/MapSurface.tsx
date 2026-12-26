@@ -6,6 +6,8 @@ import type { IslandSummary, MinimapSnapshot, MinimapWaypoint, RectTuple, Viewpo
 import { cellLabel, contains, rectangle, viewport, zoomAt, type Camera, type MapLayer, type MapTool, type Point } from './geometry';
 import { pointShifted } from '@/island/islandRoute';
 import { paintReplay, type ReplayFrame } from './replay';
+import { paintPatrol } from './patrolLayer';
+import { nearestSite, type PatrolLayer } from './patrol';
 import type { Atlas } from '@/island/useIslandAtlas';
 
 interface SurfaceProps {
@@ -15,6 +17,8 @@ interface SurfaceProps {
   layer: MapLayer;
   tool: MapTool;
   replay?: ReplayFrame;
+  patrol?: PatrolLayer;
+  onSite?: (id?: string) => void;
   readOnly?: boolean;
   selection: Point | null;
   showTrees: boolean;
@@ -72,6 +76,7 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
   });
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (props.patrol) paintPatrol(ctx, vp, { ...props.patrol, path: props.showPath ? props.patrol.path : undefined }, island.tile_px);
   if (props.replay) paintReplay(ctx, vp, island.tile_px, props.replay);
   if (origin) drawPin(ctx, vp, origin, 'S', '#0f766e');
   goals?.forEach((goal, i) => {
@@ -109,7 +114,9 @@ export default function MapSurface(props: SurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<Drag | null>(null);
   const pick = useRef(onPick);
-  pick.current = onPick;
+  pick.current = props.patrol
+    ? point => props.onSite?.(nearestSite(props.patrol!.sites, point, 14 / vp.scale))
+    : onPick;
   const pendingPick = useRef<{ timer: number; point: Point; screen: Point } | null>(null);
   useEffect(() => () => {
     if (pendingPick.current) window.clearTimeout(pendingPick.current.timer);
@@ -200,9 +207,10 @@ export default function MapSurface(props: SurfaceProps) {
           setMenu(undefined);
           if (event.button !== 0 || drag.current) return;
           const start = localPoint(event);
-          if (tool === 'block' && !contains(island, unproject(start, vp))) return;
+          const draw = !props.readOnly && (tool === 'block' || tool === 'area');
+          if (draw && !contains(island, unproject(start, vp))) return;
           event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { id: event.pointerId, start, view: vp, draw: tool === 'block' };
+          drag.current = { id: event.pointerId, start, view: vp, draw };
         }}
         onDoubleClick={(event) => {
           if (pendingPick.current) window.clearTimeout(pendingPick.current.timer);
@@ -214,7 +222,7 @@ export default function MapSurface(props: SurfaceProps) {
           event.preventDefault();
           const screen = localPoint(event);
           const point = unproject(screen, vp);
-          if (!props.readOnly && contains(island, point)) setMenu({ screen, point });
+          if (!props.patrol && !props.readOnly && contains(island, point)) setMenu({ screen, point });
         }} />
       {menu && <div role="group" className="absolute z-10 grid gap-1 rounded-lg border border-border bg-bg-primary p-1 shadow-lg"
         style={{ left: Math.max(0, Math.min(menu.screen.x, frame.width - 155)), top: Math.max(0, Math.min(menu.screen.y, frame.height - 155)) }}

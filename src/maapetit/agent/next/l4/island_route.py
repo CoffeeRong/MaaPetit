@@ -192,9 +192,13 @@ class LiveRoute:
         self._command = self._read()
         if self._command.get("action") != "start" or self._command["seq"] != 1:
             raise NavPlanError("StaleRequest")
+        prior = read_json(self.runtime / "island_route_status.json")
+        if isinstance(prior, dict) and prior.get("session_id") == session_id and prior.get("claimed"):
+            raise NavPlanError("StaleRequest")
         self.island_id = str(self._command.get("island_id", ""))
         if not self.island_id or not self._command.get("map_revision"):
             raise NavPlanError("InvalidRoute")
+        self._claimed = False
         self.completed = 0
         self._skipped = 0
         self._remaining: tuple[NavGoal, ...] = ()
@@ -213,7 +217,7 @@ class LiveRoute:
         write_json(self.runtime / "island_route_status.json", {
             "session_id": self.session_id, "seq": self._command["seq"],
             "island_id": self.island_id, "map_revision": self._command["map_revision"],
-            "state": state, "reason": reason, "done": self.completed, "skipped": self._skipped,
+            "state": state, "reason": reason, "claimed": self._claimed, "done": self.completed, "skipped": self._skipped,
             "remaining": len(self._remaining),
             "pending_goals": [self._island.point(g.cell) for g in self._remaining] if self._island else [],
         })
@@ -224,6 +228,7 @@ class LiveRoute:
         self._island, self._overlay = island, overlay
         self._remaining = island.goals(self._command, overlay.snapshot().blocked, exact=True)
         itinerary(self._remaining, self._command, self._remaining[0].cell)
+        self._claimed = True
         self.report("locating")
         return self._remaining
 

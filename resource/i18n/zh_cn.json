@@ -1,4 +1,6 @@
 {
+  "task.island_logging.label": "地图巡回伐木",
+  "task.island_logging.description": "请先在「岛屿地图」选择树种和区域，预演并保存伐木计划。进入对应岛屿并让镜头朝北，再运行此任务。使用 V2 移动，确认树干后挥斧并按提示拾取。",
   "setting.game_engine.label": "画面与识别引擎",
   "setting.uid_cover.label": "UID 遮挡",
   "setting.task_behavior.label": "任务运行策略",
@@ -587,7 +589,7 @@
   "option.MapLocate_CloseOnFinish.label": "定位后关闭大地图",
   "option.MapLocate_CloseOnFinish.description": "关闭（默认）时保留大地图画面，方便直观核对角色是否已居中；开启后定位结束自动按 M 退出大地图。",
   "task.minimap_goto.label": "小地图定点寻路测试",
-  "task.minimap_goto.description": "在小地图上切换到「定点寻路」工具后点击任意位置，自动定位起点、规划 2.5D 跳跃路线、实时输出路线明细并驱动角色前往目标点（支持途中随时改点热重规划）。",
+  "task.minimap_goto.description": "先在「岛屿地图」添加单个航点，预演后点击「设为定点目标」，或在悬浮小地图选点后点击「仅设目标」。再运行本任务，定位并前往已保存的位置。途中可重新设置目标。",
   "task.nav_v2_goto.label": "全自动寻路 V2（实机 / 预演）",
   "task.nav_v2_goto.description": "独立开发者入口（16:9）：采用正北 8 向分段编译、数字孪生推演、门控 M 图定位、单/双台阶提示确认、光流碰撞绕行与实时 GPS 轨迹记录；支持零键鼠离线预演模式。",
   "option.NavV2_Mode.label": "运行模式",

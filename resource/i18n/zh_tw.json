@@ -1,4 +1,6 @@
 {
+  "task.island_logging.label": "地圖巡迴伐木",
+  "task.island_logging.description": "請在「島嶼地圖」選擇樹種和區域，預演並儲存伐木計畫。進入對應島嶼並將鏡頭朝北後執行。以 V2 移動，確認樹幹後揮斧並依提示拾取。",
   "setting.game_engine.label": "畫面與辨識引擎",
   "setting.uid_cover.label": "UID 遮擋",
   "setting.task_behavior.label": "任務執行策略",
@@ -573,7 +575,7 @@
   "option.MapLocate_CloseOnFinish.label": "定位後關閉大地圖",
   "option.MapLocate_CloseOnFinish.description": "關閉（預設）時保留大地圖畫面，方便直觀核對角色是否已置中；開啟後定位結束自動按 M 退出大地圖。",
   "task.minimap_goto.label": "小地圖定點尋路測試",
-  "task.minimap_goto.description": "在小地圖切換至「定點尋路」工具後點擊任意位置，自動定位起點、規劃 2.5D 跳躍路線、即時輸出路線明細並驅動角色前往目標點（支援途中隨時改點熱重規劃）。",
+  "task.minimap_goto.description": "先在「島嶼地圖」新增單個航點，預演後點選「設為定點目標」，或在懸浮小地圖選點後點選「只設目標」。再執行本任務，定位並前往已儲存的位置。途中可重新設定目標。",
   "task.coastal_route_test.label": "自動巡海路線與朝海走線測試",
   "task.coastal_route_test.description": "自動擷取島嶼外海輪廓並匯出標註路線圖 coastal_patrol_route.png，控制鏡頭持續朝向大海並嚴格沿自動產生的貼海路線閉合巡邏行走。",
   "option.TreeChopping_Blind.name": "盲砍（雙列蛇形）",

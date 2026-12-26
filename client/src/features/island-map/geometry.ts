@@ -3,7 +3,7 @@ import { screenToWorld } from '@/island/minimapCanvas';
 
 export type Point = { x: number; y: number };
 export type MapLayer = 'scan' | 'cache' | 'blend';
-export type MapTool = 'point' | 'origin' | 'marker' | 'block';
+export type MapTool = 'point' | 'origin' | 'marker' | 'block' | 'area';
 export type MapState = 'updating' | 'missing' | 'terrain' | 'scan' | 'aligned' | 'located';
 export type Frame = { width: number; height: number };
 export type Camera = Point & { zoom: number };

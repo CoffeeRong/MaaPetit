@@ -428,6 +428,27 @@ mod tests {
     }
 
     #[test]
+    fn desktop_map_routes_do_not_require_developer_privileges() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+        for enabled in [false, true] {
+            let data = tempfile::tempdir().unwrap();
+            let file = data.path().join("config/mxu-MaaPetit.json");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let config = serde_json::json!({
+                "version": "1.0", "instances": [], "settings": {"devMode": enabled}
+            });
+            std::fs::write(file, config.to_string()).unwrap();
+            let store = AppConfigState::open(&root, data.path());
+            assert!(check_entry(&store, "MaaPetit_IslandRoute", true).is_ok());
+            assert!(check_entry(&store, "MaaPetit_IslandLogging", true).is_ok());
+            for developer_entry in ["MaaPetit_NavV2Goto", "MaaPetit_MinimapGoto"] {
+                assert_eq!(check_entry(&store, developer_entry, true).is_ok(), enabled);
+                assert!(check_entry(&store, developer_entry, false).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn parse_segments_always_forces_first_segment_reset_state_true() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
         let data = std::env::temp_dir().join(format!("maapetit-plan-{}", uuid::Uuid::new_v4()));
