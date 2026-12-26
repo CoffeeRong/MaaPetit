@@ -230,6 +230,7 @@ export default {
   previousPlan: "目前選擇尚未儲存，啟動任務仍會使用上次儲存的計畫。",
   NoConfirmedTrees: "本輪未確認任何可作業的樹木，請檢查朝向和目標紀錄。",
   PatrolMissing: "請先在地圖頁預演並儲存巡迴計畫。",
+  TreeModelUnavailable: "樹木辨識模型無法使用，已停止地圖伐木。請檢查模型檔與執行環境。",
   AxeUnavailable: "未能確認已裝備斧頭。",
   StaminaUnavailable: "體力檢查未通過，已暫停作業。",
   UnsafeEndpoint: "站位不安全，已停止移動。",

@@ -10,7 +10,7 @@
       "preserve_overrides": true,
       "export_diagnostic": true
     },
-    "timeout": 240000
+    "timeout": 720000
   },
   "MaaPetit_IslandMapUpdate": {
     "recognition": "DirectHit",
@@ -21,7 +21,7 @@
       "grid_cols": 4,
       "export_diagnostic": true
     },
-    "timeout": 240000
+    "timeout": 720000
   },
   "MaaPetit_CalibrateMotion": {
     "recognition": "DirectHit",

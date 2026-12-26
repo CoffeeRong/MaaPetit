@@ -175,6 +175,7 @@ class _FakeScrollMapRuntime:
         self.vy = (self.wh - self.fh) // 2
         self.region_on = False
         self.zoom_clicks = 0
+        self.stopped = False
         self.logs: list[str] = []
 
     def log(self, msg: str) -> None:
@@ -185,6 +186,8 @@ class _FakeScrollMapRuntime:
 
     def capture(self) -> np.ndarray:
         frame = self.world[self.vy : self.vy + self.fh, self.vx : self.vx + self.fw].copy()
+        thumb = round(375 - 122 * min(8, self.zoom_clicks) / 8)
+        frame[thumb:thumb+22, 35:58] = (8, 185, 226)
         # 绘制右上角区域负荷开关：开启时为黄色
         x1, y1, x2, y2 = int(round(0.865 * self.fw)), int(round(0.032 * self.fh)), int(round(0.922 * self.fw)), int(round(0.080 * self.fh))
         frame[y1:y2, x1:x2] = (40, 210, 245) if self.region_on else (70, 70, 70)
@@ -232,7 +235,7 @@ class TestFlatWasdScanner(unittest.TestCase):
     def test_seek_returns_none_when_boundary_not_reached(self):
         world = _make_textured_island(1600, 4000, seed=31)
         rt = _FakeScrollMapRuntime(world)
-        rt.vy = 0
+        rt.vy, rt.region_on, rt.zoom_clicks = 0, True, 8
         # 步数上限设很小，无法到达底边，必须返回 None 而不是静默停在半路漏掉下方地图
         res = _seek(rt, "down", rt.capture(), max_steps=2, hold_sec=0.10, settle=0.0)
         self.assertIsNone(res)

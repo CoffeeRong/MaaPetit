@@ -216,18 +216,22 @@ class RigidTileFeature:
 
 def prepare_rigid_tile_features(
     strips: Sequence[Frame], *, inner_margin_ratio: float = 0.14,
+    valid_mask: MaskBool | None = None, dyn_masks: Sequence[MaskBool] | None = None,
 ) -> list[RigidTileFeature]:
     """批量预计算瓦片高通特征、动态掩膜与 ORB 描述子。"""
     feats: list[RigidTileFeature] = []
     imr = float(inner_margin_ratio)
-    for img in strips:
+    for i, img in enumerate(strips):
         gray = _to_gray(img)
         h, w = gray.shape[:2]
         if min(h, w) < 32:
             feats.append(RigidTileFeature((h, w), np.zeros((h, w), np.float32), None, (), None, imr))
             continue
         hp = _highpass_map_feature(gray, as_uint8=False)
-        dyn = _dynamic_label_mask(img) if img.ndim == 3 else None
+        dyn = dyn_masks[i] if dyn_masks is not None else (_dynamic_label_mask(img) if img.ndim == 3 else None)
+        if valid_mask is not None and valid_mask.shape == (h, w):
+            # 延伸边缘只保持高通滤波连续，不能成为 ORB 特征或重叠评分样本。
+            dyn = ~valid_mask if dyn is None else dyn | ~valid_mask
         u8 = np.clip(128.0 + hp * 38.0, 0.0, 255.0).astype(np.uint8)
         omx = max(2, int(w * min(0.09, imr)))
         omy = max(2, int(h * min(0.08, imr)))
@@ -610,6 +614,7 @@ def match_frame_rigid_to_pano(
     hint_yaw_deg: float | None = None,
     search_radius_px: float = 680.0,
     local_min_ncc: float = 0.48,
+    prefer_aligned: bool = False,
 ) -> tuple[bool, Frame, float]:
     """支持球面小角度旋转的单帧匹配，返回 `(matched, M_2x3_strip_to_pano, conf)`。
 
@@ -732,7 +737,7 @@ def match_frame_rigid_to_pano(
 
     def _candidate(
         prep: tuple[float, Frame, Frame, MaskBool, tuple[int, int, int, int]],
-        ang: float, ml: tuple[int, int], res: Frame, mv: float, *, subpixel: bool,
+        ang: float, ml: tuple[int, int], res: Frame, mv: float, *, subpixel: bool, overlap_only: bool = False,
     ) -> tuple[float, Frame]:
         """由峰位重建 2×3 矩阵并做重叠区高通 NCC 复核，返回 `(score, mat)`；无有效峰/重叠不足返回 `(-1, eye)`。"""
         if not math.isfinite(float(mv)) or float(mv) <= -0.99:
@@ -748,6 +753,8 @@ def match_frame_rigid_to_pano(
         )
         if area < min_ov_area:
             return (-1.0, eye)
+        if overlap_only:
+            return float(ov), m_cand
         return (max(float(ov), float(mv) * 0.96) if float(ov) >= float(min_conf) * 0.72 else float(ov), m_cand)
 
     # 0. hint 窗限优先：只在全图 `pano_hp` 响应矩阵上开窗取峰（不裁原图、不重算高通），
@@ -773,6 +780,20 @@ def match_frame_rigid_to_pano(
                 lc, lm = _candidate(lprep, fine[1], fine[2], fine[3], fine[0], subpixel=True)
                 if lc >= local_gate:
                     return (True, lm, float(min(1.0, lc)))
+
+    # 高清扫描经球面展平后通常接近零旋转。优先验证唯一的零旋转峰，
+    # 低纹理、重复林带或视口仍有旋转时保留后续完整配准。
+    if prefer_aligned and lim > 0 and (prep := _prep_scale(_FULL_COARSE_SCALE_CAP)) is not None:
+        peak, pos, response = _peak_at(prep, 0., None, 0.)
+        if peak >= .75:
+            x, y = pos
+            radius = max(4, int(min(tw, th) * prep[0] * .07))
+            far = response.copy()
+            far[max(0, y-radius):y+radius+1, max(0, x-radius):x+radius+1] = -1
+            if np.max(far) < peak - .08:
+                ncc, mat = _candidate(prep, 0., pos, response, peak, subpixel=True, overlap_only=True)
+                if ncc >= max(.75, min_conf):
+                    return True, mat, min(1., float(ncc))
 
     # 1. 高通 ORB 3-DOF 刚性配准（速度快且精度达亚度级）。
     q_u8 = np.clip(128.0 + q_clean * 38.0, 0.0, 255.0).astype(np.uint8)

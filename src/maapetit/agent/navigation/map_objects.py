@@ -40,6 +40,12 @@ class TreeObject:
     bbox: tuple[int, int, int, int]  # (x, y, w, h)
     detector: str = "classical_voxel_v1"
     removed: bool = False
+    # x/y 始终是界面上可见的树冠，trunk 是同一底图坐标系下的碰撞中心。
+    trunk: tuple[float, float] | None = None
+
+    @property
+    def trunk_xy(self) -> tuple[float, float]:
+        return self.trunk or (self.x, self.y)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -48,12 +54,20 @@ class TreeObject:
             "species": self.species, "has_fruit_now": bool(self.has_fruit_now),
             "confidence": round(float(self.confidence), 3), "dot_score": round(float(self.dot_score), 3),
             "bbox": [int(v) for v in self.bbox], "detector": str(self.detector), "removed": bool(self.removed),
+            **({"trunk": [round(v, 2) for v in self.trunk]} if self.trunk else {}),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TreeObject:
         bb = data.get("bbox", [0, 0, 0, 0])
         sp: TreeSpecies = "fruit" if str(data.get("species", "plain")) == "fruit" else "plain"
+        raw = data.get("trunk")
+        trunk = None
+        if (isinstance(raw, (tuple, list)) and len(raw) == 2
+                and all(isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 for v in raw)):
+            point = (float(raw[0]), float(raw[1]))
+            if math.dist(point, (float(data["x"]), float(data["y"]))) <= 5 * max(1, int(bb[2]), int(bb[3])):
+                trunk = point
         return cls(
             id=str(data["id"]), x=float(data["x"]), y=float(data["y"]),
             approach_x=float(data.get("approach_x", data["x"])),
@@ -61,7 +75,7 @@ class TreeObject:
             species=sp, has_fruit_now=bool(data.get("has_fruit_now", sp == "fruit")),
             confidence=float(data.get("confidence", 0.0)), dot_score=float(data.get("dot_score", 0.0)),
             bbox=(int(bb[0]), int(bb[1]), int(bb[2]), int(bb[3])),
-            detector=str(data.get("detector", "classical_voxel_v1")), removed=bool(data.get("removed", False)),
+            detector=str(data.get("detector", "classical_voxel_v1")), removed=bool(data.get("removed", False)), trunk=trunk,
         )
 
 
@@ -879,7 +893,10 @@ def merge_objects_incremental(
         if oi not in matched_old:
             removed_ids.append(ot.id)
             if keep_removed:
-                merged.append(replace(ot, x=ot.x + sx, y=ot.y + sy, approach_x=ot.approach_x + sx, approach_y=ot.approach_y + sy, removed=True))
+                merged.append(replace(
+                    ot, x=ot.x + sx, y=ot.y + sy, approach_x=ot.approach_x + sx, approach_y=ot.approach_y + sy,
+                    trunk=(ot.trunk[0] + sx, ot.trunk[1] + sy) if ot.trunk else None, removed=True,
+                ))
 
     meta = dict(new_result.meta)
     meta.update({

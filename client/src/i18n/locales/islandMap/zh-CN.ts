@@ -230,6 +230,7 @@ export default {
   previousPlan: "当前选择尚未保存，启动任务仍会使用上次保存的计划。",
   NoConfirmedTrees: "本轮未确认任何可作业的树木，请检查朝向和目标记录。",
   PatrolMissing: "请先在地图页预演并保存巡回计划。",
+  TreeModelUnavailable: "树木识别模型不可用，已停止地图伐木。请检查模型文件和运行环境。",
   AxeUnavailable: "未能确认已装备斧头。",
   StaminaUnavailable: "体力检查未通过，已暂停作业。",
   UnsafeEndpoint: "站位不安全，已停止移动。",

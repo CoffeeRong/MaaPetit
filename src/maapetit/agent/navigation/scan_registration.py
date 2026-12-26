@@ -23,7 +23,9 @@ def _project_objects(objects: MapObjectResult, transform: ScanAlignment) -> MapO
         x, y = transform.to_map(tree.x, tree.y)
         if transform.includes(x, y):
             ax, ay = transform.to_map(tree.approach_x, tree.approach_y)
-            trees.append(replace(tree, x=x, y=y, approach_x=ax, approach_y=ay, bbox=transform.box(tree.bbox)))
+            trunk = transform.to_map(*tree.trunk) if tree.trunk else None
+            trees.append(replace(tree, x=x, y=y, approach_x=ax, approach_y=ay, bbox=transform.box(tree.bbox),
+                                 trunk=trunk if trunk and transform.includes(*trunk) else None))
     buildings = []
     for obj in objects.buildings:
         x, y = transform.to_map(obj.x, obj.y)

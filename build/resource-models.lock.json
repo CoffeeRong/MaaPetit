@@ -25,6 +25,17 @@
       "path": "resource/model/ocr/rec.onnx",
       "sha256": "3095a0b67a50723faaa977eda5694e1c560fa472d3f4972787dff6943986fdd9",
       "size": 10627354
+    },
+    {
+      "path": "resource/model/tree/tree_v2.onnx",
+      "sha256": "945124b497171ac3fc73a42c3c46ecad7631df9f200c6a4429c1ad485456c9fc",
+      "size": 10666381,
+      "source": {
+        "repository": "https://github.com/Sonder9999/better-petit-planet-assets",
+        "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/models/tree_v2.onnx",
+        "manifest": "https://github.com/Sonder9999/better-petit-planet/blob/e9575cb32aabdb15e83a48a5c2cd65f7854c22f4/assets-lock.json",
+        "licenses": ["AGPL-3.0"]
+      }
     }
   ]
 }

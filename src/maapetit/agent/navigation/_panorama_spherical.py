@@ -166,6 +166,7 @@ def unwarp_spherical_strip(
     spec: SphericalUnwarpSpec | dict[str, Any] | None = None,
     *,
     return_mask: Literal[True],
+    extend_border: bool = False,
 ) -> tuple[Frame, MaskBool]: ...
 
 
@@ -185,8 +186,9 @@ def unwarp_spherical_strip(
     spec: SphericalUnwarpSpec | dict[str, Any] | None = None,
     *,
     return_mask: bool = False,
+    extend_border: bool = False,
 ) -> Frame | tuple[Frame, MaskBool]:
-    """对裁剪地图条执行球面+针孔逆投影展平（`INTER_CUBIC` + 黑色常量边界）。"""
+    """展平原始视口。返回掩膜时可延伸边界，防止无效黑边压过淡色地面纹理。"""
     sp = SphericalUnwarpSpec() if spec is None else coerce_unwarp_spec(spec)
     if sp is None or strip_bgr is None or getattr(strip_bgr, "size", 0) == 0:
         if return_mask:
@@ -199,7 +201,7 @@ def unwarp_spherical_strip(
     out = cv2.remap(
         strip_bgr, mx, my,
         interpolation=cv2.INTER_CUBIC,
-        borderMode=cv2.BORDER_CONSTANT,
+        borderMode=cv2.BORDER_REPLICATE if return_mask and extend_border else cv2.BORDER_CONSTANT,
         borderValue=(0, 0, 0),
     )
     return (out, valid) if return_mask else out

@@ -132,14 +132,16 @@ def tree_sites(store: IslandCacheStore, ground: PatrolGround, command: dict[str,
         if not tree.id or tree.id in seen:
             raise NavPlanError("InvalidRoute")
         seen.add(tree.id)
+        tx, ty = tree.trunk_xy
         locked = tree.id not in eligible or any(
-            x <= tree.x < x + w and y <= tree.y < y + h for x, y, w, h in overrides["nav_blocks"]
+            x <= px < x + w and y <= py < y + h
+            for x, y, w, h in overrides["nav_blocks"] for px, py in ((tree.x, tree.y), (tx, ty))
         )
         skip = locked or tree.id in excluded
-        stand = None if skip else ground.approach(tree.x, tree.y, (tree.approach_x, tree.approach_y))
+        stand = None if skip else ground.approach(tx, ty, (tree.approach_x, tree.approach_y))
         heading = 0.0
         if stand:
             xy = island.point(stand)
-            heading = bearing_deg(xy["x"], xy["y"], tree.x, tree.y)
+            heading = bearing_deg(xy["x"], xy["y"], tx, ty)
         sites.append(Site(tree.id, tree.x, tree.y, stand, heading, tree.species, excluded=skip, locked=locked))
     return sites

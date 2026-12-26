@@ -377,6 +377,9 @@ class InitCalibrationWriteGuardTests(unittest.TestCase):
     def test_fallback_does_not_overwrite_previous_calibration_on_disk(self) -> None:
         pano = self._pano()
         frame = _wrap_720(pano)
+        detail = frame.copy()
+        frame[375:393, 35:58] = (0, 210, 255)
+        detail[253:271, 35:58] = (0, 210, 255)
         world = _flat(value=190)
 
         def _fake_build(cache_self, runtime, initial_frame, **kwargs):
@@ -392,7 +395,7 @@ class InitCalibrationWriteGuardTests(unittest.TestCase):
             return True
 
         def _frames() -> list[np.ndarray]:
-            return [world, frame, frame, frame, frame]
+            return [frame, detail, detail, world]
 
         with tempfile.TemporaryDirectory() as td:
             with mock.patch.object(IslandPanoramaCache, "build_2d_grid_from_open_map", _fake_build):

@@ -704,7 +704,7 @@ def reprobe_player_on_map(
 ) -> PlayerMapAnchor | None:
     """安全开图闭环定位：「缩放到最大 → 中心帧 → 离屏小箭头顺向追 → 定向拖拽 → 螺旋兜底」。
 
-    已配准的球面扫描仅按采集比例定位，逐帧投影并共用一次开图预算。
+    高清图先缩小寻找角色，再放大配准。旧扫描按原采集比例定位。两阶段共用一次开图预算。
     其余地图的 `zoom_mode` 默认 `max`：放大后每个屏幕像素对应的地面距离最稳定，球面拱曲的像素→米制
     畸变也最小，pano 匹配明显更准；代价是一屏覆盖窄，靠拖拽补搜索范围。
     `min` 退回旧的「缩到最小一次看全」，`keep` 不动缩放。
@@ -914,12 +914,13 @@ def reprobe_player_on_map(
     with session.open(runtime) as open_frame:
         if open_frame is None or runtime.stopped:
             return None
-        if pano_cache.scan_alignment is not None:
+        if pano_cache.uses_max_zoom or pano_cache.scan_alignment is not None:
             det, swipes_used, state = search_scan(
                 runtime, session, pano_cache, open_frame, h_rect,
                 lambda fr: _inspect(fr, use_hint=True, threshold=max(min_conf, 0.50)),
                 predicted_xy=predicted_xy, horizontal_scale=hs, h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
                 max_directed_swipes=max_directed_swipes, max_arrow_swipes=max_arrow_swipes,
+                self_name=self_name, planet_name=planet_name,
             )
             if runtime.stopped:
                 return None

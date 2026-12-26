@@ -18,6 +18,7 @@ import numpy as np
 from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import stitch_serpentine_rows
+from maapetit.agent.navigation.map_zoom import at_zoom, seek_zoom, zoom_fraction
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
 LAST_STITCH_ERROR: list[str] = [""]
@@ -26,7 +27,6 @@ LAST_STITCH_ERROR: list[str] = [""]
 _REGION_TOGGLE_ROI = (0.865, 0.032, 0.922, 0.080)
 _REGION_TOGGLE_CLICK = (0.892, 0.056)
 _REGION_YELLOW_THRESHOLD = 0.22
-_ZOOM_PLUS_CLICK = (0.036, 0.312)
 # 左侧 0..0.065 为缩放条故裁 0.08；右侧扩至 0.96 保留第 13 列东区块；
 # 顶部扩至 0.096（避开右上 0..0.095 关闭按钮区）、底部扩至 0.792（友邻头像顶沿上方），完整覆盖南相机物理止点处的南端第 12 排区块（机场码头南端与南浅滩），
 # 同时通过 `_MAP_TAB_BAR_ROI` 精确剔除左下角「友邻/设施/房屋」固定页签条，由同行右侧重叠瓦片无缝补齐地图纹理。
@@ -232,14 +232,9 @@ def _prepare_map_frame(runtime: Any, *, zoom_clicks: int = 8) -> Frame | None:
         if frame is None or not _region_grid_on(frame, hs):
             _log(runtime, "平面扫描中止：未能开启右上角「区域负荷显示」开关。")
             return None
-        h, w = frame.shape[:2]
-    clicks = max(0, int(zoom_clicks))
-    if clicks > 0:
-        for _ in range(clicks):
-            _click_norm_on_size(runtime, w, h, *_ZOOM_PLUS_CLICK, post_delay=0.18)
-        _sleep(runtime, 0.25)
-        frame = _capture(runtime)
-    return frame
+    if zoom_clicks <= 0:
+        return frame
+    return seek_zoom(runtime, frame, "max", lambda view: _region_grid_on(view, hs), max_clicks=zoom_clicks)
 
 
 def prepare_map(runtime: Any, *, zoom_clicks: int = 8) -> bool:
@@ -247,11 +242,14 @@ def prepare_map(runtime: Any, *, zoom_clicks: int = 8) -> bool:
     return _prepare_map_frame(runtime, zoom_clicks=zoom_clicks) is not None
 
 
+class _ScanInterrupted(RuntimeError):
+    """获取瓦片失败和物理触边需要区分。"""
+
+
 def _hold(runtime: Any, key: str, seconds: float, settle: float) -> Frame | None:
     hold = getattr(runtime, "hold_key", None)
-    if not callable(hold):
+    if runtime.stopped or not callable(hold) or hold(_PAN_KEY[key], float(seconds)) is False:
         return None
-    hold(_PAN_KEY[key], float(seconds))
     _sleep(runtime, float(settle))
     return _capture(runtime)
 
@@ -275,7 +273,8 @@ def _seek(
     stalls = 0
     for _ in range(max(1, int(max_steps))):
         next_frame = _hold(runtime, key, hold_sec, settle)
-        if next_frame is None:
+        if (next_frame is None or runtime.stopped or not _region_grid_on(next_frame, hs)
+                or not at_zoom(zoom_fraction(next_frame, hs), "max")):
             return None
         next_crop = _crop(next_frame, hs)
         stalled = _unchanged(prev_crop, next_crop)
@@ -303,8 +302,9 @@ def _advance(
     hs = horizontal_scale_of(runtime)
     for _ in range(max(1, int(stall_confirm))):
         next_frame = _hold(runtime, key, hold_sec, settle)
-        if next_frame is None:
-            return None
+        if (next_frame is None or runtime.stopped or not _region_grid_on(next_frame, hs)
+                or not at_zoom(zoom_fraction(next_frame, hs), "max")):
+            raise _ScanInterrupted
         tile = _crop(next_frame, hs)
         if not _unchanged(previous_crop, tile):
             return tile
@@ -325,6 +325,17 @@ def capture_wasd(
     if prepared is None:
         return []
 
+    try:
+        return _scan_rows(runtime, prepared, max_rows, max_cols, hold_x, hold_y, settle)
+    except _ScanInterrupted:
+        _log(runtime, "平面扫描中止：未能保持最大倍率和区域网格，保留原地图。")
+        return []
+
+
+def _scan_rows(
+    runtime: Any, prepared: Frame, max_rows: int, max_cols: int,
+    hold_x: float | None, hold_y: float | None, settle: float | None,
+) -> list[list[Frame]]:
     auto_hx, auto_hy, auto_settle, preset = _detect_scan_timing(runtime, prepared)
     hx = auto_hx if hold_x is None else float(hold_x)
     hy = auto_hy if hold_y is None else float(hold_y)

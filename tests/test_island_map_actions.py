@@ -309,6 +309,9 @@ class IslandCacheAndActionTests(unittest.TestCase):
     def test_init_and_update_preserve_overrides_calibration_and_fruit_species(self) -> None:
         pano = _make_textured_pano(seed=21)
         frame = _wrap_1280(pano)
+        detail = frame.copy()
+        frame[375:393, 35:58] = (0, 210, 255)
+        detail[253:271, 35:58] = (0, 210, 255)
         world_3d = np.full((720, 1280, 3), 190, dtype=np.uint8)
 
         init_obj = MapObjectResult(
@@ -327,7 +330,8 @@ class IslandCacheAndActionTests(unittest.TestCase):
         )
 
         def _fake_build(self_cache, runtime, initial_frame, **kwargs):
-            del runtime, initial_frame
+            self.assertTrue(kwargs["max_zoom"])
+            np.testing.assert_array_equal(initial_frame, detail)
             pre = kwargs.get("tile_preprocessor")
             st = pre(pano) if callable(pre) else pano.copy()
             self_cache._set_pano_images(st)
@@ -346,7 +350,7 @@ class IslandCacheAndActionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             with mock.patch.object(IslandPanoramaCache, "build_2d_grid_from_open_map", _fake_build):
-                rt1 = _FakeRuntime([world_3d, frame, frame], planet_name="微风星")
+                rt1 = _FakeRuntime([frame, detail, detail, world_3d], planet_name="微风星")
                 res1 = run_island_map_init(
                     rt1,
                     run_calibration=False,
@@ -369,7 +373,7 @@ class IslandCacheAndActionTests(unittest.TestCase):
                 store.save_calibration(res1.island_id, {"v_walk_px_s": 31.5, "calibrated": True, "source": "auto_los"})
 
                 # 执行增量更新。
-                rt2 = _FakeRuntime([world_3d, frame, frame], planet_name="微风星")
+                rt2 = _FakeRuntime([frame, detail, detail, world_3d], planet_name="微风星")
                 res2 = run_island_map_update(
                     rt2,
                     export_diagnostic=True,

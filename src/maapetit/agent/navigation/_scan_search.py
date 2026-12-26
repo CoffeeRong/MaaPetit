@@ -8,7 +8,9 @@ from typing import Any
 
 from maapetit.agent.game_view import click_hud
 from maapetit.agent.img_types import Frame
-from ._pose_reprobe import DetailedPanoLocate, _strip_player_mask
+from ._player_adaptive import fuzzy_name_similarity
+from ._pose_reprobe import DetailedPanoLocate, _strip_player_mask, observe_marker, registered_name
+from .map_zoom import at_zoom, centered, seek_zoom, zoom_fraction
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_OUT_PT
 from .map_rectify import tile_rectifier
 from .map_session import MapViewSession, _settle_center_roi
@@ -81,44 +83,108 @@ def _towards_prediction(
     )
 
 
+def _center_drag(foot: Direction, hs: float) -> Swipe | None:
+    # Keep the nameplate visible through the zoom animation. Aim at the
+    # map's zoom focus, with the drag itself safely clear of the HUD.
+    x, y = foot
+    if centered(foot, hs):
+        return None
+    dx = round(max(-440 * hs, min(440 * hs, 640 - x)))
+    dy = round(max(-270., min(270., 324 - y)))
+    sx, sy = 640 - dx // 2, 290 - dy // 2
+    return sx, sy, sx + dx, sy + dy
+
+
 def search_scan(
     runtime: Any, session: MapViewSession, cache: IslandPanoramaCache, frame: Frame, h_rect: Frame,
     probe: Probe, *, predicted_xy: Direction | None, horizontal_scale: float,
     h_swipe_px: int, v_swipe_px: int, max_directed_swipes: int, max_arrow_swipes: int,
+    self_name: str | None = None, planet_name: str | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[DetailedPanoLocate | None, int, str]:
-    """Project each observation before moving. A prediction can guide a drag, never supply a fix."""
+    """One budget for wide acquisition, centering, zoom and full-scale registration."""
     deadline = clock() + SEARCH_SECONDS
-    hit, arrow = probe(frame)
-    if hit is not None:
-        return hit, 0, "open"
+    wide = cache.uses_max_zoom
 
-    # Earlier spherical scans stored "default" after the caller had already
-    # zoomed out. Reproduce that same two-click scale only when needed.
-    if callable(getattr(runtime, "click", None)) or (
-        hasattr(runtime, "_click_capture") and callable(getattr(runtime, "click_hud", None))
-    ):
-        for _ in range(2):
-            if runtime.stopped or clock() >= deadline:
-                return None, 0, "stopped" if runtime.stopped else "timeout"
-            click_hud(runtime, *MAP_ZOOM_OUT_PT, post_delay=0.22)
-        zoomed = _settled_view(runtime, session)
-        if zoomed is None:
-            return None, 0, "map_closed"
-        frame = zoomed
-        hit, arrow = probe(frame)
+    def visible(view: Frame) -> bool:
+        return session.is_visible(view, runtime=runtime)
+
+    if wide:
+        overview = seek_zoom(runtime, frame, "min", visible, deadline=deadline, clock=clock)
+        if overview is None:
+            return None, 0, "min_unconfirmed"
+        frame = overview
+    else:
+        # Legacy wide scans may already be at their capture zoom.
+        hit, _ = probe(frame)
+        if runtime.stopped or clock() >= deadline:
+            return None, 0, "stopped" if runtime.stopped else "timeout"
         if hit is not None:
-            return hit, 0, "scan_zoom"
+            return hit, 0, "open"
+        if callable(getattr(runtime, "click", None)) or (
+            hasattr(runtime, "_click_capture") and callable(getattr(runtime, "click_hud", None))
+        ):
+            for _ in range(2):
+                if runtime.stopped or clock() >= deadline:
+                    return None, 0, "stopped" if runtime.stopped else "timeout"
+                click_hud(runtime, *MAP_ZOOM_OUT_PT, post_delay=0.22)
+            zoomed = _settled_view(runtime, session)
+            if zoomed is None:
+                return None, 0, "map_closed"
+            frame = zoomed
 
     moves: list[Swipe] = []
     last_arrow: Direction | None = None
-    # The bottom toolbar can hide the marker. Look just south, then north
-    # of the *original* viewport, without shuttling back to the same frame.
-    checks = iter((v_swipe_px, -2 * v_swipe_px))
     previous: Frame | None = None
-    for used in range(MAX_PANS):
-        if runtime.stopped or clock() >= deadline:
-            return None, used, "stopped" if runtime.stopped else "timeout"
+    # The bottom toolbar can hide the marker. Check south, then north.
+    checks = iter((v_swipe_px, -2 * v_swipe_px))
+    older: Frame | None = None
+    name = registered_name(self_name, planet_name)
+    fine_adjusted = False
+    used = 0
+    while not runtime.stopped and clock() < deadline:
+        if cache.uses_max_zoom and not at_zoom(zoom_fraction(frame, horizontal_scale), "min" if wide else "max"):
+            return None, used, "zoom_changed"
+        swipe = None
+        if wide:
+            marker = observe_marker(
+                frame, ocr_fn=getattr(runtime, "ocr", None), self_name=name,
+                planet_name=planet_name, horizontal_scale=horizontal_scale,
+            )
+            arrow = marker.offscreen_dir_xy if marker and marker.offscreen else None
+            if marker and marker.found and marker.foot_xy is not None and not marker.offscreen:
+                swipe = _center_drag(marker.foot_xy, horizontal_scale)
+                if swipe is None:
+                    # 边缘景深模糊会改变 OCR。只有居中帧能为本次精定位提供新昵称。
+                    name = name or registered_name(marker.discovered_name, planet_name)
+                    detail = seek_zoom(runtime, frame, "max", visible, deadline=deadline, clock=clock)
+                    if detail is None:
+                        return None, used, "max_unconfirmed"
+                    frame, wide = detail, False
+                    previous = older = last_arrow = None
+                    continue
+        else:
+            hit, arrow = probe(frame)
+            if runtime.stopped or clock() >= deadline:
+                return None, used, "stopped" if runtime.stopped else "timeout"
+            if hit is not None:
+                if not cache.uses_max_zoom:
+                    return hit, used, "pan" if used else "scan_zoom"
+                if name and hit.discovered_name and fuzzy_name_similarity(hit.discovered_name, name) < 0.5:
+                    return None, used, "player_changed"
+                # 放大可能将角色推到景深模糊的视口边缘。在同一会话内至多纠正一次。
+                if (hit.frame_xy and not fine_adjusted and used < MAX_PANS
+                        and (hit.is_blurred or not centered(hit.frame_xy, horizontal_scale, detail=True))):
+                    swipe = _center_drag(hit.frame_xy, horizontal_scale)
+                    fine_adjusted = True
+                    moves.clear()
+                if swipe is None:
+                    return hit, used, "min_to_max"
+
+        if used >= MAX_PANS:
+            return None, used, "pan_limit"
+        if older is not None and cache.same_view(older, frame):
+            return None, used, "repeated_view"
         if arrow is not None:
             if max_arrow_swipes <= 0:
                 return None, used, "arrow_limit"
@@ -130,11 +196,10 @@ def search_scan(
             if swipe[:2] == swipe[2:]:
                 return None, used, "invalid_direction"
             max_arrow_swipes -= 1
-            last_arrow = arrow
             moves.clear()
-        else:
-            last_arrow = None
-            if predicted_xy is not None and max_directed_swipes > 0:
+        last_arrow = arrow
+        if swipe is None:
+            if not wide and predicted_xy is not None and max_directed_swipes > 0:
                 moves = _towards_prediction(cache, frame, h_rect, predicted_xy, max_directed_swipes, horizontal_scale)
                 predicted_xy = None
             if moves:
@@ -146,14 +211,11 @@ def search_scan(
                 swipe = compute_offscreen_follow_swipe((0.0, float(dy)), v_swipe_px=abs(dy))
         if runtime.stopped or clock() >= deadline or not callable(getattr(runtime, "swipe", None)):
             return None, used, "interrupted"
-        runtime.swipe(*swipe, duration_ms=300, post_delay=0.25)
+        if runtime.swipe(*swipe, duration_ms=300, post_delay=0.25) is False:
+            return None, used, "input_rejected"
+        used += 1
         current = _settled_view(runtime, session)
         if current is None:
-            return None, used + 1, "map_closed"
-        hit, arrow = probe(current)
-        if hit is not None:
-            return hit, used + 1, "pan"
-        if previous is not None and cache.same_view(previous, current):
-            return None, used + 1, "repeated_view"
-        previous, frame = frame, current
-    return None, MAX_PANS, "pan_limit"
+            return None, used, "map_closed"
+        older, previous, frame = previous, frame, current
+    return None, used, "stopped" if runtime.stopped else "timeout"

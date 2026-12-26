@@ -1,0 +1,146 @@
+"""在已配准的地图上关联树冠和树干，显示坐标与站位坐标分别保留。"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import math
+
+import cv2
+import numpy as np
+
+from maapetit.agent.img_types import Frame, MaskBool
+from .game_cache import GameCacheWorld
+from .map_objects import MapObjectResult, TreeObject, TreeSpecies
+from .tree_anchors import trunk_candidates
+
+
+@dataclass(frozen=True)
+class _Canopy:
+    box: tuple[int, int, int, int]
+    species: TreeSpecies
+    confidence: float
+
+    @property
+    def center(self) -> tuple[float, float]:
+        x, y, w, h = self.box
+        return x + w * .5, y + h * .56
+
+
+def _silhouettes(patch: Frame) -> list[MaskBool]:
+    # 两侧半格估计局部底色。暖色、针叶和积雪分开，避免相邻草地连成大块。
+    band = patch.shape[1] // 10
+    bg = np.median(np.concatenate((patch[:, :band], patch[:, -band:])), axis=(0, 1))
+    fg = np.max(np.abs(patch.astype(np.float32) - bg), axis=2) >= 25
+    hue, sat, value = cv2.split(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV))
+    colored = fg & (sat >= 55) & (value >= 60)
+    return [
+        colored & (hue >= 45) & (hue <= 88),
+        colored & (hue >= 29) & (hue < 45),
+        colored & (hue >= 18) & (hue < 29),
+        colored & ((hue < 18) | (hue >= 163)),
+        fg & (sat < 53) & (value >= 195),
+    ]
+
+
+def _canopy(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | None:
+    left, top = round(foot[0] - 2.5 * unit), round(foot[1] - 5 * unit)
+    if min(left, top) < 0 or top + 7 * unit > image.shape[0] or left + 5 * unit > image.shape[1]:
+        return None
+    patch = image[top:top + 7 * unit, left:left + 5 * unit]
+    best = None
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    for family, mask in enumerate(_silhouettes(patch)):
+        closed = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            if x == 0 or x + w == patch.shape[1] or y == 0 or y + h == patch.shape[0]:
+                continue
+            cx, cy = (x + w / 2) / unit - 2.5, (y + h / 2) / unit - 5
+            if abs(cx) > 1.1 or not -3.8 <= cy <= .7 or not .4 <= w / h <= 1.8:
+                continue
+            area = cv2.contourArea(contour)
+            fill = area / (w * h)
+            if not .38 <= area / unit**2 <= 12 or min(w, h) < .6 * unit or fill < .4:
+                continue
+            values = patch[y:y+h, x:x+w].max(axis=2)
+            inside = mask[y:y+h, x:x+w]
+            light = values[inside]
+            if light.size < area * .45 or light.std() < 9:
+                continue
+            # 曲面冠顶受光，底部较暗，排除平整屋顶、铺装和草坪。
+            upper = values[:h//2][inside[:h//2]]
+            lower = values[h//2:][inside[h//2:]]
+            if not upper.size or not lower.size or upper.mean() - lower.mean() < 12:
+                continue
+            score = .55 + min(.18, fill * .24) + min(.16, float(light.std()) / 160) + min(.08, area / unit**2 / 30)
+            if not best or score > best.confidence:
+                best = _Canopy((left+x, top+y, w, h), "plain" if family in (0, 4) else "fruit", score)
+    return best
+
+
+def _associate(
+    trees: list[TreeObject], feet: list[tuple[float, float]], unit: int,
+) -> dict[int, int]:
+    # 透视会使冠顶偏离碰撞中心。优先选择双向最近且无歧义的配对，避免串到隔壁树。
+    def nearest(options: list[tuple[float, int]]) -> int | None:
+        options.sort()
+        if len(options) > 1 and options[1][0] - options[0][0] < .4:
+            return None
+        return options[0][1]
+
+    by_crown: dict[int, list[tuple[float, int]]] = {}
+    by_trunk: dict[int, list[tuple[float, int]]] = {}
+    for i, tree in enumerate(trees):
+        if tree.removed:
+            continue
+        for j, (x, y) in enumerate(feet):
+            dx, dy = (x - tree.x) / unit, (y - tree.y) / unit
+            if abs(dx) <= 2.5 and -.65 <= dy <= 4:
+                distance = math.hypot(dx, dy - 1.6)
+                by_crown.setdefault(i, []).append((distance, j))
+                by_trunk.setdefault(j, []).append((distance, i))
+    matches = {}
+    for i, options in by_crown.items():
+        j = nearest(options)
+        if j is not None and nearest(by_trunk[j]) == i:
+            matches[j] = i
+    return matches
+
+
+def confirm_scan_trees(
+    result: MapObjectResult, image: Frame, world: GameCacheWorld, cell_px: int,
+) -> MapObjectResult:
+    """双通行面只在配准成功后参与复核。边缘、遮挡或缓存缺层时保留已有的视觉证据。"""
+    if (not getattr(world, "clearance_polygons", ()) or cell_px < 4 or
+            image.shape[:2] != (world.grid.height * cell_px, world.grid.width * cell_px)):
+        return result
+    feet = [(x * cell_px, y * cell_px) for x, y in trunk_candidates(world)]
+    trees = list(result.trees)
+    matches = _associate(trees, feet, cell_px)
+    added = 0
+    for j, point in enumerate(feet):
+        if j in matches:
+            i = matches[j]
+            tree = trees[i]
+            trees[i] = replace(tree, trunk=point, confidence=min(.99, tree.confidence + .03))
+            continue
+        crown = _canopy(image, point, cell_px)
+        if not crown or crown.confidence < .82:
+            continue
+        x, y = crown.center
+        if any(math.hypot(x-t.x, y-t.y) < 2 * cell_px or math.dist(point, t.trunk_xy) < 1.6 * cell_px
+               for t in trees):
+            continue
+        if any(bx <= x < bx + w and by <= y < by + h for bx, by, w, h in (b.bbox for b in result.buildings)):
+            continue
+        trees.append(TreeObject(
+            id=f"anchor_{j:04d}", x=x, y=y, approach_x=point[0], approach_y=point[1],
+            species=crown.species, has_fruit_now=False, confidence=crown.confidence, dot_score=0.,
+            bbox=crown.box, detector="nvdb_canopy", trunk=point,
+        ))
+        added += 1
+    return replace(result, trees=trees, meta={
+        **result.meta, "trunk_candidates": len(feet), "trunk_matches": len(matches), "trunk_recovered": added,
+        "plain_count": sum(t.species == "plain" for t in trees),
+        "fruit_count": sum(t.species == "fruit" for t in trees),
+    })

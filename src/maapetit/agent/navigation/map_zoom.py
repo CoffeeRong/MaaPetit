@@ -1,0 +1,122 @@
+"""Read the M-map zoom control and wait for a measured, settled endpoint."""
+from __future__ import annotations
+
+from collections.abc import Callable
+import math
+import time
+from typing import Any, Literal
+
+import cv2
+import numpy as np
+
+from maapetit.agent.game_view import click_hud, horizontal_scale_of, hud_x
+from maapetit.agent.img_types import Frame
+
+MAP_ZOOM_OUT_PT = (47, 439)
+MAP_ZOOM_IN_PT = (46, 225)
+Endpoint = Literal["min", "max"]
+
+
+def zoom_fraction(frame: Frame, horizontal_scale: float = 1.0) -> float | None:
+    """Measure the top of the flat yellow thumb, excluding the background and +/- buttons.
+
+    The track endpoints are the HUD heights measured by BetterPetitPlanet's
+    MapZoomReader. The left-anchored control shrinks horizontally on wide displays.
+    """
+    if frame is None or frame.ndim != 3 or frame.shape[2] < 3 or frame.dtype != np.uint8:
+        return None
+    h, w = frame.shape[:2]
+    if h < 180 or w < 320:
+        return None
+    cx = round(hud_x(46, horizontal_scale) * w / 1280)
+    radius = max(6, round(hud_x(23, horizontal_scale) * w / 1280))
+    if cx < radius or cx + radius > w:
+        return None
+    y0 = round(0.335 * h)
+    roi = frame[y0:round(0.55 * h), cx - radius:cx + radius, :3]
+    yellow = cv2.inRange(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV), np.array([15, 90, 75]), np.array([34, 255, 255]))
+    # A vertical filled track can be thin. Only the wide, solid thumb has
+    # a long horizontal run across its centre, with a distinct left/right edge.
+    half = max(2, round(radius * 0.31))
+    band = slice(radius - half, radius + half)
+    runs = np.all(yellow[:, band] != 0, axis=1)
+    # Sand behind the slider can also be yellow. Require a colour edge on
+    # each side of the flat run, independent of the hue beyond the edge.
+    colors = roi.astype(np.int16)
+    runs &= np.ptp(colors[:, band], axis=1).max(axis=1) <= 16
+    edge = np.abs(colors - colors[:, radius:radius+1]).max(axis=2) > 16
+    runs &= edge[:, :radius-half].any(axis=1) & edge[:, radius+half:].any(axis=1)
+    rows = np.flatnonzero(runs[:-1] & runs[1:])
+    if not len(rows):
+        return None
+    top = (y0 + int(rows[0])) / h
+    if not 0.341 <= top <= 0.532:
+        return None
+    return min(1., max(0., (0.5202 - top) / (0.5202 - 0.3514)))
+
+
+def at_zoom(fraction: float | None, target: Endpoint) -> bool:
+    return fraction is not None and (fraction >= 0.95 if target == "max" else fraction <= 0.05)
+
+
+def centered(point: tuple[float, float] | None, horizontal_scale: float, *, detail: bool = False) -> bool:
+    """居中后再读昵称。放大后允许更宽的安全区，减少不必要的拖图。"""
+    if point is None:
+        return False
+    x, y = point
+    if detail:
+        return abs(x - 640) <= 282 * horizontal_scale and 158 <= y <= 418
+    return abs(x - 640) <= 124 * horizontal_scale and 230 <= y <= 396
+
+
+def _stable(before: Frame, after: Frame) -> bool:
+    if before.shape != after.shape:
+        return False
+    h, w = before.shape[:2]
+    roi = np.s_[h // 4:h * 3 // 4:3, w // 4:w * 3 // 4:3]
+    return float(cv2.absdiff(before[roi], after[roi]).mean()) <= 2.5
+
+
+def seek_zoom(
+    runtime: Any, initial: Frame, target: Endpoint, visible: Callable[[Frame], bool], *,
+    deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, max_clicks: int = 10,
+) -> Frame | None:
+    """Confirm two consecutive endpoint readings and scene stability before using a frame.
+
+    A missing slider, rejected input or a lost map never counts as a zoom
+    transition. The caller owns the map session, including its close action.
+    """
+    hs = horizontal_scale_of(runtime)
+    frame, previous = initial, None
+    clicks = missing = stalled = 0
+    last: float | None = None
+    button = MAP_ZOOM_IN_PT if target == "max" else MAP_ZOOM_OUT_PT
+    for _ in range(20):
+        if runtime.stopped or clock() >= deadline or frame is None or not visible(frame):
+            return None
+        fraction = zoom_fraction(frame, hs)
+        if at_zoom(fraction, target):
+            if previous is not None and _stable(previous, frame):
+                return frame
+            previous = frame
+        else:
+            previous = None
+        if fraction is None:
+            missing += 1
+            if missing >= 3:
+                return None
+        elif previous is None:
+            missing = 0
+            stalled = stalled + 1 if last is not None and abs(fraction - last) < 0.015 else 0
+            last = fraction
+            if stalled >= 4 or clicks >= max_clicks or runtime.stopped or clock() >= deadline:
+                return None
+            if not click_hud(runtime, *button, post_delay=0.19):
+                return None
+            clicks += 1
+        if (previous is not None or fraction is None) and callable(getattr(runtime, "sleep", None)):
+            runtime.sleep(0.10)
+        if runtime.stopped or clock() >= deadline:
+            return None
+        frame = runtime.capture()
+    return None

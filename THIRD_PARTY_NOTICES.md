@@ -1,5 +1,7 @@
 # 上游和第三方组件
 
+岛屿地图伐木巡回使用 [BetterPetitPlanet](https://github.com/Sonder9999/better-petit-planet/blob/e9575cb32aabdb15e83a48a5c2cd65f7854c22f4/README.md) 公开提供的 [tree_v2.onnx](https://github.com/Sonder9999/better-petit-planet-assets/releases/download/models/tree_v2.onnx)，感谢原作者和标注贡献者。该模型由 Ultralytics YOLO11n 导出，用于实景辨认成熟大树、二级中树、竹子、仙人掌，按模型元数据标注 [AGPL-3.0](LICENSE)。原始权重未经修改，文件校验值来自[上游资源清单](https://github.com/Sonder9999/better-petit-planet/blob/e9575cb32aabdb15e83a48a5c2cd65f7854c22f4/assets-lock.json#L44-L48)。
+
 海岸巡逻自动赶海的两个 ONNX 模型由 [YbwElysia](https://github.com/YbwElysia) 训练，位于 `resource/model/beachcombing/`。赶海场景、标注类别与检测基准见 [Petit-Dataset 赶海子页面](https://github.com/YbwElysia/Petit-Dataset/blob/b3e24249113365f67865aaf22603b2b0b736afb9/docs/beachcombing.md)。
 
 - `beachcombing_det.onnx` 基于 [Ultralytics YOLOv8n](https://github.com/ultralytics/ultralytics) 的 15 类检测器，由 [full_yolov8n_960](https://github.com/YbwElysia/Petit-Dataset/tree/b3e24249113365f67865aaf22603b2b0b736afb9/models/full_yolov8n_960) 导出，使用 960 × 544 输入、FP16 卷积参数和 FP32 输入输出。模型元数据标注 [AGPL-3.0](https://www.ultralytics.com/license)。全图检测和局部复核共用这一份权重。

@@ -44,6 +44,8 @@ from maapetit.agent.navigation.pose_fusion import (
 )
 from maapetit.agent.navigation._panorama_spherical import SphericalUnwarpSpec, build_rigid_valid_mask_with_unwarp, clamp_reprobe_grid
 from maapetit.agent.navigation._panorama_sweep import format_coverage_summary
+from maapetit.agent.navigation.map_zoom import centered, seek_zoom
+from maapetit.agent.navigation.tree_canopy import confirm_scan_trees
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, MAP_ZOOM_OUT_PT, StitchedPanorama, estimate_bg_shift_robust
 from maapetit.agent.navigation.map_rectify import (
     RectifyConfig, build_island_id, build_player_overlay_mask, build_trapezoid_homography,
@@ -144,7 +146,7 @@ def _clean_player_name_token(raw: str, *, planet_name: str | None = None) -> str
 def _read_self_name(runtime: Any, frame: Frame, pose: PlayerArrowPose | None) -> str:
     """读取玩家头顶昵称并严格过滤低置信度（`< 0.60`）/单字符/纯数字 OCR 噪声。"""
     ocr_fn = getattr(runtime, "ocr", None)
-    if pose is None or not callable(ocr_fn):
+    if pose is None or not callable(ocr_fn) or not centered(pose.foot_xy, horizontal_scale_of(runtime)):
         return ""
     try:
         # pose.name_roi 已是压缩帧坐标，world 锚避免默认 auto 并集把识别框扩宽。
@@ -175,6 +177,25 @@ def _zoom_out_to_min(runtime: Any, initial_frame: Frame, session: MapViewSession
         click_hud(runtime, MAP_ZOOM_OUT_PT[0], MAP_ZOOM_OUT_PT[1], post_delay=ZOOM_CLICK_POST_DELAY)
     nxt = wait_zoom_settle(runtime)
     return nxt if (nxt is not None and session.is_visible(nxt, runtime=runtime)) else initial_frame
+
+
+def _scan_views(
+    runtime: Any, session: MapViewSession, initial: Frame, cache: IslandPanoramaCache,
+) -> tuple[Frame, Frame] | None:
+    """Keep the wide island identity thumbnail separate from the full-zoom tiles."""
+    def visible(frame: Frame) -> bool:
+        return session.is_visible(frame, runtime=runtime)
+
+    wide = seek_zoom(runtime, initial, "min", visible)
+    if wide is not None:
+        thumbnail = cache.crop_map_strip(wide).copy()
+        detail = seek_zoom(runtime, wide, "max", visible)
+        if detail is not None:
+            runtime.log("已确认最大倍率，开始采集高清地图。")
+            return thumbnail, detail
+    if not runtime.stopped:
+        runtime.log("未能确认地图缩放条或画面未稳定，保留原地图。请确认左侧缩放条可见。")
+    return None
 
 
 def _player_mask_for_strip(strip_bgr: Frame) -> Frame | None:
@@ -257,7 +278,7 @@ def _probe_pano_pose(
     h_rect: Frame, self_name: str, *, planet_name: str | None = None,
     predicted_xy: tuple[float, float] | None = None, grid_rows: int = 4, grid_cols: int = 4,
 ) -> tuple[tuple[float, float], float, bool] | None:
-    if callable(getattr(runtime, "swipe", None)):
+    if pano_cache.uses_max_zoom or callable(getattr(runtime, "swipe", None)):
         eff_r, eff_c, _ = pano_cache.reprobe_profile(grid_rows, grid_cols)
         anc = reprobe_player_on_map(
             runtime, pano_cache, h_rect, predicted_xy=predicted_xy, self_name=self_name or None,
@@ -403,7 +424,7 @@ def _align_panorama_shift(old_pano: Frame, new_pano: Frame) -> tuple[bool, float
 
 def _refresh_approach_points(obj_result: MapObjectResult, grid: WeightedTraversableGrid) -> MapObjectResult:
     trees = [
-        t if t.removed else replace(t, **dict(zip(("approach_x", "approach_y"), choose_tree_approach_point(grid, t.x, t.y))))
+        t if t.removed else replace(t, **dict(zip(("approach_x", "approach_y"), choose_tree_approach_point(grid, *t.trunk_xy))))
         for t in obj_result.trees
     ]
     return replace(obj_result, trees=trees)
@@ -450,7 +471,8 @@ def _sweep_2d_rectified(
         is_map_visible_fn=lambda fr: session.is_visible(fr, runtime=runtime), normalize_zoom=False,
         tile_preprocessor=None if is_eye else (lambda s: rectify_map_tile(s, h_rect)),
         player_mask_fn=_player_mask_for_strip, rigid_mode=bool(rigid_mode),
-        auto_expand=bool(auto_expand), max_expand_rows=12, max_expand_cols=8, spherical_unwarp=unwarp,
+        auto_expand=bool(auto_expand), max_expand_rows=30, max_expand_cols=16, spherical_unwarp=unwarp,
+        max_zoom=True, h_swipe_px=440, v_swipe_px=215,
     )
     if ok and pano_cache.ready and not pano_cache.is_collapsed():
         return True
@@ -592,7 +614,7 @@ def _probe_game_cache_world(
             target_wg = existing_wg
         else:
             target_wg = inferred_wg
-        world = chosen.to_world_grid(grid=target_wg, samples=4)
+        world = chosen.to_world_grid(grid=target_wg, samples=4, include_clearance=True)
         wg_dict = world_grid_meta(world.grid)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         runtime.log(f"[警告] 读取游戏缓存高程失败（{exc}），本次建图将没有高程数据。")
@@ -628,6 +650,14 @@ def _assemble_island_scan(
 ) -> _IslandScan:
     """检测在原生扫描分辨率进行。树木、标记、导航栅格和定位统一在最终底图坐标系发布。"""
     meta = source.metadata
+    # Live tiles must undergo the same scale change as the working canvas.
+    # Trimming an empty outer margin only translates its origin.
+    shrink = min(1.0, PANO_MAX_DIM / max(source.image.shape[:2]))
+    if shrink < 1.0:
+        meta["scale"] = float(meta["scale"]) * shrink
+        for key in ("tile_w", "tile_h"):
+            if key in meta:
+                meta[key] = round(meta[key] * shrink)
     image, chunk_valid, chunks = _rectify_pano_by_chunk_grid(
         runtime, _clean_residual_player(source.image), RECT_CELL_PX,
         already_cropped_valid=bool(meta.get("already_cropped_valid") or meta.get("stitch_mode") == "flat_wasd_rows"),
@@ -649,8 +679,15 @@ def _assemble_island_scan(
         valid = image.max(axis=2) > 6
     elif not exact:
         valid = (chunk_valid > 0) if chunk_valid is not None else _build_rigid_valid_mask(image, meta)
+    optical_scale, optical_cell = float(meta["scale"]), float(resolution_px)
+    if spherical and meta.get("zoom") == "max":
+        # 镜头倍率和全景缩放是两个独立量。用全岛跨度估算成像格距，
+        # 仅供树冠检测选择采样率，导航仍使用配准后的真实格距。
+        columns = getattr(getattr(cache_world, "grid", None), "width", 208)
+        optical_cell = image.shape[1] / max(1, columns)
+        optical_scale = optical_cell / 10.
     objects = detector.detect(image, meta={
-        "scale": meta["scale"], "tile_px": float(resolution_px), "unwarp": meta.get("unwarp"),
+        "scale": optical_scale, "tile_px": optical_cell, "unwarp": meta.get("unwarp"),
         "flat_rectified": chunks is not None, "chunk_grid": chunks,
         **({"valid_mask": valid} if valid is not None else {}),
     })
@@ -692,6 +729,7 @@ def _assemble_island_scan(
     if spherical and not registration:
         runtime.log("[警告] 缺少可靠的海滩配准，保留原始扫描方向与格距。")
     if exact:
+        objects = confirm_scan_trees(objects, image, cache_world, resolution_px)
         objects = filter_objects_by_nav_world(
             objects, cache_world, resolution_px, registered_scan=registration is not None,
         )
@@ -810,20 +848,18 @@ def run_island_map_init(
                 return IslandMapTaskResult(succeeded=False, reason="map_open_failed")
             pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
             planet_name = read_planet_name(runtime, open_frame)
-            center_frame = _zoom_out_to_min(runtime, open_frame, session)
-            if center_frame is None:
-                return IslandMapTaskResult(succeeded=False, reason="interrupted")
-            # 严格取开图缩小后、推西北角之前的初始居中帧作为 center_thumb 与 center_dhash 指纹。
-            strip = pano_cache.crop_map_strip(center_frame).copy()
+            views = _scan_views(runtime, session, open_frame, pano_cache)
+            if views is None:
+                return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
+            center_rect, center_frame = views
             if use_rigid or is_flat_src:
                 # 球面 2D 全岛与平面 WASD 区块拉正均禁止额外强套梯形 H_rect（避免二次透视畸变）。
                 h_rect = np.eye(3, dtype=np.float64)
-                center_rect = strip
             else:
+                strip = pano_cache.crop_map_strip(center_frame)
                 if auto_estimate_rectify:
                     rect_cfg = estimate_trapezoid_from_image(strip)
                 h_rect = _build_homography(strip.shape[1], strip.shape[0], rect_cfg)
-                center_rect = rectify_map_tile(strip, h_rect)
             if is_flat_src:
                 from ._flat_wasd import capture_wasd, stitch_wasd
                 rows = capture_wasd(runtime)
@@ -844,7 +880,8 @@ def run_island_map_init(
                 pano_cache, center_frame, h_rect, ocr_fn=getattr(runtime, "ocr", None),
                 self_name=self_name or None, planet_name=planet_name, min_conf=0.38,
             )
-            if det_pose is not None and det_pose.discovered_name and not self_name:
+            if (det_pose is not None and det_pose.discovered_name and not self_name
+                    and not det_pose.ambiguous and centered(det_pose.frame_xy, horizontal_scale_of(runtime))):
                 self_name = _clean_player_name_token(det_pose.discovered_name, planet_name=planet_name)
             if not self_name:
                 self_name = _clean_player_name_token(
@@ -990,12 +1027,11 @@ def run_island_map_update(
                 return IslandMapTaskResult(succeeded=False, reason="map_open_failed")
             pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
             planet_name = read_planet_name(runtime, open_frame)
-            center_frame = _zoom_out_to_min(runtime, open_frame, session)
-            if center_frame is None:
-                return IslandMapTaskResult(succeeded=False, reason="interrupted")
-            strip = pano_cache.crop_map_strip(center_frame).copy()
-            sh, sw = strip.shape[:2]
-            island_id = match_existing_island_id(store.root, planet_name, strip)
+            views = _scan_views(runtime, session, open_frame, pano_cache)
+            if views is None:
+                return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
+            center_rect, center_frame = views
+            island_id = match_existing_island_id(store.root, planet_name, center_rect)
             if island_id is not None and not _same_planet_dir(island_id, planet_name):
                 runtime.log(f"[警告] 增量更新匹配到 {island_id}，与当前星球「{planet_name}」不符，放弃复用。")
                 island_id = None
@@ -1004,11 +1040,10 @@ def run_island_map_update(
                 return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="cache_not_found")
             if rigid_mode:
                 h_rect = np.eye(3, dtype=np.float64)
-                center_rect = strip
             else:
+                sh, sw = pano_cache.crop_map_strip(center_frame).shape[:2]
                 rect_cfg = RectifyConfig.from_dict((store.load_meta(island_id) or {}).get("rectify"))
                 h_rect = _build_homography(sw, sh, rect_cfg)
-                center_rect = rectify_map_tile(strip, h_rect)
             if not _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, rigid_mode=bool(rigid_mode)):
                 if export_diagnostic and pano_cache.last_raw_tiles:
                     dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", pano_cache.last_raw_tiles)

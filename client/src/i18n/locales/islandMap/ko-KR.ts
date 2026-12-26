@@ -230,6 +230,7 @@ export default {
   previousPlan: "현재 변경 사항을 저장하지 않았습니다. 마지막으로 저장한 계획으로 작업을 실행합니다.",
   NoConfirmedTrees: "이번 순회에서 작업할 나무를 확인하지 못했습니다. 카메라 방향과 방문 기록을 확인하세요.",
   PatrolMissing: "지도에서 순회 계획을 미리 보고 저장하세요.",
+  TreeModelUnavailable: "나무 인식 모델을 사용할 수 없어 지도 벌목을 중단했습니다. 모델 파일과 실행 환경을 확인하세요.",
   AxeUnavailable: "도끼 장착을 확인하지 못했습니다.",
   StaminaUnavailable: "체력 확인에 실패하여 작업을 중지했습니다.",
   UnsafeEndpoint: "안전하지 않은 위치이므로 이동을 멈췄습니다.",

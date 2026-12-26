@@ -368,6 +368,7 @@ def build_weighted_grid_from_panorama(
             rad = max(3, min(int(round(res * 1.8)), int(round(min(bw, bh) * 0.28))))
         else:
             rad = max(2, res // 2)
+        tx, ty = getattr(t, "trunk_xy", (tx, ty))
         ix, iy = int(round(tx)), int(round(ty))
         trunk_mask[max(0, iy - rad) : min(h, iy + rad + 1), max(0, ix - rad) : min(w, ix + rad + 1)] = True
 

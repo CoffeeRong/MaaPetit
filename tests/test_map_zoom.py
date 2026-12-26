@@ -1,0 +1,264 @@
+"""Zoom is measured from the game HUD. Screen observations never substitute for map fixes."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+
+import numpy as np
+import pytest
+
+from maapetit.agent.navigation import _scan_search as search, pose_fusion
+from maapetit.agent.navigation._player_adaptive import AdaptivePlayerResult
+from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
+from maapetit.agent.navigation.map_session import MapViewSession
+from maapetit.agent.navigation.map_zoom import MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT, seek_zoom, zoom_fraction
+from maapetit.agent.navigation.pose_fusion import DetailedPanoLocate, reprobe_player_on_map
+
+
+def view(level, scale=1.0, background=80):
+    image = np.full((720, 1280, 3), background, np.uint8)
+    if level is not None:
+        y = round(375 - level * 122 / 7)
+        image[y:y + 24, round(35 * scale):round(58 * scale)] = (8, 185, 226)
+    return image
+
+
+class Session(MapViewSession):
+    opened = closed = 0
+    visible = True
+
+    @contextmanager
+    def open(self, runtime):
+        self.opened += 1
+        try:
+            yield runtime.capture()
+        finally:
+            self.closed += 1
+
+    def is_visible(self, frame, **kwargs):
+        return self.visible
+
+
+class Map:
+    stopped = False
+    responsive = True
+
+    def __init__(self, level=3):
+        self.level = level
+        self.events = []
+        self.messages = []
+
+    def click(self, x, y, **kwargs):
+        assert (x, y) in (MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT)
+        self.events.append((x, y))
+        if self.responsive:
+            self.level += 1 if (x, y) == MAP_ZOOM_IN_PT else -1
+        assert 0 <= self.level <= 7
+        return True
+
+    def capture(self):
+        return view(self.level, background=80 + self.level * 6)
+
+    def swipe(self, *coords, **kwargs):
+        self.events.append(coords)
+        return True
+
+    def log(self, message, **kwargs):
+        self.messages.append(message)
+
+
+@pytest.mark.parametrize("scale", [0.5, 0.75, 1.0])
+def test_read_left_hud_slider_instead_of_yellow_scenery(scale):
+    for level in range(8):
+        assert zoom_fraction(view(level, scale), scale) == pytest.approx(level / 7, abs=0.01)
+    noise = view(None)
+    noise[240:390, :90] = (10, 190, 220)
+    assert zoom_fraction(noise, scale) is None
+    sand = view(7, scale, background=(42, 211, 236))
+    assert zoom_fraction(sand, scale) == pytest.approx(1, abs=.01)
+    noise[:] = 50
+    noise[255:256, 32:58] = (0, 210, 255)
+    assert zoom_fraction(noise) is None
+
+
+def test_only_two_stable_frames_confirm_endpoint():
+    runtime = Map(6)
+    frames = iter([view(6), view(7), view(7, background=120), view(7, background=120)])
+    runtime.capture = lambda: next(frames)
+    result = seek_zoom(runtime, view(7), "max", lambda _: True)
+    assert result is not None and result[300, 640, 0] == 120 and runtime.events == [MAP_ZOOM_IN_PT]
+    assert next(frames, None) is None
+
+
+def test_unreadable_stalled_closed_and_stopped_views_do_not_advance():
+    runtime = Map()
+    runtime.responsive = False
+    assert seek_zoom(runtime, view(3), "max", lambda _: True) is None
+    assert len(runtime.events) <= 4
+    runtime.events.clear()
+    runtime.capture = lambda: view(None)
+    assert seek_zoom(runtime, view(None), "min", lambda _: True) is None
+    assert seek_zoom(runtime, view(6), "max", lambda _: False) is None
+    runtime.stopped = True
+    assert seek_zoom(runtime, view(2), "max", lambda _: True) is None
+    assert not runtime.events
+
+
+def reference(tmp_path):
+    return IslandPanoramaCache.from_memory(
+        np.full((480, 800, 3), 120, np.uint8), {"zoom": "max", "grid_rows": 15, "grid_cols": 9},
+        cache_dir=tmp_path,
+    )
+
+
+def test_legacy_registered_zoom_profile_does_not_override_maximum(tmp_path):
+    cache, _ = reference(tmp_path)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": 0.95,
+    }
+    assert cache.scan_alignment and cache.reprobe_profile()[2] == ("max",)
+
+
+@pytest.mark.parametrize("wrong_name", [False, True])
+def test_one_session_wide_center_then_full_zoom_projection_only(tmp_path, monkeypatch, wrong_name):
+    cache, rect = reference(tmp_path)
+    runtime, session = Map(), Session()
+    observed = []
+
+    def marker(frame, **kwargs):
+        assert zoom_fraction(frame) == pytest.approx(0, abs=0.01)
+        observed.append("wide")
+        xy = (904., 215.) if len(observed) == 1 else (644., 325.)
+        return AdaptivePlayerResult(found=True, foot_xy=xy, discovered_name="player")
+
+    def projection(cache, frame, h_rect, **kwargs):
+        assert zoom_fraction(frame) == pytest.approx(1, abs=0.01)
+        observed.append("detail")
+        return DetailedPanoLocate((105., 204.), 27., True, 0.86, (630., 322.), "arrow",
+                                  discovered_name="another" if wrong_name else "player")
+
+    monkeypatch.setattr(search, "observe_marker", marker)
+    monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", projection)
+    anchor = reprobe_player_on_map(runtime, cache, rect, predicted_xy=(0., 0.), map_session=session)
+    if wrong_name:
+        assert anchor is None and "player_changed" in runtime.messages[-1]
+    else:
+        assert anchor and (anchor.x, anchor.y, anchor.swipes_used) == (105., 204., 1)
+    assert observed == ["wide", "wide", "detail"]
+    assert session.opened == session.closed == 1
+    assert runtime.events == [MAP_ZOOM_OUT_PT] * 3 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 7
+
+
+def test_magnification_can_push_marker_to_edge_but_only_one_fine_correction_is_allowed(tmp_path, monkeypatch):
+    runtime, session = Map(0), Session()
+    points = iter([(980., 390.), (914., 370.)])
+
+    def projection(*args, **kwargs):
+        return DetailedPanoLocate((100., 110.), 25., True, .93, next(points), "arrow",
+                                  discovered_name="player", is_blurred=True)
+
+    monkeypatch.setattr(search, "observe_marker", lambda *a, **k: AdaptivePlayerResult(
+        found=True, foot_xy=(729., 328.), discovered_name="player",
+    ))
+    monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", projection)
+    anchor = reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session)
+    assert anchor and anchor.swipes_used == 1 and next(points, None) is None
+    assert session.opened == session.closed == 1
+    assert runtime.events[:-1] == [MAP_ZOOM_IN_PT] * 7 and len(runtime.events[-1]) == 4
+
+
+def test_no_coarse_player_no_zoom_in_or_full_scan(tmp_path, monkeypatch):
+    runtime, session = Map(7), Session()
+    monkeypatch.setattr(search, "observe_marker", lambda *a, **k: None)
+    monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", lambda *a, **k: pytest.fail("wrong scale"))
+    assert reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session) is None
+    assert session.closed == session.opened == 1
+    assert runtime.events[:7] == [MAP_ZOOM_OUT_PT] * 7
+    assert runtime.level == 0 and len(runtime.events) == 9
+
+
+def test_fine_matching_and_inputs_stop_after_slow_marker_read(tmp_path, monkeypatch):
+    runtime, session = Map(0), Session()
+    now = [0.]
+
+    def marker(*args, **kwargs):
+        now[0] += search.SEARCH_SECONDS
+        return AdaptivePlayerResult(found=True, foot_xy=(620., 320.), discovered_name="player")
+
+    monkeypatch.setattr(search, "observe_marker", marker)
+    cache, rect = reference(tmp_path)
+    hit, count, _ = search.search_scan(
+        runtime, session, cache, view(0), rect, lambda _: pytest.fail("over budget"),
+        predicted_xy=None, horizontal_scale=1., h_swipe_px=340, v_swipe_px=160,
+        max_directed_swipes=3, max_arrow_swipes=16, clock=lambda: now[0],
+    )
+    assert hit is None and count == 0 and not runtime.events
+
+
+def test_changed_zoom_during_sweep_cannot_publish_partial_scan(tmp_path):
+    cache = IslandPanoramaCache(cache_dir=tmp_path)
+    runtime = Map(6)
+    assert not cache.build_2d_grid_from_open_map(
+        runtime, view(7), rows=4, cols=4, anchor_nw=False, auto_expand=True, max_zoom=True,
+    )
+    assert len(runtime.events) == 1 and not cache.ready
+
+
+def test_no_truncated_map_when_pan_is_rejected_or_edge_not_reached(tmp_path):
+    runtime = Map(7)
+    cache = IslandPanoramaCache(cache_dir=tmp_path)
+    runtime.swipe = lambda *args, **kwargs: False
+    for anchor in (True, False):
+        assert not cache.build_2d_grid_from_open_map(
+            runtime, view(7), anchor_nw=anchor, max_zoom=True, auto_expand=True,
+        )
+    assert not cache.ready and not cache.png_path.exists()
+    assert cache.is_collapsed({"zoom": "max", "raw_tile_count": 135, "tile_count": 84})
+    assert cache.is_collapsed({"zoom": "max", "raw_tile_count": 135, "tile_count": 131, "incomplete_grid": True})
+    assert not cache.is_collapsed({"zoom": "max", "raw_tile_count": 135, "tile_count": 135})
+
+
+def test_only_centered_name_can_replace_weak_cached_identity(tmp_path, monkeypatch):
+    cache, rect = reference(tmp_path)
+    runtime, session = Map(), Session()
+    received = []
+
+    def marker(frame, **kwargs):
+        received.append(kwargs["self_name"])
+        if len(received) == 1:
+            return AdaptivePlayerResult(found=True, foot_xy=(925., 320.), discovered_name="edge-noise")
+        return AdaptivePlayerResult(found=True, foot_xy=(642., 320.), discovered_name="correct")
+
+    def projection(*args, **kwargs):
+        return DetailedPanoLocate((130., 100.), 30., True, .95, (642., 320.), "arrow", discovered_name="correct")
+
+    monkeypatch.setattr(search, "observe_marker", marker)
+    monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", projection)
+    anchor = reprobe_player_on_map(runtime, cache, rect, self_name="岛", map_session=session)
+    assert anchor and anchor.swipes_used == 1 and received == [None, None]
+    assert session.closed == session.opened == 1
+
+
+def test_extended_border_preserves_valid_pixels_without_adding_observations():
+    from maapetit.agent.navigation._panorama_spherical import unwarp_spherical_strip
+
+    raw = np.full((398, 1120, 3), 150, np.uint8)
+    black, mask = unwarp_spherical_strip(raw, return_mask=True)
+    padded, actual = unwarp_spherical_strip(raw, return_mask=True, extend_border=True)
+    assert np.array_equal(actual, mask) and not mask.all()
+    assert np.array_equal(black[mask], padded[mask])
+    assert np.any(black[~mask] == 0) and padded.min() >= 149
+
+
+def test_scaled_max_view_keeps_original_viewport_before_projection(tmp_path):
+    from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG
+
+    cache, _ = IslandPanoramaCache.from_memory(
+        np.full((600, 970, 3), 70, np.uint8),
+        {"zoom": "max", "scale": .75, "tile_w": 840, "tile_h": 391,
+         "unwarp": {"model": "spherical_pinhole_v2", "y_stretch": 1.31}},
+        cache_dir=tmp_path, config=ISLAND_2D_CONFIG, runtime_horizontal_scale=.75,
+    )
+    strip = cache.crop_map_strip(view(7, scale=.75))
+    assert strip.shape[:2] == (398, 1120)
+    assert cache._prep_strip_scaled(view(7, scale=.75)).shape[:2] == (391, 840)

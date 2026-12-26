@@ -128,20 +128,28 @@ def sweep_2d_grid_adaptive(
     unchanged_fn: Callable[[Frame, Frame], bool],
     land_thresh: float = 0.12,
     corner_retry_thresh: float = 0.14,
+    keep_strips: bool = False,
     band_px: int = 28,
 ) -> tuple[list[Frame], list[tuple[int, int] | None], list[tuple[int, int]], int, int, int, str]:
     """全岛自适应蛇形扫图：每行东西扫至见海或尽头，南向循环换行至整行见海或中段触底。
 
     返回 `(tiles, signs, grid_coords, eff_rows, eff_cols, expanded_tiles, south_stop_reason)`。
     """
-    m_rows = max(max(1, int(rows)), min(12, int(max_rows)))
-    m_cols = max(max(1, int(cols)), min(8, int(max_cols)))
+    m_rows = max(max(1, int(rows)), min(30, int(max_rows)))
+    m_cols = max(max(1, int(cols)), min(16, int(max_cols)))
     base_rows, base_cols = max(1, int(rows)), max(1, int(cols))
 
     cur = initial_cur
     cur_r, cur_c = 0, 0
     min_c, max_c = 0, 0
-    tiles: list[Frame] = [cur]
+    # 大倍率可采集数百块。只保留不含 HUD 的视口，当前帧和起点仍可做完整画面对比。
+    def retain(view: Frame) -> Frame:
+        return crop_fn(view).copy() if keep_strips else view
+
+    def strip(index: int) -> Frame:
+        return tiles[index] if keep_strips else crop_fn(tiles[index])
+
+    tiles: list[Frame] = [retain(cur)]
     signs: list[tuple[int, int] | None] = []
     grid_coords: list[tuple[int, int]] = [(0, 0)]
     captured: dict[tuple[int, int], int] = {(0, 0): 0}
@@ -168,7 +176,9 @@ def sweep_2d_grid_adaptive(
             return (False, True)
         hv = half_v if hv_override is None else max(30, min(180, int(hv_override)))
         dur, delay = (320, 0.28) if record else (280, 0.22)
-        runtime.swipe(*_swipe_coords(dr, dc, hv), duration_ms=dur, post_delay=delay)
+        if runtime.swipe(*_swipe_coords(dr, dc, hv), duration_ms=dur, post_delay=delay) is False:
+            aborted = True
+            return False, True
         nxt = runtime.capture()
         if nxt is None or not still_open(nxt):
             aborted = True
@@ -180,7 +190,7 @@ def sweep_2d_grid_adaptive(
         cur_c += dc
         if record and (cur_r, cur_c) not in captured:
             captured[(cur_r, cur_c)] = len(tiles)
-            tiles.append(nxt)
+            tiles.append(retain(nxt))
             signs.append((dc, dr) if sign_override == (0, 0) else sign_override)
             grid_coords.append((cur_r, cur_c))
             min_c = min(min_c, cur_c)
@@ -268,10 +278,12 @@ def sweep_2d_grid_adaptive(
             south_reason = "aborted"
             break
         row_items = [
-            (c, border_land_ratio(crop_fn(tiles[idx]), "bottom", band_px=band_px))
+            (c, border_land_ratio(strip(idx), "bottom", band_px=band_px))
             for (r, c), idx in captured.items()
             if r == cur_r
         ]
+        if keep_strips and callable(log := getattr(runtime, "log", None)):
+            log(f"高清扫图第 {cur_r + 1} 行完成，已采集 {len(tiles)} 张。")
         has_south_land = any(rv >= land_thresh for _, rv in row_items)
         in_base = (cur_r + 1) < base_rows
         r_all = [r for r, _ in grid_coords]
@@ -324,25 +336,26 @@ def sweep_2d_grid_adaptive(
     r_all = [r for r, _ in grid_coords]
     top_r = min(r_all)
     top_trunc = any(
-        border_land_ratio(crop_fn(tiles[idx]), "top", band_px=band_px) >= land_thresh
+        border_land_ratio(strip(idx), "top", band_px=band_px) >= land_thresh
         for (r, _), idx in captured.items()
         if r == top_r
     )
     if (not aborted) and (not runtime.stopped) and top_trunc and (max(r_all) - top_r + 1) < m_rows:
-        back_ok = True
         while cur_r > top_r and not runtime.stopped:
             prev_cur = cur
-            runtime.swipe(640, 290 - half_v, 640, 290 + half_v, duration_ms=280, post_delay=0.22)
+            if runtime.swipe(640, 290 - half_v, 640, 290 + half_v, duration_ms=280, post_delay=0.22) is False:
+                return tiles, signs, grid_coords, 0, 0, expanded, "aborted"
             nxt = runtime.capture()
             if nxt is None or not still_open(nxt):
-                back_ok = False
-                break
+                return tiles, signs, grid_coords, 0, 0, expanded, "aborted"
             cur = nxt
             cur_r -= 1
-            if unchanged_fn(prev_cur, nxt) or unchanged_fn(tiles[0], nxt):
+            if unchanged_fn(prev_cur, nxt) or unchanged_fn(initial_cur, nxt):
                 break
-        if back_ok and _move(-1, 0, record=True, sign_override=None)[0]:
+        if _move(-1, 0, record=True, sign_override=None)[0]:
             _sweep_row(prefer_east=(cur_c <= min_c))
+        if aborted:
+            south_reason = "aborted"
 
     r_fin, c_fin = [r for r, _ in grid_coords], [c for _, c in grid_coords]
     return (

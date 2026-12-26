@@ -167,6 +167,7 @@ class AdaptivePlayerResult:
     offscreen_indicators: tuple[OffscreenNameIndicator, ...] = ()
     ambiguous: bool = False
     candidates: tuple[AdaptivePlayerCandidate, ...] = ()
+    is_blurred: bool = False
 
 
 def _is_cjk_char(ch: str) -> bool:

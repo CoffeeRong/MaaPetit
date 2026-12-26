@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from types import SimpleNamespace
 from typing import Any
 
 import cv2
 
 from maapetit.agent.game_view import hud_x, ocr_roi
 from maapetit.agent.img_types import Frame
+from ._player_adaptive import AdaptivePlayerResult, clean_player_name_token, fuzzy_name_similarity
 from .map_panorama import IslandPanoramaCache
 from .map_player_locator import MapPlayerLocateState, locate_map_player
 from .map_rectify import build_player_overlay_mask
@@ -85,7 +85,7 @@ def _fallback_via_map_player_locator(
     predicted_frame_xy: tuple[float, float] | None = None,
     horizontal_scale: float = 1.0,
     require_unique_plate: bool = False,
-) -> tuple[Any | None, tuple[tuple[float, float], str] | None]:
+) -> tuple[AdaptivePlayerResult | None, tuple[tuple[float, float], str] | None]:
     """铭牌锚定色度与纯视觉离屏白箭头兜底（应对边缘景深暗角模糊、无 OCR 离屏箭头或放大后 OCR 漏读）。"""
     reader = None
     if self_name and callable(ocr_fn):
@@ -110,7 +110,6 @@ def _fallback_via_map_player_locator(
         # a tie. A known player may still be resolved by their name.
         visible = [d for d in mpl.all_detections if d.state == MapPlayerLocateState.IN_VIEW]
         if len(visible) > 1:
-            from ._player_adaptive import fuzzy_name_similarity
             named = [d for d in visible if self_name and d.name_text
                      and fuzzy_name_similarity(d.name_text, self_name) >= 0.5]
             if len(named) != 1:
@@ -121,7 +120,7 @@ def _fallback_via_map_player_locator(
             return (None, (det.white_arrow.direction_vec, str(det.name_text or "")))
         if det.state == MapPlayerLocateState.IN_VIEW:
             oa = det.orange_arrow
-            syn = SimpleNamespace(
+            syn = AdaptivePlayerResult(
                 found=True,
                 foot_xy=det.effective_foot_pos,
                 yaw_deg=(oa.compass_heading_deg if oa is not None else None),
@@ -147,7 +146,7 @@ def _fallback_via_map_player_locator(
             dist = math.hypot(nearest.effective_foot_pos[0] - px_p, nearest.effective_foot_pos[1] - py_p)
             if dist <= 220.0:
                 oa = nearest.orange_arrow
-                syn = SimpleNamespace(
+                syn = AdaptivePlayerResult(
                     found=True,
                     foot_xy=nearest.effective_foot_pos,
                     yaw_deg=(oa.compass_heading_deg if oa is not None else None),
@@ -159,6 +158,44 @@ def _fallback_via_map_player_locator(
                 )
                 return (syn, None)
     return (None, None)
+
+
+def registered_name(name: str | None, planet: str | None) -> str | None:
+    """旧缓存可能只读到一个字。它不能排除唯一铭牌，也不能替多名玩家消除歧义。"""
+    token = clean_player_name_token(name, planet_name=planet)
+    return token if len(token) >= 2 else None
+
+
+def observe_marker(
+    frame: Frame, *, ocr_fn: Any, self_name: str | None, planet_name: str | None,
+    horizontal_scale: float, predicted_frame_xy: tuple[float, float] | None = None,
+    require_plate: bool = True,
+) -> AdaptivePlayerResult | None:
+    """Locate a screen-space marker independently of zoom or background registration."""
+    if require_plate:
+        self_name = registered_name(self_name, planet_name)
+    res = _locate_player_adaptive(
+        frame, ocr_fn=ocr_fn, self_name=self_name, planet_name=planet_name,
+        predicted_xy=predicted_frame_xy, horizontal_scale=horizontal_scale,
+    )
+    if res.found and res.foot_xy is not None and (not require_plate or (res.discovered_name and not res.ambiguous)):
+        if not require_plate or not self_name or fuzzy_name_similarity(res.discovered_name, self_name) >= 0.5:
+            return res
+    if res.offscreen and res.offscreen_dir_xy is not None:
+        return res
+    plate, white = _fallback_via_map_player_locator(
+        frame, ocr_fn=ocr_fn, self_name=self_name, predicted_frame_xy=predicted_frame_xy,
+        horizontal_scale=horizontal_scale, require_unique_plate=require_plate,
+    )
+    if white is not None:
+        return AdaptivePlayerResult(
+            found=False, source="offscreen_white_arrow", discovered_name=white[1],
+            offscreen=True, offscreen_dir_xy=white[0],
+        )
+    if (plate and require_plate and self_name and plate.discovered_name
+            and fuzzy_name_similarity(plate.discovered_name, self_name) < 0.5):
+        return None
+    return plate
 
 
 def _plate_heading(frame: Frame, arrow_xy: tuple[float, float], hs: float) -> float | None:
@@ -191,37 +228,23 @@ def locate_player_on_pano_detailed(
     hs = float(getattr(pano_cache, "horizontal_scale", 1.0) if horizontal_scale is None else horizontal_scale)
     hs = min(1.0, max(0.4, hs))
     full_720 = frame if (fw == 1280 and fh == 720) else cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
-    res: Any = _locate_player_adaptive(
-        full_720, ocr_fn=ocr_fn, self_name=self_name, planet_name=planet_name, predicted_xy=predicted_frame_xy,
-        horizontal_scale=hs,
+    registered = pano_cache.scan_alignment is not None or pano_cache.uses_max_zoom
+    res = observe_marker(
+        full_720, ocr_fn=ocr_fn, self_name=self_name, planet_name=planet_name,
+        predicted_frame_xy=predicted_frame_xy, horizontal_scale=hs, require_plate=registered,
     )
-    # A matched background alone says nothing about which orange object
-    # is the player. Registered scans can span several levels in one frame.
-    registered = pano_cache.scan_alignment is not None
-    needs_plate = registered and (not res.discovered_name or res.ambiguous)
-    if not res.found or res.foot_xy is None or needs_plate:
-        if res.offscreen and res.offscreen_dir_xy is not None:
-            return DetailedPanoLocate(
-                pano_xy=None, yaw_deg=_wrap_deg(fallback_yaw_deg), yaw_known=False, confidence=0.0,
-                frame_xy=None, source="offscreen", discovered_name=res.discovered_name,
-                offscreen=True, offscreen_dir_xy=res.offscreen_dir_xy,
-            )
-        syn_res, white_off = _fallback_via_map_player_locator(
-            full_720, ocr_fn=ocr_fn, self_name=self_name, predicted_frame_xy=predicted_frame_xy,
-            horizontal_scale=hs, require_unique_plate=registered,
+    if res is None:
+        return None
+    if res.offscreen and res.offscreen_dir_xy is not None:
+        return DetailedPanoLocate(
+            pano_xy=None, yaw_deg=_wrap_deg(fallback_yaw_deg), yaw_known=False, confidence=0.0,
+            frame_xy=None, source=res.source, discovered_name=res.discovered_name,
+            offscreen=True, offscreen_dir_xy=res.offscreen_dir_xy,
         )
-        if white_off is not None:
-            return DetailedPanoLocate(
-                pano_xy=None, yaw_deg=_wrap_deg(fallback_yaw_deg), yaw_known=False, confidence=0.0,
-                frame_xy=None, source="offscreen_white_arrow", discovered_name=white_off[1],
-                offscreen=True, offscreen_dir_xy=white_off[0],
-            )
-        if syn_res is None:
-            return None
-        res = syn_res
-
+    if res.foot_xy is None:
+        return None
     heading = res.yaw_deg
-    if registered and res.source == "arrow" and (arrow_xy := getattr(res, "arrow_xy", None)) is not None:
+    if registered and res.source == "arrow" and (arrow_xy := res.arrow_xy) is not None:
         measured = _plate_heading(full_720, arrow_xy, hs)
         if measured is not None:
             heading = measured

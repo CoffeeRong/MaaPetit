@@ -230,6 +230,7 @@ export default {
   previousPlan: "変更は未保存です。タスクは前回保存した計画で実行されます。",
   NoConfirmedTrees: "作業できる木を確認できませんでした。カメラの向きと訪問記録を確認してください。",
   PatrolMissing: "地図で巡回計画をプレビューして保存してください。",
+  TreeModelUnavailable: "樹木認識モデルを利用できないため、マップ伐採を停止しました。モデルファイルと実行環境を確認してください。",
   AxeUnavailable: "斧の装備を確認できませんでした。",
   StaminaUnavailable: "スタミナの確認に失敗したため作業を中止しました。",
   UnsafeEndpoint: "立ち位置が危険なため移動を停止しました。",

@@ -33,6 +33,7 @@ from ._panorama_graph import (
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
+from .map_zoom import MAP_ZOOM_IN_PT as MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT, at_zoom, zoom_fraction
 from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped, unwarp_spherical_strip
 from ._panorama_reg import (
     _DILATE_KERNEL, _PANO_BF, _PANO_ORB, _detect_protruding_pier_x, _dynamic_label_mask,
@@ -56,10 +57,6 @@ from maapetit.agent.game_view import (
 
 PANO_VIEWPORT_ROI: tuple[int, int, int, int] = (90, 72, 1120, 398)
 PANO_SCHEMA_VERSION: int = 1
-MAP_ZOOM_OUT_PT: tuple[int, int] = (47, 439)
-# 与 `_flat_wasd._ZOOM_PLUS = (0.036, 0.312)` 同一点，换算到 1280×720 坐标。
-# 放大后一屏是局部平面，球面拱曲带来的像素→米制畸变最小，定位比缩小时准。
-MAP_ZOOM_IN_PT: tuple[int, int] = (46, 225)
 
 _OffscreenDir = Literal["west", "east", "north", "south"]
 
@@ -159,8 +156,9 @@ class IslandPanoramaCache:
         self._scan_view = None
         self.pano_bgr = img
         self.pano_gray = _to_gray(img).copy()
-        self._pano_hp = _highpass_map_feature(self.pano_gray, as_uint8=False)
-        self._pano_hp_src_id = id(self.pano_gray)
+        # 已配准的导航只使用还原扫描图的特征，显示底图的高通特征按需计算。
+        self._pano_hp = None
+        self._pano_hp_src_id = 0
 
     @classmethod
     def from_memory(
@@ -215,7 +213,9 @@ class IslandPanoramaCache:
         rejected = self.last_stitch_rejections or self.meta.get("rejections") or ()
         reasons = Counter(str(row[1]) for row in rejected if isinstance(row, (list, tuple)) and len(row) >= 2)
         summary = ", ".join(f"{reason}×{n}" for reason, n in reasons.most_common(5))
-        return total, used, summary or "collapsed_or_aborted"
+        if self.meta.get("incomplete_grid"):
+            summary = f"扫描覆盖不完整，{summary}" if summary else "扫描覆盖不完整"
+        return total, used, summary or ("ok" if used == total and total else "collapsed_or_aborted")
 
     def _scaled_tile_size(self) -> tuple[float, float]:
         sx, sy = self.effective_strip_scale()
@@ -243,15 +243,20 @@ class IslandPanoramaCache:
             offset = alignment.scan_delta(*offset)
         return offset, (tw, th)
 
+    @property
+    def uses_max_zoom(self) -> bool:
+        return bool(self.meta.get("zoom") == "max" or self.meta.get("stitch_mode") == "flat_wasd_rows")
+
     def reprobe_profile(self, default_rows: int = 4, default_cols: int = 4) -> tuple[int, int, tuple[str, ...]]:
         """返回适配当前底图几何的 ``(grid_rows, grid_cols, zoom_modes)``，避免调用方穿透读取 ``meta``。"""
         from ._panorama_spherical import clamp_reprobe_grid
 
         md = self.meta or {}
         eff_r, eff_c = clamp_reprobe_grid(md, default_rows, default_cols)
-        # A registered spherical scan was acquired at the wide zoom, even
-        # on older maps with zoom="default". A second zoom pass would open
-        # a fresh session against a reference of the wrong scale.
+        # A two-stage fix owns one map session. A second outer zoom pass
+        # would compare a minimum view against a maximum reference.
+        if self.uses_max_zoom:
+            return eff_r, eff_c, ("max",)
         if self.scan_alignment is not None:
             return (eff_r, eff_c, ("min",))
         is_flat_max = bool(md.get("flat_rectified")) or md.get("stitch_mode") == "flat_wasd_rows"
@@ -305,6 +310,8 @@ class IslandPanoramaCache:
             raw_tc = int(raw_val) if raw_val is not None else 0
         except (TypeError, ValueError):
             return False
+        if md.get("zoom") == "max" and (md.get("incomplete_grid") or (raw_tc >= 4 and tc < raw_tc * .8)):
+            return True
         if raw_tc >= 3 and tc < max(2, (raw_tc + 1) // 3):
             return True
         pad = max(1, int(round(self.config.collapsed_pad_px * sr)))
@@ -332,6 +339,9 @@ class IslandPanoramaCache:
     def _canonical_strip_size(self) -> tuple[int, int]:
         """当前缓存全景期望的条带尺寸（落盘 tile_w/tile_h 优先）。"""
         md = self.meta if isinstance(self.meta, dict) else {}
+        if self.uses_max_zoom:
+            # 这里仍是缩放和球面展平前的原始视口。tile_w/h 可能已随拼接画布缩小。
+            return self.viewport_roi[2], self.viewport_roi[3]
         tw = float(md.get("tile_w") or 0.0)
         th = float(md.get("tile_h") or 0.0)
         if tw >= 16.0 and th >= 16.0:
@@ -469,7 +479,7 @@ class IslandPanoramaCache:
         tile_preprocessor: Callable[[Frame], Frame] | None = None,
         player_mask_fn: Callable[[Frame], Frame | None] | None = None,
         rigid_mode: bool = False, max_angle_deg: float = 8.5, min_overlap_ncc: float = 0.38,
-        spherical_unwarp: Any = None,
+        spherical_unwarp: Any = None, cropped: bool = False,
     ) -> tuple[Frame, dict[str, Any]]:
         """将有序 1D/2D 地图瓦片按实际背景位移（或 3-DOF/球面 6-DOF 变换）拼接为正北全景图。"""
         if not frames:
@@ -477,10 +487,12 @@ class IslandPanoramaCache:
         unwarp_sp = coerce_unwarp_spec(spherical_unwarp)
         strips, raw_strips, dyn_masks, player_masks, tile_vm = [], [], [], [], None
         for fr in frames:
-            st = self.crop_map_strip(fr)
+            st = fr if cropped else self.crop_map_strip(fr)
             if unwarp_sp is not None:
-                raw_strips.append(st.copy())
-                st, vm0 = unwarp_spherical_strip(st, self.viewport_roi, unwarp_sp, return_mask=True)
+                raw_strips.append(st if cropped else st.copy())
+                st, vm0 = unwarp_spherical_strip(
+                    st, self.viewport_roi, unwarp_sp, return_mask=True, extend_border=zoom == "max",
+                )
                 if tile_vm is None:
                     tile_vm = vm0
             if tile_preprocessor is not None:
@@ -595,6 +607,14 @@ class IslandPanoramaCache:
             "updated_at": _dt.datetime.now().isoformat(timespec="seconds"),
             **rigid_meta,
         }
+        if zoom == "max" and grid_coords and len(grid_coords) == len(strips):
+            kept = {grid_coords[i] for i in used_indices}
+            missing = set(grid_coords) - kept
+            # 数量阈值无法发现整行丢失、整列丢失和内陆大片空洞。
+            lost_band = any({p[axis] for p in grid_coords} - {p[axis] for p in kept} for axis in (0, 1))
+            gap = any({(r, c+1), (r+1, c), (r+1, c+1)} <= missing for r, c in missing)
+            if lost_band or gap or cw >= cw_cap or ch >= ch_cap:
+                meta["incomplete_grid"] = True
         if extra_meta:
             meta.update(extra_meta)
         self._set_pano_images(pano)
@@ -679,7 +699,9 @@ class IslandPanoramaCache:
     ) -> Frame | tuple[Frame, MaskBool | None]:
         strip, q_vm = self.crop_map_strip(frame), None
         if (sp := coerce_unwarp_spec(self.meta.get("unwarp"))) is not None:
-            strip, q_vm = unwarp_spherical_strip(strip, self.viewport_roi, sp, return_mask=True)
+            strip, q_vm = unwarp_spherical_strip(
+                strip, self.viewport_roi, sp, return_mask=True, extend_border=self.uses_max_zoom,
+            )
         if tile_preprocessor is not None:
             strip = tile_preprocessor(strip)
             if q_vm is not None and q_vm.shape[:2] != strip.shape[:2]:
@@ -770,6 +792,7 @@ class IslandPanoramaCache:
         ok, mat, score = match_frame_rigid_to_pano(
             source, highpass, strip_s, player_mask_fn=player_mask_fn, query_valid_mask=q_vm,
             min_conf=min_conf, max_angle_deg=eff_ang, hint_xy=hint_xy, hint_yaw_deg=hint_yaw_deg,
+            prefer_aligned=self.uses_max_zoom,
         )
         if ok and alignment is not None:
             mat = alignment.map_transform(mat)
@@ -990,18 +1013,23 @@ class IslandPanoramaCache:
         nxt = runtime.capture()
         return nxt if still_open(nxt) else cur
 
-    def _swipe_to_edge(self, runtime: Any, cur: Frame, coords: tuple[int, int, int, int], steps: int, still_open: Callable[[Frame], bool]) -> Frame | None:
+    def _swipe_to_edge(
+        self, runtime: Any, cur: Frame, coords: tuple[int, int, int, int], steps: int,
+        still_open: Callable[[Frame], bool], *, require_edge: bool = False,
+    ) -> Frame | None:
         for _ in range(steps):
             if runtime.stopped:
                 return None
-            runtime.swipe(*coords, duration_ms=320, post_delay=0.28)
+            accepted = runtime.swipe(*coords, duration_ms=320, post_delay=0.28)
+            if require_edge and accepted is False:
+                return None
             nxt = runtime.capture()
             if not still_open(nxt):
                 return None
             if self.same_view(cur, nxt):
                 return nxt
             cur = nxt
-        return cur
+        return None if require_edge else cur
 
     def build_from_open_map(
         self, runtime: Any, initial_frame: Frame, *,
@@ -1052,19 +1080,29 @@ class IslandPanoramaCache:
         player_mask_fn: Callable[[Frame], Frame | None] | None = None,
         rigid_mode: bool = False, max_angle_deg: float = 10.5, min_overlap_ncc: float = 0.38,
         auto_expand: bool = False, max_expand_rows: int = 12, max_expand_cols: int = 8, spherical_unwarp: Any = None,
+        max_zoom: bool = False,
     ) -> bool:
         """多行蛇形 2D 全岛全景拖扫拼接（居中保守步长 + 2D 多父节点图配准；`auto_expand=True` 扫至四边见海或尽头）。"""
         if not callable(getattr(runtime, "swipe", None)) or initial_frame is None or runtime.stopped or rows < 1 or cols < 1:
             return False
         self.bind_horizontal_scale(horizontal_scale_of(runtime))
         hs = self.horizontal_scale
-        still_open = (lambda _fr: True) if is_map_visible_fn is None else (lambda fr: bool(is_map_visible_fn(fr)))
+
+        def still_open(frame: Frame) -> bool:
+            if frame is None or (is_map_visible_fn is not None and not is_map_visible_fn(frame)):
+                return False
+            return not max_zoom or at_zoom(zoom_fraction(frame, hs), "max")
+
+        if max_zoom and (normalize_zoom or not still_open(initial_frame)):
+            return False
         cur = self._maybe_zoom_out(runtime, initial_frame, still_open, normalize_zoom)
         if cur is None:
             return False
         if anchor_nw:
             for coords in ((640, 140, 640, 440), (260, 290, 980, 290)):
-                cur = self._swipe_to_edge(runtime, cur, scale_swipe_x(coords, hs), 3, still_open)
+                cur = self._swipe_to_edge(
+                    runtime, cur, scale_swipe_x(coords, hs), 24 if max_zoom else 3, still_open, require_edge=max_zoom,
+                )
                 if cur is None:
                     return False
 
@@ -1072,15 +1110,17 @@ class IslandPanoramaCache:
         if hs < 0.999:
             # 归一化帧横向压缩 hs：参考像素位移不变需把水平拖拽步长同步乘 hs。
             half_h = max(20, int(round(half_h * hs)))
+        map_aborted = False
+        cropped = auto_expand and max_zoom
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
-                crop_fn=self.crop_map_strip, still_open=still_open, unchanged_fn=self.same_view,
+                crop_fn=self.crop_map_strip, still_open=still_open, unchanged_fn=self.same_view, keep_strips=cropped,
             )
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
-            cur_r, cur_c, map_aborted = 0, 0, False
+            cur_r, cur_c = 0, 0
             for r_idx in range(rows):
                 going_east = (r_idx % 2) == 0
                 h_swipe = (640 + half_h, 290, 640 - half_h, 290) if going_east else (640 - half_h, 290, 640 + half_h, 290)
@@ -1089,7 +1129,9 @@ class IslandPanoramaCache:
                     if runtime.stopped:
                         map_aborted = True
                         break
-                    runtime.swipe(*h_swipe, duration_ms=320, post_delay=0.28)
+                    if runtime.swipe(*h_swipe, duration_ms=320, post_delay=0.28) is False:
+                        map_aborted = True
+                        break
                     nxt = runtime.capture()
                     if not still_open(nxt):
                         map_aborted = True
@@ -1101,15 +1143,29 @@ class IslandPanoramaCache:
                 if map_aborted or runtime.stopped:
                     break
                 if r_idx + 1 < rows:
-                    runtime.swipe(640, 290 + half_v, 640, 290 - half_v, duration_ms=320, post_delay=0.28)
+                    if runtime.swipe(640, 290 + half_v, 640, 290 - half_v, duration_ms=320, post_delay=0.28) is False:
+                        map_aborted = True
+                        break
                     nxt = runtime.capture()
-                    if not still_open(nxt) or self.same_view(cur, nxt):
+                    if not still_open(nxt):
+                        map_aborted = True
+                        break
+                    if self.same_view(cur, nxt):
                         break
                     cur_r += 1
                     tiles.append(nxt); signs.append((0, 1)); grid_coords.append((cur_r, cur_c)); cur = nxt
             eff_rows, eff_cols, expanded, south_reason = int(rows), int(cols), 0, "fixed_grid"
 
-        border_ratios = compute_outer_border_land_ratios(tiles, grid_coords, self.crop_map_strip)
+        if runtime.stopped or south_reason == "aborted" or map_aborted:
+            return False
+        border_ratios = compute_outer_border_land_ratios(
+            tiles, grid_coords, (lambda tile: tile) if cropped else self.crop_map_strip,
+        )
+        if max_zoom and (south_reason == "max_rows_limit" or (
+            eff_cols >= max_expand_cols and max(border_ratios["left"], border_ratios["right"]) >= 0.12
+        )):
+            runtime.log("最大倍率扫描已达范围上限，边缘仍有陆地，保留原地图。")
+            return False
         extra = {
             "layout": "2d_grid", "grid_rows": eff_rows, "grid_cols": eff_cols,
             "expanded_tiles": expanded, "border_land_ratios": border_ratios, "south_stop_reason": south_reason,
@@ -1119,7 +1175,8 @@ class IslandPanoramaCache:
         if callable(log_fn := getattr(runtime, "log", None)):
             log_fn(f"已扫完 {len(tiles)} 块（{eff_rows}×{eff_cols}），正在拼接全岛全景，请稍候…")
         pano, meta = self.stitch_tiles(
-            tiles, expected_signs=signs, grid_coords=grid_coords, zoom="min" if normalize_zoom else "default",
+            tiles, expected_signs=signs, grid_coords=grid_coords,
+            zoom="max" if max_zoom else ("min" if normalize_zoom else "default"), cropped=cropped,
             extra_meta=extra, tile_preprocessor=tile_preprocessor, player_mask_fn=player_mask_fn,
             rigid_mode=rigid_mode, max_angle_deg=max_angle_deg, min_overlap_ncc=min_overlap_ncc, spherical_unwarp=spherical_unwarp,
         )

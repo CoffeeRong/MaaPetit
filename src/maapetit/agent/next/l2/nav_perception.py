@@ -24,6 +24,7 @@ from maapetit.agent.img_types import Frame
 from maapetit.agent.jump_vision import has_jump_prompt
 from maapetit.agent.next.l1.patrol_controls import PatrolControls
 from maapetit.agent.tree_chopping.vision import PLAYER_TILE_CENTER_XY, detect_adjacent_tree_trunk_xy
+from maapetit.agent.navigation.tree_detection import scene_tree_detector
 from maapetit.agent.navigation.v2_contracts import (
     CollisionAssessment,
     CollisionState,
@@ -389,18 +390,27 @@ class LoggingTools:
         self._controls = controls
 
     def prepare(self, auto_eat: bool) -> None:
+        self._controls.guard()
+        scene_tree_detector()
         self._controls.ensure_stamina(auto_eat)
         self._controls.equip_axe()
 
-    def confirmed(self) -> bool:
+    def _target(self) -> tuple[str, tuple[float, float]] | None:
         frame = self._controls.frame()
-        first = trunk_ahead(frame)
-        if not first or not self._controls.axe_ready(frame):
+        trunk = trunk_ahead(frame)
+        if not trunk or not self._controls.axe_ready(frame):
+            return None
+        kind = scene_tree_detector().confirm(frame, trunk)
+        self._controls.guard()
+        return (kind, trunk) if kind is not None else None
+
+    def confirmed(self) -> bool:
+        first = self._target()
+        if not first:
             return False
         self._controls.wait(0.12)
-        fresh = self._controls.frame()
-        second = trunk_ahead(fresh)
-        return bool(second and math.dist(first, second) <= 22 and self._controls.axe_ready(fresh))
+        second = self._target()
+        return bool(second and first[0] == second[0] and math.dist(first[1], second[1]) <= 22)
 
     def face(self) -> None:
         self._controls.pulse("forward", 0.06)

@@ -393,7 +393,9 @@ def solve_tile_transforms_rigid_graph(
             fail_info[idx] = (str(reason), c_r)
 
     feats = (
-        prepare_rigid_tile_features(strips, inner_margin_ratio=inner_margin_ratio)
+        prepare_rigid_tile_features(
+            strips, inner_margin_ratio=inner_margin_ratio, valid_mask=tile_valid_mask, dyn_masks=dyn_masks,
+        )
         if getattr(estimate_rigid_fn, "_supports_tile_feat", False) else None
     )
     deg_card = [0] * n

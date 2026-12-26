@@ -397,6 +397,7 @@ class GameCacheSet:
         *,
         surface: int = 0,
         samples: int = 1,
+        include_clearance: bool = False,
     ) -> "GameCacheWorld":
         if self.nav_path is None:
             raise GameCacheFormatError(f"缓存集 {self.prefix} 缺少 navmesh 文件")
@@ -409,6 +410,7 @@ class GameCacheSet:
             surface=surface,
             samples=samples,
             uid=self.uid,
+            include_clearance=include_clearance,
         )
 
 
@@ -422,6 +424,7 @@ class GameCacheWorld:
     polygons: tuple[NavPolygon, ...]
     nav: NavGrid
     layers: dict[str, BtidLayerMask]
+    clearance_polygons: tuple[NavPolygon, ...] = ()
 
     @property
     def polygon_count(self) -> int:
@@ -899,11 +902,20 @@ def load_game_cache_set(
     surface: int = 0,
     samples: int = 1,
     uid: str = "",
+    include_clearance: bool = False,
 ) -> GameCacheWorld:
     """只读加载一个缓存集：NVDB -> 多边形 -> 导航栅格，BTID -> 图层掩码。"""
     grid = WorldGrid() if grid is None else grid
     nav_file = Path(nav_path)
-    polygons = parse_nvdb(nav_file.read_bytes(), surface=surface, key=key)
+    data = nav_file.read_bytes()
+    polygons = parse_nvdb(data, surface=surface, key=key)
+    clearance: tuple[NavPolygon, ...] = ()
+    if include_clearance and surface == 0 and struct.unpack_from("<I", data, 16)[0] >= 2:
+        try:
+            clearance = tuple(parse_nvdb(data, surface=1, key=key))
+        except GameCacheFormatError:
+            # 第二层只提供物体间隙证据，缺失或损坏时仍保留已验证的通行层。
+            pass
     nav = rasterize_navmesh(polygons, grid, samples=samples)
     layer_masks = build_btid_masks(btid_paths, grid, key=key)
     map_key = _coerce_key(key)
@@ -916,4 +928,5 @@ def load_game_cache_set(
         polygons=tuple(polygons),
         nav=nav,
         layers=layer_masks,
+        clearance_polygons=clearance,
     )

@@ -230,6 +230,7 @@ export default {
   previousPlan: "These changes are unsaved. The task will use the last saved plan.",
   NoConfirmedTrees: "No trees were confirmed. Check the camera direction and visit records.",
   PatrolMissing: "Preview and save a patrol plan on the map first.",
+  TreeModelUnavailable: "Map logging stopped because tree detection is unavailable. Check the model file and runtime.",
   AxeUnavailable: "Could not confirm that the axe is equipped.",
   StaminaUnavailable: "Work stopped because the stamina check failed.",
   UnsafeEndpoint: "The standing point is unsafe. Movement stopped.",
