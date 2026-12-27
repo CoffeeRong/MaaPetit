@@ -127,6 +127,7 @@ export interface MinimapGpsState {
   body_yaw_deg: number;
   drift_cells: number;
   map_opens: number;
+  last_fix_at_ms?: number;
   next_anchor_reason: string;
   segment_index: number;
   segment_total: number;

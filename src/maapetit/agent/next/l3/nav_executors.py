@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
 from typing import Any
 
 from maapetit.agent.navigation.v2_contracts import (
@@ -21,6 +22,7 @@ from maapetit.agent.navigation.v2_contracts import (
     MotionEventKind,
     MotionPhase,
     NavGridSnapshot,
+    NavPlanError,
     PositionFix,
     RescueIntent,
     RescueText,
@@ -61,11 +63,15 @@ class PitchLock:
         for _ in range(self.steps):
             if self._bus.stopped:
                 raise TaskStopped("任务已停止")
+            if self._bus.focus_lost:
+                return PitchLockResult(False, sent, "FocusLost")
             if not self._bus.send_relative_camera(0, self.dy_step):
                 return PitchLockResult(False, sent, "PitchSendFailed")
             sent += 1
             self._bus.wait_slice(0.03)
         self._bus.wait_slice(0.08)
+        if self._bus.focus_lost:
+            return PitchLockResult(False, sent, "FocusLost")
         cur = self._twin.current
         self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.PITCH_LOCKED))
         return PitchLockResult(True, sent, None)
@@ -145,6 +151,38 @@ class ReversibleCamera:
         self._stack.append(rec)
         return rec
 
+    def face_forward(self, *, probe: bool = False) -> None:
+        """Align body to the view. A longer walk needs separately verified clearance."""
+        if self._bus.stopped:
+            raise TaskStopped("任务已停止")
+        if self._stack or self._bus.focus_lost:
+            raise NavPlanError("FocusLost")
+        if not self._bus.tap_key_mask(KeyMask.W, hold_ms=480.0 if probe else 60.0):
+            raise NavPlanError("InputRejected")
+        self._bus.wait_slice(0.45 if probe else 0.24)
+        if self._bus.stopped:
+            raise TaskStopped("任务已停止")
+        if self._bus.focus_lost:
+            raise NavPlanError("FocusLost")
+
+    def align_grid(self, measured_yaw: float) -> None:
+        """Remove at most half a key sector. Preserve the measured world-to-key basis."""
+        if self._stack or self._twin is None or not math.isfinite(measured_yaw):
+            raise NavPlanError("HeadingUnconfirmed")
+        nearest = round(measured_yaw / 45.0) * 45.0
+        steps = self.plan_steps(nearest - measured_yaw, self._bus.profile)
+        sent, completed = self._execute_steps(steps) if steps else ((), True)
+        if self._bus.stopped:
+            raise TaskStopped("任务已停止")
+        if not completed or self._bus.focus_lost:
+            self.north_trusted = False
+            raise NavPlanError("HeadingUnconfirmed")
+        actual = measured_yaw + sum(sent) * self._bus.profile.deg_per_mouse_px * self._bus.profile.yaw_sign
+        self._twin.apply(MotionEvent(
+            self._twin.current.seq + 1, self._bus.now_ms(), MotionEventKind.CAMERA_REFERENCE,
+            camera_yaw_deg=actual,
+        ))
+
     def restore(self, receipt: CameraReceipt) -> CameraReceipt:
         if not self._stack or self._stack[-1].receipt_id != receipt.receipt_id:
             raise RuntimeError("Camera restore must follow strict LIFO stack order")
@@ -201,6 +239,13 @@ class GroundMotionResult:
     held_ms: float
     pre_turn_executed: bool
     paused_for_focus: bool = False
+    target_ms: float = 0.0
+    samples: int = 0
+    released_ms: int = 0
+
+    @property
+    def overran(self) -> bool:
+        return self.target_ms > 0 and self.held_ms - self.target_ms > 60
 
 
 class GroundMotion:
@@ -220,6 +265,7 @@ class GroundMotion:
         self._classifier = classifier or CollisionClassifier()
         self._flow_poll_s = max(0.03, float(flow_poll_s))
         self._settle_s = max(0.0, float(settle_after_stop_s))
+        self._capture_reserve_ms = 150
 
     @property
     def inputs_released(self) -> bool:
@@ -250,6 +296,8 @@ class GroundMotion:
             pulsed = False
             if segment.keys != KeyMask.NONE and segment.hold_ms > 0:
                 pulsed = self._bus.tap_key_mask(segment.keys.direction_only, hold_ms=segment.hold_ms)
+                if not pulsed:
+                    raise NavPlanError("InputRejected")
                 heading = MotionModel.heading_deg(segment.keys, self._twin.current.state.camera_yaw_deg)
                 if heading is not None:
                     cur = self._twin.current
@@ -266,6 +314,8 @@ class GroundMotion:
         pre_turned = False
         if timing.pre_turn_ms > 0.0:
             pre_turned = self._bus.tap_key_mask(segment.keys.direction_only, hold_ms=timing.pre_turn_ms)
+            if not pre_turned:
+                raise NavPlanError("InputRejected")
             self._bus.wait_slice(0.02)
 
         target_s = timing.hold_s
@@ -274,58 +324,84 @@ class GroundMotion:
 
         self._classifier.reset()
         self._bus.reset_ground_flow(self._bus.capture_frame())
+        if self._bus.stopped:
+            raise TaskStopped("任务已停止")
+        if self._bus.focus_lost:
+            raise NavPlanError("FocusLost")
         latest = free
-        collided = False
-        paused_focus = False
-        stopped_now = False
-        elapsed = 0.0
-
+        collided = paused_focus = False
+        poll_ms = max(1, round(1000 * self._flow_poll_s * (0.65 if segment.passage.cautious else 1.0)))
+        target_ms = target_s * 1000
+        samples = 0
+        accounted_s = 0.0
+        started = self._bus.now_ms()
+        deadline = started + math.ceil(target_ms)
         try:
-            cur = self._twin.current
-            # The planner includes the measured acceleration/turn delay once per
-            # hold. Split it across flow samples, independent of polling frequency.
-            delay_s = timing.delay_s
-            self._bus.key_down_mask(segment.keys)
-            self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.DOWN, segment.keys))
-            while elapsed < target_s:
+            if not self._bus.key_down_mask(segment.keys):
+                raise NavPlanError("InputRejected")
+            self._twin.apply(MotionEvent(self._twin.current.seq + 1, started, MotionEventKind.DOWN, segment.keys))
+            # Sampling, publishing and scheduler delays all consume the same key lease.
+            # Reserve the tail for release, even on a slow capture backend.
+            while (remaining := deadline - self._bus.now_ms()) > 0:
                 if self._bus.stopped:
-                    stopped_now = True
-                    break
+                    raise TaskStopped("任务已停止")
                 if self._bus.focus_lost:
                     paused_focus = True
                     break
-                poll = self._flow_poll_s * (0.65 if segment.passage.cautious else 1.0)
-                step_s = min(poll, target_s - elapsed)
-                self._bus.wait_slice(step_s)
-                moving_s = max(0.0, step_s - delay_s)
-                delay_s = max(0.0, delay_s - step_s)
-                elapsed += step_s
-                cur = self._twin.current
-                self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.TICK, segment.keys, dt_seconds=moving_s))
-
-                flow_obs = self._bus.sample_ground_flow(dt_seconds=step_s, move_keys=segment.keys)
-                latest = self._classifier.observe(flow_obs, elapsed_moving_seconds=elapsed)
+                self._bus.wait_slice(min(poll_ms, remaining) / 1000)
+                if self._bus.stopped:
+                    raise TaskStopped("任务已停止")
+                if self._bus.focus_lost:
+                    paused_focus = True
+                    break
+                before = self._bus.now_ms()
+                if deadline - before < self._capture_reserve_ms:
+                    continue
+                obs = self._bus.sample_ground_flow(segment.keys, deadline - 60)
+                samples += 1
+                now = self._bus.now_ms()
+                elapsed_s = (now - started) / 1000
+                latest = self._classifier.observe(obs, elapsed_moving_seconds=elapsed_s)
                 if latest.state in (CollisionState.WALL_STOP, CollisionState.SLIDE, CollisionState.STUCK):
                     collided = True
                     break
+                if deadline - now >= 60:
+                    moving_s = max(0.0, elapsed_s - timing.delay_s)
+                    self._twin.apply(MotionEvent(
+                        self._twin.current.seq + 1, now, MotionEventKind.TICK, segment.keys,
+                        dt_seconds=moving_s - accounted_s,
+                    ))
+                    accounted_s = moving_s
+                cost_ms = self._bus.now_ms() - before
+                self._capture_reserve_ms = max(150, cost_ms + 50, self._capture_reserve_ms - 10)
         finally:
-            self._bus.key_up_mask(segment.keys)
-            cur = self._twin.current
-            self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.UP, segment.keys, dt_seconds=0.0))
+            released = self._bus.key_up_mask(segment.keys)
+            up = self._bus.now_ms()
+            held_ms = max(0, up - started)
+            # Preserve the sub-millisecond planned value only at the rounded deadline.
+            actual_s = target_s if up == deadline else held_ms / 1000
+            self._twin.apply(MotionEvent(
+                self._twin.current.seq + 1, up, MotionEventKind.UP, segment.keys,
+                dt_seconds=max(0.0, actual_s - timing.delay_s - accounted_s),
+            ))
             if collided:
-                cur = self._twin.current
-                self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.CONTACT))
+                self._twin.apply(MotionEvent(self._twin.current.seq + 1, up, MotionEventKind.CONTACT))
 
-        if stopped_now or self._bus.stopped:
+        if self._bus.stopped:
             raise TaskStopped("任务已停止")
-
-        completed = (not collided) and (not paused_focus) and (elapsed >= target_s - 0.02)
+        if not released:
+            raise NavPlanError("ReleaseFault")
+        paused_focus = paused_focus or self._bus.focus_lost
+        self._bus.checkpoint("Contact" if collided and not paused_focus else "")
         return GroundMotionResult(
-            completed=completed,
+            completed=not collided and not paused_focus and up >= deadline,
             assessment=latest,
-            held_ms=elapsed * 1000.0,
+            held_ms=held_ms,
             pre_turn_executed=pre_turned,
             paused_for_focus=paused_focus,
+            target_ms=target_ms,
+            samples=samples,
+            released_ms=up,
         )
 
 
@@ -363,25 +439,53 @@ class StepSequenceExecutor:
         triggers: list[StepJumpTriggerRecord] = []
         fired = 0
         dark_since_last = True
-        first_press_ms: int | None = None
         last_down_ms: int | None = None
         start_ms = self._bus.now_ms()
         total_timeout_s = opt.prompt_appear_timeout_s + expected_steps * (opt.dark_confirm_timeout_s + opt.relit_timeout_s)
 
         failure_code: str | None = None
         evidence = ""
-        stopped_now = False
+        if self._bus.stopped:
+            raise TaskStopped("任务已停止")
+        if self._bus.focus_lost:
+            raise NavPlanError("FocusLost")
         try:
             cur = self._twin.current
-            self._bus.key_down_mask(dir_keys)
+            if not self._bus.key_down_mask(dir_keys):
+                raise NavPlanError("InputRejected")
             self._twin.apply(MotionEvent(cur.seq + 1, start_ms, MotionEventKind.DOWN, dir_keys))
             while True:
                 if self._bus.stopped:
-                    stopped_now = True
+                    raise TaskStopped("任务已停止")
+                if self._bus.focus_lost:
+                    raise NavPlanError("FocusLost")
+                if last_down_ms is None:
+                    cutoff = start_ms + round(opt.prompt_appear_timeout_s * 1000)
+                    timeout_code = "PromptNotAppeared"
+                elif not dark_since_last:
+                    cutoff = last_down_ms + round(opt.dark_confirm_timeout_s * 1000)
+                    timeout_code = "PromptDidNotDisappear"
+                else:
+                    cutoff = last_down_ms + round(opt.relit_timeout_s * 1000)
+                    timeout_code = "SecondPromptNotAppeared"
+                cutoff = min(cutoff, start_ms + round(total_timeout_s * 1000))
+                if self._bus.now_ms() >= cutoff:
+                    failure_code = timeout_code
+                    evidence = f"elapsed={self._bus.now_ms() - start_ms}ms,fired={fired}"
                     break
+                frame = self._bus.sample_jump_prompt(cutoff)
+                if self._bus.stopped:
+                    raise TaskStopped("任务已停止")
+                if self._bus.focus_lost:
+                    raise NavPlanError("FocusLost")
                 now_ms = self._bus.now_ms()
-                elapsed_s = max(0.0, (now_ms - start_ms) / 1000.0)
-                present, score = self._bus.sample_jump_prompt()
+                # Missing frames cannot confirm that a prompt went dark. Also
+                # ignore a positive result returned after the approach timeout.
+                if now_ms >= cutoff or frame is None:
+                    failure_code = timeout_code if frame is not None else "PromptUnavailable"
+                    evidence = f"elapsed={now_ms - start_ms}ms,fired={fired}"
+                    break
+                present, score = frame
 
                 if fired > 0 and not dark_since_last and not present:
                     dark_since_last = True
@@ -396,40 +500,25 @@ class StepSequenceExecutor:
                 if present and dark_since_last and fired < expected_steps:
                     relit = fired > 0
                     down_ms = self._bus.now_ms()
-                    self._bus.tap_key_mask(KeyMask.SPACE, hold_ms=opt.space_hold_ms)
+                    if not self._bus.tap_key_mask(KeyMask.SPACE, hold_ms=opt.space_hold_ms):
+                        raise NavPlanError("InputRejected")
                     up_ms = self._bus.now_ms()
                     fired += 1
                     dark_since_last = False
-                    if first_press_ms is None:
-                        first_press_ms = down_ms
                     last_down_ms = down_ms
                     triggers.append(StepJumpTriggerRecord(fired, score, down_ms, up_ms, False, relit))
                     cur = self._twin.current
                     self._twin.apply(MotionEvent(cur.seq + 1, down_ms, MotionEventKind.JUMP_START))
 
-                if fired == 0 and elapsed_s > opt.prompt_appear_timeout_s:
-                    failure_code = "PromptNotAppeared"
-                    evidence = f"elapsed={elapsed_s:.2f}s,lastScore={score:.3f}"
-                    break
-                if fired > 0 and not dark_since_last and last_down_ms is not None and (now_ms - last_down_ms) / 1000.0 > opt.dark_confirm_timeout_s:
-                    failure_code = "PromptDidNotDisappear"
-                    evidence = f"step={fired},score={score:.3f}"
-                    break
-                if expected_steps == 2 and fired == 1 and dark_since_last and first_press_ms is not None and (now_ms - first_press_ms) / 1000.0 > opt.relit_timeout_s:
-                    failure_code = "SecondPromptNotAppeared"
-                    evidence = f"sinceFirst={(now_ms - first_press_ms) / 1000.0:.2f}s"
-                    break
-                if elapsed_s > total_timeout_s:
-                    failure_code = "StepTimeout"
-                    evidence = f"elapsed={elapsed_s:.2f}s,fired={fired}"
-                    break
-                self._bus.wait_slice(opt.poll_interval_s)
+                self._bus.wait_slice(min(opt.poll_interval_s, max(0, cutoff - self._bus.now_ms()) / 1000))
         finally:
-            self._bus.key_up_mask(dir_keys)
+            released = self._bus.key_up_mask(dir_keys)
             cur = self._twin.current
             self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.UP, dir_keys, dt_seconds=0.0))
 
-        if stopped_now or self._bus.stopped:
+        if not released:
+            raise NavPlanError("ReleaseFault")
+        if self._bus.stopped:
             raise TaskStopped("任务已停止")
 
         if failure_code is not None:
@@ -452,6 +541,10 @@ class StepSequenceExecutor:
             if rem_anim > 0.0 and not self._bus.stopped:
                 self._bus.wait_slice(rem_anim)
 
+        if self._bus.stopped:
+            raise TaskStopped("任务已停止")
+        if self._bus.focus_lost:
+            raise NavPlanError("FocusLost")
         if landing_cell is not None:
             cur = self._twin.current
             self._twin.apply(MotionEvent(cur.seq + 1, self._bus.now_ms(), MotionEventKind.LANDED, landing=landing_cell))
@@ -578,6 +671,13 @@ class NavLiveDriver:
     def bind_map_context(self, map_ctx: MapLocalizationContext) -> None:
         self._localizer = TwoStageMapLocalizer(self._bus, map_ctx)
 
+    def record_frames(self, run: Path | None) -> None:
+        self._bus.record_frames(run)
+
+    def finish_frames(self, stage: str) -> None:
+        self._bus.checkpoint(stage)
+        self._bus.record_frames(None)
+
     @property
     def has_localizer(self) -> bool:
         return self._localizer is not None
@@ -589,6 +689,7 @@ class NavLiveDriver:
     def locate(self, grid: NavGridSnapshot, reason: FixReason, *, predicted: GridPoint | None = None) -> PositionFix | None:
         if self._localizer is None:
             return None
+        self._bus.checkpoint(f"BeforeFix-{reason.name}")
         return self._localizer.locate(grid, reason, predicted=predicted)
 
     def build_pitch_lock(self, twin: NavigationDigitalTwin) -> PitchLock:

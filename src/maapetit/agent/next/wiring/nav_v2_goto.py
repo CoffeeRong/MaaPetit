@@ -65,7 +65,7 @@ class NavV2GotoAction(CustomAction):
             start_x=_opt_float(params.get("start_x")),
             start_y=_opt_float(params.get("start_y")),
             north_reset=bool(params.get("north_reset", False)),
-            anchor_meters=float(_opt_float(params.get("anchor_meters")) or 25.0),
+            anchor_meters=float(_opt_float(params.get("anchor_meters")) or 6.0),
             travel_mode=str(params.get("travel_mode") or "walk"),
         )
         return res.succeeded

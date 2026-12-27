@@ -1849,6 +1849,8 @@ export default {
     videoPreviewHint: '在可移動、可縮放的視窗中顯示任務畫面、辨識框與操作標記。',
     saveReplay: '儲存最近的除錯影片',
     saveReplayHint: '任務結束、失敗或手動停止時儲存影片和對應紀錄。保留 1 至 20 份，每份取最後 1 至 30 分鐘。',
+    navigationOnly: '僅錄製定點導航',
+    navigationOnlyHint: '開啟後，僅在島嶼地圖路線和定點尋路任務期間錄製影片。錄製時的即時預覽也只顯示這些任務。',
     clipCount: '保留數量',
     clipUnit: '份',
     clipLength: '每份時長',

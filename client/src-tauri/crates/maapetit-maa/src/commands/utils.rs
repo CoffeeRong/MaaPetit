@@ -79,6 +79,7 @@ pub fn handle_task_callback(
         if !state.pending_task_ids.contains(&task_id) {
             return;
         }
+        instance.segment.task_activity(task_id, is_started);
         if is_started {
             // 任务开始：定位该任务在队列中的索引，更新当前索引和状态
             if let Some(idx) = state.pending_task_ids.iter().position(|&id| id == task_id) {

@@ -487,7 +487,7 @@
     "custom_action_param": {
       "mode": "live",
       "north_reset": false,
-      "anchor_meters": 25.0,
+      "anchor_meters": 6.0,
       "travel_mode": "walk"
     },
     "timeout": 900000

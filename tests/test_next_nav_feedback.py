@@ -1,0 +1,356 @@
+"""Replay navigation through real planners and controllers on a programmed input clock."""
+from dataclasses import replace
+import json
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from maapetit.agent.navigation.island_cache import IslandCacheStore
+from maapetit.agent.navigation.nav_evidence import NavigationFrames
+from maapetit.agent.navigation.v2_contracts import (
+    CellId, FixReason, GridPoint, GroundFlowObservation, KeyMask, MotionPhase, NavEdge,
+    NavPlanError, RouteSegment, SegmentKind, TwinFrame, TwinState, build_nav_grid_from_weighted,
+)
+from maapetit.agent.next.l1 import runtime_adapter
+from maapetit.agent.next.l2.nav_localizer import MapLocalizationContext, TwoStageMapLocalizer
+from maapetit.agent.next.l3.nav_executors import StepExecutorOptions, StepSequenceExecutor
+from maapetit.agent.next.l3.nav_twin import MotionProfile, NavigationDigitalTwin
+from maapetit.agent.next.l4.nav_executor import run_nav_v2_goto
+from maapetit.agent.task_control import TaskStopped
+from tests.test_next_nav_adaptive import _plan
+from tests.test_next_nav_v2_core import _make_sample_grid
+from tests.test_next_nav_v2_execution import (
+    FakeNavLease, FixedLocalizer, NavLiveDriver, NavPerceptionBus, ScriptedPromptObserver,
+    _setup_island_cache,
+)
+
+
+def test_motion_wait_releases_before_task_clock_can_pause(monkeypatch):
+    from maapetit.agent.navigation import controller
+
+    elapsed = 0.
+    pressed = set()
+    binding = SimpleNamespace(kind="key", code=87)
+    device = SimpleNamespace(
+        bindings={"forward": binding}, held=pressed,
+        _down=lambda key: pressed.add(key.code),
+        release_key=lambda key, strict: pressed.remove(key),
+        poll_input_focus=lambda: elapsed < .035,
+    )
+    monkeypatch.setattr(controller, "ForegroundInput", lambda *args, **kwargs: device)
+
+    def advance(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+
+    clock = SimpleNamespace(perf_counter=lambda: elapsed, sleep=advance)
+    monkeypatch.setattr(runtime_adapter, "time", clock)
+    # No pausable runtime.sleep is available during a key lease.
+    lease = runtime_adapter.RuntimeNavInput(SimpleNamespace(stopped=False, controller=None))
+    assert not lease.tap_key_mask(KeyMask.W, 480.)
+    assert not pressed and .035 <= elapsed <= .055
+    device.poll_input_focus = lambda: True
+    assert lease.focus_lost and not lease.key_down_mask(KeyMask.W) and not pressed
+
+
+def test_only_valid_arrow_can_bind_identity_and_recovery_origin(tmp_path):
+    hints = []
+    samples = iter([("路人", -90.), ("本人", 56.), ("路人", 72.), ("本人", 88.)])
+
+    class Input(FakeNavLease):
+        def locate_on_map(self, *args, **kwargs):
+            hints.append((kwargs["self_name"], kwargs["predicted_xy"]))
+            name, x = next(samples)
+            return SimpleNamespace(discovered_name=name, x=x, y=88., z=0., confidence=.9, source="arrow")
+
+    bus = NavPerceptionBus(Input())
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="identity")
+    context = MapLocalizationContext(np.zeros((192, 256, 3), np.uint8), {}, tmp_path, "map", "星球")
+    locator = TwoStageMapLocalizer(bus, context)
+    assert locator.locate(grid, FixReason.START) is None
+    assert locator.locate(grid, FixReason.START) is not None
+    assert locator.locate(grid, FixReason.RECOVERY, predicted=GridPoint(11., 6.)) is None
+    assert locator.locate(grid, FixReason.RECOVERY, predicted=GridPoint(12., 6.)) is not None
+    assert hints == [("", None), ("", None), ("本人", (56., 88.)), ("本人", (56., 88.))]
+
+
+class TimedInputs(FakeNavLease):
+    def __init__(self, cost=15, fault=""):
+        super().__init__()
+        self.cost = cost
+        self.fault = fault
+        self.presses = []
+        self.alignments = []
+        self.captures = 0
+
+    def capture_motion_frame(self, deadline_ms):
+        self.captures += 1
+        self.focus_lost = self.fault == "focus"
+        self.stopped = self.fault == "stop"
+        if self.fault == "missing":
+            return None
+        if self.fault != "late" and self.now_ms_val + self.cost >= deadline_ms:
+            self.now_ms_val = max(self.now_ms_val, deadline_ms)
+            return None
+        self.now_ms_val += self.cost
+        return self.capture_frame()
+
+    def key_down_mask(self, keys):
+        self.presses.append(keys)
+        return self.fault != "reject" and super().key_down_mask(keys)
+
+    def tap_key_mask(self, keys, hold_ms=55.):
+        self.alignments.append((keys, hold_ms))
+        return super().tap_key_mask(keys, hold_ms)
+
+
+class OpticalFlow:
+    def __init__(self, lease, wall_at=0):
+        self.lease = lease
+        self.wall_at = wall_at
+        self.intervals = []
+
+    def reset(self, frame):
+        self.intervals.clear()
+
+    def observe(self, frame, *, dt_seconds, move_keys):
+        self.intervals.append(dt_seconds)
+        forward = 0.0 if len(self.lease.presses) == self.wall_at else 0.12
+        return GroundFlowObservation(frame is not None, forward, 0., dt_seconds, 5)
+
+
+def _motion(lease):
+    terrain = _make_sample_grid()
+    grid = build_nav_grid_from_weighted(terrain, map_id="latency")
+    start = TwinFrame(0, 0, TwinState(2, 5, 0, 0, 0, 90, 0, KeyMask.NONE, 0), MotionPhase.IDLE)
+    twin = NavigationDigitalTwin(grid, MotionProfile(), start)
+    flow = OpticalFlow(lease)
+    bus = NavPerceptionBus(lease, flow_estimator=flow, clock_ms=lambda: lease.now_ms_val)
+    ground = NavLiveDriver(bus).build_ground_motion(twin)
+    return twin, ground, _plan(terrain, distance=9).segments[0], flow, bus
+
+
+@pytest.mark.parametrize("cost", [0, 15, 40, 100, 4000])
+def test_sampling_shares_key_deadline_and_drift_is_per_hold(cost):
+    lease = TimedInputs(cost)
+    twin, ground, segment, flow, _ = _motion(lease)
+    result = ground.execute_segment(segment)
+    assert result.completed and not lease.held and not result.overran
+    assert result.held_ms == math.ceil(result.target_ms)
+    assert result.samples and result.samples == lease.captures
+    assert twin.current.state.col == pytest.approx(segment.expected_end.col)
+    assert twin.current.state.estimated_drift_cells == pytest.approx(segment.drift_after_cells)
+    if cost < 1000:
+        assert flow.intervals[0] == pytest.approx((90 + cost) / 1000)
+
+
+@pytest.mark.parametrize("fault", ["stop", "focus", "late", "reject"])
+def test_ground_handles_interruption_and_measures_blocking_backend(fault):
+    lease = TimedInputs(2500 if fault == "late" else 10, fault)
+    twin, ground, segment, _, _ = _motion(lease)
+    if fault in ("reject", "stop"):
+        with pytest.raises(TaskStopped if fault == "stop" else NavPlanError):
+            ground.execute_segment(segment)
+    else:
+        result = ground.execute_segment(segment)
+        if fault == "focus":
+            assert result.paused_for_focus and not result.completed
+        else:
+            assert result.overran and result.held_ms > result.target_ms
+            assert twin.current.state.col > segment.expected_end.col
+    assert not lease.held and ground.inputs_released
+
+
+def _live(tmp_path, lease, observe, *, start=GridPoint(2., 5.), wall=0, goal=13):
+    cache, cid = _setup_island_cache(tmp_path)
+    bus = NavPerceptionBus(lease, flow_estimator=OpticalFlow(lease, wall), clock_ms=lambda: lease.now_ms_val)
+
+    class Replay(FixedLocalizer):
+        def locate(self, *args, **kwargs):
+            assert not lease.held
+            fix = super().locate(*args, **kwargs)
+            assert self.map_open_count < 20
+            return observe(self.map_open_count, fix)
+
+    loc = Replay(bus, start)
+    result = run_nav_v2_goto(NavLiveDriver(bus, localizer=loc), island_id=cid, target_x=goal * 16 + 8,
+                             target_y=88, cache_root=cache / "islands")
+    folder = cache / "navigation/runs" / result.run_id
+    events = [json.loads(line) for line in (folder / "events.jsonl").read_text("utf8").splitlines()]
+    snap = json.loads((cache / "runtime/minimap_state.json").read_text("utf8"))
+    gps = snap["gps"]
+    assert result.map_opens == loc.map_open_count == gps["map_opens"]
+    assert len(gps["observed_fixes"]) == sum(e["event"] == "FixApplied" for e in events)
+    assert gps["last_fix_at_ms"] > 0
+    assert not lease.held and not snap["active"] and not result.owned_keys
+    if not result.succeeded:
+        assert not snap["pose"] and not result.completed_goals
+    return result, events
+
+
+@pytest.mark.parametrize("yaw,keys", [(0., KeyMask.D), (90., KeyMask.W), (180., KeyMask.A), (269., KeyMask.S)])
+def test_forward_pulse_and_short_checkpoint_precede_long_hold(tmp_path, yaw, keys):
+    lease = TimedInputs()
+    result, events = _live(tmp_path, lease, lambda i, fix: replace(fix, body_yaw_deg=yaw) if i == 2 else fix)
+    assert result.succeeded and lease.alignments[0] == (KeyMask.W, 60.)
+    assert lease.presses[0] == keys
+    checks = [e for e in events if e["event"] == "CameraCheck"]
+    assert checks[0]["source"] == "ForwardArrow" and checks[0]["cameraDeg"] == yaw
+    assert checks[1]["source"] == "Displacement"
+    assert 3. <= checks[1]["observedCells"] <= 4.1
+    assert result.map_opens == 4
+
+
+@pytest.mark.parametrize("variant", ["no_identity", "wrong_direction", "stationary", "off_layer", "stale"])
+def test_bad_alignment_never_commits_to_long_leg(tmp_path, variant):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        if i == 2 and variant == "no_identity":
+            return None
+        if i == 2 and variant == "off_layer":
+            return replace(fix, layer=1)
+        if i >= 2 and variant == "stale":
+            return replace(fix, captured_ms=0)
+        if i == 3:
+            return replace(fix, point=GridPoint(2, 8 if variant == "wrong_direction" else 5))
+        return fix
+
+    result, _ = _live(tmp_path, lease, observe)
+    assert not result.succeeded and len(lease.presses) <= 1
+    assert result.reason in ("AnchorUnavailable", "HeadingMismatch", "HeadingUnconfirmed")
+
+
+@pytest.mark.parametrize("safe", [False, True])
+def test_no_arrow_probe_needs_level_clear_disc(tmp_path, safe):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        if i == 3:
+            return replace(fix, point=GridPoint(8., 5.), body_yaw_deg=None)
+        return replace(fix, body_yaw_deg=None)
+
+    result, _ = _live(tmp_path, lease, observe, start=GridPoint(6 if safe else 2, 5))
+    assert result.succeeded == safe
+    assert ((KeyMask.W, 480.) in lease.alignments) == safe
+    if not safe:
+        assert not lease.presses and result.reason == "HeadingUnconfirmed"
+
+
+@pytest.mark.parametrize("kind", ["loss", "off_path", "on_path"])
+def test_contact_needs_position_before_obstacle_or_replan(tmp_path, kind):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        if i == 4:
+            if kind == "loss":
+                return None
+            return replace(fix, point=GridPoint(7., 6. if kind == "off_path" else 5.))
+        return fix
+
+    result, events = _live(tmp_path, lease, observe, wall=2, goal=14)
+    recovery, = [e for e in events if e["event"] == "Recovery"]
+    assert recovery["flow"] == "WallStop"
+    if kind == "loss":
+        assert result.reason == "AnchorUnavailable" and not result.succeeded
+        assert recovery["action"] == "Stop" and len(lease.presses) == 2
+    else:
+        assert result.succeeded
+        assert recovery["action"] == ("BlockAndReplan" if kind == "on_path" else "ReplanFromFix")
+        assert lease.alignments.count((KeyMask.W, 60.)) == 2
+    assert recovery["contact"] == ([8, 5, 0] if kind == "on_path" else None)
+
+
+@pytest.mark.parametrize("error,layer,ok", [(0.84, 0, True), (0.86, 0, False), (0., 2, False), (None, 0, False)])
+def test_arrival_requires_fresh_in_layer_fix(tmp_path, error, layer, ok):
+    def observe(i, fix):
+        if fix.reason is FixReason.KEY_TARGET or i >= 4:
+            return replace(fix, point=GridPoint(13 + error, 5.), layer=layer) if error is not None else None
+        return fix
+
+    result, _ = _live(tmp_path, TimedInputs(), observe)
+    assert result.succeeded == ok
+
+
+@pytest.mark.parametrize("fault", ["focus", "stop", "late", "missing", "never", "no_dark", "no_relit", "single", "double"])
+def test_jump_does_not_press_on_stale_prompt_or_invent_a_landing(fault):
+    lease = TimedInputs(2300 if fault == "late" else 5, fault)
+    twin, _, _, _, _ = _motion(lease)
+    seq = {"single": [True, False], "double": [True, False, True, False],
+           "never": [False], "no_dark": [True] * 100}.get(fault, [True, False])
+    bus = NavPerceptionBus(lease, prompt_observer=ScriptedPromptObserver(seq), clock_ms=lambda: lease.now_ms_val)
+    count = 2 if fault in ("double", "no_relit") else 1
+    edges = tuple(NavEdge(CellId(2+i, 5, i), CellId(3+i, 5, i+1), .6, SegmentKind.SINGLE_STEP) for i in range(count))
+    segment = RouteSegment(SegmentKind.DOUBLE_STEP if count == 2 else SegmentKind.SINGLE_STEP,
+                           KeyMask.D, edges, 0., 1500., 1.5, twin.current.state, .1, False)
+    step = StepSequenceExecutor(bus, twin, options=StepExecutorOptions(poll_interval_s=.03))
+    if fault in ("stop", "focus"):
+        with pytest.raises(TaskStopped if fault == "stop" else NavPlanError):
+            step.execute_segment(segment)
+    else:
+        result = step.execute_segment(segment)
+        assert result.map_opens == 0
+        assert result.succeeded == (fault in ("single", "double"))
+        assert twin.current.state.layer == (count if result.succeeded else 0)
+    expected = {"single": 1, "double": 2, "no_dark": 1, "no_relit": 1}.get(fault, 0)
+    assert lease.tapped_keys == [KeyMask.SPACE] * expected and not lease.held
+
+
+@pytest.mark.parametrize("landing", [0, 1, 2])
+def test_double_step_checks_actual_layer_before_arrival(tmp_path, landing):
+    cache, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(cache / "islands")
+    store.save_grid(cid, _make_sample_grid(with_double_step=True))
+    lease = TimedInputs()
+    bus = NavPerceptionBus(
+        lease, prompt_observer=ScriptedPromptObserver([True, False, True, False]),
+        flow_estimator=OpticalFlow(lease), clock_ms=lambda: lease.now_ms_val,
+    )
+    observations = []
+
+    class StepLocalizer(FixedLocalizer):
+        def locate(self, *args, **kwargs):
+            assert not lease.held
+            fix = super().locate(*args, **kwargs)
+            taps = lease.tapped_keys.count(KeyMask.SPACE)
+            observations.append((taps, fix.point.col))
+            return replace(fix, layer=landing, elevation_m=landing * .6) if taps else fix
+
+    driver = NavLiveDriver(bus, localizer=StepLocalizer(bus, GridPoint(2., 5.)))
+    result = run_nav_v2_goto(driver, island_id=cid, target_x=168, target_y=88, cache_root=store.root)
+    assert not lease.held and not result.owned_keys
+    assert lease.tapped_keys.count(KeyMask.SPACE) == 2
+    assert all(taps != 1 for taps, _ in observations)
+    assert any(taps == 2 for taps, _ in observations)
+    if landing == 2:
+        assert result.succeeded and result.completed_goals == 1
+    else:
+        assert result.reason == "StepUnconfirmed" and not result.completed_goals
+
+
+def test_navigation_evidence_requires_opt_in_masks_uid_and_flushes_after_release(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAAPETIT_DATA_DIR", str(tmp_path))
+    folder = tmp_path / "run"
+    prefs = tmp_path / "config"
+    prefs.mkdir()
+    assert NavigationFrames.open(folder) is None
+    (prefs / "maa_option.json").write_text('{"save_draw":true}', encoding="utf8")
+    assert NavigationFrames.open(folder) is None
+    (prefs / "mxu-MaaPetit.json").write_text('{"settings":{"devMode":true}}', encoding="utf8")
+    frames = NavigationFrames.open(folder)
+    assert frames is not None
+    image = np.full((360, 640, 3), 202, np.uint8)
+    frames.remember("Moving", image, 500)
+    frames.remember("Moving", image, 600)
+    assert not folder.exists()
+    frames.flush()
+    dest = folder / "frames"
+    index = json.loads((dest / "index.json").read_text("utf8"))
+    assert len(index) == 1 and index[0]["monoMs"] == 500
+    saved = cv2.imdecode(np.fromfile(dest / index[0]["file"], np.uint8), cv2.IMREAD_COLOR)
+    assert saved[-5:, -40:].max() == 0 and saved[:10, :10].min() > 180
+    assert image.min() == 202

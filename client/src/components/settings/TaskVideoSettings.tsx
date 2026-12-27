@@ -19,6 +19,7 @@ type RecordingUsage = {
 type VideoSettings = {
   preview: boolean;
   record: boolean;
+  navigation_only: boolean;
   clips: number;
   minutes: number;
 };
@@ -186,7 +187,7 @@ function VideoControls() {
     </>
   );
 
-  function toggle(key: 'preview' | 'record', value: boolean, label: string, hint: string) {
+  function toggle(key: 'preview' | 'record' | 'navigation_only', value: boolean, label: string, hint: string) {
     return (
       <div className="mp-set-row">
         <div className="mp-set-row-left">
@@ -214,6 +215,8 @@ function VideoControls() {
     <>
       {show('debug.videoPreview') && toggle('preview', settings.preview, t('debug.videoPreview'), t('debug.videoPreviewHint'))}
       {show('debug.saveReplay') && toggle('record', settings.record, t('debug.saveReplay'), t('debug.saveReplayHint'))}
+      {show('debug.saveReplay') && settings.record && toggle('navigation_only', settings.navigation_only,
+        t('debug.navigationOnly'), t('debug.navigationOnlyHint'))}
       {show('debug.saveReplay') && settings.record && (
         <div className="mp-set-row flex-wrap">
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">

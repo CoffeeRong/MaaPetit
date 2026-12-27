@@ -1871,6 +1871,8 @@ export default {
     videoPreviewHint: '移動やサイズ変更ができるウィンドウでタスクの画面、認識範囲と操作を表示します。',
     saveReplay: '最近のデバッグ動画を保存',
     saveReplayHint: 'タスクの終了、失敗、手動停止時に動画とログを保存します。各回の最後の1～30分を1～20件保持します。',
+    navigationOnly: 'ナビのみ録画',
+    navigationOnlyHint: '島のマップのルートと地点ナビのタスクだけを録画します。録画中のライブプレビューもこれらのタスクに限定されます。',
     clipCount: '保存数',
     clipUnit: '件',
     clipLength: '動画の長さ',

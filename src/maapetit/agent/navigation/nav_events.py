@@ -113,6 +113,7 @@ class GpsTrailTracker:
     _seq: int = 0
     predicted_trail: list[tuple[float, float, int]] = field(default_factory=list)
     observed_fixes: list[ObservedFixRecord] = field(default_factory=list)
+    last_fix_at_ms: int = 0
     hard_obstacles: list[tuple[float, float, int]] = field(default_factory=list)
     soft_obstacles: list[tuple[float, float, int, float]] = field(default_factory=list)
     step_cells: list[tuple[float, float, int]] = field(default_factory=list)
@@ -125,6 +126,7 @@ class GpsTrailTracker:
     def reset_trail(self) -> None:
         self.predicted_trail.clear()
         self.observed_fixes.clear()
+        self.last_fix_at_ms = 0
 
     def set_available_layers(self, layers: Iterable[int]) -> None:
         uniq = sorted({int(x) for x in layers})
@@ -146,6 +148,12 @@ class GpsTrailTracker:
         if len(self.predicted_trail) > max(2, int(self.max_trail_points)):
             del self.predicted_trail[: len(self.predicted_trail) - int(self.max_trail_points)]
         return True
+
+    def at_last_fix(self, x: float, y: float, layer: int) -> bool:
+        if not self.observed_fixes:
+            return False
+        fix = self.observed_fixes[-1]
+        return fix.layer == layer and fix.obs == (round(x, 2), round(y, 2))
 
     def record_fix(
         self,
@@ -174,6 +182,7 @@ class GpsTrailTracker:
         else:
             err_c = float(error_cells)
         self._seq += 1
+        self.last_fix_at_ms = time.time_ns() // 1_000_000
         rec = ObservedFixRecord(
             seq=self._seq if seq is None else int(seq),
             pred=clean_pred,
@@ -245,6 +254,7 @@ class GpsTrailTracker:
             "base_layer_available": [str(x) for x in base_layer_available],
             "predicted_trail": [[x, y, ly] for x, y, ly in self.predicted_trail],
             "observed_fixes": [fix.to_dict() for fix in self.observed_fixes],
+            "last_fix_at_ms": self.last_fix_at_ms,
             "hard_obstacles": [[x, y, ly] for x, y, ly in self.hard_obstacles],
             "soft_obstacles": [[x, y, ly, r] for x, y, ly, r in self.soft_obstacles],
             "step_cells": [[x, y, ly] for x, y, ly in self.step_cells],
@@ -562,6 +572,25 @@ class NavEventWriter:
             "contact": list(contact_cell) if contact_cell is not None else None,
             "retreat": list(retreat_cell) if retreat_cell is not None else None,
             "overlayVersion": int(overlay_version),
+        })
+
+    def write_heading(
+        self, source: str, yaw: float, *, delta: float = 0, expected: float = 0, actual: float = 0,
+    ) -> None:
+        self._write_event({
+            "run": self.run_id, "event": "CameraCheck", "source": source,
+            "cameraDeg": round(yaw, 2), "deltaDeg": round(delta, 2),
+            "expectedCells": round(expected, 3), "observedCells": round(actual, 3),
+        })
+
+    def write_hold(
+        self, segment: int, keys: str, target_ms: float, held_ms: float, samples: int, completed: bool, released_ms: int,
+    ) -> None:
+        self._write_event({
+            "run": self.run_id, "event": "GroundHold", "segment": segment, "keys": keys,
+            "monoMs": int(released_ms), "downMs": int(released_ms - held_ms),
+            "targetMs": round(target_ms, 2), "heldMs": round(held_ms, 2), "samples": samples,
+            "completed": completed,
         })
 
     def write_segment_done(

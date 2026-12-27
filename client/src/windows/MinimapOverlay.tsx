@@ -726,6 +726,8 @@ export const MinimapOverlay: React.FC = () => {
     ? snapshot.gps
     : null;
   const availableLayers = activeGps?.available_layers ?? [];
+  const lastFix = activeGps?.last_fix_at_ms;
+  const fixHint = lastFix ? t('islandMap.lastFix', { time: new Date(lastFix).toLocaleTimeString() }) : t('islandMap.notLocated');
   const currentLayerIndex = layerFilter === null ? -1 : availableLayers.indexOf(layerFilter);
   const nextLayer = availableLayers[currentLayerIndex + 1] ?? null;
   const layerName = (layer: number | null) => layer === null ? t('minimap.layerAll') : `L${layer}`;
@@ -1025,7 +1027,8 @@ export const MinimapOverlay: React.FC = () => {
         </span>
         <span className="truncate text-slate-200/90 flex-1">{statusLabel}</span>
         {activeGps && (
-          <span className="font-mono text-[9px] text-sky-300/90 shrink-0">
+          <span className="font-mono text-[9px] text-sky-300/90 shrink-0"
+            data-mp-tooltip={visiblePose?.source === 'nav_v2_estimate' ? `${t('islandMap.predictedPosition')} · ${fixHint}` : fixHint}>
             M:{activeGps.map_opens} ±{Number(activeGps.drift_cells ?? 0).toFixed(1)}c
           </span>
         )}

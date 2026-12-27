@@ -232,7 +232,7 @@ pub(in super::super) async fn start_tasks(
         }
         instance.agents.append(&mut agents);
         instance.remaining_segments = remaining_segments;
-        instance.segment_task_ids.clear();
+        instance.segment.clear();
         instance.privileged_task_ids.clear();
         instance.runtime_privileged_nodes.clear();
         // A stop cannot slip between validating the generation and starting telemetry.
@@ -277,7 +277,6 @@ pub(in super::super) async fn start_tasks(
                         regular |= task.entry != "MaaPetit_Exploration";
                     }
                     submitted.accepted(job.id, idx + 1, &task.entry, task.task_name.as_deref());
-                    instance.segment_task_ids.push(job.id);
                     instance.record_submitted_task(job.id, &task.entry, &task.pipeline_override);
                     instance
                         .task_run_state
@@ -308,7 +307,7 @@ pub(in super::super) async fn start_tasks(
                 }
             }
         }
-        if instance.segment_task_ids.is_empty() {
+        if instance.segment.is_empty() {
             drop(telemetry_posting);
             instance.remaining_segments = 0;
             if reset_state {
@@ -317,7 +316,7 @@ pub(in super::super) async fn start_tasks(
             }
             return Err("没有任务成功提交".into());
         }
-        task_ids_ret = instance.segment_task_ids.clone();
+        task_ids_ret = instance.segment.ids();
         debug!(
             "[start_tasks] All tasks submitted, total: {} task_ids",
             task_ids_ret.len()

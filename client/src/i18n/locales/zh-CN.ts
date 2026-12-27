@@ -1848,6 +1848,8 @@ export default {
     videoPreviewHint: '在可移动、可缩放的窗口中显示任务画面、识别框和操作标记。',
     saveReplay: '保存最近调试视频',
     saveReplayHint: '任务结束、失败或手动停止时保存视频和对应日志。保留 1 至 20 份，每份取最后 1 至 30 分钟。',
+    navigationOnly: '仅录制定点导航',
+    navigationOnlyHint: '开启后，仅在岛屿地图路线和定点寻路任务期间录制视频。录制时的实时预览也只显示这些任务。',
     clipCount: '保留数量',
     clipUnit: '份',
     clipLength: '每份时长',

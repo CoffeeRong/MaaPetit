@@ -21,6 +21,8 @@ pub struct VideoSettings {
     preview_id: u64,
     preview: bool,
     record: bool,
+    #[serde(default)]
+    navigation_only: bool,
     clips: u32,
     minutes: u32,
 }
@@ -31,6 +33,7 @@ impl Default for VideoSettings {
             preview_id: 0,
             preview: false,
             record: false,
+            navigation_only: false,
             clips: 5,
             minutes: 5,
         }
@@ -41,6 +44,7 @@ impl Default for VideoSettings {
 pub struct VideoChange {
     preview: Option<bool>,
     record: Option<bool>,
+    navigation_only: Option<bool>,
     clips: Option<u32>,
     minutes: Option<u32>,
 }
@@ -51,6 +55,7 @@ impl VideoSettings {
             preview_id: self.preview_id + u64::from(!self.preview && change.preview == Some(true)),
             preview: change.preview.unwrap_or(self.preview),
             record: change.record.unwrap_or(self.record),
+            navigation_only: change.navigation_only.unwrap_or(self.navigation_only),
             clips: change.clips.unwrap_or(self.clips).clamp(1, 20),
             minutes: change.minutes.unwrap_or(self.minutes).clamp(1, 30),
         }
@@ -626,7 +631,9 @@ fn stream(
                 let Some(maa) = state.upgrade() else {
                     return Ok(false);
                 };
-                if let Some((width, height, index, bgr)) = maa.debug_video_frame(id) {
+                if let Some((width, height, index, bgr)) =
+                    maa.debug_video_frame(id, feed.settings.record && feed.settings.navigation_only)
+                {
                     let header = serde_json::json!({
                         "width":width,"height":height,"step":index+1,
                         "elapsed":now.duration_since(start).as_secs_f64(),"settings":feed.settings,
@@ -933,6 +940,7 @@ mod tests {
             preview_id: 1,
             preview: true,
             record: true,
+            navigation_only: true,
             clips: 3,
             minutes: 8,
         };
@@ -980,6 +988,21 @@ mod tests {
         sessions.broadcast(current.update(enabled()));
         assert!(!sessions.close_preview(initial.preview_id));
         assert!(sessions.settings.preview && sessions.settings.record);
+    }
+
+    #[test]
+    fn navigation_filter_is_opt_in_and_survives_other_settings_changes() {
+        let old: VideoSettings =
+            serde_json::from_str(r#"{"preview":false,"record":true,"clips":5,"minutes":5}"#)
+                .unwrap();
+        assert!(!old.navigation_only);
+        let routes = old.update(serde_json::from_str(r#"{"navigation_only":true}"#).unwrap());
+        let edited = routes.update(serde_json::from_str(r#"{"minutes":8}"#).unwrap());
+        assert!(edited.record && edited.navigation_only);
+        assert_eq!(
+            serde_json::to_value(edited).unwrap()["navigation_only"],
+            true
+        );
     }
 
     #[test]

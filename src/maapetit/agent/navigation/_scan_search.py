@@ -22,7 +22,7 @@ Direction = tuple[float, float]
 Swipe = tuple[int, int, int, int]
 Probe = Callable[[Frame], tuple[DetailedPanoLocate | None, Direction | None]]
 
-# One budget across arrows, prediction and the two local visibility checks.
+# One budget across the overview sweep, arrows, centering and full zoom.
 # Do not turn the number of tiles used to build a scan into a search budget.
 MAX_PANS = 8
 SEARCH_SECONDS = 12.0
@@ -127,6 +127,47 @@ class _OverviewCenter:
         return swipe
 
 
+class _OverviewSweep:
+    """Uncover the toolbar corner, then check adjacent rows within the same M view."""
+
+    def __init__(
+        self, cache: IslandPanoramaCache, predicted: Direction | None, hs: float, dx: int, dy: int,
+    ) -> None:
+        # The overview and the scan have different scales. Only use the
+        # predicted quadrant to order checks, never as a player observation.
+        x, y = cache.reprobe_geometry(predicted, None)[0] if predicted is not None else (-1., 1.)
+        side = -1 if x <= 0 else 1
+        row = 1 if y >= 0 else -1
+        self._steps = iter((
+            (0, row, dx, dy),
+            (side, row, dx, 2 * dy),
+            (0, row, dx, 2 * dy),
+            (-side, 0, 2 * dx, dy),
+            (0, -row, dx, 2 * dy),
+            (side, 0, 2 * dx, dy),
+            (0, -row, dx, 2 * dy),
+            (-side, 0, 2 * dx, dy),
+        ))
+        self._hs = hs
+        self._last = (0, 0)
+
+    def next_swipe(self, stalled: bool) -> Swipe | None:
+        for x, y, width, height in self._steps:
+            if stalled:
+                # At an edge move along it instead of repeating a clamped drag.
+                if x == self._last[0]:
+                    x = 0
+                if y == self._last[1]:
+                    y = 0
+                if not (x or y):
+                    continue
+            self._last = (x, y)
+            return compute_offscreen_follow_swipe(
+                (x, y), h_swipe_px=width, v_swipe_px=height, horizontal_scale=self._hs,
+            )
+        return None
+
+
 def search_scan(
     runtime: Any, session: MapViewSession, cache: IslandPanoramaCache, frame: Frame, h_rect: Frame,
     probe: Probe, *, predicted_xy: Direction | None, horizontal_scale: float,
@@ -169,7 +210,8 @@ def search_scan(
     last_arrow: Direction | None = None
     previous: Frame | None = None
     zoom_reference: Frame | None = None
-    # The bottom toolbar can hide the marker. Check south, then north.
+    sweep = _OverviewSweep(cache, predicted_xy, horizontal_scale, h_swipe_px, v_swipe_px) if wide else None
+    # Only the overview warrants an extended search. Keep detail retries local.
     checks = iter((v_swipe_px, -2 * v_swipe_px))
     older: Frame | None = None
     player = player or ScanPlayer(self_name, planet_name, horizontal_scale)
@@ -252,7 +294,10 @@ def search_scan(
 
         if used >= MAX_PANS:
             return None, used, "pan_limit"
-        if older is not None and cache.same_view(older, frame):
+        stalled = bool(wide and previous is not None and cache.same_view(previous, frame))
+        if older is not None and cache.same_view(older, frame) and (
+            not wide or stalled or swipe is not None or arrow is not None
+        ):
             return None, used, "repeated_view"
         if arrow is not None:
             if max_arrow_swipes <= 0:
@@ -274,6 +319,10 @@ def search_scan(
             if moves:
                 swipe = moves.pop(0)
                 max_directed_swipes -= 1
+            elif wide and sweep is not None:
+                swipe = sweep.next_swipe(stalled)
+                if swipe is None:
+                    return None, used, "no_marker"
             else:
                 dy = next(checks, None)
                 if dy is None:

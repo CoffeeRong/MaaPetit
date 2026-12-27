@@ -131,6 +131,12 @@ const ORDINARY: &[BuiltinTask] = &[
         en: "Island Map Update (Automated Incremental Scan)",
     },
     BuiltinTask {
+        key: "island_logging",
+        entry: "MaaPetit_IslandLogging",
+        zh: "地图巡回伐木",
+        en: "Island logging patrol",
+    },
+    BuiltinTask {
         key: "auto_navigate",
         entry: "MaaPetit_AutoNavigate",
         zh: "自动寻路（前往星空街市 / 找友邻）",

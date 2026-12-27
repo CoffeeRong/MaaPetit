@@ -130,6 +130,7 @@ class MotionEventKind(str, Enum):
     SETTLED = "Settled"
     FIX = "Fix"
     NORTH_RESET = "NorthReset"
+    CAMERA_REFERENCE = "CameraReference"
     PITCH_LOCKED = "PitchLocked"
 
 
@@ -174,6 +175,7 @@ class RecoveryAction(str, Enum):
     NONE = "None"
     RETREAT_AND_REPLAN = "RetreatAndReplan"
     BLOCK_AND_REPLAN = "BlockAndReplan"
+    REPLAN_FROM_FIX = "ReplanFromFix"
     UNSTUCK_NEARBY = "UnstuckNearby"
     UNSTUCK_ENTRANCE = "UnstuckEntrance"
     ABORT = "Abort"
@@ -374,6 +376,7 @@ class MotionEvent:
     dt_seconds: float | None = None
     landing: CellId | None = None
     fix: PositionFix | None = None
+    camera_yaw_deg: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -508,6 +511,7 @@ class RouteRequest:
     policy: RoutePolicy = field(default_factory=RoutePolicy)
     profile_id: str = "16x9-default"
     distance_since_fix_m: float = 0.0
+    verify_heading: bool = False
 
 
 @dataclass(frozen=True, slots=True)

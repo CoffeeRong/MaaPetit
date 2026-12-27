@@ -1872,6 +1872,8 @@ export default {
     videoPreviewHint: 'Show task frames, detections and actions in a movable, resizable window.',
     saveReplay: 'Save recent debug videos',
     saveReplayHint: 'Save footage and logs when a task finishes, fails or stops. Keep 1–20 clips with the last 1–30 minutes of each run.',
+    navigationOnly: 'Record navigation only',
+    navigationOnlyHint: 'Capture only island map routes and point navigation tasks. While recording, live preview also shows only these tasks.',
     clipCount: 'Keep',
     clipUnit: 'clips',
     clipLength: 'Duration per clip',

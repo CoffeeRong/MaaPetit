@@ -53,7 +53,7 @@ class IslandRouteMap:
     edits: int
 
     @classmethod
-    def load(cls, store: IslandCacheStore, cid: str, *, anchor_meters: float = 25.0,
+    def load(cls, store: IslandCacheStore, cid: str, *, anchor_meters: float = 6.0,
              travel_mode: str = "walk") -> IslandRouteMap:
         meta = store.load_meta(cid) or {}
         revision = map_revision(meta)

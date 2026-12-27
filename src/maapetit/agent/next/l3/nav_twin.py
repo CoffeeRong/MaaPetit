@@ -167,7 +167,9 @@ class MotionModel:
             distance_m / max(0.1, speed),
         )
 
-    def advance_ground(self, state: TwinState, keys: KeyMask, dt_seconds: float) -> TwinState:
+    def advance_ground(
+        self, state: TwinState, keys: KeyMask, dt_seconds: float, *, new_hold: bool = True,
+    ) -> TwinState:
         eff_dt = max(0.0, float(dt_seconds))
         heading = self.heading_deg(keys, state.camera_yaw_deg)
         if heading is None or eff_dt <= 0.0:
@@ -177,7 +179,7 @@ class MotionModel:
         ux, uy = angle_unit(heading)
         dist_cells = dist_m / self.meters_per_cell
         added_drift = (
-            (drift.speed_mps * eff_dt + speed * drift.timing_seconds) / self.meters_per_cell
+            (drift.speed_mps * eff_dt + (speed * drift.timing_seconds if new_hold else 0.0)) / self.meters_per_cell
             + dist_cells * math.sin(math.radians(drift.yaw_deg))
         )
         return replace(
@@ -222,6 +224,7 @@ class NavigationDigitalTwin:
         self.model = MotionModel(profile, meters_per_cell=grid.metadata.spec.meters_per_cell)
         self._lock = threading.Lock()
         self._current = initial
+        self._new_hold = True
         self._listeners: list[Callable[[TwinFrame], None]] = []
         if on_frame is not None:
             self._listeners.append(on_frame)
@@ -256,6 +259,7 @@ class NavigationDigitalTwin:
             body_known = cur.body_known
 
             if event.kind is MotionEventKind.DOWN:
+                self._new_hold = True
                 st = replace(st, active_keys=event.keys)
                 heading = self.model.heading_deg(event.keys, st.camera_yaw_deg)
                 if heading is not None:
@@ -263,19 +267,17 @@ class NavigationDigitalTwin:
                     st = replace(st, body_yaw_deg=heading, speed_mps=speed)
                     body_known = True
                     phase = MotionPhase.MOVING
-            elif event.kind is MotionEventKind.TICK:
-                if phase is MotionPhase.MOVING and st.active_keys.direction_only != KeyMask.NONE:
-                    if dt_s > 0:
-                        st = self.model.advance_ground(st, st.active_keys, dt_s)
-                        st = self._clamp_and_update_elevation(st)
-            elif event.kind is MotionEventKind.UP:
+            elif event.kind in (MotionEventKind.TICK, MotionEventKind.UP):
                 if phase is MotionPhase.MOVING and st.active_keys.direction_only != KeyMask.NONE and dt_s > 0:
-                    st = self.model.advance_ground(st, st.active_keys, dt_s)
+                    # One timing uncertainty per physical hold, independent of capture cadence.
+                    st = self.model.advance_ground(st, st.active_keys, dt_s, new_hold=self._new_hold)
+                    self._new_hold = False
                     st = self._clamp_and_update_elevation(st)
-                remaining = st.active_keys & (~event.keys)
-                st = replace(st, active_keys=remaining, speed_mps=0.0 if remaining.direction_only == KeyMask.NONE else st.speed_mps)
-                if remaining.direction_only == KeyMask.NONE and phase is MotionPhase.MOVING:
-                    phase = MotionPhase.IDLE
+                if event.kind is MotionEventKind.UP:
+                    remaining = st.active_keys & (~event.keys)
+                    st = replace(st, active_keys=remaining, speed_mps=0.0 if remaining.direction_only == KeyMask.NONE else st.speed_mps)
+                    if remaining.direction_only == KeyMask.NONE and phase is MotionPhase.MOVING:
+                        phase = MotionPhase.IDLE
             elif event.kind is MotionEventKind.CAMERA_DX:
                 delta_deg = float(event.camera_dx) * float(self.profile.deg_per_mouse_px) * int(self.profile.yaw_sign)
                 new_yaw = wrap_360(st.camera_yaw_deg + delta_deg)
@@ -317,6 +319,15 @@ class NavigationDigitalTwin:
                 pos_valid = True
                 if fix.body_yaw_deg is not None:
                     body_known = True
+                phase = MotionPhase.IDLE
+            elif event.kind is MotionEventKind.CAMERA_REFERENCE:
+                if event.camera_yaw_deg is None or not math.isfinite(event.camera_yaw_deg):
+                    raise ValueError("Camera reference requires a measured heading")
+                if st.active_keys != KeyMask.NONE:
+                    raise ValueError("Camera reference requires stationary input")
+                st = replace(st, camera_yaw_deg=wrap_360(event.camera_yaw_deg),
+                             camera_offset_from_north_deg=wrap_180(event.camera_yaw_deg))
+                north_trusted = True
                 phase = MotionPhase.IDLE
             elif event.kind is MotionEventKind.NORTH_RESET:
                 st = replace(st, camera_yaw_deg=0.0, camera_offset_from_north_deg=0.0, speed_mps=0.0, active_keys=KeyMask.NONE)

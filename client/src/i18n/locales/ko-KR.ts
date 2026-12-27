@@ -1865,6 +1865,8 @@ export default {
     videoPreviewHint: '위치와 크기를 조절할 수 있는 창에 작업 화면과 인식 영역, 조작을 표시합니다.',
     saveReplay: '최근 디버그 영상 저장',
     saveReplayHint: '작업이 완료되거나 실패하거나 중지되면 영상과 로그를 저장합니다. 최근 1~20개 영상에 각각 마지막 1~30분을 저장합니다.',
+    navigationOnly: '길 안내만 녹화',
+    navigationOnlyHint: '섬 지도 경로와 지점 길 안내 작업만 녹화합니다. 녹화 중 실시간 미리보기도 해당 작업만 표시합니다.',
     clipCount: '보관 개수',
     clipUnit: '개',
     clipLength: '영상 길이',

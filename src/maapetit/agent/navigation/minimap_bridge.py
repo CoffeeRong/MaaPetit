@@ -232,6 +232,7 @@ def _serialize_gps(gps: dict[str, Any] | None) -> dict[str, Any] | None:
         "body_yaw_deg": round(_safe_float(gps.get("body_yaw_deg", 0.0)), 2),
         "drift_cells": round(max(0.0, _safe_float(gps.get("drift_cells", 0.0))), 3),
         "map_opens": max(0, int(gps.get("map_opens", 0) or 0)),
+        "last_fix_at_ms": max(0, int(gps.get("last_fix_at_ms", 0) or 0)),
         "next_anchor_reason": str(gps.get("next_anchor_reason") or "None"),
         "segment_index": max(0, int(gps.get("segment_index", 0) or 0)),
         "segment_total": max(0, int(gps.get("segment_total", 0) or 0)),
@@ -395,7 +396,10 @@ class MinimapStatePublisher:
         self._closed = not bool(active)
         return True
 
-    def close(self, *, phase: str = "idle", status_text: str = "", preserve_path: bool = False) -> bool:
+    def close(
+        self, *, phase: str = "idle", status_text: str = "", preserve_path: bool = False,
+        map_opens: int | None = None, clear_pose: bool = False,
+    ) -> bool:
         """任务结束或异常退出时原子写出 `active: false`，保留岛屿摘要与 GPS 轨迹便于排障预览。"""
         if not self.enabled:
             return False
@@ -419,6 +423,8 @@ class MinimapStatePublisher:
         }
         base["updated_at_ms"] = int(self._wall_ms())
         base["active"] = False
+        if clear_pose:
+            base["pose"] = None
         base["phase"] = str(phase)
         if status_text:
             base["status_text"] = str(status_text)
@@ -429,6 +435,8 @@ class MinimapStatePublisher:
         if isinstance(base.get("gps"), dict):
             # 保留刚跑完的 GPS 轨迹与观测纠偏标记，供任务结束后在悬浮小地图排障检视。
             gps_copy = dict(base["gps"])
+            if map_opens is not None:
+                gps_copy["map_opens"] = map_opens
             gps_copy["coordinator_state"] = "AtGoal" if preserve_path else "Idle"
             gps_copy["motion_phase"] = "Idle"
             base["gps"] = gps_copy

@@ -71,6 +71,9 @@ class FakeNavLease:
             self._scroll_y += 8 * (bool(keys & KeyMask.W) - bool(keys & KeyMask.S))
         return np.roll(self._base_frame, (self._scroll_y, self._scroll_x), axis=(0, 1))
 
+    def capture_motion_frame(self, deadline_ms: int) -> np.ndarray | None:
+        return self.capture_frame() if self.now_ms_val < deadline_ms else None
+
     def key_down_mask(self, keys: KeyMask) -> bool:
         self.held.add(keys)
         return True

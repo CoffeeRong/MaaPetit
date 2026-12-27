@@ -386,7 +386,7 @@ impl Reservation {
             };
             runtime.task_run_state = Default::default();
             runtime.remaining_segments = 0;
-            runtime.segment_task_ids.clear();
+            runtime.segment.clear();
             runtime.privileged_task_ids.clear();
             runtime.runtime_privileged_nodes.clear();
             runtime.stop = reservation.stop.clone();
@@ -453,12 +453,7 @@ impl Reservation {
             runtime.active_run.as_ref().map(|run| &run.id),
             Some(&self.id)
         );
-        Some(
-            runtime
-                .segment_task_ids
-                .clone()
-                .into_boxed_slice(),
-        )
+        Some(runtime.segment.ids().into_boxed_slice())
     }
 }
 
@@ -491,7 +486,7 @@ impl Drop for Reservation {
                     runtime.preparing = false;
                     runtime.connection = None;
                     runtime.remaining_segments = 0;
-                    runtime.segment_task_ids.clear();
+                    runtime.segment.clear();
                     runtime.privileged_task_ids.clear();
                     runtime.runtime_privileged_nodes.clear();
                 }
@@ -533,7 +528,7 @@ impl Reservation {
                 .map_err(|e| e.to_string())?;
             runtime.preparing = true;
             runtime.connection = None;
-            runtime.segment_task_ids.clear();
+            runtime.segment.clear();
             runtime.privileged_task_ids.clear();
             runtime.runtime_privileged_nodes.clear();
             runtime.start_generation = runtime.start_generation.wrapping_add(1);
@@ -1388,7 +1383,7 @@ mod update_activity_tests {
             let mut instances = state.instances.lock().unwrap();
             let rt = instances.get_mut("i").unwrap();
             rt.preparing = false;
-            rt.segment_task_ids.push(101);
+            rt.segment.record(101, "test");
             rt.start_generation
         };
         permit.begin_next_segment().unwrap();
@@ -1397,7 +1392,7 @@ mod update_activity_tests {
             let rt = instances.get("i").unwrap();
             assert!(rt.preparing);
             assert!(rt.connection.is_none());
-            assert!(rt.segment_task_ids.is_empty());
+            assert!(rt.segment.is_empty());
             assert_eq!(rt.start_generation, initial_gen.wrapping_add(1));
         }
         crate::stop_task(&state, "i", "run-1").unwrap();

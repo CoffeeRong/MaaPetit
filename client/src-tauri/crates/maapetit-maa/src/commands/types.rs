@@ -183,6 +183,77 @@ impl TaskRunState {
     }
 }
 
+/// Track native IDs and the video scope for one submission segment.
+/// Keep no task arguments or names in the video pipeline.
+#[derive(Default)]
+pub(super) struct SegmentTasks {
+    entries: Vec<(i64, bool)>,
+    navigating: Option<i64>,
+}
+
+impl SegmentTasks {
+    pub(super) fn record(&mut self, id: i64, entry: &str) {
+        let is_navigation = matches!(
+            entry,
+            "MaaPetit_IslandRoute" | "MaaPetit_NavV2Goto" | "MaaPetit_MinimapGoto"
+        );
+        self.entries.push((id, is_navigation));
+    }
+
+    pub(super) fn ids(&self) -> Vec<i64> {
+        self.entries.iter().map(|&(id, _)| id).collect()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.navigating = None;
+    }
+
+    pub(super) fn task_activity(&mut self, id: i64, started: bool) {
+        if started {
+            self.navigating = self.entries.contains(&(id, true)).then_some(id);
+        } else if self.navigating == Some(id) {
+            self.navigating = None;
+        }
+    }
+
+    fn active_navigation(&self) -> Option<i64> {
+        self.navigating
+    }
+}
+
+#[cfg(test)]
+mod video_scope_tests {
+    use super::SegmentTasks;
+
+    #[test]
+    fn navigation_requires_a_running_route_not_just_a_queued_task() {
+        let mut state = SegmentTasks::default();
+        state.record(2, "MaaPetit_IslandRoute");
+        state.record(3, "MaaPetit_NavV2Goto");
+        state.record(4, "MaaPetit_MinimapGoto");
+        state.record(5, "MaaPetit_IslandLogging");
+        assert_eq!(state.active_navigation(), None);
+        for id in [2, 3, 4] {
+            state.task_activity(id, true);
+            state.task_activity(id - 1, false);
+            assert_eq!(state.active_navigation(), Some(id));
+        }
+        state.task_activity(4, false);
+        assert_eq!(state.active_navigation(), None);
+        state.task_activity(5, true);
+        assert_eq!(state.active_navigation(), None);
+        assert_eq!(state.ids(), [2, 3, 4, 5]);
+        state.clear();
+        state.task_activity(2, true);
+        assert_eq!(state.active_navigation(), None);
+    }
+}
+
 /// Host dispatch source, persisted with the same spelling as the live state.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -268,7 +339,7 @@ pub struct InstanceRuntime {
     /// 当前分段之后仍待执行的分段数（为 0 时最后一个任务结束才触发整轮完成事件）
     pub(super) remaining_segments: usize,
     /// 仅属于当前分段 Tasker 的原生任务 ID（供 TaskGroup 查询状态，避免跨分段查旧 ID）
-    pub(super) segment_task_ids: Vec<i64>,
+    pub(super) segment: SegmentTasks,
     /// 已加载资源包中绑定宿主机特权动作的节点名集合（规范化小写）
     pub(super) resource_privileged_nodes: HashSet<String>,
     /// 当前运行期（含桌面端提交）涉及宿主机特权动作的任务 ID 集合
@@ -323,6 +394,7 @@ impl InstanceRuntime {
         entry: &str,
         pipeline_override: &str,
     ) {
+        self.segment.record(task_id, entry);
         let known = self.known_privileged_nodes();
         let (is_priv, priv_nodes) =
             crate::pipeline_guard::inspect_submitted_task(entry, pipeline_override, &known);
@@ -440,11 +512,23 @@ impl MaaState {
     }
 
     /// Sample the controller cache without a new capture or a lock over native work.
-    pub fn debug_video_frame(&self, id: &str) -> Option<(i32, i32, usize, Vec<u8>)> {
-        let (controller, index) = {
+    pub fn debug_video_frame(
+        &self,
+        id: &str,
+        navigation_only: bool,
+    ) -> Option<(i32, i32, usize, Vec<u8>)> {
+        let (controller, index, active) = {
             let instances = self.instances.try_lock().ok()?;
             let instance = instances.get(id)?;
-            (instance.controller.clone()?, instance.task_run_state.current_task_index)
+            let navigation = instance.segment.active_navigation();
+            if navigation_only && navigation.is_none() {
+                return None;
+            }
+            (
+                instance.controller.clone()?,
+                instance.task_run_state.current_task_index,
+                navigation,
+            )
         };
         let frame = controller.cached_image().ok()?;
         let (w, h) = (frame.width(), frame.height());
@@ -452,6 +536,13 @@ impl MaaState {
             return None;
         }
         let bytes = frame.raw_data()?;
+        // A different task may have started during cached_image().
+        if navigation_only {
+            let instances = self.instances.try_lock().ok()?;
+            if instances.get(id)?.segment.active_navigation() != active {
+                return None;
+            }
+        }
         (bytes.len() == (w * h * 3) as usize).then(|| (w, h, index, bytes.to_vec()))
     }
 

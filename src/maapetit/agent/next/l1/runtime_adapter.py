@@ -16,11 +16,13 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 import sys
+import time
 from typing import Any
 
 import cv2
 
-from maapetit.agent.game_view import GameViewport, ocr_roi
+from maapetit.agent import video_annotations
+from maapetit.agent.game_view import GameViewport, ocr_roi, parse_game_frame
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped, active_session
 
@@ -285,6 +287,7 @@ class RuntimeNavInput:
         self._in_flight: int = 0
         self._release_fault: bool = False
         self._focus_gen: int = self._current_focus_gen()
+        self._focus_lost = False
         self._keymask_enum = KeyMask
 
     @staticmethod
@@ -302,16 +305,44 @@ class RuntimeNavInput:
 
     @property
     def focus_lost(self) -> bool:
-        cur = self._current_focus_gen()
-        if cur != self._focus_gen:
-            self._focus_gen = cur
-            return True
-        return False
+        # Losing focus invalidates this route, even if the game regains it
+        # between checking a capture and releasing the keys.
+        if not self._focus_lost:
+            self._focus_lost = self._current_focus_gen() != self._focus_gen or bool(
+                self._held and not self._input.poll_input_focus()
+            )
+        return self._focus_lost
 
     def capture_frame(self) -> Frame | None:
         if self.stopped:
             raise TaskStopped(STOPPED)
         return self._rt.capture()
+
+    def capture_motion_frame(self, deadline_ms: int) -> Frame | None:
+        """Never wait on a stale capture job or retry with a movement key down."""
+        if time.perf_counter_ns() // 1_000_000 >= deadline_ms or self.stopped or self.focus_lost:
+            return None
+        job = self._rt.controller.post_screencap()
+        while not job.done:
+            remaining = deadline_ms - time.perf_counter_ns() // 1_000_000
+            if remaining <= 0 or self.stopped or self.focus_lost:
+                return None
+            self.wait_slice(min(5, remaining) / 1000)
+        if not job.succeeded or time.perf_counter_ns() // 1_000_000 >= deadline_ms:
+            return None
+        frame = self._rt.controller.cached_image
+        if frame is None or not frame.size:
+            return None
+        session = active_session()
+        if session is not None:
+            viewport, valid = session.parse_frame(frame)
+        else:
+            viewport, valid = parse_game_frame(frame, self._rt.display_profile)
+        normalized = viewport.normalize(valid)
+        if session is not None:
+            session.evidence.remember_frame(normalized, session.generation)
+        video_annotations.publish("keys", ((0, key) for key in sorted(self._input.held)))
+        return normalized
 
     def _resolve_binding(self, mask_flag: Any) -> Any | None:
         bindings = getattr(self._input, "bindings", None) or {}
@@ -331,6 +362,8 @@ class RuntimeNavInput:
     def key_down_mask(self, keys: Any) -> bool:
         if self.stopped:
             raise TaskStopped(STOPPED)
+        if self.focus_lost:
+            return False
         self._in_flight += 1
         pressed_now: list[Any] = []
         try:
@@ -346,10 +379,12 @@ class RuntimeNavInput:
                     continue
                 bind = self._resolve_binding(flag)
                 if bind is None:
-                    continue
+                    for previous in pressed_now:
+                        self._force_release_flag(previous)
+                    return False
+                pressed_now.append(flag)
                 self._input._down(bind)
                 self._held.add(flag)
-                pressed_now.append(flag)
             return True
         except Exception:
             for flag in pressed_now:
@@ -368,7 +403,7 @@ class RuntimeNavInput:
             if bind.kind == "mouse":
                 self._input.release_mouse(bind.code)
             else:
-                self._input.release_key(bind.code)
+                self._input.release_key(bind.code, strict=True)
             self._held.discard(flag)
             return True
         except TaskStopped:
@@ -388,18 +423,22 @@ class RuntimeNavInput:
             self._in_flight = max(0, self._in_flight - 1)
 
     def tap_key_mask(self, keys: Any, hold_ms: float = 55.0) -> bool:
+        start = time.perf_counter()
         try:
-            self.key_down_mask(keys)
-            self.wait_slice(max(0.01, float(hold_ms) / 1000.0))
+            pressed = self.key_down_mask(keys)
+            if pressed:
+                self.wait_slice(max(0.01, float(hold_ms) / 1000.0) - (time.perf_counter() - start))
         finally:
-            self.key_up_mask(keys)
-        return True
+            released = self.key_up_mask(keys)
+        return pressed and released and not self.focus_lost
 
     def send_relative_camera(self, dx: int, dy: int = 0) -> bool:
         from maapetit.agent.navigation.controller import relative_camera
 
         if self.stopped:
             raise TaskStopped(STOPPED)
+        if self.focus_lost:
+            return False
         self._in_flight += 1
         try:
             return bool(relative_camera(self._rt.controller, int(dx), int(dy)))
@@ -413,6 +452,8 @@ class RuntimeNavInput:
     def tap_point_16x9(self, x_1280: int, y_720: int, *, post_delay: float = 0.25) -> bool:
         if self.stopped:
             raise TaskStopped(STOPPED)
+        if self.focus_lost:
+            return False
         self._in_flight += 1
         try:
             res = self._rt.click(int(x_1280), int(y_720), post_delay=float(post_delay))
@@ -428,13 +469,18 @@ class RuntimeNavInput:
         return " ".join(str(getattr(h, "text", "")) for h in hits if getattr(h, "text", ""))
 
     def wait_slice(self, seconds: float) -> None:
-        rem = max(0.0, float(seconds))
-        while rem > 0.0:
+        deadline = time.perf_counter() + max(0.0, float(seconds))
+        while (rem := deadline - time.perf_counter()) > 0:
             if self.stopped:
                 raise TaskStopped(STOPPED)
-            chunk = min(0.05, rem)
-            self._rt.sleep(chunk)
-            rem -= chunk
+            if self._held:
+                # The task clock can pause until refocus. A held key must
+                # instead be released on loss, even during a short tap.
+                if self.focus_lost:
+                    return
+                time.sleep(min(0.02, rem))
+            else:
+                self._rt.sleep(min(0.05, rem))
 
     def set_calibration(self, deg_per_mouse_px: float) -> None:
         from dataclasses import replace

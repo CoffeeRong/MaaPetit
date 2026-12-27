@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { Ban, Compass, Crosshair, Layers3, Map, MonitorUp, RefreshCw, ScanLine, Star, Trash2, Trees, Waypoints } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageHeader } from '@/components/ui/PageFrame';
 import type { IslandSummary, MinimapOverridesPatch, RectTuple } from '@/island/minimapTypes';
 import { useIslandCatalog } from './catalog/useIslandCatalog';
 import { useIslandLayers } from './catalog/useIslandLayers';
@@ -39,6 +40,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
   const pins = atlas?.overrides.map_pins ?? [];
   const blocks = atlas?.overrides.nav_blocks ?? [];
   const player = snapshot?.gps?.mode === 'rehearse' || !snapshot?.pose?.confidence ? null : snapshot.pose;
+  const lastFix = snapshot?.gps?.last_fix_at_ms;
   const editor = useRouteEditor(island, atlas?.overrides.revision ?? 0, !!blocks.length, snapshot, devMode);
   const { draft, plan } = editor;
   const state = editor.liveStart ? 'located' : mapState(island, null);
@@ -115,11 +117,13 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
           <span>{t(activeMode === 'replay' ? 'islandMap.replayHint' :
             patrolling ? tool === 'area' ? 'islandMap.areaHint' : 'islandMap.patrolHint' : tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
+            {player?.source === 'nav_v2_estimate' && <span>{t('islandMap.predictedPosition')}</span>}
             {snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :
               editor.liveStart ? cellLabel(editor.liveStart, island) : t('islandMap.notLocated')}
             {player && snapshot?.gps && <span>· L{snapshot.gps.display_layer}</span>}
             {player && Number.isFinite(player.z) && <span>· {player.z!.toFixed(1)} m</span>}
             {player && <span>· {t('islandMap.confidence')} {Math.round(player.confidence * 100)}%</span>}
+            {!!lastFix && <span>· {t('islandMap.lastFix', { time: new Date(lastFix).toLocaleTimeString() })}</span>}
           </span>
         </div>
       </div>
@@ -186,18 +190,23 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
   const ready = island && island.map_revision && island.pano_w && island.pano_h;
   return (
     <div className="atlas-page">
-      <header className="mp-page-header flex flex-wrap items-center gap-2">
-        <h1 className="mr-2 flex items-center gap-2 text-lg font-semibold"><Map className="text-accent" />{t('islandMap.title')}</h1>
-        {island && <select className="min-w-0 max-w-[220px]" value={island.island_id} onChange={(event) => select(event.target.value)} aria-label={t('islandMap.activeMap')}>
-          {islands?.map((entry) => <option key={entry.island_id} value={entry.island_id}>{entry.planet_name} · {entry.island_id.slice(-6)}</option>)}
-        </select>}
-        <button title={t('islandMap.refresh')} onClick={refresh}><RefreshCw /></button>
-        <div className="flex-1" />
-        {preview && <ScanPreviewButton key={preview.revision} preview={preview} />}
-        <button onClick={onTasks}><ScanLine />{t('islandMap.tasks')}</button>
-        <button disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })
-          .catch((err) => toast.error(String(err)))}><MonitorUp />{t('islandMap.overlay')}</button>
-      </header>
+      <PageHeader
+        title={t('islandMap.title')}
+        className="flex-wrap"
+        leading={<>
+          <h1 className="mr-2 flex items-center gap-2 text-lg font-semibold"><Map className="text-accent" />{t('islandMap.title')}</h1>
+          {island && <select className="min-w-0 max-w-[220px]" value={island.island_id} onChange={(event) => select(event.target.value)} aria-label={t('islandMap.activeMap')}>
+            {islands?.map((entry) => <option key={entry.island_id} value={entry.island_id}>{entry.planet_name} · {entry.island_id.slice(-6)}</option>)}
+          </select>}
+          <button aria-label={t('islandMap.refresh')} title={t('islandMap.refresh')} onClick={refresh}><RefreshCw /></button>
+        </>}
+        actions={<>
+          {preview && <ScanPreviewButton key={preview.revision} preview={preview} />}
+          <button onClick={onTasks}><ScanLine />{t('islandMap.tasks')}</button>
+          <button disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })
+            .catch((err) => toast.error(String(err)))}><MonitorUp />{t('islandMap.overlay')}</button>
+        </>}
+      />
       {changed && ready && <p className="text-xs text-text-secondary" role="status">{t('islandMap.nextMap')}</p>}
       {ready && !error ? <IslandWorkspace key={island.island_id + ':' + island.map_revision} island={island} generation={generation} onTasks={onTasks} devMode={devMode} />
         : <div className="m-auto flex max-w-sm flex-col items-center gap-4 p-4 text-center" role="status">

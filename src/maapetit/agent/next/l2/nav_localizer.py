@@ -14,9 +14,11 @@ from typing import Any
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from maapetit.agent.navigation._scan_player import registered_name
 from maapetit.agent.navigation.coordinates import IslandCoordinateMapper, IslandElevationProvider
 from maapetit.agent.navigation.game_cache import WorldGrid
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache
+from maapetit.agent.navigation.nav_evidence import NavigationFrames
 from maapetit.agent.navigation.v2_contracts import (
     FixReason,
     GridPoint,
@@ -31,7 +33,6 @@ from maapetit.agent.next.l1.nav_input import NavInputLease, OwnershipSnapshot
 
 from .nav_perception import (
     GroundFlowEstimator,
-    MapPanOdometry,
     RescueDialogReader,
     StepPromptObserver,
 )
@@ -70,7 +71,24 @@ class NavPerceptionBus:
         self._lease = lease
         self._flow = flow_estimator or GroundFlowEstimator()
         self._prompt = prompt_observer or StepPromptObserver()
-        self._clock_ms = clock_ms if callable(clock_ms) else (lambda: int(time.monotonic() * 1000.0))
+        self._clock_ms = clock_ms if callable(clock_ms) else (lambda: time.perf_counter_ns() // 1_000_000)
+        self._flow_ms = 0
+        self._frames: NavigationFrames | None = None
+
+    def record_frames(self, run: Path | None) -> None:
+        self._frames = NavigationFrames.open(run)
+
+    def checkpoint(self, stage: str = "") -> None:
+        """Run between holds. No diagnostics I/O belongs in the release path."""
+        if self._frames is None:
+            return
+        if stage and not self.stopped and not self.focus_lost:
+            try:
+                image = self._lease.capture_motion_frame(self.now_ms() + 250)
+            except (OSError, ValueError, RuntimeError):
+                image = None
+            self._frames.remember(stage, image, self.now_ms())
+        self._frames.flush()
 
     @property
     def stopped(self) -> bool:
@@ -94,14 +112,27 @@ class NavPerceptionBus:
         return self._lease.capture_frame()
 
     def reset_ground_flow(self, frame: Frame | None = None) -> None:
+        self._flow_ms = self.now_ms()
         self._flow.reset(frame)
+        if self._frames:
+            self._frames.remember("BeforeMove", frame, self._flow_ms)
 
-    def sample_ground_flow(self, *, dt_seconds: float, move_keys: KeyMask) -> GroundFlowObservation:
-        frame = self._lease.capture_frame()
-        return self._flow.observe(frame, dt_seconds=dt_seconds, move_keys=move_keys)
+    def sample_ground_flow(self, move_keys: KeyMask, deadline_ms: int) -> GroundFlowObservation:
+        frame = self._lease.capture_motion_frame(deadline_ms)
+        captured = self.now_ms()
+        interval_ms = max(1, captured - self._flow_ms)
+        if frame is not None:
+            self._flow_ms = captured
+            if self._frames:
+                self._frames.remember("Moving", frame, captured)
+        return self._flow.observe(frame, dt_seconds=interval_ms / 1000, move_keys=move_keys)
 
-    def sample_jump_prompt(self) -> tuple[bool, float]:
-        frame = self._lease.capture_frame()
+    def sample_jump_prompt(self, deadline_ms: int) -> tuple[bool, float] | None:
+        frame = self._lease.capture_motion_frame(deadline_ms)
+        if frame is None:
+            return None
+        if self._frames:
+            self._frames.remember("Jump", frame, self.now_ms())
         return self._prompt.detect_score(frame)
 
     def read_rescue_dialog(self) -> RescueText:
@@ -161,10 +192,12 @@ class TwoStageMapLocalizer:
     def __init__(self, bus: NavPerceptionBus, map_ctx: MapLocalizationContext | None = None) -> None:
         self._bus = bus
         self._ctx = map_ctx
+        self._player_name = (registered_name(map_ctx.self_name, map_ctx.planet_name) or "") if map_ctx else ""
         self.map_open_count: int = 0
         self._pano_cache: IslandPanoramaCache | None = None
         self._h_rect: Frame | None = None
         self._coord_mapper: IslandCoordinateMapper | None = None
+        self._last_observed: tuple[float, float] | None = None
         if map_ctx is not None and map_ctx.pano_bgr is not None:
             self._prepare_cache(map_ctx)
 
@@ -207,21 +240,27 @@ class TwoStageMapLocalizer:
             return None
         spec = grid.metadata.spec
         pred_xy = spec.cell_to_px(predicted.col, predicted.row) if predicted is not None else None
-        # 构建平移里程计对象记录象限参考（与底层 reprobe 配合）
-        _odo = MapPanOdometry(spec)
+        if reason is FixReason.RECOVERY and self._last_observed and predicted is not None:
+            pred_xy = self._last_observed
         self.map_open_count += 1
         anc = self._bus.locate_via_lease(
             self._pano_cache,
             self._h_rect,
-            self_name=self._ctx.self_name,
+            self_name=self._player_name,
             planet_name=self._ctx.planet_name,
             predicted_xy=pred_xy,
             coord_mapper=self._coord_mapper,
         )
-        if anc is None:
+        if anc is None or getattr(anc, "ambiguous", False):
             return None
-
+        name = str(getattr(anc, "discovered_name", "") or "").strip()
+        if self._player_name and len(name) >= 2 and name.casefold() != self._player_name.casefold():
+            return None
         pt = spec.px_to_cell(float(anc.x), float(anc.y))
+        score = float(getattr(anc, "confidence", 0.0) or 0.0)
+        if not (0.0 <= score <= 1.0 and -0.5 <= pt.col < spec.width - 0.5
+                and -0.5 <= pt.row < spec.height - 0.5):
+            return None
         layer: int | None = None
         raw_z = getattr(anc, "z", None)
         elev: float | None = float(raw_z) if isinstance(raw_z, (int, float)) else None
@@ -233,16 +272,20 @@ class TwoStageMapLocalizer:
                 layer = cand.id.layer
                 elev = cand.elevation_m
 
-        err_c = 0.25 if float(getattr(anc, "confidence", 0.0) or 0.0) >= 0.7 else 0.65
-        if predicted is not None:
-            err_c = float(np.hypot(pt.col - predicted.col, pt.row - predicted.row))
+        if score >= 0.7 and layer is not None:
+            if not self._player_name and len(name) >= 2 and getattr(anc, "source", "") == "arrow":
+                self._player_name = name
+            self._last_observed = (float(anc.x), float(anc.y))
+        err_c = 0.25 if score >= 0.7 else 0.65
+        # The prediction residual belongs in the GPS / event history. A trusted
+        # observation resets drift even after a substantial position correction.
         return PositionFix(
             point=pt,
             layer=layer,
             elevation_m=elev,
             body_yaw_deg=float(anc.yaw_deg) if getattr(anc, "yaw_known", False) else None,
             error_cells=err_c,
-            score=float(getattr(anc, "confidence", 0.0) or 0.0),
+            score=score,
             captured_ms=self._bus.now_ms(),
             reason=reason,
             evidence_id=f"mapfix_{self.map_open_count}",

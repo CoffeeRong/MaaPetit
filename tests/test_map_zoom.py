@@ -255,6 +255,46 @@ def test_one_session_wide_center_then_full_zoom_projection_only(tmp_path, monkey
     assert runtime.events == [MAP_ZOOM_OUT_PT] * 3 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 7
 
 
+@pytest.mark.parametrize("edge", [False, True])
+def test_overview_search_unmasks_toolbar_and_follows_edge_without_reopening(tmp_path, monkeypatch, edge):
+    cache, rect = reference(tmp_path)
+    runtime, session = Map(0), Session()
+    pans = []
+
+    def capture():
+        jitter = max(0, len(pans) - int(edge))
+        return view(runtime.level, background=45 + 25 * jitter)
+
+    def marker(frame, **kwargs):
+        if len(pans) < 3:
+            return None
+        return AdaptivePlayerResult(found=True, foot_xy=(640., 324.), discovered_name="player")
+
+    def projection(cache, frame, h_rect, **kwargs):
+        assert zoom_fraction(frame) == pytest.approx(1, abs=.01)
+        return DetailedPanoLocate((105., 204.), 27., True, .86, (630., 322.), "arrow", discovered_name="player")
+
+    monkeypatch.setattr(runtime, "capture", capture)
+    monkeypatch.setattr(runtime, "swipe", lambda *args, **kwargs: pans.append(args))
+    monkeypatch.setattr(search, "observe_marker", marker)
+    monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", projection)
+    hit = reprobe_player_on_map(runtime, cache, rect, predicted_xy=(110., 410.), map_session=session)
+    assert hit and hit.swipes_used == 3 and session.opened == session.closed == 1
+    assert pans[0][3] < pans[0][1] and pans[1][2] > pans[1][0]
+    assert (pans[1][3] == pans[1][1]) == edge
+    assert pans[2][3] < pans[2][1]
+
+
+def test_frozen_overview_stops_after_two_different_pans(tmp_path, monkeypatch):
+    cache, rect = reference(tmp_path)
+    runtime, session = Map(0), Session()
+    monkeypatch.setattr(search, "observe_marker", lambda *args, **kwargs: None)
+    assert reprobe_player_on_map(runtime, cache, rect, map_session=session) is None
+    assert len(runtime.events) == 2 and runtime.events[0] != runtime.events[1]
+    assert session.opened == session.closed == 1
+    assert "repeated_view" in runtime.messages[-1]
+
+
 @pytest.mark.parametrize("case", ["steady", "conflict", "recentered", "closed_after_pan", "partial", "partial_conflict"])
 def test_direction_uses_only_the_settled_pair_from_the_current_view(tmp_path, monkeypatch, case):
     import cv2

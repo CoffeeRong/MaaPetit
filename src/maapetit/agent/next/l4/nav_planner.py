@@ -483,7 +483,8 @@ class RoutePreRehearsalPlanner:
                 continue
             raw_edges, leg_cost = self._search.search(grid, overlay, request.policy, cur_cell, goal.cell)
             total_cost_s += leg_cost
-            grouped = self._group_edges(grid, raw_edges, pose.camera_yaw_deg, gait_mask, anchor_sim)
+            check = self._first_checkpoint(grid, raw_edges) if request.verify_heading and not segments else None
+            grouped = self._group_edges(grid, raw_edges, pose.camera_yaw_deg, gait_mask, anchor_sim, check)
             # Request a fix on the last safe approach, never on the bridge or jump itself.
             approaches: set[int] = set()
             safe: int | None = None
@@ -565,7 +566,7 @@ class RoutePreRehearsalPlanner:
                         seg_dist_m,
                         safe_stop=can_anchor,
                         passage=passage,
-                        confirmed_fault=index in approaches,
+                        confirmed_fault=index in approaches or end_cell == check,
                         suppressed=Suppression.NONE if can_anchor else Suppression.NARROW_LANDING,
                         key_target=goal.cell if (goal.key_target and end_cell == goal.cell) else None,
                     )
@@ -626,18 +627,36 @@ class RoutePreRehearsalPlanner:
         return KeyMask.NONE
 
     @staticmethod
+    def _first_checkpoint(grid: NavGridSnapshot, edges: tuple[NavEdge, ...]) -> CellId | None:
+        """Check a short displacement on dry ground before committing to a long run."""
+        walked = 0.0
+        for edge in edges:
+            cell = grid.cells[edge.dst]
+            if edge.kind is SegmentKind.SINGLE_STEP:
+                break
+            walked += edge.length_m
+            if walked >= 1.8 - 1e-6 and cell.safe_anchor:
+                return edge.dst
+        return None
+
+    @staticmethod
     def _group_edges(
         grid: NavGridSnapshot, edges: tuple[NavEdge, ...], camera_yaw_deg: float,
-        gait_mask: KeyMask, anchor: AnchorPolicy,
+        gait_mask: KeyMask, anchor: AnchorPolicy, checkpoint: CellId | None = None,
     ) -> list[tuple[SegmentKind, KeyMask, tuple[NavEdge, ...], Passage]]:
         """Cut straight stretches at risk boundaries and before the next distance check."""
         out: list[tuple[SegmentKind, KeyMask, list[NavEdge], Passage]] = []
         distance = anchor.distance_m
+        landing_pending = False
         for edge in edges:
             b = bearing_deg(edge.src.col, edge.src.row, edge.dst.col, edge.dst.row)
             direction = MotionModel.keys_for_world_bearing(b, camera_yaw_deg)
             terrain = grid.cells[edge.dst].passage
             jump = edge.kind is SegmentKind.SINGLE_STEP
+            # A long stretch beyond the seam must not swallow the first
+            # stable observation following a jump.
+            verify_landing = landing_pending and grid.cells[edge.src].safe_anchor
+            landing_pending = jump or (landing_pending and not verify_landing)
             slow = terrain in (Passage.BRIDGE, Passage.BANK) or grid.cells[edge.src].passage is Passage.BRIDGE
             keys = direction if jump else (direction | (KeyMask.CTRL if slow else gait_mask))
             if out:
@@ -647,12 +666,13 @@ class RoutePreRehearsalPlanner:
                     out[-1] = (SegmentKind.DOUBLE_STEP, direction, previous, Passage.SEAM)
                     distance = 0.0
                     continue
-                if (not jump and prev_kind is edge.kind and prev_keys == keys and terrain is prev_terrain
+                if (not jump and not verify_landing and edge.src != checkpoint
+                        and prev_kind is edge.kind and prev_keys == keys and terrain is prev_terrain
                         and distance < anchor.interval(terrain)):
                     previous.append(edge)
                     distance += edge.length_m
                     continue
-            if out and distance >= anchor.interval(out[-1][3]) and grid.cells[edge.src].safe_anchor:
+            if out and (verify_landing or edge.src == checkpoint or distance >= anchor.interval(out[-1][3])) and grid.cells[edge.src].safe_anchor:
                 distance = 0.0
             out.append((edge.kind, keys, [edge], terrain))
             distance += edge.length_m
@@ -734,7 +754,7 @@ class RecoveryPolicy:
             )
 
         return RecoveryDecision(
-            action=RecoveryAction.BLOCK_AND_REPLAN,
+            action=RecoveryAction.BLOCK_AND_REPLAN if contact_cell is not None else RecoveryAction.REPLAN_FROM_FIX,
             reason=f"{assessment.state.value}:NoRetreatCell",
             contact_cell=contact_cell,
             overlay_version=overlay.version,
