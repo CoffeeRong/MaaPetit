@@ -1,4 +1,8 @@
 export default {
+  scanPreview: "Unaligned scan",
+  scanPreviewNote: "This scan could not be aligned to the terrain. Navigation and marker editing are disabled in this preview. Saved maps are unchanged.",
+  previewMissing: "The preview changed or could not be loaded. Close it and refresh the map.",
+  closePreview: "Close preview",
   title: "Island map",
   refresh: "Refresh map",
   overlay: "Open overlay",

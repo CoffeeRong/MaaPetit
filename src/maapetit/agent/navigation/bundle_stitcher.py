@@ -348,7 +348,7 @@ def solve_positions(
     return positions, residuals
 
 
-def largest_valid_rect(valid_mask: Frame) -> tuple[int, int, int, int]:
+def largest_valid_rect(valid_mask: Frame | MaskBool) -> tuple[int, int, int, int]:
     """单调栈求全有效最大内接矩形，返回 `(x1, y1, x2, y2)`。"""
     h, w = valid_mask.shape[:2]
     heights = np.zeros(w, dtype=np.int32)

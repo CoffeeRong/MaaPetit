@@ -157,8 +157,10 @@ def _draw_off_screen_marker(
     )
 
 
-@pytest.mark.parametrize(("pattern", "compress"), [(True, False), (True, True), (False, False)])
-def test_scan_cleanup_recovers_paving_under_player_and_shadow(pattern, compress):
+@pytest.mark.parametrize(("pattern", "compress", "dim"), [
+    (True, False, False), (True, True, False), (False, False, False), (True, False, True),
+])
+def test_scan_cleanup_recovers_paving_under_player_and_shadow(pattern, compress, dim):
     from maapetit.agent.navigation._scan_cleanup import clean_scan_player
 
     original = _blank_map(512, 448)
@@ -174,6 +176,9 @@ def test_scan_cleanup_recovers_paving_under_player_and_shadow(pattern, compress)
     _draw_triangle(frame, (281, 222), 0., tip_len=10, base_half=14, fill_bgr=(40, 162, 250))
     if compress:
         frame = cv2.imdecode(cv2.imencode(".jpg", frame)[1], cv2.IMREAD_COLOR)
+    if dim:
+        frame = cv2.convertScaleAbs(frame, alpha=.90)
+        original = cv2.convertScaleAbs(original, alpha=.90)
     cleaned = clean_scan_player(frame, 1.)
     assert np.array_equal(cleaned[:150], frame[:150])
     for x, y in ((256, 190), (256, 220), (281, 222), (269, 241)):

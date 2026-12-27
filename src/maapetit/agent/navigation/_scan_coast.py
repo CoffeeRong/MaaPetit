@@ -1,0 +1,234 @@
+"""Recover the scan-to-world correspondence before any navigation data is published."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from maapetit.agent.img_types import Frame, MaskBool, U8Array
+from ._panorama_water import SeaModel, open_water
+
+
+@dataclass(frozen=True, slots=True)
+class CoastFit:
+    matrix: Frame
+    beach_iou: float
+    diagnostics: dict[str, float | str]
+
+
+def _island(mask: U8Array) -> U8Array:
+    """Keep the mainland and fill inland ponds. Offshore rocks are not shoreline anchors."""
+    contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+    result = np.zeros_like(mask)
+    if contours:
+        cv2.drawContours(result, [max(contours, key=cv2.contourArea)], -1, (1,), -1)
+    return result
+
+
+def _silhouette(image: Frame) -> tuple[U8Array, U8Array, int]:
+    # Sample sand just inside the outer contour. Inland snow changes colour at
+    # sunset, so estimating a threshold from the whole island is biased.
+    model = SeaModel.perimeter([image], [(0, 0)])
+    water = open_water(image, model=model, continuous_shore=True)
+    hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
+    shallows = (hue >= 38) & (hue <= 126) & (sat >= 48) & (value >= 10)
+    land = (~(water | shallows)).astype(np.uint8)
+    land = _island(cv2.morphologyEx(land, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)).astype(np.uint8, copy=False))
+    width = max(5, 2 * (min(land.shape)//50) + 1)
+    rim = land > cv2.erode(land, np.ones((width, width), np.uint8))
+    support = rim & (hue >= 15) & (hue <= 29) & (value >= 120) & (sat >= 50) & (sat < 225)
+    if np.count_nonzero(support) < max(64, int(rim.sum() * .3)):
+        return land, water.astype(np.uint8), 75
+    center = float(np.median(sat[support]))
+    return land, water.astype(np.uint8), int(np.clip(center - 27, 70, 150))
+
+
+def _dock(beach: MaskBool, terrain: Frame | None) -> U8Array | None:
+    if terrain is None or terrain.shape != beach.shape:
+        return None
+    heights = terrain[beach & np.isfinite(terrain)]
+    if not heights.size:
+        return None
+    # A pier continues above the beach plane south of the last sand cell.
+    # Submerged, traversable tidal flats also have finite navmesh elevations.
+    land = (terrain > float(np.median(heights)) + .04) & np.isfinite(terrain)
+    land[:np.nonzero(beach)[0].max()+2] = False
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(land.astype(np.uint8))
+    if count < 2:
+        return None
+    index = 1 + int(np.argmax(stats[1:, 4]))
+    _, _, w, h, area = stats[index]
+    if area < 16 or h < 5 or w < 3 or w > beach.shape[1] * .3:
+        return None
+    return (labels == index).astype(np.uint8)
+
+
+def _dock_support(land: U8Array, water: U8Array, pier: U8Array) -> tuple[float, float, float]:
+    # Test the eroded center, the seaward end and both narrow strips of
+    # open water. A southern stretch of sand alone cannot confirm a pier.
+    core = cv2.erode(pier, np.ones((5, 5), np.uint8)) > 0
+    if not core.any():
+        return 0., 0., 0.
+    x, y, w, h = cv2.boundingRect(pier)
+    width = max(3, w//4)
+    lo, hi = y+h//3, y+h
+    flanks = (water[lo:hi, max(0, x-width):x], water[lo:hi, x+w:x+w+width])
+    if any(side.shape[1] != width for side in flanks):
+        return 0., 0., 0.
+    end = core.copy()
+    end[:y + 3*h//4] = False
+    beyond = water[hi:hi+6, x:x+w]
+    if not end.any() or beyond.shape[0] < 6:
+        return 0., 0., 0.
+    visible = min(float(land[core].mean()), float(land[end].mean()))
+    return visible, min(float(side.mean()) for side in flanks), float(beyond.mean())
+
+
+def _overlap(source: U8Array, reference: U8Array, matrix: Frame) -> float:
+    mask = cv2.warpAffine(
+        source, matrix, (reference.shape[1], reference.shape[0]),
+        flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
+    ) > 0
+    return float(np.count_nonzero(mask & (reference > 0))) / max(1, np.count_nonzero(mask | (reference > 0)))
+
+
+def _sand(image: Frame, low: int, width: int) -> U8Array:
+    hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
+    sand = ((hue >= 15) & (hue <= 29) & (sat >= low) & (sat <= max(195, low+55)) & (value >= 105))
+    kernel = np.ones((width, width), np.uint8)
+    return cv2.morphologyEx(sand.astype(np.uint8), cv2.MORPH_CLOSE, kernel).astype(np.uint8, copy=False)
+
+
+def _beach_mask(image: Frame, low: int) -> U8Array | None:
+    width = min(15, max(3, round(min(image.shape[:2]) / 500) * 2 + 1))
+    mask = _sand(image, low, width)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    if count < 2:
+        return None
+    biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    _, _, w, h, area = stats[biggest]
+    if w < image.shape[1] * 0.60 or h < image.shape[0] * 0.60 or not 0.045 < area / mask.size < 0.48:
+        return None
+    return (labels == biggest).astype(np.uint8)
+
+
+def _fit(scan: U8Array, reference: U8Array) -> tuple[Frame, float] | None:
+    """Both masks use the same bounded working resolution. Return world→scan."""
+    x, y, w, h = cv2.boundingRect(reference)
+    u, v, a, b = cv2.boundingRect(scan)
+    if min(w, h, a, b) == 0:
+        return None
+    matrix: Frame = np.array([[a / w, 0., u - x * a / w], [0., b / h, v - y * b / h]], dtype=np.float32)
+    try:
+        for sigma in (14., 5., 2.5):
+            _, matrix = cv2.findTransformECC(
+                cv2.GaussianBlur(reference.astype(np.float32), (0, 0), sigma),
+                cv2.GaussianBlur(scan.astype(np.float32), (0, 0), sigma),
+                matrix, cv2.MOTION_AFFINE,
+                (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 60, 1e-5),
+            )
+    except cv2.error:
+        return None
+    if (not np.isfinite(matrix).all() or not 0.70 <= matrix[0, 0] <= 1.45
+            or not 0.70 <= matrix[1, 1] <= 1.45 or np.max(np.abs(matrix[[0, 1], [1, 0]])) > 0.12):
+        return None
+    score = _coast_score(scan, reference, matrix)
+    return (matrix.astype(np.float64), score) if score is not None else None
+
+
+def _coast_score(scan: U8Array, reference: U8Array, matrix: Frame) -> float | None:
+    iou = _overlap(scan, reference, matrix)
+    if iou < 0.70:
+        return None
+    # A single matching shore is not enough to extrapolate across the island.
+    ah, aw = reference.shape
+    registered = cv2.warpAffine(scan, matrix, (aw, ah), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP)
+    for region in ((slice(None, ah//2), slice(None)), (slice(ah//2, None), slice(None)),
+                   (slice(None), slice(None, aw//2)), (slice(None), slice(aw//2, None))):
+        part = reference[region]
+        if part.sum() < 100 or np.count_nonzero((part > 0) & (registered[region] > 0)) / part.sum() < 0.67:
+            return None
+    return iou
+
+
+def _verify_geometry(
+    matrix: Frame, land: U8Array, water: U8Array, reference: U8Array, dock: U8Array,
+) -> dict[str, float | str] | None:
+    height, width = land.shape
+    def align(mask: U8Array) -> U8Array:
+        return cv2.warpAffine(mask, matrix, (width, height),
+                              flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP).astype(np.uint8, copy=False)
+
+    # Outside the frame both masks are zero. Empty padding cannot stand in for
+    # observed water, even with a good fit over the main island.
+    overlap = _overlap(land, reference, matrix)
+    core, flanks, beyond = _dock_support(align(land), align(water), dock)
+    if overlap < .90 or core < .80 or flanks < .70 or beyond < .35:
+        return None
+    return {"land_iou": round(overlap, 4), "dock_cover": round(core, 4),
+            "dock_flanks": round(flanks, 4), "dock_beyond": round(beyond, 4)}
+
+
+def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit | None:
+    """Estimate camera geometry at three samples per terrain cell. Never use pose priors as observations."""
+    size = (beach.shape[1] * 3, beach.shape[0] * 3)
+    def as_grid(mask: Frame) -> U8Array:
+        return cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST).astype(np.uint8, copy=False)
+
+    ref = as_grid(beach.astype(np.uint8))
+    small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+    land, water, low = _silhouette(small)
+    pier = _dock(beach, terrain)
+    dock = as_grid(pier) if pier is not None else None
+    reference = _island(ref)
+    if dock is not None:
+        reference |= dock
+
+    for cutoff in dict.fromkeys((low, 75)):
+        raw = _beach_mask(image, cutoff)
+        if raw is None:
+            continue
+        obs = as_grid(raw)
+        match = _fit(obs, ref)
+        if match is None:
+            continue
+        matrix, score = match
+        # Older inland-only scans have no visible outer sea or pier. The
+        # silhouette is informative only where the camera observes open water.
+        if dock is None and water.mean() >= .05 and _overlap(land, reference, matrix) < .90:
+            continue
+        checks = _verify_geometry(matrix, land, water, reference, dock) if dock is not None else {}
+        if checks is not None:
+            return CoastFit(matrix, score, dict(checks, anchor="beach", sand_min=cutoff))
+
+    # A fragmented ring cannot be matched by its largest component. Register
+    # the full silhouette with the pier, then independently require south-coast
+    # sand, water on both sides of the pier and a visible pier tip.
+    if dock is None:
+        return None
+    shape = _fit(land, reference)
+    if shape is None:
+        return None
+    matrix, _ = shape
+    geometry = _verify_geometry(matrix, land, water, reference, dock)
+    if geometry is None:
+        return None
+    # A good fit on the silhouette does not exempt the sand from the same
+    # overlap and four directional checks. Keep large disconnected arcs.
+    sand = _sand(small, low, 3)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(sand)
+    arcs = stats[:, cv2.CC_STAT_AREA] >= max(12., float(ref.sum()) * .01)
+    arcs[0] = False
+    sand = arcs[labels].astype(np.uint8)
+    score = _coast_score(sand, ref, matrix)
+    if score is None:
+        return None
+    aligned = cv2.warpAffine(sand, matrix, size, flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
+    _, top, _, height = cv2.boundingRect(ref)
+    band = slice(top + 4*height//5, top + height)
+    south = float(np.count_nonzero(aligned[band] & (ref[band] > 0))) / max(1, int(ref[band].sum()))
+    if south < .70:
+        return None
+    return CoastFit(matrix, score,
+                    dict(geometry, anchor="south_dock", south_cover=round(south, 4), sand_min=low))

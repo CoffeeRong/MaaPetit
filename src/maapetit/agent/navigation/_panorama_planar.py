@@ -10,6 +10,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame
 from ._panorama_south import SouthEdge
+from ._panorama_water import SeaModel
 from .bundle_stitcher import MIN_SCORE_CAP, extract_features, largest_valid_rect, match_overlap, solve_positions
 from .map_rectify import build_rectify_valid_mask, rectify_map_tile
 from .seam_compositor import composite_rows
@@ -63,6 +64,28 @@ def _offsets(row: list[int], anchor: int, widths: dict[int, float]) -> dict[int,
     return x
 
 
+def _recheck_noisy_columns(
+    matches: dict[tuple[int, int], tuple[float, float, float]],
+    previous: dict[int, Frame], current: dict[int, Frame], valid: Frame, side: int, height: int,
+) -> None:
+    """细雨等孤立亮点会压低补丁得分。已有可靠换行证据时，复核接近门槛的同列测量。"""
+    strong = [dy for _, dy, score in matches.values() if score >= MIN_SCORE_CAP]
+    if len(strong) < max(2, (len(matches)+1)//2):
+        return
+    shift = float(np.median(strong))
+    for (i, j), (dx, dy, score) in matches.items():
+        if not .8 * MIN_SCORE_CAP <= score < MIN_SCORE_CAP or abs(dy - shift) > 8:
+            continue
+        # Search the original full range, not a window centred on the weak
+        # guess. Repeated terrain can produce a stronger but different peak.
+        x, y, support = match_overlap(
+            cv2.medianBlur(previous[i], 3), cv2.medianBlur(current[j], 3), (-side, side, 6, height),
+            prefer_consistent_patches=True, valid_mask=valid,
+        )
+        if support >= MIN_SCORE_CAP and (x-dx)**2 + (y-dy)**2 <= 1.5**2:
+            matches[i, j] = x, y, support
+
+
 def _cross_row(
     previous: dict[int, Frame], current: dict[int, Frame], cells: Sequence[_Cell],
     widths: dict[int, float], valid: Frame, step: tuple[int, int],
@@ -105,6 +128,7 @@ def _cross_row(
             candidate = search(i, j, center, radius)
             if abs(candidate[0] - center) < radius and candidate[2] > matches[i, j][2]:
                 matches[i, j] = candidate
+    _recheck_noisy_columns(matches, previous, current, valid, side, hy)
     # 同一列即使有多次观察，也只能贡献一次图像约束。位移预测本身不参与求解。
     return [(i, j, dx, dy, score * score) for (i, j), (dx, dy, score) in matches.items() if score >= MIN_SCORE_CAP]
 
@@ -305,6 +329,7 @@ def format_grid_fit(quality: dict[str, Any]) -> list[str]:
 def stitch_zoom_grid(
     raw: Sequence[Frame], cells: Sequence[_Cell], rect: Frame, *,
     step: tuple[int, int], scale: float, canvas_limit: tuple[int, int], south: SouthEdge | None = None,
+    model: SeaModel | None = None,
 ) -> tuple[Frame, dict[str, Any]]:
     """在原始分辨率测位、选缝并裁边，一次性更新图块原点和输出比例。"""
     if not raw or len(raw) != len(cells) or len(set(cells)) != len(raw):
@@ -325,9 +350,10 @@ def stitch_zoom_grid(
     origins, edges, quality = _solve_grid(tiles, valid, cells, rows, measured, step)
     if max(x for x, _ in origins) + w > canvas_limit[0] or max(y for _, y in origins) + h > canvas_limit[1]:
         raise GridAlignmentError("拼接范围超出画布上限")
+    model = model or SeaModel.perimeter(raw, cells)
     canvas, mask = composite_rows(
         tiles, origins, rows, [(e[0], e[1]) for e in edges], tile_valid_mask=valid,
-        protect_highlights=True, skip_blank_pixels=True, align_rows=True,
+        protect_highlights=True, skip_blank_pixels=True, align_rows=True, model=model,
     )
     x1, y1, x2, y2 = largest_valid_rect(mask)
     retained = (x2 - x1) * (y2 - y1) / mask.size
@@ -337,7 +363,7 @@ def stitch_zoom_grid(
     if np.mean(image.max(axis=2) <= 6) > .002:
         raise GridAlignmentError("拼接内部存在未覆盖的黑色区域")
     if south is not None:
-        image, inset, filled = south.extend(image, origins, rect, (x1, y1, x2, y2))
+        image, inset, filled = south.extend(image, origins, rect, (x1, y1, x2, y2), model=model)
         added = image.shape[0] - (y2 - y1)
         if added:
             if y2 + added > canvas_limit[1]:

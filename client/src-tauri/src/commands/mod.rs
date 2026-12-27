@@ -269,6 +269,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         minimap::get_minimap_settings,
         minimap::get_minimap_snapshot,
         minimap::list_cached_islands,
+        minimap::preview::get_scan_preview,
         minimap::get_island_annotations,
         minimap::get_island_image,
         minimap::clear_minimap_trail,

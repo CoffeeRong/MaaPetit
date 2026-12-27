@@ -1095,6 +1095,13 @@ def _mask_zoom_avatar(image: Frame, mask: Frame, plate: tuple[int, int, int, int
         roi = cv2.resize(roi, None, fx=1 / scale, fy=1 / scale)
     box = (round((x-left) / scale), round((y-top) / scale), round(w / scale), round(h / scale))
     marker = read_zoom_marker(roi, box, 1.)
+    if marker is None and roi.size:
+        # A dim or cool scan can push the orange tip below all the colour
+        # votes. Retry once at the local white point for the cleanup mask
+        # only. Keep the measured plate, shape and direction requirements.
+        red = float(np.percentile(roi[:, :, 2], 99))
+        if 218 <= red < 240:
+            marker = read_zoom_marker(cv2.convertScaleAbs(roi, alpha=245 / red), box, 1.)
     if marker is None:
         return False
     pad = max(2, round(3 * scale))

@@ -495,17 +495,24 @@ def _dump_debug_tiles(target_dir: Path, tiles: list[Frame], *, max_tiles: int = 
 
 def _scan_rejected(
     runtime: Any, store: IslandCacheStore, island_id: str, planet_name: str, reason: str,
-    tiles: list[Frame] | None,
+    tiles: list[Frame] | None, preview: Frame,
 ) -> IslandMapTaskResult:
     detail = {
-        "ShorelineMismatch": "未能匹配游戏缓存中的海滩轮廓",
+        "ShorelineMismatch": "扫描图与游戏地形的海岸或码头未能可靠对齐",
+        "WorldGridChanged": "新旧地形网格不一致",
         "ShorelineClipped": "裁边后海滩覆盖不完整",
+        "CoastClipped": "裁切后海滩或赶海区域超出显示范围",
         "ScanAlignmentLost": "新图未能匹配原地图的地形",
         "TerrainUnavailable": "未能加载地形高程",
         "PreviousAlignmentUnavailable": "旧图含有个人标记，无法可靠换算其位置",
         "MarkerOutsideMap": "个人标记超出新地图范围",
     }.get(reason, "无法确认新旧地图的坐标关系")
     runtime.log(f"{detail}（{reason}），已取消保存并保留原地图与标记。请检查游戏缓存和扫描范围。")
+    try:
+        store.update_scan_preview(preview)
+        runtime.log("已保留未配准扫描，可从「岛屿地图」打开只读预览。该预览无法用于导航。")
+    except (OSError, ValueError, cv2.error) as exc:
+        runtime.log(f"未能写入扫描预览：{exc}")
     if tiles:
         dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", tiles)
         if dumped:
@@ -731,14 +738,17 @@ def _assemble_island_scan(
         before, now = old_meta.get("world_grid") or {}, meta.get("world_grid") or {}
         if any(before.get(key) != now.get(key) for key in bounds):
             raise ScanRegistrationError("WorldGridChanged")
-    if camera_scan and beach is not None:
+    height_map = getattr(getattr(cache_world, "nav", None), "height", None)
+    if camera_scan:
+        if beach is None or chosen_cache is None or height_map is None or height_map.shape != beach.mask.shape:
+            raise ScanRegistrationError("TerrainUnavailable")
         registration = register_scan(
             image, objects, beach.mask, previous=previous, previous_meta=old_meta,
             old_objects=old_objects, overrides=overrides,
-            terrain=getattr(getattr(cache_world, "nav", None), "height", None) if planar else None,
+            terrain=height_map if planar else None,
         )
-    if planar and cache_world is not None and registration is None:
-        raise ScanRegistrationError("ShorelineMismatch")
+        if registration is None:
+            raise ScanRegistrationError("ShorelineMismatch")
     if registration is not None:
         image, objects, valid = registration.image, registration.objects, registration.valid
         old_objects, overrides = registration.old_objects, registration.overrides
@@ -750,11 +760,21 @@ def _assemble_island_scan(
             if coverage < .99:
                 raise ScanRegistrationError("ShorelineClipped")
             meta["scan_alignment"]["beach_coverage"] = round(coverage, 4)
+            tidal = cache_world.layers.get("SeaCatchingArea")
+            meta["scan_alignment"]["tidal_cells"] = registration.check_coastal_cells(
+                beach.mask, tidal.mask if tidal is not None else None,
+            )
+            check = meta["scan_alignment"].get("coast", {})
+            if "land_iou" in check:
+                mode = "南岸和码头辅助" if check["anchor"] == "south_dock" else "海滩环"
+                runtime.log(f"{mode}配准，海陆重合 {check['land_iou']:.1%}，码头覆盖 {check['dock_cover']:.1%}，"
+                            f"两侧海面 {check['dock_flanks']:.1%}，末端外海面 {check['dock_beyond']:.1%}，"
+                            f"已检查 {meta['scan_alignment']['tidal_cells']} 个赶海格心。")
         adjust_scan_geometry(meta, np.asarray(meta["scan_alignment"]["to_map"]))
         if "relief_px" in meta["scan_alignment"]:
             runtime.log("已根据可见崖顶校正高差，底图、树木和定位共用同一份校正。")
         confidence = meta["scan_alignment"]["beach_iou"]
-        runtime.log(f"已按海滩轮廓校正方向与格距，轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
+        runtime.log(f"已校正方向与格距，海滩轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
     elif old_meta.get("scan_alignment"):
         raise ScanRegistrationError("ScanAlignmentLost")
     elif previous is not None:
@@ -766,8 +786,6 @@ def _assemble_island_scan(
             raise ScanRegistrationError("MapGeometryChanged")
         else:
             runtime.log("底图特征配准置信度不足，保持原坐标，请核对诊断图。")
-    if camera_scan and not registration:
-        runtime.log("[警告] 缺少可靠的海滩配准，保留原始扫描方向与格距。")
     if exact:
         objects = confirm_scan_trees(objects, image, cache_world, resolution_px)
         objects = filter_objects_by_nav_world(
@@ -794,7 +812,7 @@ def _assemble_island_scan(
                 store.island_dir(island_id), nav_path=chosen_cache.nav_path, fuse_exact_cells=True,
                 scan_valid=valid if registration else None,
             )
-            if planar and not attached:
+            if camera_scan and not attached:
                 raise ScanRegistrationError("TerrainUnavailable")
         else:
             attach_terrain_from_meta(runtime, grid, meta)
@@ -959,6 +977,7 @@ def run_island_map_init(
     except ScanRegistrationError as exc:
         return _scan_rejected(
             runtime, store, island_id, planet_name, str(exc), pano_cache.last_raw_tiles if export_diagnostic else None,
+            preview=source.image,
         )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
     obj_result, overrides = scan.objects, scan.overrides
@@ -1100,6 +1119,7 @@ def run_island_map_update(
     except ScanRegistrationError as exc:
         return _scan_rejected(
             runtime, store, island_id, planet_name, str(exc), pano_cache.last_raw_tiles if export_diagnostic else None,
+            preview=source.image,
         )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
     merged, updated_ov = scan.objects, scan.overrides

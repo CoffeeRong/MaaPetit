@@ -62,3 +62,29 @@ def test_diagonals_never_replace_missing_same_column_evidence():
     edges = [(a, b, 0., 120., 1.) for a, b in [(0, 3), (1, 5), (2, 4)]]
     with pytest.raises(grid.GridAlignmentError, match="可靠列 1/3"):
         grid._verified_rows(cells, edges, [[0, 1, 2], [3, 4, 5]])
+
+
+@pytest.mark.parametrize("peak, accepted", [
+    ((4.1, 214.3, .60), True),
+    ((4., 214., .47), False),
+    ((4., 217., .94), False),
+    ((-16., 83., .90), False),
+])
+def test_median_recheck_requires_the_same_peak_and_independent_rows(monkeypatch, peak, accepted):
+    tile = np.zeros((398, 1120), np.float32)
+    valid = np.ones(tile.shape, np.uint8)
+    matches = {(0, 3): (4., 214., .42), (1, 4): (2., 216., .85)}
+    attempts = []
+
+    def recheck(_a, _b, bounds, **kwargs):
+        attempts.append(bounds)
+        assert kwargs["valid_mask"] is valid and kwargs["prefer_consistent_patches"]
+        return peak
+
+    monkeypatch.setattr(grid, "match_overlap", recheck)
+    grid._recheck_noisy_columns(matches, {0: tile}, {3: tile}, valid, 154, 269)
+    assert not attempts
+    matches[2, 5] = (6., 217., .88)
+    grid._recheck_noisy_columns(matches, {0: tile}, {3: tile}, valid, 154, 269)
+    assert attempts == [(-154, 154, 6, 269)]
+    assert matches[0, 3] == (peak if accepted else (4., 214., .42))

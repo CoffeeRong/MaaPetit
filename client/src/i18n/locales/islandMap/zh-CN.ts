@@ -1,4 +1,8 @@
 export default {
+  scanPreview: "未配准预览",
+  scanPreviewNote: "这张扫描图尚未与地形对齐，仅供查看。无法在预览中导航或编辑标记，已保存的地图保持不变。",
+  previewMissing: "预览已更新或无法读取，请关闭后刷新地图。",
+  closePreview: "关闭预览",
   title: "岛屿地图",
   refresh: "刷新地图",
   overlay: "悬浮小地图",

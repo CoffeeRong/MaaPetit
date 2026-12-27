@@ -31,6 +31,7 @@ from .map_rectify import (
 )
 from ._panorama_planar import GridAlignmentError, displaced_return, format_grid_fit, stitch_zoom_grid
 from ._panorama_south import SouthEdge
+from ._panorama_water import SeaModel
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
 from ._panorama_graph import (
@@ -1183,7 +1184,10 @@ class IslandPanoramaCache:
         cropped = auto_expand and max_zoom
         south = None
         keep_return = None
+        sea = None
         if cropped and plane_rect is not None:
+            if anchor_nw:
+                sea = SeaModel.northwest(self.crop_map_strip(cur))
             south = SouthEdge(self.viewport_roi, hs)
             keep_return = partial(displaced_return, rect=plane_rect, sx=h_swipe_px)
         if auto_expand:
@@ -1192,7 +1196,7 @@ class IslandPanoramaCache:
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
                 crop_fn=self.crop_map_strip, capture=reader.read, unchanged_fn=self.same_view, keep_strips=cropped,
                 observe_tile=south.observe if south else None,
-                keep_return=keep_return,
+                keep_return=keep_return, model=sea,
             )
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
@@ -1235,8 +1239,10 @@ class IslandPanoramaCache:
         if runtime.stopped or south_reason == "aborted" or map_aborted:
             self.last_raw_tiles = tiles
             return interrupt("地图拖动未成功")
+        if cropped and plane_rect is not None:
+            sea = SeaModel.perimeter(tiles, grid_coords) or sea
         border_ratios = compute_outer_border_land_ratios(
-            tiles, grid_coords, (lambda tile: tile) if cropped else self.crop_map_strip, planar=plane_rect is not None,
+            tiles, grid_coords, (lambda tile: tile) if cropped else self.crop_map_strip, planar=plane_rect is not None, model=sea,
         )
         if max_zoom and (south_reason == "max_rows_limit" or (
             eff_cols >= max_expand_cols and max(border_ratios["left"], border_ratios["right"]) >= 0.12
@@ -1258,7 +1264,7 @@ class IslandPanoramaCache:
             try:
                 pano, geometry = stitch_zoom_grid(
                     strips, grid_coords, plane_rect, step=(h_swipe_px, v_swipe_px), scale=self.scale,
-                    south=south if south_reason == "physical_edge" else None,
+                    south=south if south_reason == "physical_edge" else None, model=sea,
                     canvas_limit=(2 * self.config.max_canvas_w, 2 * self.config.max_canvas_h),
                 )
             except GridAlignmentError as exc:
@@ -1266,7 +1272,10 @@ class IslandPanoramaCache:
             th, tw = strips[0].shape[:2]
             meta = self._canvas_metadata(pano, len(strips), (round(tw * self.scale), round(th * self.scale)))
             quality = geometry["stitch_quality"]
-            published = cropped_border_ratios(pano, eff_rows, eff_cols, self.scale)
+            if sea is not None:
+                quality["sea_lab"] = list(sea.lab)
+                quality["sea_radius"] = round(sea.radius, 2)
+            published = cropped_border_ratios(pano, eff_rows, eff_cols, self.scale, model=sea)
             extra["capture_border_land_ratios"] = border_ratios
             extra["border_land_ratios"] = published
             if callable(log_fn):
@@ -1274,6 +1283,8 @@ class IslandPanoramaCache:
                     f"{label} {border_ratios[side]:.1%}→{published[side]:.1%}"
                     for side, label in (("top", "北"), ("bottom", "南"), ("left", "西"), ("right", "东"))
                 )
+                if sea is not None:
+                    log_fn(f"已按本次海面学习 Lab 颜色 {sea.lab}，半径 {sea.radius:.1f}。")
                 log_fn(f"边缘陆地占比（采集严格海色→裁切后连通海面）{coverage}。")
                 for line in format_grid_fit(quality):
                     log_fn(line)

@@ -12,65 +12,9 @@ from typing import Any
 import cv2
 import numpy as np
 
-from maapetit.agent.img_types import Frame, MaskBool, U8Array
+from maapetit.agent.img_types import Frame, MaskBool
+from ._scan_coast import fit_coast
 from ._scan_relief import ScanRelief
-
-
-def _overlap(source: U8Array, reference: U8Array, matrix: Frame) -> float:
-    mask = cv2.warpAffine(
-        source, matrix, (reference.shape[1], reference.shape[0]),
-        flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
-    ) > 0
-    return float(np.count_nonzero(mask & (reference > 0))) / max(1, np.count_nonzero(mask | (reference > 0)))
-
-
-def _beach_mask(image: Frame) -> U8Array | None:
-    hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
-    sand = ((hue >= 15) & (hue <= 29) & (sat >= 75) & (sat <= 195) & (value >= 105))
-    width = min(15, max(3, round(min(sand.shape) / 500) * 2 + 1))
-    mask = cv2.morphologyEx(sand.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((width, width), np.uint8))
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
-    if count < 2:
-        return None
-    biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    _, _, w, h, area = stats[biggest]
-    if w < image.shape[1] * 0.60 or h < image.shape[0] * 0.60 or not 0.045 < area / mask.size < 0.48:
-        return None
-    return (labels == biggest).astype(np.uint8)
-
-
-def _fit(scan: U8Array, reference: U8Array) -> tuple[Frame, float] | None:
-    """Both masks use the same bounded working resolution. Return world→scan."""
-    x, y, w, h = cv2.boundingRect(reference)
-    u, v, a, b = cv2.boundingRect(scan)
-    if w == 0 or h == 0:
-        return None
-    matrix: Frame = np.array([[a / w, 0., u - x * a / w], [0., b / h, v - y * b / h]], dtype=np.float32)
-    try:
-        for sigma in (14., 5., 2.5):
-            _, matrix = cv2.findTransformECC(
-                cv2.GaussianBlur(reference.astype(np.float32), (0, 0), sigma),
-                cv2.GaussianBlur(scan.astype(np.float32), (0, 0), sigma),
-                matrix, cv2.MOTION_AFFINE,
-                (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 60, 1e-5),
-            )
-    except cv2.error:
-        return None
-    if (not np.isfinite(matrix).all() or not 0.70 <= matrix[0, 0] <= 1.45
-            or not 0.70 <= matrix[1, 1] <= 1.45 or np.max(np.abs(matrix[[0, 1], [1, 0]])) > 0.12):
-        return None
-    iou = _overlap(scan, reference, matrix)
-    if iou < 0.70:
-        return None
-    # A single matching shore is not enough to extrapolate across the island.
-    ah, aw = reference.shape
-    registered = cv2.warpAffine(scan, matrix, (aw, ah), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP)
-    for region in ((slice(None, ah//2), slice(None)), (slice(ah//2, None), slice(None)),
-                   (slice(None), slice(None, aw//2)), (slice(None), slice(aw//2, None))):
-        part = reference[region]
-        if part.sum() < 100 or np.count_nonzero((part > 0) & (registered[region] > 0)) / part.sum() < 0.67:
-            return None
-    return matrix.astype(np.float64), iou
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +27,7 @@ class ScanAlignment:
     _iou: float
     cell_px: int
     _relief: ScanRelief | None = None
+    _coast: dict[str, float | str] | None = None
 
     @classmethod
     def fit(
@@ -94,16 +39,11 @@ class ScanAlignment:
         gh, gw = beach.shape
         if min(w, h) < 320 or not 0.04 < float(np.mean(beach > 0)) < 0.48:
             return None
-        raw = _beach_mask(image)
-        if raw is None:
+        coast = fit_coast(image, beach, terrain)
+        if coast is None:
             return None
+        matrix = coast.matrix.copy()
         size = (gw * 3, gh * 3)
-        ref = cv2.resize((beach > 0).astype(np.uint8), size, interpolation=cv2.INTER_NEAREST)
-        obs = cv2.resize(raw, size, interpolation=cv2.INTER_NEAREST)
-        fit = _fit(obs.astype(np.uint8, copy=False), ref.astype(np.uint8, copy=False))
-        if fit is None:
-            return None
-        matrix, iou = fit
         matrix[0] *= w / size[0]
         matrix[1] *= h / size[1]
         # Keep the 16 px / 0.6 m calibration for native resolution scans.
@@ -120,7 +60,7 @@ class ScanAlignment:
         relief = None
         if terrain is not None and terrain.shape == beach.shape:
             relief = ScanRelief.measure(cv2.warpAffine(image, affine, size), terrain, cell)
-        return cls(affine, (w, h), size, iou, cell, relief)
+        return cls(affine, (w, h), size, coast.beach_iou, cell, relief, coast.diagnostics)
 
     def describe(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -129,6 +69,8 @@ class ScanAlignment:
         }
         if self._relief is not None:
             result.update(method="beach_relief_v2", relief_px=self._relief.describe())
+        if self._coast:
+            result["coast"] = dict(self._coast)
         return result
 
     @classmethod
@@ -148,7 +90,8 @@ class ScanAlignment:
             relief = None
             if info["method"] == "beach_relief_v2":
                 relief = ScanRelief.restore(info["relief_px"], (width, height), cell)
-            return cls(mat, (w, h), (width, height), float(info["beach_iou"]), cell, relief)
+            return cls(mat, (w, h), (width, height), float(info["beach_iou"]), cell, relief,
+                       info["coast"] if isinstance(info.get("coast"), dict) else None)
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
 

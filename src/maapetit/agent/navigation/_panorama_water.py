@@ -1,10 +1,93 @@
-"""M 地图边沿的海色与菜单遮挡两端的海水样本。"""
+"""One per-scan water model for the M-map sweep, compositor and exposed rim."""
 from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
+
+
+def _quiet_rim(band: Frame) -> Frame:
+    """Sample in map units so snow sparkle, the pier and sharp shorelines have little weight."""
+    height, width = band.shape[:2]
+    small = cv2.resize(band, (max(1, width//6), max(1, height//6)), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+    strength = cv2.magnitude(cv2.Sobel(gray, cv2.CV_32F, 1, 0), cv2.Sobel(gray, cv2.CV_32F, 0, 1))
+    quiet = strength <= min(36., max(5., float(np.percentile(strength, 65))))
+    quiet &= small.max(axis=2) > 10
+    return cv2.cvtColor(small, cv2.COLOR_BGR2LAB)[quiet].astype(np.float32)
+
+
+def _cluster(samples: Frame) -> tuple[Frame, float]:
+    center = np.median(samples, axis=0)
+    spread = np.linalg.norm(samples - center, axis=1)
+    return center, float(np.percentile(spread, 75))
+
+
+@dataclass(frozen=True, slots=True)
+class SeaModel:
+    """Fit deep water from the NW stop, then recheck against all exposed edges including the south."""
+
+    lab: tuple[float, float, float]
+    radius: float
+
+    @classmethod
+    def learn(cls, edges: Sequence[Frame], south: Sequence[Frame] = ()) -> SeaModel | None:
+        if not edges:
+            return None
+        samples = np.concatenate([_quiet_rim(b) for b in edges])
+        if len(samples) < 32:
+            return None
+        center, spread = _cluster(samples)
+        if south and spread > 24:
+            # A coast running into the frame can contaminate one or more sides. The dock
+            # also occupies part of the southern band. Recheck its quieter blue half.
+            lower = np.concatenate([_quiet_rim(b) for b in south])
+            if len(lower) >= 32:
+                alt, delta = _cluster(lower)
+                if delta > 24:
+                    blue = lower[lower[:, 2] <= np.percentile(lower[:, 2], 60)]
+                    if len(blue) >= 24:
+                        alt, delta = _cluster(blue)
+                if delta < spread and np.linalg.norm(alt[1:]-center[1:]) < 22:
+                    center, spread = alt, delta
+        light, a, b = map(float, center)
+        # Reject a neutral UI, sand, snow or grass even if it fills the entire border.
+        if not (14 <= light <= 165 and 85 <= a <= 134 and 86 <= b <= 151):
+            return None
+        if (a >= 123 and b >= 124) or (b > 135 and (light > 108 or a < 104)):
+            return None
+        return cls((light, a, b), float(np.clip(1.45 * spread + 6, 14, 30)))
+
+    @classmethod
+    def northwest(cls, strip: Frame) -> SeaModel | None:
+        return cls.learn((strip[2:34], strip[:, 2:34]))
+
+    @classmethod
+    def perimeter(cls, tiles: Sequence[Frame], cells: Sequence[tuple[int, int]]) -> SeaModel | None:
+        if not tiles or len(cells) != len(tiles):
+            return None
+        rows: dict[int, list[tuple[int, int]]] = {}
+        for i, (r, c) in enumerate(cells):
+            rows.setdefault(r, []).append((c, i))
+        edges = [tiles[i][2:34] for _, i in rows[min(rows)]]
+        for row in rows.values():
+            edges.extend((tiles[min(row)[1]][:, 2:34], tiles[max(row)[1]][:, -34:-2]))
+        return cls.learn(edges, [tiles[i][-34:-2] for _, i in rows[max(rows)]])
+
+    def matches(self, bgr: Frame) -> MaskBool:
+        # A single frame spans bright open water and much darker corners. Limit
+        # luminance influence while preserving the chroma distance to grass and sand.
+        light, a, b = self.lab
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2Lab).astype(np.float32)
+        dist = ((lab[:, :, 0]-light)*.36)**2 + (lab[:, :, 1]-a)**2 + (lab[:, :, 2]-b)**2
+        green = bgr[:, :, 1].astype(np.int16)
+        water = (green > 10) & (green > bgr[:, :, 2].astype(np.int16)+3)
+        water &= (bgr[:, :, 0] > bgr[:, :, 2].astype(np.int16)-29) & (lab[:, :, 2] < 156)
+        return water & (dist <= self.radius**2)
 
 
 def _connected(sea: MaskBool, candidates: MaskBool, seeds: MaskBool, minimum: int) -> MaskBool:
@@ -16,16 +99,23 @@ def _connected(sea: MaskBool, candidates: MaskBool, seeds: MaskBool, minimum: in
     return sea | (support[labels] >= minimum)
 
 
-def open_water(bgr: Frame, *, continuous_shore: bool = False, shadow: bool = False) -> MaskBool:
+def open_water(bgr: Frame, *, model: SeaModel | None = None, continuous_shore: bool = False, shadow: bool = False) -> MaskBool:
     """补图只认明确海色。扫图暗角需亮部支持，成图侧边可沿连通海面延伸到浅水。"""
     hue, saturation, value = cv2.split(cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV))
     blue = (hue >= 80) & (hue <= 126) & ((saturation >= 135) | ((value <= 48) & (saturation >= 100)))
     contrast = cv2.subtract(bgr[:, :, 0], bgr[:, :, 2])
     teal = (hue < 80) & (saturation >= 135) & (contrast > 12)
     sea = blue | (teal & (hue >= 76))
+    if model is not None:
+        sea |= model.matches(bgr)
     if not (shadow or continuous_shore) or not sea.any():
         return sea
     dark = (hue >= 70) & (hue < 80) & (saturation >= 150) & (value <= 52) & (contrast >= 8)
     if shadow:
         return _connected(sea, dark, sea & (value >= 48), 64)
-    return _connected(sea, dark | (teal & (hue >= 66)), sea, 8)
+    shallows = teal & (hue >= 66)
+    if model is not None and model.lab[2] >= 134:
+        # At sunset the blue channel clips to zero in cast shadows. These
+        # pixels cannot seed water, end a swipe or fill a missing menu.
+        shallows |= (hue >= 37) & (hue < 66) & (saturation >= 115) & (value >= 26) & (value <= 128)
+    return _connected(sea, dark | shallows, sea, 8)

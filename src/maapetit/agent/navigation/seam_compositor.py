@@ -1,6 +1,6 @@
 """条带接缝合成：视口明暗校正 + 动态规划接缝 + 兼容区域羽化。
 
-严格还原 BetterPetitPlanet `MapSeamCompositor`（`FitViewportShading` / `CanopyMask` /
+参考 BetterPetitPlanet `MapSeamCompositor`（`FitViewportShading` / `CanopyMask` /
 `MinimumSeam` / `FindSeam` / `JoinStrips` / `CompositeRows`）。
 """
 from __future__ import annotations
@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
-from ._panorama_water import open_water
+from ._panorama_water import SeaModel, open_water
+from ._scan_exposure import protected_gain, tile_balance
 
 _SEAM_OFFSETS: tuple[int, ...] = (0, -1, 1, -2, 2)
 _SHADING_TERMS = 8
@@ -136,17 +137,33 @@ def fit_viewport_shading(
     return _shading_gain_field(param, h, w)
 
 
-def _apply_gain(image: Frame, gain: Frame, *, protect_highlights: bool = False) -> Frame:
-    if protect_highlights:
-        # 雪地亮度接近白场。按最亮通道平滑收回增益，三通道同倍率，避免硬截断改变树冠色相。
-        peak = image.max(axis=2).astype(np.float32) / 255.
-        gain = gain / (1. + np.maximum(gain - 1., 0.) * peak**2)
-    out = np.rint(image.astype(np.float32) * gain[:, :, None])
-    return np.clip(out, 0, 255).astype(np.uint8)
+def _apply_gain(
+    image: Frame, gain: Frame | None, *, protect_highlights: bool = False, balance: Frame | None = None,
+) -> Frame:
+    if gain is None and balance is None:
+        return image
+    out = image.astype(np.float32)
+    if gain is not None:
+        field = protected_gain(image, gain) if protect_highlights else gain
+        out *= field[:, :, None]
+    if balance is not None:
+        out *= balance
+        out *= (255. / np.maximum(out.max(axis=2), 255.))[:, :, None]
+    return np.clip(np.rint(out), 0, 255).astype(np.uint8)
 
 
-def _canopy_mask(image: Frame) -> Frame:
+def _canopy_mask(image: Frame, planar: bool, *, downsampled: bool = False) -> Frame:
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    if planar:
+        # 暮色下积雪和沙地偏黄。将成片暖色地面判成树冠会把接缝挤到视口暗角。
+        green = cv2.inRange(hsv, np.array((32, 97, 80), np.uint8), np.array((64, 255, 255), np.uint8))
+        # A contiguous patch spanning several crowns is grass or shallow water,
+        # not a single object the seam must detour around.
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(green)
+        diameter = 44 if downsampled else 88
+        compact = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) <= diameter
+        compact[0] = False
+        return (compact[labels] * 255).astype(np.uint8)
     return cv2.inRange(hsv, _CANOPY_LO, _CANOPY_HI)
 
 
@@ -182,7 +199,7 @@ def _minimum_seam(cost: Frame) -> Frame:
     return seam
 
 
-def _find_seam(a: Frame, b: Frame) -> Frame:
+def _find_seam(a: Frame, b: Frame, *, planar: bool = False) -> Frame:
     """在半分辨率重叠区搜索中心偏置 + 避树冠 DP 接缝，并线性插值回全分辨率。"""
     h, w = a.shape[:2]
     sw, sh = (w + 1) // 2, (h + 1) // 2
@@ -199,7 +216,9 @@ def _find_seam(a: Frame, b: Frame) -> Frame:
     ).astype(np.float32)
     object_cost = cv2.GaussianBlur(raw_cost, (0, 0), 1.4)
 
-    canopy = cv2.bitwise_or(_canopy_mask(a_small), _canopy_mask(b_small))
+    canopy = cv2.bitwise_or(
+        _canopy_mask(a_small, planar, downsampled=True), _canopy_mask(b_small, planar, downsampled=True),
+    )
     crowns = cv2.dilate(canopy, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)))
 
     t = np.linspace(-1.0, 1.0, sw) if sw > 1 else np.zeros(1)
@@ -266,12 +285,13 @@ def _align_crossings(a: Frame, b: Frame, common: Frame) -> None:
 
 def _blend_sea(
     a: Frame, b: Frame, usable_a: MaskBool, usable_b: MaskBool, mix: Frame,
+    *, model: SeaModel | None = None, horizontal: bool = False,
 ) -> None:
     """按两侧的实际覆盖距离过渡暗角。只调整共同海面，不越过码头、海滩或 HUD。"""
     if not np.any(cv2.absdiff(a, b) > 14):
         return
-    sea_a = open_water(a, continuous_shore=True)
-    sea_b = open_water(b, continuous_shore=True)
+    sea_a = open_water(a, model=model, continuous_shore=True)
+    sea_b = open_water(b, model=model, continuous_shore=True)
     sea = (sea_a | ~usable_a) & (sea_b | ~usable_b)
     if not np.any(sea_a & sea_b):
         return
@@ -279,9 +299,22 @@ def _blend_sea(
     da = cv2.distanceTransform(np.pad(usable_a.astype(np.uint8), ((0, 0), (0, 1))), cv2.DIST_L2, 3)[:, :-1]
     db = cv2.distanceTransform(np.pad(usable_b.astype(np.uint8), ((0, 0), (1, 0))), cv2.DIST_L2, 3)[:, 1:]
     t = db / np.maximum(da + db, 1.)
+    if horizontal:
+        # Long horizontal overlaps include both dark corners. Cross-fade near
+        # their midpoint where the two views have comparable exposure.
+        t = np.clip((t - .25) * 2., 0., 1.)
     distance = cv2.distanceTransform(sea.astype(np.uint8), cv2.DIST_L2, 3)
     strength = np.clip((distance - 3.) / 12., 0., 1.)
     mix[:] = mix + strength * (t * t * (3. - 2. * t) - mix)
+
+
+def _smooth_surface(view: Frame, kernel: Frame) -> MaskBool:
+    # Flat shore, snow and shallows can be feathered despite a lighting
+    # difference. Keep the object boundaries and high gradients sharp.
+    hsv = cv2.cvtColor(view, cv2.COLOR_BGR2HSV)
+    tone = (hsv[:, :, 0] >= 14) & (hsv[:, :, 0] <= 78) & (hsv[:, :, 2] >= 75)
+    gradient = cv2.morphologyEx(view, cv2.MORPH_GRADIENT, kernel)
+    return tone & (gradient.max(axis=2) <= 18)
 
 
 def _join_strips(
@@ -289,7 +322,7 @@ def _join_strips(
     starts: Sequence[int],
     spans: Sequence[tuple[int, int]],
     strip_masks: Sequence[Frame] | None = None,
-    *, align_crossings: bool = False,
+    *, planar: bool = False, align_crossings: bool = False, model: SeaModel | None = None,
 ) -> tuple[Frame, Frame]:
     """按 `starts`/`spans` 拼接条带，重叠区执行 DP 接缝与兼容区 smoothstep 羽化（自动跳过并修补 HUD 掩膜空洞）。"""
     h, tile_w = strips[0].shape[:2]
@@ -319,6 +352,13 @@ def _join_strips(
 
         left = max(start_b, start_a + tile_w // 2)
         right = min(start_a + tile_w, start_b + (tile_w + 1) // 2)
+        if align_crossings and 0 < right - left < tile_w // 3:
+            # A clamped southern pan can be far shorter than the pier is wide.
+            # Use the true overlap for edge alignment and allow the seam to
+            # skirt the roof instead of cutting through a narrow central band.
+            middle = (left + right) // 2
+            left = max(start_b, middle - tile_w // 4)
+            right = min(start_a + tile_w, middle + tile_w // 4)
         seam = np.full(y2 - y1, (left + right) * 0.5, dtype=np.float32)
 
         if left < right and common_y1 < common_y2:
@@ -331,7 +371,7 @@ def _join_strips(
                         strip_masks[i][common_y1:common_y2, left - start_b:right - start_b],
                     )
                     _align_crossings(sub_a, sub_b, both)
-                local = _find_seam(sub_a, sub_b)
+                local = _find_seam(sub_a, sub_b, planar=planar)
                 seam[common_y1 - y1 : common_y2 - y1] = left + local
 
         gx = start_b + np.arange(tile_w)
@@ -354,7 +394,7 @@ def _join_strips(
             continue
         lo_x = max(start_b, int(np.min(seam)) - radius)
         hi_x = min(start_a + tile_w, int(np.max(seam)) + radius + 1)
-        if align_crossings:
+        if planar:
             lo_x, hi_x = start_b, start_a + tile_w
         if lo_x >= hi_x:
             continue
@@ -370,8 +410,11 @@ def _join_strips(
             continue
         diff_max = cv2.absdiff(aa, bb).max(axis=2).astype(np.float32)
         compat_raw = np.clip((33.0 - diff_max) / 19.0, 0.0, 1.0).astype(np.float32)
+        if planar:
+            flat = _smooth_surface(aa, kernel7) & _smooth_surface(bb, kernel7)
+            compat_raw[flat & (diff_max < 50)] = 1.
         compat = cv2.erode(compat_raw, kernel7)
-        canopy_union = cv2.bitwise_or(_canopy_mask(aa), _canopy_mask(bb))
+        canopy_union = cv2.bitwise_or(_canopy_mask(aa, planar), _canopy_mask(bb, planar))
         comp = np.where(canopy_union != 0, 0.0, compat).astype(np.float32)
 
         seam_rows = seam[common_y1 - y1 : common_y2 - y1][:, None]
@@ -380,9 +423,9 @@ def _join_strips(
         t = np.clip((dist + radius) / (2.0 * radius), 0.0, 1.0)
         smooth = t * t * (3.0 - 2.0 * t)
         mix = ((dist >= 0).astype(np.float32)) * (1.0 - comp) + smooth.astype(np.float32) * comp
-        if align_crossings and mb is not None:
+        if planar and mb is not None:
             region = np.s_[common_y1 - y1 : common_y2 - y1, lo_x - start_b : lo_x - start_b + fw]
-            _blend_sea(aa, bb, prev_cov[region] > 0, mb[region], mix)
+            _blend_sea(aa, bb, prev_cov[region] > 0, mb[region], mix, model=model, horizontal=not align_crossings)
         blended = np.clip(
             np.rint(aa.astype(np.float32) + mix[:, :, None] * (bb.astype(np.float32) - aa.astype(np.float32))),
             0, 255,
@@ -405,7 +448,7 @@ def composite_rows(
     row_ids: Sequence[Sequence[int]],
     pairs: Sequence[tuple[int, int]],
     tile_valid_mask: Frame | None = None,
-    *, protect_highlights: bool = False, skip_blank_pixels: bool = False, align_rows: bool = False,
+    *, protect_highlights: bool = False, skip_blank_pixels: bool = False, align_rows: bool = False, model: SeaModel | None = None,
 ) -> tuple[Frame, Frame]:
     """先逐行横向接缝合成条带，再转置复用同一套逻辑竖向合成整图。"""
     if not images:
@@ -413,6 +456,7 @@ def composite_rows(
     h, w = images[0].shape[:2]
     use_mask = tile_valid_mask if (tile_valid_mask is not None and tile_valid_mask.shape[:2] == (h, w)) else None
     gain = fit_viewport_shading(images, origins, pairs, tile_valid_mask=use_mask)
+    balance = tile_balance(images, origins, pairs, use_mask, gain) if protect_highlights else None
     width = int(max(o[0] for o in origins)) + w
 
     sorted_rows = sorted(row_ids, key=lambda ids: origins[ids[0]][1])
@@ -426,7 +470,8 @@ def composite_rows(
         left = origins[ordered[0]][0]
         right = origins[ordered[-1]][0] + w
         row_tiles = [
-            _apply_gain(images[idx], gain, protect_highlights=protect_highlights) if gain is not None else images[idx]
+            _apply_gain(images[idx], gain, protect_highlights=protect_highlights,
+                        balance=balance[idx] if balance is not None else None)
             for idx in ordered
         ]
         row_starts = [origins[idx][0] - left for idx in ordered]
@@ -436,7 +481,7 @@ def composite_rows(
             # 对单张视口的黑色缺口，优先使用相邻视口实拍像素，不能跨缺口羽化。
             lower, upper = np.zeros(3, np.uint8), np.full(3, 6, np.uint8)
             row_masks = [cv2.bitwise_and(use_mask, cv2.bitwise_not(cv2.inRange(t, lower, upper))) for t in row_tiles]
-        strip, strip_cov = _join_strips(row_tiles, row_starts, row_spans, strip_masks=row_masks)
+        strip, strip_cov = _join_strips(row_tiles, row_starts, row_spans, strip_masks=row_masks, planar=align_rows, model=model)
         padded = np.zeros((width, h, 3), dtype=np.uint8)
         padded[left:right] = np.transpose(strip, (1, 0, 2))
         strips.append(padded)
@@ -448,7 +493,8 @@ def composite_rows(
         spans.append((left, right))
 
     v_canvas, v_cov = _join_strips(
-        strips, starts, spans, strip_masks=v_masks if use_mask is not None else None, align_crossings=align_rows,
+        strips, starts, spans, strip_masks=v_masks if use_mask is not None else None,
+        planar=align_rows, align_crossings=align_rows, model=model,
     )
     return np.ascontiguousarray(np.transpose(v_canvas, (1, 0, 2))), np.ascontiguousarray(v_cov.T)
 

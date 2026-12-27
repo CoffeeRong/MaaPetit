@@ -277,6 +277,14 @@ class IslandCacheStore:
     def island_dir(self, island_id: str) -> Path:
         return self.root / _validate_island_id(island_id)
 
+    def update_scan_preview(self, image: Frame | None) -> None:
+        """独立保留最近一次未配准的扫描，不为它创建岛屿、版本、标记或可寻路栅格。"""
+        path = self.root / "unregistered-preview.png"
+        if image is None:
+            path.unlink(missing_ok=True)
+        else:
+            _write_png_atomic(path, image)
+
     def list_island_ids(self) -> list[str]:
         if not self.root.is_dir():
             return []
@@ -329,6 +337,11 @@ class IslandCacheStore:
         )
         meta.pop("updating", None)
         self.save_meta(island_id, meta)
+        # The last failed scan is obsolete only after a successful publication.
+        try:
+            self.update_scan_preview(None)
+        except OSError:
+            pass
 
     def save_pano(self, island_id: str, pano_rect_bgr: Frame, *, transparent_edges: bool = False) -> Path:
         # Keep unseen world-grid margins transparent in the atlas without

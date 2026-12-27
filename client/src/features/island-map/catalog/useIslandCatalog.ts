@@ -1,11 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { useIslandAtlas } from '@/island/useIslandAtlas';
-import type { IslandSummary, MinimapSnapshot } from '@/island/minimapTypes';
-import { liveSnapshot } from '@/island/mapCoordinates';
+import type { IslandSummary } from '@/island/minimapTypes';
+
+interface PreviewData {
+  revision: string;
+  modified_ms: number;
+  image: string | null;
+}
+
+function getScanPreview(revision: string | null) {
+  return invoke<PreviewData | null>('get_scan_preview', { revision });
+}
+
+export interface ScanPreview {
+  revision: string;
+  modified: number;
+  load: () => Promise<string | null>;
+}
+
+async function latestScan(): Promise<ScanPreview | null> {
+  const scan = await getScanPreview(null);
+  if (!scan) return null;
+  const { revision, modified_ms } = scan;
+  return {
+    revision,
+    modified: modified_ms,
+    load: async () => {
+      const current = await getScanPreview(revision);
+      return current?.revision === revision ? current.image : null;
+    },
+  };
+}
 
 export function useIslandCatalog() {
   const [islands, setIslands] = useState<IslandSummary[]>();
+  const [preview, setPreview] = useState<ScanPreview | null>(null);
   const [selected, select] = useState('');
   const previous = useRef<IslandSummary | undefined>(undefined);
   const [changed, setChanged] = useState(false);
@@ -17,8 +46,12 @@ export function useIslandCatalog() {
     let timer: ReturnType<typeof setTimeout>;
     const update = async () => {
       try {
-        const list = await invoke<IslandSummary[]>('list_cached_islands');
+        const [list, scan] = await Promise.all([
+          invoke<IslandSummary[]>('list_cached_islands'),
+          latestScan().catch(() => null),
+        ]);
         if (alive) {
+          setPreview((prev) => prev?.revision === scan?.revision ? prev : scan);
           select((id) => list.some((item) => item.island_id === id) ? id : list[0]?.island_id ?? '');
           setIslands((last) => JSON.stringify(last) === JSON.stringify(list) ? last : list);
           setError('');
@@ -40,24 +73,5 @@ export function useIslandCatalog() {
       setChanged(true);
     } else if (prior?.island_id !== island?.island_id) setChanged(false);
   }, [island]);
-  return { islands, island, select, refresh, error, generation, changed };
-}
-
-export function useIslandLayers(island: IslandSummary, generation: number) {
-  const [snapshot, setSnapshot] = useState<MinimapSnapshot | null>(null);
-  const layers = useIslandAtlas(island, snapshot, true, generation);
-  useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const read = async () => {
-      const data = await invoke<MinimapSnapshot | null>('get_minimap_snapshot').catch(() => null);
-      if (!alive) return;
-      const live = liveSnapshot(island, data, Date.now());
-      setSnapshot((last) => last?.updated_at_ms === live?.updated_at_ms ? last : live);
-      timer = setTimeout(read, live ? 180 : 1200);
-    };
-    void read();
-    return () => { alive = false; clearTimeout(timer); };
-  }, [island]);
-  return { ...layers, snapshot };
+  return { islands, island, preview, select, refresh, error, generation, changed };
 }

@@ -4,9 +4,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { Ban, Compass, Crosshair, Layers3, Map, MonitorUp, RefreshCw, ScanLine, Star, Trash2, Trees, Waypoints } from 'lucide-react';
 import { toast } from 'sonner';
 import type { IslandSummary, MinimapOverridesPatch, RectTuple } from '@/island/minimapTypes';
-import { useIslandCatalog, useIslandLayers } from './useIslandMap';
+import { useIslandCatalog } from './catalog/useIslandCatalog';
+import { useIslandLayers } from './catalog/useIslandLayers';
 import { cellLabel, mapState, type MapLayer, type MapTool, type Point } from './geometry';
 import MapSurface from './MapSurface';
+import ScanPreviewButton from './catalog/ScanPreviewButton';
 import RoutePanel from './RoutePanel';
 import RouteBook from './RouteBook';
 import { usePatrol } from './usePatrol';
@@ -180,7 +182,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
 
 export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: () => void; devMode?: boolean }) {
   const { t } = useTranslation();
-  const { islands, island, select, refresh, generation, error, changed } = useIslandCatalog();
+  const { islands, island, preview, select, refresh, generation, error, changed } = useIslandCatalog();
   const ready = island && island.map_revision && island.pano_w && island.pano_h;
   return (
     <div className="atlas-page">
@@ -191,6 +193,7 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
         </select>}
         <button title={t('islandMap.refresh')} onClick={refresh}><RefreshCw /></button>
         <div className="flex-1" />
+        {preview && <ScanPreviewButton key={preview.revision} preview={preview} />}
         <button onClick={onTasks}><ScanLine />{t('islandMap.tasks')}</button>
         <button disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })
           .catch((err) => toast.error(String(err)))}><MonitorUp />{t('islandMap.overlay')}</button>

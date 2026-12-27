@@ -1,0 +1,82 @@
+"""Synthetic coastal geometry for the maximum-zoom registration gate."""
+from dataclasses import replace
+
+import cv2
+import numpy as np
+import pytest
+
+from maapetit.agent.navigation._scan_coast import fit_coast
+from maapetit.agent.navigation.island_cache import default_overrides
+from maapetit.agent.navigation.map_objects import MapObjectResult
+from maapetit.agent.navigation.scan_registration import register_scan, ScanRegistrationError
+
+
+def _island():
+    beach = np.zeros((96, 104), bool)
+    beach[8:75, 9:95] = True
+    beach[15:69, 15:89] = False
+    ground = np.full(beach.shape, np.nan, np.float32)
+    ground[beach] = 0.
+    ground[15:69, 15:89] = 1.
+    ground[75:87, 22:36] = .6
+    image = np.full((*beach.shape, 3), (46, 81, 57), np.uint8)
+    image[ground == 1] = (148, 235, 243)
+    image[ground == .6] = (56, 91, 152)
+    image[beach] = (75, 173, 232)
+    return cv2.resize(image, None, fx=8., fy=8., interpolation=cv2.INTER_NEAREST), beach, ground
+
+
+def test_adaptive_sand_separates_snow_and_verifies_the_whole_dock():
+    image, beach, terrain = _island()
+    result = fit_coast(image, beach, terrain)
+    assert result and result.beach_iou > .94
+    assert result.diagnostics["anchor"] == "beach"
+    assert result.diagnostics["sand_min"] > 100
+    for key in ("land_iou", "dock_cover", "dock_flanks", "dock_beyond"):
+        assert result.diagnostics[key] >= .95
+
+
+def test_broken_beach_requires_the_silhouette_and_an_independent_dock():
+    image, beach, terrain = _island()
+    # Two breaks remove any single large matching beach component.
+    image[39*8:43*8, 9*8:95*8] = (148, 235, 243)
+    assert fit_coast(image, beach, None) is None
+    result = fit_coast(image, beach, terrain)
+    assert result and result.diagnostics["anchor"] == "south_dock" and result.beach_iou > .8
+    assert fit_coast(image, beach, np.fliplr(terrain)) is None
+    image[8*8:60*8, 9*8:95*8] = (148, 235, 243)
+    assert fit_coast(image, beach, terrain) is None
+
+
+@pytest.mark.parametrize("damage", ["cut", "missing", "padding", "blocked", "wrong"])
+def test_sand_alone_cannot_authorize_navigation(damage):
+    image, beach, terrain = _island()
+    if damage == "cut":
+        image = image[:85*8]
+    elif damage == "missing":
+        image[75*8:] = (46, 81, 57)
+    elif damage == "padding":
+        image[87*8:] = 0
+    elif damage == "blocked":
+        image[75*8:87*8, 36*8:42*8] = (164, 231, 240)
+    else:
+        terrain = np.roll(terrain, 34, axis=1)
+    assert fit_coast(image, beach, terrain) is None
+
+
+def test_display_crop_checks_centres_even_after_the_beach_matches():
+    image, beach, terrain = _island()
+    scan = register_scan(image, MapObjectResult(), beach, overrides=default_overrides(), terrain=terrain)
+    assert scan is not None
+    tidal = np.zeros_like(beach)
+    tidal[90, 19:24] = True
+    assert scan.check_coastal_cells(beach, tidal) == 5
+    clipped = scan.valid.copy()
+    clipped[90 * scan.alignment.cell_px:] = False
+    partial = replace(scan, valid=clipped)
+    assert partial.shoreline_coverage(beach) == 1.
+    with pytest.raises(ScanRegistrationError, match="CoastClipped"):
+        partial.check_coastal_cells(beach, tidal)
+    clipped[:10 * scan.alignment.cell_px] = False
+    with pytest.raises(ScanRegistrationError, match="CoastClipped"):
+        partial.check_coastal_cells(beach, None)

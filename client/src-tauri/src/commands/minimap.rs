@@ -28,6 +28,7 @@ mod catalog;
 pub mod history;
 pub mod patrol;
 mod planner;
+pub mod preview;
 pub mod route;
 pub use catalog::IslandSummary;
 

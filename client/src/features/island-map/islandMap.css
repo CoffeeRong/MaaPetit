@@ -127,3 +127,23 @@
 }
 .atlas-options label { display: flex; gap: 8px; align-items: center; }
 .atlas-page input[type="checkbox"] { min-height: 0; accent-color: var(--color-accent); }
+
+.atlas-preview[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(94vw, 1800px);
+  height: 90vh;
+  margin: auto;
+  padding: 14px;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--map-line);
+  border-radius: 14px;
+}
+.atlas-preview::backdrop { background: rgb(10 20 34 / 65%); }
+.atlas-preview header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.atlas-preview time { margin-inline-end: auto; color: var(--color-text-secondary); font-size: 12px; }
+.atlas-preview > p { padding: 8px 12px; background: var(--map-tint); border-radius: 8px; }
+.atlas-preview > div { flex: 1; min-height: 0; overflow: auto; background: var(--map-tint); }
+.atlas-preview img { display: block; max-width: none; object-fit: contain; }

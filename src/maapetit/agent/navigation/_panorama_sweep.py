@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
-from ._panorama_water import open_water
+from ._panorama_water import SeaModel, open_water
 from .bundle_stitcher import extract_features, match_overlap
 from .map_zoom import at_zoom, zoom_fraction
 
@@ -43,22 +43,24 @@ def _land_share(band: Frame, water: MaskBool) -> float:
 
 def border_land_ratio(
     strip_bgr: Frame, side: str, *, band_px: int = 28, continuous_shore: bool = False,
+    model: SeaModel | None = None,
 ) -> float:
     """计算视口外边沿有效非黑像素中的非海洋陆地占比。"""
     roi = _border(strip_bgr, side, band_px)
-    return _land_share(roi, open_water(roi, continuous_shore=continuous_shore)) if roi.size else 0.
+    return _land_share(roi, open_water(roi, model=model, continuous_shore=continuous_shore)) if roi.size else 0.
 
 
 def _shadow_at_turn(
     previous: Frame, current: Frame, side: str, band_px: int, step_y: int, threshold: float,
+    model: SeaModel | None = None,
 ) -> bool:
     """只在同侧换行后核实暗青海面，防止暗角多扫一小步造成整行折返错列。"""
-    if previous.shape != current.shape or border_land_ratio(previous, side, band_px=band_px) >= threshold:
+    if previous.shape != current.shape or border_land_ratio(previous, side, band_px=band_px, model=model) >= threshold:
         return False
     rim = _border(current, side, 4 * band_px)
     if not rim.size or rim.shape[1] < band_px:
         return False
-    sea = open_water(rim, shadow=True)
+    sea = open_water(rim, model=model, shadow=True)
     if _land_share(rim[:, :band_px], sea[:, :band_px]) >= threshold:
         return False
     # 实测换行距离和横漂。近乎静止、匹配不足或侧向漂离原海面时，继续向外扫描。
@@ -73,13 +75,15 @@ def _shadow_at_turn(
     width = band_px - abs(lateral)
     if overlap < band_px or width <= 0:
         return False
-    before = open_water(_border(previous, side, band_px))
+    before = open_water(_border(previous, side, band_px), model=model)
     old_x, new_x = max(0, lateral), max(0, -lateral)
     common = before[-overlap:, old_x:old_x+width] & sea[:overlap, new_x:new_x+width]
     return float(common.mean()) >= 1. - threshold
 
 
-def cropped_border_ratios(pano: Frame, rows: int, cols: int, scale: float) -> dict[str, float]:
+def cropped_border_ratios(
+    pano: Frame, rows: int, cols: int, scale: float, *, model: SeaModel | None = None,
+) -> dict[str, float]:
     """沿完整边缘识别连通海面，再按段取最大陆地占比，防止分段切断浅海或平均掉缺口。"""
     ratios: dict[str, float] = {}
     for side, _ in _SIDE_ZH:
@@ -87,7 +91,7 @@ def cropped_border_ratios(pano: Frame, rows: int, cols: int, scale: float) -> di
         if not band.size:
             ratios[side] = 0.
             continue
-        water = open_water(band, continuous_shore=True)
+        water = open_water(band, model=model, continuous_shore=True)
         parts = cols if side in ("top", "bottom") else rows
         ratios[side] = round(max(
             _land_share(region, sea) for region, sea in zip(np.array_split(band, parts), np.array_split(water, parts))
@@ -102,6 +106,7 @@ def compute_outer_border_land_ratios(
     *,
     band_px: int = 28,
     planar: bool = False,
+    model: SeaModel | None = None,
 ) -> dict[str, float]:
     """按每行最左/最右与每列最上/最下的真实外露瓦片统计四边最大陆地占比。
 
@@ -133,7 +138,7 @@ def compute_outer_border_land_ratios(
         if st is None:
             st = crop_fn(tiles[idx])
             strip_cache[idx] = st
-        return border_land_ratio(st, side, band_px=band_px)
+        return border_land_ratio(st, side, band_px=band_px, model=model)
 
     north, south = min(row_min_c), max(row_max_c)
     return {
@@ -218,6 +223,7 @@ def sweep_2d_grid_adaptive(
     land_thresh: float = 0.12,
     corner_retry_thresh: float = 0.14,
     keep_strips: bool = False,
+    model: SeaModel | None = None,
     observe_tile: Callable[[int, int, Frame], None] | None = None,
     keep_return: Callable[[Frame, Frame, int], bool] | None = None,
     band_px: int = 28,
@@ -305,7 +311,7 @@ def sweep_2d_grid_adaptive(
             if not moved:
                 # 尚未到达目标列且外侧仍见陆地时安全重试 1 次，防止单次吞拖导致整行漏拍东/西端。
                 side = "right" if sc > 0 else "left"
-                if border_land_ratio(crop_fn(cur), side, band_px=band_px) >= land_thresh:
+                if border_land_ratio(crop_fn(cur), side, band_px=band_px, model=model) >= land_thresh:
                     moved, is_ab = _move(0, sc, record=rec, sign_override=(sc, 0) if rec else None)
                     if is_ab:
                         return (False, True)
@@ -321,16 +327,24 @@ def sweep_2d_grid_adaptive(
 
     def _extend_side(dc: int) -> bool:
         side = "right" if dc > 0 else "left"
+        # The first turn establishes the width for later rows. A newly learned
+        # hue has no preceding row to confirm it. Check one more view when only
+        # the new model sees sea, never repeat a drag at the physical stop.
+        verify_edge = model is not None and anchor_nw and cur_r == 0 and dc > 0
         while not runtime.stopped:
             nxt_c = cur_c + dc
             if (nxt_c < min_c or nxt_c > max_c) and (max_c - min_c + 1) >= m_cols:
                 break
             current = crop_fn(cur)
-            if border_land_ratio(current, side, band_px=band_px) < land_thresh:
-                break
+            if border_land_ratio(current, side, band_px=band_px, model=model) < land_thresh:
+                if not verify_edge or border_land_ratio(current, side, band_px=band_px) < land_thresh:
+                    break
+                verify_edge = False
+                if callable(log := getattr(runtime, "log", None)):
+                    log("首行东侧仅动态海色判定为海面，额外核验一次边界。")
             if (keep_return is not None and len(grid_coords) > 1
                     and grid_coords[-1] == (cur_r, cur_c) and grid_coords[-2] == (cur_r-1, cur_c)
-                    and _shadow_at_turn(strip(len(tiles)-2), current, side, band_px, 2 * half_v, land_thresh)):
+                    and _shadow_at_turn(strip(len(tiles)-2), current, side, band_px, 2 * half_v, land_thresh, model)):
                 if callable(log := getattr(runtime, "log", None)):
                     log(f"高清扫图第 {cur_r+1} 行{'东' if dc > 0 else '西'}侧暗角经换行重叠核实为海面。")
                 break
@@ -386,7 +400,7 @@ def sweep_2d_grid_adaptive(
             south_reason = "aborted"
             break
         row_items = [
-            (c, border_land_ratio(strip(idx), "bottom", band_px=band_px))
+            (c, border_land_ratio(strip(idx), "bottom", band_px=band_px, model=model))
             for idx, (r, c) in enumerate(grid_coords)
             if r == cur_r
         ]
@@ -444,7 +458,7 @@ def sweep_2d_grid_adaptive(
     r_all = [r for r, _ in grid_coords]
     top_r = min(r_all)
     top_trunc = any(
-        border_land_ratio(strip(idx), "top", band_px=band_px) >= land_thresh
+        border_land_ratio(strip(idx), "top", band_px=band_px, model=model) >= land_thresh
         for (r, _), idx in captured.items()
         if r == top_r
     )

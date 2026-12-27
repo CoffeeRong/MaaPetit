@@ -8,7 +8,7 @@ import numpy as np
 
 from maapetit.agent.game_view import desquash_frame
 from maapetit.agent.img_types import Frame, MaskBool
-from ._panorama_water import open_water
+from ._panorama_water import SeaModel, open_water
 
 
 # The largest valid rectangle may end above the last row's projected base.
@@ -38,7 +38,7 @@ class SouthEdge:
             self._tails[index] = strip[:, x:x+w].copy()
 
     def extend(self, image: Frame, origins: Sequence[tuple[int, int]], rect: Frame,
-               crop: tuple[int, int, int, int]) -> tuple[Frame, int, int]:
+               crop: tuple[int, int, int, int], *, model: SeaModel | None = None) -> tuple[Frame, int, int]:
         x, y, width, h = self._viewport
         l, _, r, bottom = crop
         if len(self._tails) < 2:
@@ -77,7 +77,7 @@ class SouthEdge:
             best[window][take] = weight[take]
             pixels[window][take] = part[take]
         valid = best >= 0
-        bridged = _bridge_water(pixels, valid, tab)
+        bridged = _bridge_water(pixels, valid, tab, model=model)
         # Rectification trims a few more columns at the bottom. Choose the
         # largest rectangle. Discard at most 2% of the sides for extra rows,
         # including the blank corner where the original east strip ends.
@@ -104,7 +104,9 @@ class SouthEdge:
         return extended, left, int(bridged[:end, left:right].sum())
 
 
-def _bridge_water(image: Frame, valid: MaskBool, tab: MaskBool) -> MaskBool:
+def _bridge_water(
+    image: Frame, valid: MaskBool, tab: MaskBool, *, model: SeaModel | None = None,
+) -> MaskBool:
     """Interpolate only the western tab gap bracketed by observed open water."""
     missing = ~valid
     rows = np.arange(len(valid))[:, None]
@@ -119,9 +121,11 @@ def _bridge_water(image: Frame, valid: MaskBool, tab: MaskBool) -> MaskBool:
     if not x.size:
         return bridged
     samples = image[np.stack((upper[x], lower[x])), x]
-    ocean = open_water(samples).all(axis=0)
     top, low = samples.astype(np.float32)
-    ocean &= (top[:, 0] > top[:, 2]+12) & (low[:, 0] > low[:, 2]+12)
+    ocean = open_water(samples).all(axis=0) & (top[:, 0] > top[:, 2]+12) & (low[:, 0] > low[:, 2]+12)
+    if model is not None:
+        # The two real brackets must agree with the same cluster. No propagated shallows here.
+        ocean |= model.matches(samples).all(axis=0)
     ocean &= (abs(top-low).max(axis=1) < 42)
     fill = gap[:, x] & ocean
     ys, cols = np.nonzero(fill)

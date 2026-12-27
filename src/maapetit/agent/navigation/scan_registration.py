@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
+from .bundle_stitcher import largest_valid_rect
 from .map_objects import MapObjectResult, TreeObject
 from .scan_alignment import ScanAlignment
 
@@ -98,6 +99,19 @@ class RegisteredScan:
     old_objects: MapObjectResult | None
     overrides: dict[str, Any]
     alignment: ScanAlignment
+
+    def check_coastal_cells(self, shore: MaskBool, tidal: MaskBool | None) -> int:
+        """Check grid centers against the actual display rectangle after relief and alpha cropping."""
+        if tidal is not None and tidal.shape != shore.shape:
+            raise ScanRegistrationError("WorldGridChanged")
+        cell = self.alignment.cell_px
+        left, top, right, bottom = largest_valid_rect(self.valid)
+        ys, xs = np.nonzero(shore if tidal is None else tidal | shore)
+        x, y = xs * cell + cell // 2, ys * cell + cell // 2
+        outside = (x < left) | (x >= right) | (y < top) | (y >= bottom)
+        if np.any(outside):
+            raise ScanRegistrationError("CoastClipped")
+        return 0 if tidal is None else int(tidal.sum())
 
     def shoreline_coverage(self, beach: MaskBool) -> float:
         """Measure observed beach cells independently of the contour match score."""

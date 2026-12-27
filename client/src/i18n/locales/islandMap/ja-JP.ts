@@ -1,4 +1,8 @@
 export default {
+  scanPreview: "未補正のプレビュー",
+  scanPreviewNote: "地形との位置合わせができなかったスキャン画像です。プレビューではナビとマーカーの編集はできません。保存済みの地図に変更はありません。",
+  previewMissing: "プレビューが更新されたか、読み込めません。閉じて地図を更新してください。",
+  closePreview: "プレビューを閉じる",
   title: "島マップ",
   refresh: "マップを更新",
   overlay: "ミニマップを開く",
