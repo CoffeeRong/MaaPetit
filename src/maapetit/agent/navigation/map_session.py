@@ -30,6 +30,9 @@ from maapetit.agent.zh_text import normalize_zh_ocr
 from .models import GameWindowClosed
 
 # 基于 1280x720 实机《星布谷地》大地图截图校准的 ROI 常量。
+# Full-screen HUD text also matches the phone app grid on the left.
+_MAP_ENTRY_HUD_ROI = (780, 0, 500, 120)
+_MAP_ENTRY_HUD_LABELS = ("活动中心", "星海唤舟", "星湾", "络米足迹", "背包", "街市导览", "星球建设", "バッグ", "リュック")
 MAP_HEADER_ROI = (900, 12, 260, 72)  # "区域负荷显示"
 MAP_TABS_ROI = (50, 500, 440, 88)  # "友邻" | "设施" | "房屋"
 MAP_PORTRAITS_ROI = (30, 570, 1020, 125)
@@ -1260,6 +1263,34 @@ def start_map_tracking(
     )
 
 
+def _recover_map_entry(
+    runtime: Any, frame: Frame | None, open_chk: Callable[[Any, Any], bool], max_escapes: int,
+) -> tuple[Frame | None, bool]:
+    """Only callers opting into menu recovery require a confirmed HUD before M."""
+    for attempt in range(max_escapes + 1):
+        if runtime.stopped or frame is None:
+            break
+        if open_chk(runtime, frame):
+            return frame, True
+        if runtime.stopped:
+            break
+        if runtime.find_text(_MAP_ENTRY_HUD_LABELS, roi=_MAP_ENTRY_HUD_ROI, frame=frame, anchor="hud") is not None:
+            return frame, False
+        if runtime.stopped or attempt == max_escapes:
+            break
+        runtime.log(f"当前不在游戏主界面，尝试按 Esc 返回（{attempt + 1}/{max_escapes}）。")
+        if runtime.stopped:
+            break
+        # Recheck the actual screen even if the controller rejected the key.
+        # Runtime.press_key only applies its post_delay on success.
+        if not runtime.press_key("menu", post_delay=0.65) and not runtime.stopped:
+            runtime.sleep(0.30)
+        if runtime.stopped:
+            break
+        frame = runtime.capture()
+    return None, False
+
+
 class MapViewSession:
     """满足 `MapSession` Protocol 的大地图上下文会话管理器。
 
@@ -1316,8 +1347,9 @@ class MapViewSession:
         pre_frame: Any | None = None,
         on_before_press_m: Callable[[Any], None] | None = None,
         retry_ocr_on_new_bar: bool = True,
+        max_escapes: int = 0,
     ) -> Generator[Any | None]:
-        """打开大地图并 yield 稳定后的地图帧；未成功打开或未通过 OCR 复核时 yield `None`。"""
+        """打开地图并返回稳定帧。仅建图任务指定 max_escapes 时，按 M 前才尝试从菜单返回。"""
         open_chk = is_map_open if self._is_map_open_fn is None else self._is_map_open_fn
 
         self._runtime = runtime
@@ -1329,10 +1361,22 @@ class MapViewSession:
         open_errored = False
         last_seen_frame: Any | None = None
         try:
+            if runtime.stopped:
+                self.last_status = "stopped"
+                yield None
+                return
             initial = runtime.capture() if pre_frame is None else pre_frame
+            if max_escapes > 0:
+                initial, already_open = _recover_map_entry(runtime, initial, open_chk, max_escapes)
+                if runtime.stopped or initial is None:
+                    self.last_status = "stopped" if runtime.stopped else "entry_failed"
+                    yield None
+                    return
+            else:
+                already_open = open_chk(runtime, initial)
             map_frame = initial
             # 打开前若疑似已在地图界面，必须经 OCR 明确确认后才置 _need_close，避免极端主画面帧误按 M。
-            if open_chk(runtime, initial):
+            if already_open:
                 self._need_close = True
                 self.last_status = "already_open"
                 self.last_frame = map_frame

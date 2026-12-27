@@ -13,12 +13,13 @@ from maapetit.agent.navigation.map_session import MapViewSession
 from maapetit.agent.navigation.map_zoom import MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT, seek_zoom, zoom_fraction
 from maapetit.agent.navigation.pose_fusion import DetailedPanoLocate, reprobe_player_on_map
 
+from tests._map_hud import draw_zoom
+
 
 def view(level, scale=1.0, background=80):
     image = np.full((720, 1280, 3), background, np.uint8)
     if level is not None:
-        y = round(375 - level * 122 / 7)
-        image[y:y + 24, round(35 * scale):round(58 * scale)] = (8, 185, 226)
+        draw_zoom(image, level, scale)
     return image
 
 
@@ -78,6 +79,45 @@ def test_read_left_hud_slider_instead_of_yellow_scenery(scale):
     noise[:] = 50
     noise[255:256, 32:58] = (0, 210, 255)
     assert zoom_fraction(noise) is None
+
+
+@pytest.mark.parametrize("color", [(17, 83, 76), (93, 199, 244)])
+def test_isolated_patch_above_the_track_cannot_turn_step_three_into_maximum(color):
+    # A dim strip above the dark track appeared in both failed three-click captures.
+    frame = view(3)
+    frame[247:257, 32:61] = color
+    assert zoom_fraction(frame) == pytest.approx(3 / 7, abs=.01)
+    frame[350:395, 35:58] = (40, 37, 46)
+    assert zoom_fraction(frame) is None
+
+
+@pytest.mark.parametrize("target,initial,wrong", [("max", 2, 7), ("min", 5, 0)])
+def test_impossible_zoom_jump_rechecks_without_clicking_again(target, initial, wrong):
+    runtime = Map(initial)
+    readings = iter([view(wrong) for _ in range(3)])
+    runtime.capture = lambda: next(readings)
+    assert seek_zoom(runtime, view(initial), target, lambda _: True) is None
+    assert len(runtime.events) == 1 and next(readings, None) is None
+
+
+def test_valid_endpoint_resets_missing_count_but_still_needs_two_consecutive_frames():
+    runtime = Map(6)
+    frames = iter([view(None), view(None), view(7), view(None), view(7), view(7)])
+    runtime.capture = lambda: next(frames)
+    confirmed = seek_zoom(runtime, view(6), "max", lambda _: True)
+    assert confirmed is not None and next(frames, None) is None
+    assert runtime.events == [MAP_ZOOM_IN_PT]
+
+
+def test_third_step_false_maximum_recovers_then_walks_the_remaining_steps():
+    runtime = Map(0)
+    third = view(3)
+    third[247:256, 30:64] = (17, 83, 76)
+    frames = iter([view(1), view(2), view(7), view(7), third, view(4), view(5), view(6), view(7), view(7)])
+    runtime.capture = lambda: next(frames)
+    confirmed = seek_zoom(runtime, view(0), "max", lambda _: True)
+    assert confirmed is not None and next(frames, None) is None
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 7
 
 
 def test_scan_beach_above_track_cannot_hide_a_valid_thumb():

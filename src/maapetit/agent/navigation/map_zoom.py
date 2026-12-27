@@ -10,15 +10,33 @@ import cv2
 import numpy as np
 
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, hud_x
-from maapetit.agent.img_types import Frame
+from maapetit.agent.img_types import Frame, I16Array, MaskBool
 
 MAP_ZOOM_OUT_PT = (47, 439)
 MAP_ZOOM_IN_PT = (46, 225)
 Endpoint = Literal["min", "max"]
 
 
+def _filled_track(core: Frame, center: I16Array, foot: int, span: int) -> MaskBool:
+    """Keep the gold run connected to the foot shared by every slider position."""
+    gold = cv2.inRange(cv2.cvtColor(core, cv2.COLOR_BGR2HSV), np.array([14, 90, 145]), np.array([34, 255, 255]))
+    base = slice(foot - 2 * span, foot + 2 * span)
+    baseline = np.median(center[base], axis=0)
+    filled = (gold != 0).mean(axis=1) >= .70
+    filled &= np.abs(center - baseline).max(axis=1) <= 38
+    if filled[base].mean() < .5:
+        return np.zeros(len(core), dtype=bool)
+    # Bridge the darker dimple in the knob, never a long empty track.
+    kernel = np.ones((2 * span + 1, 1), np.uint8)
+    joined = cv2.morphologyEx(filled.astype(np.uint8), cv2.MORPH_CLOSE, kernel).ravel()
+    gaps = np.flatnonzero(joined[:foot + 1] == 0)
+    if gaps.size:
+        filled[:gaps[-1] + 1] = False
+    return filled
+
+
 def zoom_fraction(frame: Frame, horizontal_scale: float = 1.0) -> float | None:
-    """Measure the top of the flat yellow thumb, excluding the background and +/- buttons.
+    """Read the cap of the filled track, excluding disconnected scenery and +/- buttons.
 
     The track endpoints are the HUD heights measured by BetterPetitPlanet's
     MapZoomReader. The left-anchored control shrinks horizontally on wide displays.
@@ -34,33 +52,34 @@ def zoom_fraction(frame: Frame, horizontal_scale: float = 1.0) -> float | None:
         return None
     y0 = round(0.335 * h)
     roi = frame[y0:round(0.568 * h), cx - radius:cx + radius, :3]
-    yellow = cv2.inRange(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV), np.array([15, 90, 75]), np.array([34, 255, 255]))
-    # A vertical filled track can be thin. Only the wide, solid thumb has
-    # a long horizontal run across its centre, with a distinct left/right edge.
     half = max(2, round(radius * 0.31))
     band = slice(radius - half, radius + half)
-    # The cap is round. Allow a few antialiased pixels at its edges, but
-    # require a flat yellow centre and a distinct colour change on both sides.
-    colors = roi.astype(np.int16)
-    center = np.median(colors[:, band], axis=1).astype(np.int16)
-    delta = np.abs(colors - center[:, None, :]).max(axis=2)
-    flat = (yellow[:, band] != 0) & (delta[:, band] <= 16)
-    runs = flat.mean(axis=1) >= .8
-    runs &= (delta[:, :radius-half] > 16).any(axis=1) & (delta[:, radius+half:] > 16).any(axis=1)
-
-    # Beach pixels above the track can form a short yellow run. Search all
-    # plausible rows, and check that the colour persists inside the thumb.
+    core = roi[:, band]
+    center = np.median(core, axis=1).astype(np.int16)
     span = max(2, round(.008 * h))
+    runs = _filled_track(core, center, round(.545 * h) - y0, span)
+
+    # Only accept a solid cap with edges on both sides. A flat stretch of
+    # yellow sand can touch the cap, but extends sideways beyond the slider.
+    delta = np.abs(roi.astype(np.int16) - center[:, None, :]).max(axis=2)
+    runs &= (delta[:, band] <= 16).mean(axis=1) >= .8
+    runs &= (delta[:, :radius - half] > 16).any(axis=1) & (delta[:, radius + half:] > 16).any(axis=1)
     windows = np.lib.stride_tricks.sliding_window_view(runs, span)
     sustained = windows[:, 0] & windows[:, 1] & (windows.mean(axis=1) >= .75)
-    sustained &= np.abs(center[span-1:] - center[:len(windows)]).max(axis=1) <= 25
-    # Do not turn the middle of an out-of-range patch into an endpoint.
-    starts = sustained & ~np.r_[False, sustained[:-1]]
-    tops = (y0 + np.flatnonzero(starts)) / h
-    valid = tops[(tops >= .341) & (tops <= .532)]
-    if not valid.size:
+    tops = np.flatnonzero(sustained)
+    if not tops.size:
         return None
-    return min(1., max(0., (0.5202 - float(valid[0])) / (0.5202 - 0.3514)))
+    tip = int(tops[0])
+    # A naked track is narrower than the knob. Check its two shoulders
+    # below the rounded tip, allowing for the darker dot at the centre.
+    shoulder = round(radius * .59)
+    sides = delta[tip + span:tip + 4 * span, [radius - shoulder, radius + shoulder]]
+    if (sides.max(axis=1) <= 32).sum() < span:
+        return None
+    top = (y0 + tip) / h
+    if not .341 <= top <= .532:
+        return None
+    return min(1., max(0., (0.5202 - top) / (0.5202 - 0.3514)))
 
 
 def at_zoom(fraction: float | None, target: Endpoint) -> bool:
@@ -112,7 +131,12 @@ def seek_zoom_pair(
         if runtime.stopped or clock() >= deadline or frame is None or not visible(frame):
             return None
         fraction = zoom_fraction(frame, hs)
+        # A single +/- step moves about 1/7 of the track. Re-read an
+        # impossible jump without clicking or accepting it as an endpoint.
+        if last is not None and fraction is not None and abs(fraction - last) > .25:
+            fraction = None
         if at_zoom(fraction, target):
+            missing = 0
             if previous is not None and _stable(previous, frame):
                 return previous, frame
             previous = frame.copy()

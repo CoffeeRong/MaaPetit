@@ -12,6 +12,8 @@ from unittest import mock
 import cv2
 import numpy as np
 
+from tests._map_hud import zoom_sequence
+
 ROOT = Path(__file__).resolve().parent.parent
 for p in (str(ROOT), str(ROOT / "agent")):
     if p not in sys.path:
@@ -29,6 +31,7 @@ from maapetit.agent.navigation.island_cache import (
     filter_target_trees,
     record_runtime_miss,
 )
+from maapetit.agent.navigation.map_session import MapViewSession, VK_M
 from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache
 from maapetit.agent.navigation.map_rectify import build_trapezoid_homography
@@ -67,9 +70,8 @@ class _FakeRuntime:
         return True
 
     def find_text(self, *args, **kwargs):
-        """模拟“M 图未打开”：地图会话探测不到顶部标题文字。"""
-        del args, kwargs
-        return None
+        """只有模拟主画面右上角有背包文字。"""
+        return _FakeHit("背包") if "背包" in args[0] else None
 
     def press_key(self, key, **kwargs) -> bool:
         del key, kwargs
@@ -101,7 +103,7 @@ class _FakeMapSession:
         self._open_frame = open_frame
 
     @contextmanager
-    def open(self, runtime):
+    def open(self, runtime, *, max_escapes=0):
         del runtime
         yield None if self._open_frame is None else self._open_frame.copy()
 
@@ -150,6 +152,69 @@ def _wrap_1280(strip: np.ndarray) -> np.ndarray:
     fr = np.full((720, 1280, 3), (59, 64, 65), dtype=np.uint8)
     fr[72 : 72 + 398, 90 : 90 + 1120] = strip[:398, :1120]
     return fr
+
+
+class ScanMapEntryTests(unittest.TestCase):
+    def test_three_failed_escapes_stop_both_scan_tasks_before_m(self) -> None:
+        for scan in (run_island_map_init, run_island_map_update):
+            with self.subTest(scan=scan.__name__), tempfile.TemporaryDirectory() as td:
+                saved = Path(td) / "existing" / "user_overrides.json"
+                saved.parent.mkdir()
+                saved.write_bytes(b"{}")
+                rt = _FakeRuntime([np.zeros((720, 1280, 3), np.uint8)])
+                rt.find_text = mock.Mock(return_value=None)
+                rt.press_key = mock.Mock(return_value=True)
+                result = scan(rt, cache_root=td)
+                self.assertEqual(result.reason, "map_entry_failed")
+                self.assertFalse(result.succeeded)
+                self.assertEqual([c.args[0] for c in rt.press_key.call_args_list], ["menu"] * 3)
+                checks = [c for c in rt.find_text.call_args_list if "背包" in c.args[0]]
+                self.assertEqual(len(checks), 4)
+                self.assertTrue(all(c.kwargs["anchor"] == "hud" and c.kwargs["roi"][0] > 640 for c in checks))
+                self.assertFalse(rt.clicks or rt.swipes)
+                self.assertEqual(saved.read_bytes(), b"{}")
+
+    def test_recheck_after_each_escape_before_opening_or_reusing_map(self) -> None:
+        hud, menu, opened = (np.full((720, 1280, 3), i, np.uint8) for i in (1, 2, 3))
+        for start, keys in (([hud], [VK_M]), ([opened], []), ([menu, opened], ["menu"]),
+                            ([menu, menu, menu, hud], ["menu"] * 3 + [VK_M])):
+            with self.subTest(keys=keys):
+                rt = _FakeRuntime([*start, opened])
+                rt.press_key = mock.Mock(return_value=True)
+                rt.find_text = lambda *args, frame, **kw: _FakeHit("背包") if frame[0, 0, 0] == 1 else None
+                session = MapViewSession(is_map_open_fn=lambda _, frame: frame[0, 0, 0] == 3)
+                with session.open(rt, max_escapes=3) as result:
+                    np.testing.assert_array_equal(result, opened)
+                    self.assertEqual([c.args[0] for c in rt.press_key.call_args_list], keys)
+                    rt.stopped = True  # stop the session before the normal map close
+                self.assertEqual(rt.press_key.call_count, len(keys))
+
+    def test_rejected_key_still_rechecks_the_screen_within_the_same_budget(self) -> None:
+        rt = _FakeRuntime([np.zeros((720, 1280, 3), np.uint8)])
+        rt.find_text = mock.Mock(return_value=None)
+        rt.press_key = mock.Mock(return_value=False)
+        rt.capture = mock.Mock(wraps=rt.capture)
+        with tempfile.TemporaryDirectory() as td:
+            result = run_island_map_update(rt, cache_root=td)
+        self.assertEqual(result.reason, "map_entry_failed")
+        self.assertEqual([c.args[0] for c in rt.press_key.call_args_list], ["menu"] * 3)
+        self.assertEqual(rt.capture.call_count, 4)
+
+    def test_cancel_during_escape_does_not_read_or_press_again(self) -> None:
+        rt = _FakeRuntime([np.zeros((720, 1280, 3), np.uint8)])
+        rt.find_text = mock.Mock(return_value=None)
+        rt.capture = mock.Mock(wraps=rt.capture)
+
+        def cancel(*args, **kwargs):
+            rt.stopped = True
+            return True
+
+        rt.press_key = mock.Mock(side_effect=cancel)
+        with tempfile.TemporaryDirectory() as td:
+            result = run_island_map_init(rt, cache_root=td)
+        self.assertEqual(result.reason, "interrupted")
+        self.assertEqual([c.args[0] for c in rt.press_key.call_args_list], ["menu"])
+        rt.capture.assert_called_once()
 
 
 class IslandCacheAndActionTests(unittest.TestCase):
@@ -309,9 +374,8 @@ class IslandCacheAndActionTests(unittest.TestCase):
     def test_init_and_update_preserve_overrides_calibration_and_fruit_species(self) -> None:
         pano = _make_textured_pano(seed=21)
         frame = _wrap_1280(pano)
-        detail = frame.copy()
-        frame[375:393, 35:58] = (0, 210, 255)
-        detail[253:271, 35:58] = (0, 210, 255)
+        frames = zoom_sequence(frame)
+        frame, detail = frames[0], frames[-1]
         world_3d = np.full((720, 1280, 3), 190, dtype=np.uint8)
 
         init_obj = MapObjectResult(
@@ -350,7 +414,7 @@ class IslandCacheAndActionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             with mock.patch.object(IslandPanoramaCache, "build_2d_grid_from_open_map", _fake_build):
-                rt1 = _FakeRuntime([frame, detail, detail, world_3d], planet_name="微风星")
+                rt1 = _FakeRuntime([*frames, world_3d], planet_name="微风星")
                 res1 = run_island_map_init(
                     rt1,
                     run_calibration=False,
@@ -373,7 +437,7 @@ class IslandCacheAndActionTests(unittest.TestCase):
                 store.save_calibration(res1.island_id, {"v_walk_px_s": 31.5, "calibrated": True, "source": "auto_los"})
 
                 # 执行增量更新。
-                rt2 = _FakeRuntime([frame, detail, detail, world_3d], planet_name="微风星")
+                rt2 = _FakeRuntime([*frames, world_3d], planet_name="微风星")
                 res2 = run_island_map_update(
                     rt2,
                     export_diagnostic=True,

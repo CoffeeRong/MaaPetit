@@ -1,7 +1,7 @@
 """岛屿地图初始化/重建（`maapetit.island_map_init`）与增量更新（`maapetit.island_map_update`）。
 
 职责边界（阶段 1）：
-- 在 `M` 地图最小缩放下执行单帧梯形透视拉正 + 3×3~4×4 蛇形拼接 + 玩家掩膜；
+- 在 `M` 地图最小倍率保留岛屿缩略图，最大倍率自适应蛇形扫描并拼接 + 玩家掩膜；
 - 生成加权 A* 栅格（`grid.npz`）与树/果树/建筑清单（`objects.json`）；
 - 可选沿最长空旷 LOS 方向执行短距安全自动标定（`StallDetector` 触发立即丢弃回退默认值）；
 - 更新模式与旧底图配准对齐，保留 `user_overrides.json`、`calibration.json` 与摇果后 `fruit` 树种；
@@ -72,6 +72,7 @@ from maapetit.agent.registration import agent_action
 from ._island_calibration import ZOOM_CLICK_POST_DELAY, preserve_calibration_if_fallback, wait_zoom_settle
 
 PLANET_NAME_ROI: tuple[int, int, int, int] = (20, 14, 240, 68)
+_SCAN_MAX_ESCAPES = 3
 _PLANET_NAME_STOPWORDS: tuple[str, ...] = ("区域负荷", "区域", "负荷", "地图", "返回", "友邻", "设施", "房屋")
 
 
@@ -178,6 +179,19 @@ def _zoom_out_to_min(runtime: Any, initial_frame: Frame, session: MapViewSession
         click_hud(runtime, MAP_ZOOM_OUT_PT[0], MAP_ZOOM_OUT_PT[1], post_delay=ZOOM_CLICK_POST_DELAY)
     nxt = wait_zoom_settle(runtime)
     return nxt if (nxt is not None and session.is_visible(nxt, runtime=runtime)) else initial_frame
+
+
+def _scan_open_failure(runtime: Any, session: MapViewSession) -> IslandMapTaskResult:
+    if runtime.stopped:
+        return IslandMapTaskResult(False, reason="interrupted")
+    if session.last_status == "entry_failed":
+        runtime.log("未能返回游戏主界面或确认 M 地图，停止建图并保留原地图。")
+        return IslandMapTaskResult(False, reason="map_entry_failed")
+    if is_star_sea_island(runtime.capture(), horizontal_scale=horizontal_scale_of(runtime)):
+        runtime.log("当前位于星海航行岛，暂不支持建图（仅支持家园岛/好友岛）。")
+        return IslandMapTaskResult(False, reason="star_sea_unsupported")
+    runtime.log("未能打开 M 大地图，停止建图并保留原地图。")
+    return IslandMapTaskResult(False, reason="map_open_failed")
 
 
 def _scan_views(
@@ -867,13 +881,9 @@ def run_island_map_init(
     start_pose_pano: tuple[tuple[float, float], float, bool] | None = None
 
     try:
-        with session.open(runtime) as open_frame:
+        with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
             if open_frame is None or runtime.stopped:
-                if is_star_sea_island(runtime.capture(), horizontal_scale=horizontal_scale_of(runtime)):
-                    runtime.log("当前位于星海航行岛，暂不支持全岛地图初始化（仅支持家园岛/好友岛）。")
-                    return IslandMapTaskResult(succeeded=False, reason="star_sea_unsupported")
-                runtime.log("未能打开 M 大地图，岛屿地图初始化中止。")
-                return IslandMapTaskResult(succeeded=False, reason="map_open_failed")
+                return _scan_open_failure(runtime, session)
             pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
             planet_name = read_planet_name(runtime, open_frame)
             views = _scan_views(runtime, session, open_frame, pano_cache)
@@ -1043,13 +1053,9 @@ def run_island_map_update(
     h_rect: Frame | None = None
 
     try:
-        with session.open(runtime) as open_frame:
+        with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
             if open_frame is None or runtime.stopped:
-                if is_star_sea_island(runtime.capture(), horizontal_scale=horizontal_scale_of(runtime)):
-                    runtime.log("当前位于星海航行岛，暂不支持岛屿地图更新。")
-                    return IslandMapTaskResult(succeeded=False, reason="star_sea_unsupported")
-                runtime.log("未能打开 M 大地图，岛屿地图更新中止。")
-                return IslandMapTaskResult(succeeded=False, reason="map_open_failed")
+                return _scan_open_failure(runtime, session)
             pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
             planet_name = read_planet_name(runtime, open_frame)
             views = _scan_views(runtime, session, open_frame, pano_cache)

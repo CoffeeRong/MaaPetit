@@ -18,6 +18,8 @@ from unittest import mock
 
 import numpy as np
 
+from tests._map_hud import zoom_sequence
+
 ROOT = Path(__file__).resolve().parent.parent
 for p in (str(ROOT), str(ROOT / "agent")):
     if p not in sys.path:
@@ -142,7 +144,7 @@ class _MapSession:
         self._frame = frame
 
     @contextmanager
-    def open(self, runtime):  # noqa: ARG002 - 协议占位
+    def open(self, runtime, *, max_escapes=0):  # noqa: ARG002 - 协议占位
         del runtime
         yield self._frame.copy()
 
@@ -377,9 +379,8 @@ class InitCalibrationWriteGuardTests(unittest.TestCase):
     def test_fallback_does_not_overwrite_previous_calibration_on_disk(self) -> None:
         pano = self._pano()
         frame = _wrap_720(pano)
-        detail = frame.copy()
-        frame[375:393, 35:58] = (0, 210, 255)
-        detail[253:271, 35:58] = (0, 210, 255)
+        frames = zoom_sequence(frame)
+        frame = frames[0]
         world = _flat(value=190)
 
         def _fake_build(cache_self, runtime, initial_frame, **kwargs):
@@ -395,7 +396,7 @@ class InitCalibrationWriteGuardTests(unittest.TestCase):
             return True
 
         def _frames() -> list[np.ndarray]:
-            return [frame, detail, detail, world]
+            return [*frames, world]
 
         with tempfile.TemporaryDirectory() as td:
             with mock.patch.object(IslandPanoramaCache, "build_2d_grid_from_open_map", _fake_build):

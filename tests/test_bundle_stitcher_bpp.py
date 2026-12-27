@@ -10,6 +10,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from tests._map_hud import draw_zoom
+
 ROOT = Path(__file__).resolve().parent.parent
 for _p in (str(ROOT), str(ROOT / "agent")):
     if _p not in sys.path:
@@ -186,8 +188,7 @@ class _FakeScrollMapRuntime:
 
     def capture(self) -> np.ndarray:
         frame = self.world[self.vy : self.vy + self.fh, self.vx : self.vx + self.fw].copy()
-        thumb = round(375 - 122 * min(8, self.zoom_clicks) / 8)
-        frame[thumb:thumb+22, 35:58] = (8, 185, 226)
+        draw_zoom(frame, min(8, self.zoom_clicks), steps=8)
         # 绘制右上角区域负荷开关：开启时为黄色
         x1, y1, x2, y2 = int(round(0.865 * self.fw)), int(round(0.032 * self.fh)), int(round(0.922 * self.fw)), int(round(0.080 * self.fh))
         frame[y1:y2, x1:x2] = (40, 210, 245) if self.region_on else (70, 70, 70)
