@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import datetime as _dt
+from functools import partial
 import json
 import math
 from pathlib import Path
@@ -28,7 +29,7 @@ from maapetit.agent.task_control import TaskStopped
 from .map_rectify import (
     RectifyConfig, build_rectify_valid_mask, build_trapezoid_homography, load_homography, tile_rectifier, transform_points,
 )
-from ._panorama_planar import GridAlignmentError, stitch_zoom_grid
+from ._panorama_planar import GridAlignmentError, displaced_return, stitch_zoom_grid
 from ._panorama_south import SouthEdge
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
@@ -37,7 +38,7 @@ from ._panorama_graph import (
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
-from ._panorama_sweep import ScanFrameReader, border_land_ratio
+from ._panorama_sweep import ScanFrameReader, cropped_border_ratios
 from .map_zoom import MAP_ZOOM_IN_PT as MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
 from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped, unwarp_spherical_strip
 from ._panorama_reg import (
@@ -1180,13 +1181,18 @@ class IslandPanoramaCache:
             half_h = max(20, int(round(half_h * hs)))
         map_aborted = False
         cropped = auto_expand and max_zoom
-        south = SouthEdge(self.viewport_roi, hs) if cropped and plane_rect is not None else None
+        south = None
+        keep_return = None
+        if cropped and plane_rect is not None:
+            south = SouthEdge(self.viewport_roi, hs)
+            keep_return = partial(displaced_return, rect=plane_rect, sx=h_swipe_px)
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
                 crop_fn=self.crop_map_strip, capture=reader.read, unchanged_fn=self.same_view, keep_strips=cropped,
                 observe_tile=south.observe if south else None,
+                keep_return=keep_return,
             )
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
@@ -1230,7 +1236,7 @@ class IslandPanoramaCache:
             self.last_raw_tiles = tiles
             return interrupt("地图拖动未成功")
         border_ratios = compute_outer_border_land_ratios(
-            tiles, grid_coords, (lambda tile: tile) if cropped else self.crop_map_strip,
+            tiles, grid_coords, (lambda tile: tile) if cropped else self.crop_map_strip, planar=plane_rect is not None,
         )
         if max_zoom and (south_reason == "max_rows_limit" or (
             eff_cols >= max_expand_cols and max(border_ratios["left"], border_ratios["right"]) >= 0.12
@@ -1260,17 +1266,12 @@ class IslandPanoramaCache:
             th, tw = strips[0].shape[:2]
             meta = self._canvas_metadata(pano, len(strips), (round(tw * self.scale), round(th * self.scale)))
             quality = geometry["stitch_quality"]
+            published = cropped_border_ratios(pano, eff_rows, eff_cols, self.scale)
+            extra["border_land_ratios"] = published
             if added := quality.get("south_extension_px"):
-                # The sweep recorded the old viewport edge. Remeasure the
-                # published edge without losing the original diagnostic.
                 quality["before_south_land_ratio"] = border_ratios["bottom"]
-                band = max(4, round(28 * self.scale))
-                border_ratios["bottom"] = round(max(
-                    border_land_ratio(part, "bottom", band_px=band)
-                    for part in np.array_split(pano, eff_cols, axis=1)
-                ), 4)
                 if callable(log_fn):
-                    log_fn(f"南侧补采 {added} 像素，边缘陆地占比 {border_ratios['bottom']:.1%}，"
+                    log_fn(f"南侧补采 {added} 像素，边缘陆地占比 {published['bottom']:.1%}，"
                            f"菜单遮挡处补全海面 {quality['interpolated_sea_px']} 像素。")
             meta.update(geometry, zoom="max", **extra)
             if callable(log_fn):

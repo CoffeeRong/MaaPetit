@@ -4,10 +4,10 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from ._panorama_water import open_water
 from .map_zoom import at_zoom, zoom_fraction
 
 _STOP_REASON_ZH: dict[str, str] = {
@@ -20,7 +20,9 @@ _STOP_REASON_ZH: dict[str, str] = {
 _SIDE_ZH: tuple[tuple[str, str], ...] = (("top", "北"), ("bottom", "南"), ("left", "西"), ("right", "东"))
 
 
-def border_land_ratio(strip_bgr: Frame, side: str, *, band_px: int = 28) -> float:
+def border_land_ratio(
+    strip_bgr: Frame, side: str, *, band_px: int = 28, continuous_shore: bool = False,
+) -> float:
     """计算视口外边沿 `band_px` 有效非黑像素中的非海洋陆地占比（含深暗外海归类）。"""
     if strip_bgr is None or getattr(strip_bgr, "ndim", 0) != 3 or strip_bgr.shape[2] < 3:
         return 0.0
@@ -43,11 +45,24 @@ def border_land_ratio(strip_bgr: Frame, side: str, *, band_px: int = 28) -> floa
     n_val = int(np.count_nonzero(valid))
     if n_val < 32:
         return 0.0
-    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-    h_c, s_c, v_c = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-    # 兼容强径向暗角下的深暗外海（t00/01/02/28/29 实测 V<=48, S∈[100..134]），防误计为陆地。
-    ocean = ((h_c >= 80) & (h_c <= 126) & (s_c >= 135)) | ((h_c >= 85) & (h_c <= 126) & (v_c <= 48) & (s_c >= 100))
-    return float(np.count_nonzero(valid & (~ocean))) / float(n_val)
+    sea = open_water(roi, continuous_shore=continuous_shore)
+    return float(np.count_nonzero(valid & ~sea)) / float(n_val)
+
+
+def cropped_border_ratios(pano: Frame, rows: int, cols: int, scale: float) -> dict[str, float]:
+    """用最终裁切边缘复核覆盖，避免把折返补帧的内部边缘算作海岸。
+
+    此时四边已经确定，允许沿连续海面识别偏绿浅水。采集中的停扫判断仍用严格海色。
+    """
+    ratios: dict[str, float] = {}
+    for side, _ in _SIDE_ZH:
+        axis = 1 if side in ("top", "bottom") else 0
+        parts = np.array_split(pano, cols if axis else rows, axis=axis)
+        ratios[side] = round(max(
+            border_land_ratio(part, side, band_px=max(4, round(28 * scale)), continuous_shore=True)
+            for part in parts
+        ), 4)
+    return ratios
 
 
 def compute_outer_border_land_ratios(
@@ -56,10 +71,12 @@ def compute_outer_border_land_ratios(
     crop_fn: Callable[[Frame], Frame],
     *,
     band_px: int = 28,
+    planar: bool = False,
 ) -> dict[str, float]:
     """按每行最左/最右与每列最上/最下的真实外露瓦片统计四边最大陆地占比。
 
-    按逐行/逐列极值而非全局单一极值计算，避免底行单块突出瓦片（如 `t15`）遮蔽上行阶梯缺口。
+    普通网格按列检查阶梯缺口。平面扫图同一行共享纵向位置，折返补帧仅在中间行
+    出现时不属于南北两端，最终覆盖另按完整裁切矩形复核。
     """
     n = min(len(tiles), len(grid_coords))
     if n <= 0:
@@ -88,9 +105,10 @@ def compute_outer_border_land_ratios(
             strip_cache[idx] = st
         return border_land_ratio(st, side, band_px=band_px)
 
+    north, south = min(row_min_c), max(row_max_c)
     return {
-        "top": round(max((_ratio(i, "top") for _, i in col_min_r.values()), default=0.0), 4),
-        "bottom": round(max((_ratio(i, "bottom") for _, i in col_max_r.values()), default=0.0), 4),
+        "top": round(max(_ratio(i, "top") for r, i in col_min_r.values() if not planar or r == north), 4),
+        "bottom": round(max(_ratio(i, "bottom") for r, i in col_max_r.values() if not planar or r == south), 4),
         "left": round(max((_ratio(i, "left") for _, i in row_min_c.values()), default=0.0), 4),
         "right": round(max((_ratio(i, "right") for _, i in row_max_c.values()), default=0.0), 4),
     }
@@ -171,6 +189,7 @@ def sweep_2d_grid_adaptive(
     corner_retry_thresh: float = 0.14,
     keep_strips: bool = False,
     observe_tile: Callable[[int, int, Frame], None] | None = None,
+    keep_return: Callable[[Frame, Frame, int], bool] | None = None,
     band_px: int = 28,
 ) -> tuple[list[Frame], list[tuple[int, int] | None], list[tuple[int, int]], int, int, int, str]:
     """全岛自适应蛇形扫图：每行东西扫至见海或尽头，南向循环换行至整行见海或中段触底。
@@ -197,6 +216,8 @@ def sweep_2d_grid_adaptive(
     signs: list[tuple[int, int] | None] = []
     grid_coords: list[tuple[int, int]] = [(0, 0)]
     captured: dict[tuple[int, int], int] = {(0, 0): 0}
+    # 折返可能落在两列之间。控制拖动的列号保持不变，额外视图只参与拼接。
+    returns: dict[int, int] = {}
     expanded = 0
     aborted = False
     south_reason = "ocean_reached"
@@ -260,6 +281,12 @@ def sweep_2d_grid_adaptive(
                         return (False, True)
                 if not moved:
                     return (False, False)
+            if record_new and not rec and keep_return is not None:
+                if keep_return(strip(captured[nxt_key]), crop_fn(cur), sc):
+                    returns[len(tiles)] = sc
+                    grid_coords.append(nxt_key)
+                    signs.append((sc, 0))
+                    tiles.append(retain(cur, len(tiles)))
         return (True, False)
 
     def _extend_side(dc: int) -> bool:
@@ -323,7 +350,7 @@ def sweep_2d_grid_adaptive(
             break
         row_items = [
             (c, border_land_ratio(strip(idx), "bottom", band_px=band_px))
-            for (r, c), idx in captured.items()
+            for idx, (r, c) in enumerate(grid_coords)
             if r == cur_r
         ]
         if keep_strips and callable(log := getattr(runtime, "log", None)):
@@ -402,6 +429,11 @@ def sweep_2d_grid_adaptive(
             south_reason = "aborted"
 
     r_fin, c_fin = [r for r, _ in grid_coords], [c for _, c in grid_coords]
+    if returns:
+        # 偶数为原列，奇数为相邻列之间的补帧。相同的原列在所有行仍有相同编号。
+        grid_coords = [(r, 2*c + returns.get(i, 0)) for i, (r, c) in enumerate(grid_coords)]
+        if callable(log := getattr(runtime, "log", None)):
+            log(f"按实际位移保留 {len(returns)} 张折返图块。")
     return (
         tiles, signs, grid_coords,
         max(r_fin) - min(r_fin) + 1, max(c_fin) - min(c_fin) + 1,

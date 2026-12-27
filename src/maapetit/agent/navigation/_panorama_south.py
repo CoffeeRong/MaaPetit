@@ -8,6 +8,7 @@ import numpy as np
 
 from maapetit.agent.game_view import desquash_frame
 from maapetit.agent.img_types import Frame, MaskBool
+from ._panorama_water import open_water
 
 
 # The largest valid rectangle may end above the last row's projected base.
@@ -48,6 +49,7 @@ class SouthEdge:
         yy, xx = np.indices((strip_h + _OVERLAP, r - l), dtype=np.float32)
         pixels = np.zeros((*xx.shape, 3), np.uint8)
         best = np.full(xx.shape, -1., np.float32)
+        tab = np.zeros(xx.shape, dtype=bool)
         reference = image[-4:].max(axis=2).mean(axis=0)
         for index, tail in self._tails.items():
             ox, oy = origins[index]
@@ -59,7 +61,9 @@ class SouthEdge:
             src = cv2.perspectiveTransform(p, np.linalg.inv(rect))
             sx, sy = src[:, :, 0], src[:, :, 1]
             valid = (sx >= 1) & (sx < width-2) & (sy >= h-_OVERLAP+1) & (sy < h+strip_h-2)
-            valid &= (sx + x >= 490) | (sy + y < 493) | (sy + y > 565)
+            covered = (sx + x < 490) & (sy + y >= 493) & (sy + y <= 565)
+            tab[window] |= valid & covered
+            valid &= ~covered
             part = cv2.remap(tail, sx, sy-h+_OVERLAP, cv2.INTER_LINEAR)
             # Match the already corrected exposure along the original seam.
             white = part[:4].max(axis=2).mean(axis=0)
@@ -73,7 +77,7 @@ class SouthEdge:
             best[window][take] = weight[take]
             pixels[window][take] = part[take]
         valid = best >= 0
-        bridged = _bridge_water(pixels, valid)
+        bridged = _bridge_water(pixels, valid, tab)
         # Rectification trims a few more columns at the bottom. Choose the
         # largest rectangle. Discard at most 2% of the sides for extra rows,
         # including the blank corner where the original east strip ends.
@@ -100,25 +104,29 @@ class SouthEdge:
         return extended, left, int(bridged[:end, left:right].sum())
 
 
-def _bridge_water(image: Frame, valid: MaskBool) -> MaskBool:
+def _bridge_water(image: Frame, valid: MaskBool, tab: MaskBool) -> MaskBool:
     """Interpolate only the western tab gap bracketed by observed open water."""
     missing = ~valid
-    bottom = np.where(valid, np.arange(len(valid))[:, None], -1).max(axis=0)
-    upper = np.argmax(missing, axis=0)-1
-    x = np.flatnonzero((upper >= 6) & (bottom - upper > 1))
+    rows = np.arange(len(valid))[:, None]
+    upper = np.argmax(missing, axis=0) - 1
+    # Use the first real sample after the gap. A dark corner or a later hole
+    # cannot be bridged just because there happens to be water farther away.
+    lower = np.argmax(valid & (rows > upper), axis=0)
+    gap = (rows > upper) & (rows < lower)
+    x = np.flatnonzero((upper >= 6) & (lower > upper + 1) & ~(gap & ~tab).any(axis=0))
     x = x[x < min(480, image.shape[1] // 4)]
     bridged = np.zeros_like(valid)
     if not x.size:
         return bridged
-    top = image[upper[x], x].astype(np.float32)
-    low = image[bottom[x], x].astype(np.float32)
-    ocean = (top[:, 0] > top[:, 2]+12) & (low[:, 0] > low[:, 2]+12)
-    ocean &= (top[:, 0] > top[:, 1]) & (low[:, 0] > low[:, 1])
+    samples = image[np.stack((upper[x], lower[x])), x]
+    ocean = open_water(samples).all(axis=0)
+    top, low = samples.astype(np.float32)
+    ocean &= (top[:, 0] > top[:, 2]+12) & (low[:, 0] > low[:, 2]+12)
     ocean &= (abs(top-low).max(axis=1) < 42)
-    fill = missing[:, x] & ocean & (np.arange(len(valid))[:, None] < bottom[x])
+    fill = gap[:, x] & ocean
     ys, cols = np.nonzero(fill)
     xs = x[cols]
-    mix = ((ys - upper[xs]) / (bottom[xs] - upper[xs]))[:, None]
+    mix = ((ys - upper[xs]) / (lower[xs] - upper[xs]))[:, None]
     image[ys, xs] = top[cols] + mix * (low[cols] - top[cols])
     valid[ys, xs] = True
     bridged[ys, xs] = True

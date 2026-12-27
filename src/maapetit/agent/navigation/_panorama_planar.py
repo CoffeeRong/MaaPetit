@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import Any
 
 import cv2
@@ -22,35 +23,108 @@ type _Edge = tuple[int, int, float, float, float]
 type _Cell = tuple[int, int]
 
 
-def _measure(
-    tiles: Sequence[Frame], valid: Frame, cells: Sequence[_Cell], step: tuple[int, int],
+def _horizontal(
+    left: Frame, right: Frame, valid: Frame, sx: int, *, revisit: bool = False,
+) -> tuple[float, float, float]:
+    # 触及物理边缘时最后一步可能很短，折返还可能恰好回到原视图。
+    limit = min(round(1.25 * sx), valid.shape[1] - 120)
+    return match_overlap(
+        left, right, (0 if revisit else 6, limit, -14, 14),
+        prefer_consistent_patches=True, valid_mask=valid,
+    )
+
+
+def displaced_return(first: Frame, current: Frame, direction: int, *, rect: Frame, sx: int) -> bool:
+    """仅保留在折返方向上确实走出原列的视图，忽略小幅拖动误差和静止动画。"""
+    if first.shape != current.shape:
+        return False
+    left, right = (first, current) if direction > 0 else (current, first)
+    valid = build_rectify_valid_mask(first.shape[1], first.shape[0], rect)
+    dx, _, score = _horizontal(
+        extract_features(rectify_map_tile(left, rect)), extract_features(rectify_map_tile(right, rect)),
+        valid, sx, revisit=True,
+    )
+    return score >= MIN_SCORE_CAP and .2 * sx < dx < sx
+
+
+def _offsets(row: list[int], anchor: int, widths: dict[int, float]) -> dict[int, float]:
+    """以换行落点为原点，沿实测横向连接向两侧累计。遇到断点不猜测。"""
+    start = row.index(anchor)
+    x: dict[int, float] = {anchor: 0.}
+    for i, j in pairwise(row[start:]):
+        if i not in widths:
+            break
+        x[j] = x[i] + widths[i]
+    for j, i in pairwise(reversed(row[:start+1])):
+        if i not in widths:
+            break
+        x[i] = x[j] - widths[i]
+    return x
+
+
+def _cross_row(
+    previous: dict[int, Frame], current: dict[int, Frame], cells: Sequence[_Cell],
+    widths: dict[int, float], valid: Frame, step: tuple[int, int],
 ) -> list[_Edge]:
-    # 依行列处理，每个图块只需保留至右、下两次比较完毕。
-    features: dict[int, Frame] = {}
-
-    def feature(i: int) -> Frame:
-        if i not in features:
-            features[i] = extract_features(tiles[i])
-        return features[i]
-
     sx, sy = step
-    height, width = valid.shape
-    # 拖至物理尽头时最后一步可以很短，不能用发出的手势长度代替实测位移。
-    hx, hy = min(round(1.25 * sx), width - 120), min(round(1.25 * sy), height - 88)
-    side = min(round(.35 * sx), width // 4)
-    bounds = ((6, hx, -14, 14), (-side, side, 6, hy))
-    index = {cell: i for i, cell in enumerate(cells)}
-    pairs: list[_Edge] = []
-    for (row, col), i in sorted(index.items()):
-        for target, search in zip(((row, col + 1), (row + 1, col)), bounds):
-            if (j := index.get(target)) is None:
+    hy = min(round(1.25 * sy), valid.shape[0] - 88)
+    side = min(round(.35 * sx), valid.shape[1] // 4)
+    radius = round(.18 * sx)
+
+    def search(i: int, j: int, center: int, span: int) -> tuple[float, float, float]:
+        return match_overlap(
+            previous[i], current[j], (center-span, center+span, 6, hy),
+            prefer_consistent_patches=True, valid_mask=valid,
+        )
+
+    columns = {cells[j][1]: j for j in current}
+    shared = [(i, columns[cells[i][1]]) for i in previous if cells[i][1] in columns]
+    if not shared:
+        return []
+    matches = {(i, j): search(i, j, 0, side) for i, j in shared}
+    # 拖动换行点的横移应接近零。两端若有独立匹配，也从该端累计，
+    # 防止某个重复纹理造成的横向误差传遍整行。
+    anchors = {(i, j): 0. for i, j in shared if j == i+1}
+    for pair in (shared[0], shared[-1]):
+        dx, _, score = matches[pair]
+        if score >= MIN_SCORE_CAP:
+            anchors[pair] = dx
+
+    checked: dict[tuple[int, int], int] = {}
+    for (left, right), shift in anchors.items():
+        a = _offsets(list(previous), left, widths)
+        b = _offsets(list(current), right, widths)
+        for i, j in shared:
+            if i not in a or j not in b:
                 continue
-            dx, dy, score = match_overlap(
-                feature(i), feature(j), search, prefer_consistent_patches=True, valid_mask=valid,
-            )
+            center = round(shift + b[j] - a[i])
+            if not side < abs(center) <= sx or abs(center - checked.get((i, j), 0)) < radius:
+                continue
+            checked[i, j] = center
+            candidate = search(i, j, center, radius)
+            if abs(candidate[0] - center) < radius and candidate[2] > matches[i, j][2]:
+                matches[i, j] = candidate
+    # 同一列即使有多次观察，也只能贡献一次图像约束。位移预测本身不参与求解。
+    return [(i, j, dx, dy, score * score) for (i, j), (dx, dy, score) in matches.items() if score >= MIN_SCORE_CAP]
+
+
+def _measure(
+    tiles: Sequence[Frame], valid: Frame, cells: Sequence[_Cell], rows: list[list[int]], step: tuple[int, int],
+) -> list[_Edge]:
+    # 先量同一行的实际横移，只保留相邻两行的特征。
+    pairs: list[_Edge] = []
+    widths: dict[int, float] = {}
+    prev: dict[int, Frame] = {}
+    for row in rows:
+        curr = {i: extract_features(tiles[i]) for i in row}
+        for i, j in pairwise(row):
+            dx, dy, score = _horizontal(curr[i], curr[j], valid, step[0])
             if score >= MIN_SCORE_CAP:
+                widths[i] = dx
                 pairs.append((i, j, dx, dy, score * score))
-        features.pop(i, None)
+        if prev:
+            pairs.extend(_cross_row(prev, curr, cells, widths, valid, step))
+        prev = curr
     return pairs
 
 
@@ -101,6 +175,12 @@ def _solve_grid(
             edges.append((i, j, dx, height, weight))
     _verified_rows(cells, edges, rows)
     positions, residuals = solve_positions(len(cells), edges)
+    # 一处重复纹理造成的整步误配也会拉偏两侧的真实连接。先剔除极端
+    # 偏差后再复算一次，最终的跨度、连通性与残差要求均保持不变。
+    if np.max(residuals) > 2 * tolerance and np.count_nonzero(residuals > tolerance) > 1:
+        del edges[int(np.argmax(residuals))]
+        _verified_rows(cells, edges, rows)
+        positions, residuals = solve_positions(len(cells), edges)
     keep = [e for e, error in zip(edges, residuals) if error <= tolerance]
     counts = _verified_rows(cells, keep, rows)
     if len(keep) != len(edges):
@@ -142,7 +222,7 @@ def stitch_zoom_grid(
         raise GridAlignmentError("扫描视口尺寸变化")
     valid = build_rectify_valid_mask(w, h, rect)
     tiles = [rectify_map_tile(tile, rect) for tile in raw]
-    measured = _measure(tiles, valid, cells, step)
+    measured = _measure(tiles, valid, cells, rows, step)
     origins, edges, quality = _solve_grid(cells, rows, measured, step)
     if max(x for x, _ in origins) + w > canvas_limit[0] or max(y for _, y in origins) + h > canvas_limit[1]:
         raise GridAlignmentError("拼接范围超出画布上限")
