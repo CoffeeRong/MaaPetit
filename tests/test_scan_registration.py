@@ -197,6 +197,28 @@ def test_planar_crowns_separate_fences_and_keep_a_shaded_yellow_tree_intact() ->
     assert left < 240 < left + width
 
 
+def test_pale_blossoms_need_a_red_center_and_a_distinct_petal_ring() -> None:
+    hsv = np.full((240, 460, 3), (25, 12, 240), np.uint8)
+    for x in range(40, 440, 70):
+        cv2.ellipse(hsv, (x, 65), (15, 21), 0, 0, 360, (68, 158, 190), -1)
+    hsv[66:92, :, 2] = 105
+    # The pale edge drops out of the normal pink mask. The center can
+    # straddle both ends of OpenCV's circular hue range.
+    for x in (60, 150, 240, 300, 350, 405):
+        cv2.ellipse(hsv, (x, 166), (11, 10), 0, 0, 360, (12, 37, 234), -1)
+    for x, hue in ((60, 178), (150, 3), (240, 15), (405, 178)):
+        cv2.circle(hsv, (x, 166), 6, (hue, 82, 219), -1)
+    cv2.ellipse(hsv, (300, 166), (11, 10), 0, 0, 360, (178, 82, 219), -1)
+    # A corrected sunset cliff can have a red patch but no pale rim.
+    cv2.ellipse(hsv, (350, 166), (11, 10), 0, 0, 360, (12, 47, 223), -1)
+    cv2.circle(hsv, (350, 166), 6, (178, 57, 218), -1)
+    valid = np.ones(hsv.shape[:2], bool)
+    valid[:, 390:] = False
+    crowns, _ = detect_scan_crowns(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), valid, 1., planar=True)
+    fruit = [c.box for c in crowns if c.species == "fruit"]
+    assert sorted(round(x + w / 2) for x, _, w, _ in fruit) == [60, 150]
+
+
 def test_warm_scan_needs_clipping_and_matching_crown_scale_for_supplement(monkeypatch):
     image = np.full((120, 180, 3), (170, 246, 252), np.uint8)
     image[40:80, 20:60] = (2, 166, 100)

@@ -13,6 +13,7 @@ from ._panorama_water import SeaModel, open_water
 
 # The largest valid rectangle may end above the last row's projected base.
 _OVERLAP = 24
+_WATER_CONTRAST = 42
 
 
 class SouthEdge:
@@ -104,6 +105,34 @@ class SouthEdge:
         return extended, left, int(bridged[:end, left:right].sum())
 
 
+def _water_columns(samples: Frame, columns: Frame, model: SeaModel | None) -> MaskBool:
+    """Check both visible edges of the tab before interpolating anything."""
+    top, low = samples.astype(np.float32)
+    similar = np.abs(top - low).max(axis=1) < _WATER_CONTRAST
+    blue = open_water(samples).all(axis=0) & (top[:, 0] > top[:, 2]+12) & (low[:, 0] > low[:, 2]+12)
+    if model is None:
+        return blue & similar
+
+    # A narrow reflection can brighten just one edge of the gap at night.
+    # Require two independently verified columns bracketing it. Stay within
+    # two 6 px sea samples and check continuity along each visible edge.
+    learned = model.matches(samples)
+    water = learned.all(axis=0)
+    accepted = (blue | water) & similar
+    # A highlight may fall just outside the learned cluster on one edge.
+    # The opposite edge must still match, and both must be deep blue.
+    supported = water | (blue & learned.any(axis=0))
+    anchors = np.flatnonzero(water & similar)
+    for i in np.flatnonzero(np.diff(anchors) > 1):
+        a, b = anchors[i:i+2]
+        if b - a - 1 > 12 or columns[b] - columns[a] != b - a:
+            continue
+        band = slice(a, b + 1)
+        if supported[band].all() and np.ptp(samples[:, band], axis=1).max() < _WATER_CONTRAST:
+            accepted[band] = True
+    return accepted
+
+
 def _bridge_water(
     image: Frame, valid: MaskBool, tab: MaskBool, *, model: SeaModel | None = None,
 ) -> MaskBool:
@@ -121,12 +150,8 @@ def _bridge_water(
     if not x.size:
         return bridged
     samples = image[np.stack((upper[x], lower[x])), x]
+    ocean = _water_columns(samples, x, model)
     top, low = samples.astype(np.float32)
-    ocean = open_water(samples).all(axis=0) & (top[:, 0] > top[:, 2]+12) & (low[:, 0] > low[:, 2]+12)
-    if model is not None:
-        # The two real brackets must agree with the same cluster. No propagated shallows here.
-        ocean |= model.matches(samples).all(axis=0)
-    ocean &= (abs(top-low).max(axis=1) < 42)
     fill = gap[:, x] & ocean
     ys, cols = np.nonzero(fill)
     xs = x[cols]

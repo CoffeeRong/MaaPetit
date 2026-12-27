@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from maapetit.agent.navigation._panorama_south import _bridge_water
+from maapetit.agent.navigation._panorama_south import SouthEdge, _bridge_water
 from maapetit.agent.navigation._panorama_sweep import border_land_ratio
 from maapetit.agent.navigation._panorama_water import SeaModel, _quiet_rim, open_water
 from maapetit.agent.navigation._scan_exposure import tile_balance
@@ -65,6 +65,69 @@ def test_only_verified_dusk_water_can_bridge_the_menu():
     assert filled[20:38, 2:10].all() and filled[20:38, 22:36].all()
     assert not filled[:, 10:22].any() and not filled[:, 36:].any()
     np.testing.assert_array_equal(image[~filled], before[~filled])
+
+
+@pytest.mark.parametrize("fault", [None, "no-model", "pier", "hole", "unbounded", "exposure", "wide"])
+def test_night_water_reflection_needs_contiguous_support_on_both_sides(fault):
+    # The menu hides the water between two visible strips. A reflection
+    # brightens just one bank while the other bank stays in shadow.
+    image = tile((126, 77, 14))
+    image[:20] = (156, 83, 16)
+    image[19, 17:22, 0] = [172, 175, 178, 179, 171]
+    tab = np.zeros(image.shape[:2], bool)
+    tab[20:85, 2:38] = True
+    valid = ~tab
+    image[tab] = 0
+    model = SeaModel((89., 129., 92.), 29.9)
+    if fault == "no-model":
+        model = None
+    elif fault == "pier":
+        image[85, 19] = (62, 164, 216)
+    elif fault == "hole":
+        tab[47, 19] = False
+    elif fault == "unbounded":
+        image[19, 2:17, 0] = 173
+    elif fault == "exposure":
+        image[19, 16] = (130, 78, 13)
+    elif fault == "wide":
+        image[19, 6:34, 0] = 173
+    before = image.copy()
+    filled = _bridge_water(image, valid, tab, model=model)
+    if fault is None:
+        assert filled[tab].all() and valid.all()
+        assert (image[20:85, 17:22, 0] >= 126).all()
+    else:
+        assert not filled[:, 17:22].any()
+    assert not filled[~tab].any()
+    np.testing.assert_array_equal(image[~filled], before[~filled])
+
+
+@pytest.mark.parametrize("radius", [26.8, 29.9])
+@pytest.mark.parametrize("obstructed", [False, True])
+def test_western_tab_reflection_does_not_crop_the_recorded_pier(obstructed, radius):
+    edge = SouthEdge((90, 72, 1120, 398), 1.)
+    model = SeaModel((90., 129., 92.), radius)
+    sea = (156, 83, 16)
+    deck = (55, 171, 225)
+    image = np.full((950, 1700, 3), sea, np.uint8)
+    view = np.full((720, 1280, 3), sea, np.uint8)
+    view[566:] = (126, 77, 14)
+    view[500:562, :485] = (0, 0, 255)
+    edge.observe(1, 1, view)
+    view[492, 360:365] = (179, 84, 14)
+    view[492, 362] = (179, 82, 14)  # outside the tighter Lab fit for exported strips
+    view[495:540, 595:650] = deck
+    if obstructed:
+        view[566, 362] = deck
+    edge.observe(0, 1, view)
+    out, inset, _ = edge.extend(image, [(0, 552), (580, 552)], np.eye(3), (0, 0, 1700, 950), model=model)
+    if obstructed:
+        assert len(out) < 1000
+    else:
+        assert len(out) >= 1050
+        np.testing.assert_array_equal(out[1000, 530-inset], deck)
+        np.testing.assert_array_equal(out[1049, 530-inset], (126, 77, 14))
+        assert out[:, :, 2].max() < 255 and out.max(axis=2).min() > 6
 
 
 def test_exposure_and_temperature_are_solved_on_supported_pairs_only():

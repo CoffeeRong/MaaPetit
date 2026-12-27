@@ -36,6 +36,23 @@ def test_adaptive_sand_separates_snow_and_verifies_the_whole_dock():
         assert result.diagnostics[key] >= .95
 
 
+def test_pale_sand_and_yellow_deck_are_separate_observations():
+    _, beach, terrain = _island()
+    hsv = np.full((*beach.shape, 3), (108, 200, 132), np.uint8)
+    hsv[terrain == 1] = (20, 19, 249)
+    hsv[beach] = (21, 77, 247)
+    hsv[beach & (np.indices(beach.shape)[1] < 24)] = (21, 61, 248)
+    # A narrow walkway joins the deck to the sand. Its hue is also yellow,
+    # but the deck is much more saturated than the surrounding beach.
+    hsv[terrain == .6] = (21, 143, 228)
+    image = cv2.resize(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), None, fx=8., fy=8., interpolation=cv2.INTER_NEAREST)
+    result = fit_coast(image, beach, terrain)
+    assert result and result.beach_iou > .94
+    assert result.diagnostics["sand_min"] <= 61 < result.diagnostics["sand_max"] < 143
+    assert result.diagnostics["dock_cover"] >= .95
+    assert fit_coast(image[:85*8], beach, terrain) is None
+
+
 def test_broken_beach_requires_the_silhouette_and_an_independent_dock():
     image, beach, terrain = _island()
     # Two breaks remove any single large matching beach component.

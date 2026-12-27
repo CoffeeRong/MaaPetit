@@ -10,6 +10,9 @@ from maapetit.agent.img_types import Frame, MaskBool, U8Array
 from ._panorama_water import SeaModel, open_water
 
 
+_DEFAULT_SAND = (75, 195)
+
+
 @dataclass(frozen=True, slots=True)
 class CoastFit:
     matrix: Frame
@@ -26,7 +29,7 @@ def _island(mask: U8Array) -> U8Array:
     return result
 
 
-def _silhouette(image: Frame) -> tuple[U8Array, U8Array, int]:
+def _silhouette(image: Frame) -> tuple[U8Array, U8Array, tuple[int, int]]:
     # Sample sand just inside the outer contour. Inland snow changes colour at
     # sunset, so estimating a threshold from the whole island is biased.
     model = SeaModel.perimeter([image], [(0, 0)])
@@ -39,9 +42,15 @@ def _silhouette(image: Frame) -> tuple[U8Array, U8Array, int]:
     rim = land > cv2.erode(land, np.ones((width, width), np.uint8))
     support = rim & (hue >= 15) & (hue <= 29) & (value >= 120) & (sat >= 50) & (sat < 225)
     if np.count_nonzero(support) < max(64, int(rim.sum() * .3)):
-        return land, water.astype(np.uint8), 75
-    center = float(np.median(sat[support]))
-    return land, water.astype(np.uint8), int(np.clip(center - 27, 70, 150))
+        return land, water.astype(np.uint8), _DEFAULT_SAND
+    # Pale sand can fall below 70 at night. A fixed upper bound also
+    # connects a yellow pier to the ring through its narrow walkway.
+    # Use the upper Tukey fence to reject saturated outliers even when
+    # the pier itself occupies a substantial fraction of the rim.
+    q1, center, q3 = np.percentile(sat[support], (25, 50, 75))
+    low = int(np.clip(center - 27, 50, 150))
+    high = min(max(195, low + 55), int(q3 + max(10., 1.5 * (q3 - q1))))
+    return land, water.astype(np.uint8), (low, high)
 
 
 def _dock(beach: MaskBool, terrain: Frame | None) -> U8Array | None:
@@ -93,16 +102,17 @@ def _overlap(source: U8Array, reference: U8Array, matrix: Frame) -> float:
     return float(np.count_nonzero(mask & (reference > 0))) / max(1, np.count_nonzero(mask | (reference > 0)))
 
 
-def _sand(image: Frame, low: int, width: int) -> U8Array:
+def _sand(image: Frame, band: tuple[int, int], width: int) -> U8Array:
+    low, high = band
     hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
-    sand = ((hue >= 15) & (hue <= 29) & (sat >= low) & (sat <= max(195, low+55)) & (value >= 105))
+    sand = ((hue >= 15) & (hue <= 29) & (sat >= low) & (sat <= high) & (value >= 105))
     kernel = np.ones((width, width), np.uint8)
     return cv2.morphologyEx(sand.astype(np.uint8), cv2.MORPH_CLOSE, kernel).astype(np.uint8, copy=False)
 
 
-def _beach_mask(image: Frame, low: int) -> U8Array | None:
+def _beach_mask(image: Frame, band: tuple[int, int]) -> U8Array | None:
     width = min(15, max(3, round(min(image.shape[:2]) / 500) * 2 + 1))
-    mask = _sand(image, low, width)
+    mask = _sand(image, band, width)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     if count < 2:
         return None
@@ -178,15 +188,15 @@ def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit 
 
     ref = as_grid(beach.astype(np.uint8))
     small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
-    land, water, low = _silhouette(small)
+    land, water, saturation = _silhouette(small)
     pier = _dock(beach, terrain)
     dock = as_grid(pier) if pier is not None else None
     reference = _island(ref)
     if dock is not None:
         reference |= dock
 
-    for cutoff in dict.fromkeys((low, 75)):
-        raw = _beach_mask(image, cutoff)
+    for limits in dict.fromkeys((saturation, _DEFAULT_SAND)):
+        raw = _beach_mask(image, limits)
         if raw is None:
             continue
         obs = as_grid(raw)
@@ -200,7 +210,7 @@ def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit 
             continue
         checks = _verify_geometry(matrix, land, water, reference, dock) if dock is not None else {}
         if checks is not None:
-            return CoastFit(matrix, score, dict(checks, anchor="beach", sand_min=cutoff))
+            return CoastFit(matrix, score, dict(checks, anchor="beach", sand_min=limits[0], sand_max=limits[1]))
 
     # A fragmented ring cannot be matched by its largest component. Register
     # the full silhouette with the pier, then independently require south-coast
@@ -216,7 +226,7 @@ def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit 
         return None
     # A good fit on the silhouette does not exempt the sand from the same
     # overlap and four directional checks. Keep large disconnected arcs.
-    sand = _sand(small, low, 3)
+    sand = _sand(small, saturation, 3)
     _, labels, stats, _ = cv2.connectedComponentsWithStats(sand)
     arcs = stats[:, cv2.CC_STAT_AREA] >= max(12., float(ref.sum()) * .01)
     arcs[0] = False
@@ -230,5 +240,5 @@ def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit 
     south = float(np.count_nonzero(aligned[band] & (ref[band] > 0))) / max(1, int(ref[band].sum()))
     if south < .70:
         return None
-    return CoastFit(matrix, score,
-                    dict(geometry, anchor="south_dock", south_cover=round(south, 4), sand_min=low))
+    return CoastFit(matrix, score, dict(geometry, anchor="south_dock", south_cover=round(south, 4),
+                                        sand_min=saturation[0], sand_max=saturation[1]))

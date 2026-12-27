@@ -129,6 +129,32 @@ def detect_scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: b
     return crowns, width
 
 
+def _blossoms(hsv: Frame, valid: MaskBool, scale: float, *, planar: bool) -> Iterator[tuple[Box, MaskBool]]:
+    hue, sat, val = hsv.transpose(2, 0, 1)
+    lit = valid & (sat <= 168) & (val >= 149)
+    yield from _components(lit & (hue >= 3) & (hue <= 21) & (sat >= 50), scale)
+    if not planar:
+        return
+    # Highlights can wash out the petals. Admit the paler silhouette only
+    # around a saturated red center, including reds across the hue wrap.
+    pale = lit & ((hue <= 18) | (hue >= 163)) & (sat >= 26)
+    for box, mask in _components(pale, scale):
+        x, y, w, h = box
+        middle = np.zeros_like(mask)
+        middle[h//5:h-h//5, w//5:w-w//5] = True
+        colors = hsv[y:y+h, x:x+w]
+        core = colors[mask & middle]
+        rim = colors[mask & ~middle]
+        # Correcting the sunset cast can turn a cliff red too. Its
+        # saturation is similar across the entire face, unlike a blossom.
+        if not core.size or not rim.size or np.median(core[:, 1]) - np.median(rim[:, 1]) < 15:
+            continue
+        red = ((core[:, 0] <= 5) | (core[:, 0] >= 163)) & (core[:, 1] >= 55)
+        petals = (rim[:, 0] > 5) & (rim[:, 0] <= 18)
+        if red.mean() >= .10 and petals.mean() >= .60:
+            yield box, mask
+
+
 def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = False) -> tuple[list[Crown], float]:
     """Use repeated mature crowns to recover the optical scale on a 3-D scan.
     Flat maps and scans without a clear population keep the general detector.
@@ -150,7 +176,7 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = F
     width, pine_hue = profile
     # Bright square crowns and warm blossom crowns can appear with a much
     # smaller width than a conifer. The latter sit next to similarly warm sand.
-    pink = valid & (hue >= 3) & (hue <= 21) & (sat >= 50) & (sat <= 168) & (val >= 149)
+    pink = _blossoms(hsv, valid, scale, planar=planar)
     # The shadow between lobes of a yellow crown is darker than its sunlit tips.
     # Keep it connected for shape measurement. The median still has to be bright.
     gold = valid & (hue >= 23) & (hue <= 30) & (sat >= 194) & (val >= (180 if planar else 206))
@@ -159,7 +185,7 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = F
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
         gold = valid & (cv2.morphologyEx(gold.astype(np.uint8), cv2.MORPH_CLOSE, kernel) > 0)
     crowns: list[Crown] = []
-    for group, parts in (("leaf", green), ("blossom", _components(pink, scale)), ("gold", _components(gold, scale))):
+    for group, parts in (("leaf", green), ("blossom", pink), ("gold", _components(gold, scale))):
         for (x, y, _, h), mask in parts:
             # On a seam the same conifer can have two overlapping tips.
             # A full, narrow silhouette still belongs to a single trunk.
@@ -188,7 +214,7 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = F
                     elif light < 148 or saturation > 197:
                         continue
                 elif group == "blossom":
-                    if saturation > 132 or light < 182 or w > width or h < 0.82 * w:
+                    if saturation > 132 or light < 182 or w > width or h < round(.82 * w):
                         continue
                     # Require a reddish core. Sunlit offshore posts and
                     # scallops in the beach contour are uniformly ochre.
