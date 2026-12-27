@@ -11,7 +11,7 @@ from maapetit.agent.game_view import click_hud
 from maapetit.agent.img_types import Frame
 from ._player_adaptive import fuzzy_name_similarity
 from ._pose_reprobe import DetailedPanoLocate, _strip_player_mask, observe_marker, registered_name
-from .map_zoom import at_zoom, centered, seek_zoom, zoom_fraction
+from .map_zoom import at_zoom, centered, seek_zoom, seek_zoom_pair, zoom_fraction
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_OUT_PT
 from .map_rectify import tile_rectifier
 from .map_session import MapViewSession, _settle_center_roi
@@ -137,6 +137,7 @@ def search_scan(
     moves: list[Swipe] = []
     last_arrow: Direction | None = None
     previous: Frame | None = None
+    zoom_reference: Frame | None = None
     # The bottom toolbar can hide the marker. Check south, then north.
     checks = iter((v_swipe_px, -2 * v_swipe_px))
     older: Frame | None = None
@@ -158,10 +159,11 @@ def search_scan(
                 if swipe is None:
                     # 边缘景深模糊会改变 OCR。只有居中帧能为本次精定位提供新昵称。
                     name = name or registered_name(marker.discovered_name, planet_name)
-                    detail = seek_zoom(runtime, frame, "max", visible, deadline=deadline, clock=clock)
+                    detail = seek_zoom_pair(runtime, frame, "max", visible, deadline=deadline, clock=clock)
                     if detail is None:
                         return None, used, "max_unconfirmed"
-                    frame, wide = detail, False
+                    zoom_reference, frame = detail
+                    wide = False
                     previous = older = last_arrow = None
                     continue
         else:
@@ -183,11 +185,15 @@ def search_scan(
                     moves.clear()
                 if swipe is None:
                     if hit.zoom_marker is not None:
-                        check = runtime.capture()
-                        if runtime.stopped or clock() >= deadline:
-                            return None, used, "stopped" if runtime.stopped else "timeout"
-                        if check is None or not visible(check) or not at_zoom(zoom_fraction(check, horizontal_scale), "max"):
-                            return None, used, "view_changed"
+                        # The two settled endpoint frames already share a view.
+                        # After a pan the earlier pointer belongs to another ROI.
+                        check = zoom_reference
+                        if check is None:
+                            check = runtime.capture()
+                            if runtime.stopped or clock() >= deadline:
+                                return None, used, "stopped" if runtime.stopped else "timeout"
+                            if check is None or not visible(check) or not at_zoom(zoom_fraction(check, horizontal_scale), "max"):
+                                return None, used, "view_changed"
                         if not hit.zoom_marker.confirmed_by(check, horizontal_scale):
                             if partial:
                                 return None, used, "player_changed"
@@ -227,6 +233,7 @@ def search_scan(
         if runtime.swipe(*swipe, duration_ms=300, post_delay=0.25) is False:
             return None, used, "input_rejected"
         used += 1
+        zoom_reference = None
         current = _settled_view(runtime, session)
         if current is None:
             return None, used, "map_closed"

@@ -89,6 +89,15 @@ def seek_zoom(
     runtime: Any, initial: Frame, target: Endpoint, visible: Callable[[Frame], bool], *,
     deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, max_clicks: int = 10,
 ) -> Frame | None:
+    """Return the latest stable view when the caller only needs one frame."""
+    pair = seek_zoom_pair(runtime, initial, target, visible, deadline=deadline, clock=clock, max_clicks=max_clicks)
+    return pair[1] if pair is not None else None
+
+
+def seek_zoom_pair(
+    runtime: Any, initial: Frame, target: Endpoint, visible: Callable[[Frame], bool], *,
+    deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, max_clicks: int = 10,
+) -> tuple[Frame, Frame] | None:
     """Confirm two consecutive endpoint readings and scene stability before using a frame.
 
     A missing slider, rejected input or a lost map never counts as a zoom
@@ -105,8 +114,8 @@ def seek_zoom(
         fraction = zoom_fraction(frame, hs)
         if at_zoom(fraction, target):
             if previous is not None and _stable(previous, frame):
-                return frame
-            previous = frame
+                return previous, frame
+            previous = frame.copy()
         else:
             previous = None
         if fraction is None:

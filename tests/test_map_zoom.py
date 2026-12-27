@@ -215,6 +215,56 @@ def test_one_session_wide_center_then_full_zoom_projection_only(tmp_path, monkey
     assert runtime.events == [MAP_ZOOM_OUT_PT] * 3 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 7
 
 
+@pytest.mark.parametrize("case", ["steady", "conflict", "recentered", "closed_after_pan"])
+def test_direction_uses_only_the_settled_pair_from_the_current_view(tmp_path, monkeypatch, case):
+    import cv2
+
+    from maapetit.agent.navigation._zoom_marker import read_zoom_marker
+
+    reposition = case in ("recentered", "closed_after_pan")
+    plate = (620, 240, 40, 20)
+
+    class Captures(Map):
+        details = 0
+
+        def capture(self):
+            frame = super().capture()
+            if self.level == 7:
+                self.details += 1
+                if self.details == 4 and case == "closed_after_pan":
+                    return view(None)
+                if self.details == 1 and case == "conflict":
+                    return frame
+                # Before the recentering swipe, the avatar is near the right edge.
+                shift = 338 if reposition and self.details <= 2 else 0
+                points = np.int32([[675, 282], [660, 268], [660, 296]]) + (shift, 0)
+                cv2.fillConvexPoly(frame, points.astype(np.int32), (40, 162, 250))
+            return frame
+
+    def project(cache, frame, *args, **kwargs):
+        x, y, w, h = plate
+        if reposition and runtime.details <= 2:
+            x += 338
+        pointer = read_zoom_marker(frame, (x, y, w, h), 1.)
+        assert pointer is not None
+        return DetailedPanoLocate((100., 110.), pointer.heading, True, .93, pointer.feet, "arrow",
+                                  discovered_name="player", zoom_marker=pointer)
+
+    runtime, session = Captures(0), Session()
+    monkeypatch.setattr(search, "observe_marker", lambda *a, **k: AdaptivePlayerResult(
+        found=True, foot_xy=(640., 328.), discovered_name="player",
+    ))
+    monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", project)
+    anchor = reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session)
+    assert runtime.details == (4 if reposition else 2)
+    assert session.opened == session.closed == 1
+    if case == "closed_after_pan":
+        assert anchor is None
+    else:
+        assert anchor and anchor.yaw_known == (case != "conflict")
+        assert anchor.swipes_used == int(reposition)
+
+
 def test_magnification_can_push_marker_to_edge_but_only_one_fine_correction_is_allowed(tmp_path, monkeypatch):
     runtime, session = Map(0), Session()
     points = iter([(980., 390.), (914., 370.)])
