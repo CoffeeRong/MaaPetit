@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from ._scan_crowns import scan_crowns
 
 
 def _cliff_tops(image: Frame, terrain: Frame, cell: int) -> Iterator[tuple[float, float]]:
@@ -35,6 +36,43 @@ def _cliff_tops(image: Frame, terrain: Frame, cell: int) -> Iterator[tuple[float
             index = int(np.argmax(edge))
             if 0 < index < len(edge)-1 and edge[index] >= 16:
                 yield level, (y-start-index)/cell
+
+
+def _bound_slopes(delta: Frame) -> None:
+    # Ease into high ground from the north. Keep the projection monotone
+    # and sharp south-facing drops visible, including at the outer edges.
+    for row in range(len(delta)-2, 0, -1):
+        np.maximum(delta[row], delta[row+1] - .32, out=delta[row])
+    for row in range(1, len(delta)):
+        delta[row] = np.clip(delta[row], delta[row-1] - .6, delta[row-1] + .32)
+    distance_to_edge = np.arange(len(delta)-1, -1, -1)[:, None]
+    np.minimum(delta, distance_to_edge * .6, out=delta)
+
+
+def _protect_crowns(image: Frame, delta: Frame, cell: int) -> None:
+    """Keep the base of a rising crown anchored and ease the slope in above it."""
+    crowns, _ = scan_crowns(image, image.max(axis=2) > 6, cell / 10., planar=True)
+    rows = np.arange(len(delta))
+    columns = np.arange(delta.shape[1])
+    terrain = delta.copy()
+    surface = rows[:, None] - terrain
+    for crown in crowns:
+        x, y, w, h = crown.box
+        center = (x + .5 * w) / cell
+        top, foot = y / cell, (y + h) / cell
+        # Invert the unmodified terrain surface, so the result does not
+        # depend on which of two neighbouring trees was detected first.
+        start, end = np.interp([top, foot], surface[:, round(center)], rows)
+        if end - start <= 1.12 * (foot - top):
+            continue
+        # Extend the base offset over the crown, tapering across its sides.
+        # Never lower an observed cliff top or move the boundary of the scan.
+        shift = end - foot
+        band = slice(max(1, int(top + shift)), min(len(delta)-1, int(np.ceil(end))+1))
+        taper = np.clip((.5*w/cell + 2 - abs(columns - center)) / 1.5, 0., 1.)
+        anchored = terrain[band] + taper * (shift - terrain[band])
+        np.maximum(delta[band], anchored, out=delta[band])
+    _bound_slopes(delta)
 
 
 class ScanRelief:
@@ -67,14 +105,8 @@ class ScanRelief:
         delta = np.clip(nodes * slope + bias, 0., min(7., max(shift[inliers])))
         delta = cv2.GaussianBlur(delta, (7, 1), 1.15)
         delta[[0, -1]] = 0.
-        # Ease into the high ground from the north. Clipping the upper side
-        # alone would stretch treetops and shift the cliff we just measured.
-        for row in range(len(delta)-2, 0, -1):
-            np.maximum(delta[row], delta[row+1] - .32, out=delta[row])
-        for row in range(1, len(delta)):
-            delta[row] = np.clip(delta[row], delta[row-1] - .6, delta[row-1] + .32)
-        distance_to_edge = np.arange(len(delta)-1, -1, -1)[:, None]
-        np.minimum(delta, distance_to_edge * .6, out=delta)
+        _bound_slopes(delta)
+        _protect_crowns(image, delta, cell)
         return cls(np.rint(delta * cell).astype(np.int16), cell)
 
     def describe(self) -> list[list[int]]:

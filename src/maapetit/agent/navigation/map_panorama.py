@@ -29,7 +29,7 @@ from maapetit.agent.task_control import TaskStopped
 from .map_rectify import (
     RectifyConfig, build_rectify_valid_mask, build_trapezoid_homography, load_homography, tile_rectifier, transform_points,
 )
-from ._panorama_planar import GridAlignmentError, displaced_return, stitch_zoom_grid
+from ._panorama_planar import GridAlignmentError, displaced_return, format_grid_fit, stitch_zoom_grid
 from ._panorama_south import SouthEdge
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
@@ -1267,7 +1267,16 @@ class IslandPanoramaCache:
             meta = self._canvas_metadata(pano, len(strips), (round(tw * self.scale), round(th * self.scale)))
             quality = geometry["stitch_quality"]
             published = cropped_border_ratios(pano, eff_rows, eff_cols, self.scale)
+            extra["capture_border_land_ratios"] = border_ratios
             extra["border_land_ratios"] = published
+            if callable(log_fn):
+                coverage = "、".join(
+                    f"{label} {border_ratios[side]:.1%}→{published[side]:.1%}"
+                    for side, label in (("top", "北"), ("bottom", "南"), ("left", "西"), ("right", "东"))
+                )
+                log_fn(f"边缘陆地占比（采集严格海色→裁切后连通海面）{coverage}。")
+                for line in format_grid_fit(quality):
+                    log_fn(line)
             if added := quality.get("south_extension_px"):
                 quality["before_south_land_ratio"] = border_ratios["bottom"]
                 if callable(log_fn):

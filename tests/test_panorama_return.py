@@ -8,7 +8,7 @@ import pytest
 from maapetit.agent.navigation._panorama_planar import GridAlignmentError, displaced_return, stitch_zoom_grid
 from maapetit.agent.navigation._panorama_south import _bridge_water
 from maapetit.agent.navigation._panorama_sweep import (
-    border_land_ratio, compute_outer_border_land_ratios, cropped_border_ratios, sweep_2d_grid_adaptive,
+    _shadow_at_turn, border_land_ratio, compute_outer_border_land_ratios, cropped_border_ratios, sweep_2d_grid_adaptive,
 )
 from maapetit.agent.navigation.bundle_stitcher import extract_features
 
@@ -133,6 +133,48 @@ def test_green_shallows_need_connected_sea_and_do_not_stop_the_scan():
     assert published["right"] == 1.
     assert published["left"] == 0.
     assert border_land_ratio(np.full_like(coast, (30, 42, 12)), "right") == 0.
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_shadow_needs_connected_light_and_a_real_pan(side):
+    sea, shade, grass = (143, 145, 52), (23, 38, 11), (61, 147, 92)
+    field = _texture(396, 640)
+    field[:, -96:] = sea
+    field[268:, -40:] = shade
+    if side == "left":
+        field = field[:, ::-1].copy()
+    upper, lower = field[:268].copy(), field[128:].copy()
+    assert border_land_ratio(lower, side) > .4
+    assert _shadow_at_turn(upper, lower, side, 28, 128, .12)
+    assert not _shadow_at_turn(np.roll(upper, 25, axis=1), lower, side, 28, 128, .12)
+    assert not _shadow_at_turn(np.full_like(upper, sea), lower, side, 28, 128, .12)
+    edge = np.s_[:96] if side == "left" else np.s_[-96:]
+    lower[:, edge] = shade  # same dark colour, isolated from any brighter water
+    assert not _shadow_at_turn(upper, lower, side, 28, 128, .12)
+    lower[:, edge] = sea
+    lower[-115:, edge] = grass
+    assert not _shadow_at_turn(upper, lower, side, 28, 128, .12)
+
+
+def test_post_crop_shore_is_connected_before_taking_the_worst_section():
+    coast = np.full((480, 580, 3), (143, 145, 52), np.uint8)
+    coast[120:360, -60:] = (90, 149, 57)
+    assert border_land_ratio(coast[120:240], "right", continuous_shore=True) == 1.
+    assert cropped_border_ratios(coast, 4, 4, 1.)["right"] == 0.
+    coast[123:237, -60:] = (80, 160, 100)
+    assert cropped_border_ratios(coast, 4, 4, 1.)["right"] > .9
+
+
+def test_a_verified_dark_corner_does_not_add_a_short_return_step():
+    camera = _Camera(60)
+    end = camera.width + 720
+    camera.image[:, end-96:] = (143, 145, 52)
+    camera.image[camera.height:, end-38:end] = (23, 38, 11)
+    # The lower rows still have real coast, so an eastward extension remains possible.
+    camera.image[camera.height+128:, end-80:end] = (80, 160, 100)
+    _scan(camera)
+    assert camera.positions[4:6] == [(720, 128), (480, 128)]
+    assert (780, 256) in camera.positions
 
 
 def test_only_a_known_menu_gap_with_water_on_both_sides_can_be_filled():

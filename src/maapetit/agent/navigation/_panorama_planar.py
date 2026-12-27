@@ -21,6 +21,7 @@ class GridAlignmentError(ValueError):
 
 type _Edge = tuple[int, int, float, float, float]
 type _Cell = tuple[int, int]
+_MAX_SOLVES = 5
 
 
 def _horizontal(
@@ -134,6 +135,9 @@ def _verified_rows(
     neighbours: list[list[int]] = [[] for _ in cells]
     supports: list[set[int]] = [set() for _ in rows[1:]]
     for i, j, *_ in edges:
+        # 斜向复核仅参与位移估计，不能补足缺失的同列覆盖或连通性。
+        if cells[i][0] != cells[j][0] and cells[i][1] != cells[j][1]:
+            continue
         neighbours[i].append(j)
         neighbours[j].append(i)
         row, col = cells[i]
@@ -156,13 +160,71 @@ def _verified_rows(
     return [len(cols) for cols in supports]
 
 
+def _check_positions(
+    cells: Sequence[_Cell], rows: list[list[int]], positions: Frame, sx: int,
+) -> None:
+    for r, ids in enumerate(rows):
+        horizontal = np.diff(positions[ids, 0])
+        if np.any((horizontal < 4) | (horizontal > 1.3 * sx)) or np.ptp(positions[ids, 1]) > 2:
+            raise GridAlignmentError(f"第 {r+1} 行图块方向或间距异常")
+    for i, ((r, c), (nr, nc)) in enumerate(zip(cells, cells[1:])):
+        if nr == r + 1 and nc == c and abs(positions[i+1, 0] - positions[i, 0]) > sx * .2:
+            raise GridAlignmentError(f"第 {r+1}、{nr+1} 行换行时横向漂移过大")
+
+
+def _cross_check(
+    suspect: _Edge, edges: list[_Edge], tiles: Sequence[Frame], valid: Frame, sx: int, tolerance: float,
+) -> list[_Edge]:
+    """用紧邻的上下两行分别闭合三角形。预测只用于找重叠区，不作为图像测量值。"""
+    i, j, dx, dy, _ = suspect
+    if dy:
+        return []
+    # 交错扫描时，上一行离 i 最近的图块可能与 j 同列。只查横移小于半步的斜向重叠。
+    candidates: dict[bool, tuple[int, int, float, float]] = {}
+    for a, b, shift, height, _ in edges:
+        if not height:
+            continue
+        if a in (i, j):
+            left, right = (j if a == i else i), b
+            expected = shift + (-dx if a == i else dx)
+        elif b in (i, j):
+            left, right = a, (j if b == i else i)
+            expected = shift + (dx if b == i else -dx)
+        else:
+            continue
+        if abs(expected) < .5 * sx:
+            below = a in (i, j)
+            if below in candidates:
+                return []  # 两个短步都可能闭合，不靠遍历顺序选边。
+            candidates[below] = (left, right, expected, height)
+    if len(candidates) != 2:
+        return []
+    links: list[_Edge] = []
+    span = round(3 * tolerance)
+    for a, b, expected, height in candidates.values():
+        center = round(expected)
+        mx, my, score = match_overlap(
+            extract_features(tiles[a]), extract_features(tiles[b]),
+            (center-span, center+span, 6, round(height + 2*tolerance)),
+            prefer_consistent_patches=True, valid_mask=valid,
+        )
+        if not (score >= .63 and abs(mx-expected) <= tolerance and abs(my-height) <= tolerance):
+            return []
+        # 上下两次观测共用同一对视口，合计权重不超过一条独立连接。
+        links.append((a, b, mx, height, .5 * score * score))
+    return links
+
+
 def _solve_grid(
+    tiles: Sequence[Frame], valid: Frame,
     cells: Sequence[_Cell], rows: list[list[int]], measured: list[_Edge], step: tuple[int, int],
 ) -> tuple[list[tuple[int, int]], list[_Edge], dict[str, Any]]:
     sx, sy = step
     # 横拖不应改变行高。换行距离由重叠列投票，避免山体高度造成的局部视差累积成旋转。
     shifts: list[list[float]] = [[] for _ in rows[1:]]
-    for i, j, _, dy, _ in measured:
+    for i, j, dx, dy, weight in measured:
+        if not (np.isfinite((dx, dy, weight)).all() and weight > 0):
+            raise GridAlignmentError(f"图块 {i}→{j} 的位移或置信度无效")
         if cells[i][0] != cells[j][0]:
             shifts[cells[i][0]].append(dy)
     heights = [float(np.median(s)) if s else 0. for s in shifts]
@@ -173,34 +235,71 @@ def _solve_grid(
         height = heights[r] if r != cells[j][0] else 0.
         if abs(dy - height) <= tolerance:
             edges.append((i, j, dx, height, weight))
-    _verified_rows(cells, edges, rows)
-    positions, residuals = solve_positions(len(cells), edges)
-    # 一处重复纹理造成的整步误配也会拉偏两侧的真实连接。先剔除极端
-    # 偏差后再复算一次，最终的跨度、连通性与残差要求均保持不变。
-    if np.max(residuals) > 2 * tolerance and np.count_nonzero(residuals > tolerance) > 1:
-        del edges[int(np.argmax(residuals))]
-        _verified_rows(cells, edges, rows)
-        positions, residuals = solve_positions(len(cells), edges)
-    keep = [e for e, error in zip(edges, residuals) if error <= tolerance]
-    counts = _verified_rows(cells, keep, rows)
-    if len(keep) != len(edges):
-        positions, residuals = solve_positions(len(cells), keep)
-    if not np.isfinite(positions).all() or np.max(residuals) > tolerance:
-        raise GridAlignmentError("重叠图块的位移相互矛盾")
-    for r, ids in enumerate(rows):
-        horizontal = np.diff(positions[ids, 0])
-        if np.any((horizontal < 4) | (horizontal > 1.3 * sx)) or np.ptp(positions[ids, 1]) > 2:
-            raise GridAlignmentError(f"第 {r+1} 行图块方向或间距异常")
-    for i, ((r, c), (nr, nc)) in enumerate(zip(cells, cells[1:])):
-        if nr == r + 1 and nc == c and abs(positions[i+1, 0] - positions[i, 0]) > sx * .2:
-            raise GridAlignmentError(f"第 {r+1}、{nr+1} 行换行时横向漂移过大")
+    # 对明显的整步误配先单独复算，避免一次拖偏多条好边。连续高地造成的同向偏差
+    # 按同一轮实测残差剔除。重算后若只剩一条有争议的横边，先让相邻行独立核验。
+    rounds: list[dict[str, Any]] = []
+    checks: list[_Edge] = []
+    rejected = 0
+    budget = max(1, len(edges) // 10)
+    context = ""
+    for attempt in range(1, _MAX_SOLVES + 1):
+        try:
+            counts = _verified_rows(cells, edges, rows)
+            positions, residuals = solve_positions(len(cells), edges)
+            if not np.isfinite(positions).all() or not np.isfinite(residuals).all():
+                raise GridAlignmentError("图块位移或残差无效")
+            _check_positions(cells, rows, positions, sx)
+        except GridAlignmentError as exc:
+            raise GridAlignmentError(f"{context}{exc}") from exc
+        worst = int(np.argmax(residuals))
+        peak = float(residuals[worst])
+        i, j = edges[worst][:2]
+        record: dict[str, Any] = {"links": len(edges), "max_px": round(peak, 3), "max_pair": [i, j]}
+        rounds.append(record)
+        if peak <= tolerance:
+            break
+        context = (f"第 {attempt} 轮图块 {i}→{j} 残差 {peak:.2f} 像素"
+                   f"（上限 {tolerance:.3f}），")
+        bad = np.flatnonzero(residuals > tolerance)
+        if attempt == _MAX_SOLVES:
+            raise GridAlignmentError(context + "重算后位移仍有冲突")
+        if peak > 2 * tolerance:
+            bad = np.array([worst])
+        elif len(bad) == 1 and not checks:
+            checks = _cross_check(edges[worst], edges, tiles, valid, sx, tolerance)
+            if checks:
+                record["cross_checks"] = [list(e[:2]) for e in checks]
+                edges.extend(checks)
+                continue
+        rejected += len(bad)
+        if rejected > budget:
+            raise GridAlignmentError(context + f"异常连接超过 {budget} 条")
+        record["rejected"] = [[*edges[k][:2], round(float(residuals[k]), 3)] for k in bad]
+        for k in reversed(bad):
+            del edges[k]
     origins = np.rint(positions - positions.min(axis=0)).astype(int)
     quality = {
-        "row_support": counts, "measured_edges": len(measured),
+        "row_support": counts, "measured_edges": len(measured) + len(checks),
+        "fit_rounds": rounds, "residual_limit_px": round(tolerance, 3),
         "residual_max_px": round(float(np.max(residuals)), 2),
         "residual_median_px": round(float(np.median(residuals)), 2),
     }
-    return [(int(x), int(y)) for x, y in origins], keep, quality
+    return [(int(x), int(y)) for x, y in origins], edges, quality
+
+
+def format_grid_fit(quality: dict[str, Any]) -> list[str]:
+    """图块编号与调试目录中的 tile_XX.png 一致，从 0 开始。"""
+    lines = []
+    for number, fit in enumerate(quality.get("fit_rounds", ()), 1):
+        i, j = fit["max_pair"]
+        detail = ""
+        if removed := fit.get("rejected"):
+            detail = "，排除 " + "、".join(f"{a}→{b}（{error:.2f}）" for a, b, error in removed)
+        elif checks := fit.get("cross_checks"):
+            detail = "，补充邻行复核 " + "、".join(f"{a}→{b}" for a, b in checks)
+        lines.append(f"拼接第 {number} 轮 {fit['links']} 条连接，图块 {i}→{j} 最大残差 {fit['max_px']:.3f} 像素"
+                     f"（上限 {quality['residual_limit_px']:.3f}）{detail}。")
+    return lines
 
 
 def stitch_zoom_grid(
@@ -223,7 +322,7 @@ def stitch_zoom_grid(
     valid = build_rectify_valid_mask(w, h, rect)
     tiles = [rectify_map_tile(tile, rect) for tile in raw]
     measured = _measure(tiles, valid, cells, rows, step)
-    origins, edges, quality = _solve_grid(cells, rows, measured, step)
+    origins, edges, quality = _solve_grid(tiles, valid, cells, rows, measured, step)
     if max(x for x, _ in origins) + w > canvas_limit[0] or max(y for _, y in origins) + h > canvas_limit[1]:
         raise GridAlignmentError("拼接范围超出画布上限")
     canvas, mask = composite_rows(

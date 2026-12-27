@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
+from ._panorama_water import open_water
 
 _SEAM_OFFSETS: tuple[int, ...] = (0, -1, 1, -2, 2)
 _SHADING_TERMS = 8
@@ -263,6 +264,26 @@ def _align_crossings(a: Frame, b: Frame, common: Frame) -> None:
         tile[:] = cv2.remap(tile, xx, safely_shifted, cv2.INTER_LINEAR)
 
 
+def _blend_sea(
+    a: Frame, b: Frame, usable_a: MaskBool, usable_b: MaskBool, mix: Frame,
+) -> None:
+    """按两侧的实际覆盖距离过渡暗角。只调整共同海面，不越过码头、海滩或 HUD。"""
+    if not np.any(cv2.absdiff(a, b) > 14):
+        return
+    sea_a = open_water(a, continuous_shore=True)
+    sea_b = open_water(b, continuous_shore=True)
+    sea = (sea_a | ~usable_a) & (sea_b | ~usable_b)
+    if not np.any(sea_a & sea_b):
+        return
+    # 转置后的行条带从左向右相接。透视裁切使每一列的实际重叠宽度不同。
+    da = cv2.distanceTransform(np.pad(usable_a.astype(np.uint8), ((0, 0), (0, 1))), cv2.DIST_L2, 3)[:, :-1]
+    db = cv2.distanceTransform(np.pad(usable_b.astype(np.uint8), ((0, 0), (1, 0))), cv2.DIST_L2, 3)[:, 1:]
+    t = db / np.maximum(da + db, 1.)
+    distance = cv2.distanceTransform(sea.astype(np.uint8), cv2.DIST_L2, 3)
+    strength = np.clip((distance - 3.) / 12., 0., 1.)
+    mix[:] = mix + strength * (t * t * (3. - 2. * t) - mix)
+
+
 def _join_strips(
     strips: Sequence[Frame],
     starts: Sequence[int],
@@ -333,6 +354,8 @@ def _join_strips(
             continue
         lo_x = max(start_b, int(np.min(seam)) - radius)
         hi_x = min(start_a + tile_w, int(np.max(seam)) + radius + 1)
+        if align_crossings:
+            lo_x, hi_x = start_b, start_a + tile_w
         if lo_x >= hi_x:
             continue
 
@@ -357,6 +380,9 @@ def _join_strips(
         t = np.clip((dist + radius) / (2.0 * radius), 0.0, 1.0)
         smooth = t * t * (3.0 - 2.0 * t)
         mix = ((dist >= 0).astype(np.float32)) * (1.0 - comp) + smooth.astype(np.float32) * comp
+        if align_crossings and mb is not None:
+            region = np.s_[common_y1 - y1 : common_y2 - y1, lo_x - start_b : lo_x - start_b + fw]
+            _blend_sea(aa, bb, prev_cov[region] > 0, mb[region], mix)
         blended = np.clip(
             np.rint(aa.astype(np.float32) + mix[:, :, None] * (bb.astype(np.float32) - aa.astype(np.float32))),
             0, 255,

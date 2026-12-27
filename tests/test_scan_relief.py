@@ -8,7 +8,7 @@ import pytest
 from maapetit.agent.navigation._panorama_south import SouthEdge
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.scan_alignment import ScanAlignment
-from maapetit.agent.navigation.seam_compositor import _align_crossings
+from maapetit.agent.navigation.seam_compositor import _align_crossings, _blend_sea
 
 
 def _terraces():
@@ -50,6 +50,48 @@ def test_ground_and_camera_points_share_the_persisted_monotone_surface() -> None
     assert ScanAlignment.restore(meta, 960, 800) is None
     bad.pop()
     assert ScanAlignment.restore(meta, 960, 800) is None
+
+
+def test_rising_terrain_preserves_crown_height_and_cliff_location():
+    image, beach, terrain = _terraces()
+    plain = ScanAlignment.fit(image, beach, cell_px=10, terrain=terrain)
+    assert plain
+    # The same canopy population on four terraces. The rightmost tree is
+    # just above the steepest slope, well north of the measured cliff.
+    yy, xx = np.indices(image.shape[:2])
+    for x in (220, 390, 560, 730):
+        tree = ((xx-x)/15)**2 + ((yy-165)/18)**2 <= 1.
+        image[tree] = (55, 155, 58)
+        image[tree & (yy < 164)] = (73, 220, 86)
+    fit = ScanAlignment.fit(image, beach, cell_px=10, terrain=terrain)
+    assert fit
+    assert plain.to_map(730, 183)[1] - plain.to_map(730, 147)[1] > 48
+    bottom = fit.to_map(730, 183)
+    assert bottom == pytest.approx(plain.to_map(730, 183), abs=1)
+    assert bottom[1] - fit.to_map(730, 147)[1] == pytest.approx(36., abs=3)
+    assert fit.to_map(730, 312) == pytest.approx(plain.to_map(730, 312), abs=1)
+    restored = ScanAlignment.restore({"scan_alignment": fit.describe()}, 960, 800)
+    assert restored
+    assert restored.to_scan(bottom) == pytest.approx((730, 183))
+    assert np.array_equal(restored.render(image), fit.render(image))
+
+
+def test_water_blend_follows_the_valid_corner_without_mixing_land_or_a_hole():
+    top = np.full((160, 100, 3), (46, 64, 16), np.uint8)
+    bottom = np.full_like(top, (107, 134, 48))
+    visible = np.ones(top.shape[:2], dtype=bool)
+    visible[:20, 58:] = False
+    top[~visible] = 0
+    top[130:, 25:75] = (45, 164, 210)  # pier
+    mix = np.zeros(top.shape[:2], np.float32)
+    mix[:, 50:] = 1.
+    before = mix.copy()
+    _blend_sea(top, bottom, visible, np.ones_like(visible), mix)
+    assert np.allclose(mix[130:, 25:75], before[130:, 25:75])
+    assert np.all(mix[10, 55:58] > .95)
+    assert mix[48, 50] > mix[90, 50]  # the notch still influences this point
+    assert .45 < mix[90, 50] < .55
+    assert np.max(np.abs(np.diff(mix[90]))) < .03
 
 
 def test_height_alone_never_justifies_warping_a_flat_image() -> None:
