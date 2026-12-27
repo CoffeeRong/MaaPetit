@@ -15,8 +15,12 @@ def _quiet_rim(band: Frame) -> Frame:
     height, width = band.shape[:2]
     small = cv2.resize(band, (max(1, width//6), max(1, height//6)), interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-    strength = cv2.magnitude(cv2.Sobel(gray, cv2.CV_32F, 1, 0), cv2.Sobel(gray, cv2.CV_32F, 0, 1))
-    quiet = strength <= min(36., max(5., float(np.percentile(strength, 65))))
+    # Sobel on 8-bit input has integral responses. Compare their exact squared
+    # lengths so SIMD square-root rounding cannot split ties at the percentile.
+    dx = cv2.Sobel(gray, cv2.CV_32F, 1, 0)
+    dy = cv2.Sobel(gray, cv2.CV_32F, 0, 1)
+    energy = dx * dx + dy * dy
+    quiet = energy <= min(36**2, max(5**2, float(np.percentile(energy, 65))))
     quiet &= small.max(axis=2) > 10
     return cv2.cvtColor(small, cv2.COLOR_BGR2LAB)[quiet].astype(np.float32)
 

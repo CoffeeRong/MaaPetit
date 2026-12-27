@@ -4,7 +4,7 @@ import pytest
 
 from maapetit.agent.navigation._panorama_south import _bridge_water
 from maapetit.agent.navigation._panorama_sweep import border_land_ratio
-from maapetit.agent.navigation._panorama_water import SeaModel, open_water
+from maapetit.agent.navigation._panorama_water import SeaModel, _quiet_rim, open_water
 from maapetit.agent.navigation._scan_exposure import tile_balance
 from maapetit.agent.navigation.seam_compositor import _apply_gain, _canopy_mask
 
@@ -26,6 +26,17 @@ def test_robust_rim_learning_across_lighting(bgr):
     for dry in [(157, 235, 244), (76, 181, 232), (29, 142, 51), (0, 0, 0)]:
         assert not open_water(tile(dry), model=model).any()
         assert SeaModel.learn([tile(dry)]) is None
+
+
+@pytest.mark.parametrize("width", [5, 17, 66])
+def test_perimeter_gradient_ties_keep_every_sample(width):
+    # A linear ramp yields the same nonintegral gradient length across the
+    # interior. Border samples have lower energy and remain eligible too.
+    y, x = np.indices((21, width))
+    gray = (40 + x * 2 + y * 3).astype(np.uint8)
+    rim = np.repeat(np.repeat(gray, 6, axis=0), 6, axis=1)
+    bgr = np.repeat(rim[:, :, None], 3, axis=2)
+    assert _quiet_rim(bgr).shape == (gray.size, 3)
 
 
 def test_southern_recheck_excludes_dock_contamination():
