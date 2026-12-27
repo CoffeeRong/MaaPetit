@@ -1,4 +1,4 @@
-"""Read the large orange M-map pointer attached to one selected nameplate."""
+"""Measure an orange direction pointer relative to one outlined M-map nameplate."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -32,7 +32,7 @@ class ZoomMarker:
                 and abs((self.heading - other.heading + 180) % 360 - 180) <= 15)
 
 
-def _pointer(mask: Frame, origin: Point, scale: float) -> tuple[Point, float] | None:
+def _pointer(mask: Frame, origin: Point, scale: float, *, overview: bool = False) -> tuple[Point, float] | None:
     _, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
     matches = []
     for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
@@ -41,7 +41,7 @@ def _pointer(mask: Frame, origin: Point, scale: float) -> tuple[Point, float] | 
         if x == 0 or y == 0 or x + w == mask.shape[1] or y + h == mask.shape[0]:
             continue
         center = (centers[index] - origin) / (scale, 1)
-        if not 13 <= math.hypot(*center) <= 36:
+        if not (10 if overview else 13) <= math.hypot(*center) <= 36:
             continue
         points = np.argwhere(labels == index)[:, ::-1].astype(np.float32)
         points[:, 0] /= scale
@@ -64,7 +64,9 @@ def _pointer(mask: Frame, origin: Point, scale: float) -> tuple[Point, float] | 
     return matches[0] if len(matches) == 1 else None
 
 
-def read_zoom_marker(frame: Frame, plate: Box | None, horizontal_scale: float) -> ZoomMarker | None:
+def read_zoom_marker(
+    frame: Frame, plate: Box | None, horizontal_scale: float, *, overview: bool = False,
+) -> ZoomMarker | None:
     """Vote over separate orange cores so soil, shadows and highlights cannot steer a turn."""
     if plate is None or horizontal_scale <= 0:
         return None
@@ -77,12 +79,29 @@ def read_zoom_marker(frame: Frame, plate: Box | None, horizontal_scale: float) -
     roi = frame[y0:round(cy) + 48, x0:round(cx) + half]
     if roi.size == 0:
         return None
+    origin = (cx - x0, cy - y0)
     votes = []
-    for red, green, blue in ((230, 180, 80), (235, 186, 96), (240, 192, 96), (244, 180, 110), (233, 194, 110)):
+    # At minimum zoom the pointer covers fewer pixels. Glare and sampling
+    # can dull its red core, especially against a plot of ochre soil.
+    cores = ((230, 180, 80), (235, 186, 96), (240, 192, 96), (244, 180, 110), (233, 194, 110))
+    if overview:
+        cores += ((212, 176, 60), (222, 185, 86), (228, 192, 95))
+    for red, green, blue in cores:
         mask = cv2.inRange(roi, np.array((0, 116, red), np.uint8), np.array((blue, green, 255), np.uint8))
-        hit = _pointer(mask, (cx - x0, cy - y0), horizontal_scale)
+        hit = _pointer(mask, origin, horizontal_scale, overview=overview)
         if hit is not None:
             votes.append(hit)
+    if len(votes) < 3:
+        # Snow glare desaturates the cone while vignetting darkens it. Keep
+        # the same triangle and orbit checks at several chroma cutoffs. Never
+        # pool votes across the two masks to manufacture a majority.
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        votes = []
+        for saturation in (106, 114, 122, 130, 138):
+            mask = cv2.inRange(hsv, np.array((8, saturation, 128), np.uint8), np.array((23, 255, 255), np.uint8))
+            hit = _pointer(mask, origin, horizontal_scale, overview=overview)
+            if hit is not None:
+                votes.append(hit)
     if len(votes) < 3:
         return None
     centers, angles = zip(*votes, strict=True)

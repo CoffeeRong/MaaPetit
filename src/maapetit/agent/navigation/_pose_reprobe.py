@@ -9,7 +9,8 @@ import cv2
 
 from maapetit.agent.game_view import hud_x, ocr_roi
 from maapetit.agent.img_types import Frame
-from ._player_adaptive import AdaptivePlayerResult, clean_player_name_token, fuzzy_name_similarity
+from ._player_adaptive import AdaptivePlayerResult, fuzzy_name_similarity
+from ._scan_player import ScanPlayer, registered_name
 from ._zoom_marker import ZoomMarker, read_zoom_marker
 from .map_panorama import IslandPanoramaCache
 from .map_player_locator import MapPlayerLocateState, locate_map_player
@@ -163,18 +164,14 @@ def _fallback_via_map_player_locator(
     return (None, None)
 
 
-def registered_name(name: str | None, planet: str | None) -> str | None:
-    """旧缓存可能只读到一个字。它不能排除唯一铭牌，也不能替多名玩家消除歧义。"""
-    token = clean_player_name_token(name, planet_name=planet)
-    return token if len(token) >= 2 else None
-
-
 def observe_marker(
     frame: Frame, *, ocr_fn: Any, self_name: str | None, planet_name: str | None,
     horizontal_scale: float, predicted_frame_xy: tuple[float, float] | None = None,
-    require_plate: bool = True, max_detail: bool = False,
+    require_plate: bool = True, max_detail: bool = False, player: ScanPlayer | None = None,
 ) -> AdaptivePlayerResult | None:
     """Locate a screen-space marker independently of zoom or background registration."""
+    if player is not None:
+        return player.observe(frame, ocr_fn, detail=max_detail)
     if require_plate:
         self_name = registered_name(self_name, planet_name)
     res = _locate_player_adaptive(
@@ -228,7 +225,7 @@ def locate_player_on_pano_detailed(
     *, ocr_fn: Any = None, self_name: str | None = None, planet_name: str | None = None,
     predicted_frame_xy: tuple[float, float] | None = None, hint_pano_xy: tuple[float, float] | None = None,
     min_conf: float = 0.38, fallback_yaw_deg: float = 0.0,
-    horizontal_scale: float | None = None,
+    horizontal_scale: float | None = None, player: ScanPlayer | None = None,
 ) -> DetailedPanoLocate | None:
     """全画幅自适应定位（大橙三角/微型橙点/纯名字/离屏箭头）并经 `match_frame_transform` 投影至全景。"""
     if frame is None or getattr(frame, "size", 0) == 0:
@@ -238,10 +235,14 @@ def locate_player_on_pano_detailed(
     hs = min(1.0, max(0.4, hs))
     full_720 = frame if (fw == 1280 and fh == 720) else cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
     registered = pano_cache.scan_alignment is not None or pano_cache.uses_max_zoom
+    if pano_cache.uses_max_zoom and player is None:
+        # A direct pose query after a scan must follow the same identity
+        # checks as a later navigation request using the saved panorama.
+        player = ScanPlayer(self_name, planet_name, hs)
     res = observe_marker(
         full_720, ocr_fn=ocr_fn, self_name=self_name, planet_name=planet_name,
         predicted_frame_xy=predicted_frame_xy, horizontal_scale=hs, require_plate=registered,
-        max_detail=pano_cache.uses_max_zoom,
+        max_detail=pano_cache.uses_max_zoom, player=player,
     )
     if res is None:
         return None

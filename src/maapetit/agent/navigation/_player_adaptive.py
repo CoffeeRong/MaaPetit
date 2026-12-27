@@ -546,6 +546,26 @@ def _extract_ocr_boxes(
     return items
 
 
+def in_map_view(frame: Frame, box: tuple[int, int, int, int], horizontal_scale: float) -> bool:
+    """Use the same map viewport and HUD mask for OCR and visual matches."""
+    height, width = frame.shape[:2]
+    x, y, w, h = box
+    return (0 <= x <= width - w and 0 <= y <= height - h
+            and not _in_fixed_ui_zone(x + w / 2, y + h / 2, width, height, True, horizontal_scale))
+
+
+def map_name_boxes(
+    frame: Frame, ocr_fn: Callable[..., Any] | None, planet_name: str | None, horizontal_scale: float,
+) -> list[tuple[str, tuple[int, int, int, int], float]]:
+    """OCR boxes in the capture's pixel coordinates, excluding fixed UI on either side."""
+    height, width = frame.shape[:2]
+    viewport = _viewport_bounds(width, height, True)
+    return [
+        hit for hit in _extract_ocr_boxes(ocr_fn, frame, viewport, planet_name=planet_name)
+        if in_map_view(frame, hit[1], horizontal_scale)
+    ]
+
+
 def _boxes_close(a: tuple[int, int, int, int], b: tuple[int, int, int, int], tol: float = 40.0) -> bool:
     acx, acy = a[0] + a[2] * 0.5, a[1] + a[3] * 0.5
     bcx, bcy = b[0] + b[2] * 0.5, b[1] + b[3] * 0.5

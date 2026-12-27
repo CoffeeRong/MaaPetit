@@ -41,6 +41,61 @@ def _silhouettes(patch: Frame) -> list[MaskBool]:
     ]
 
 
+def _lit_crown(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | None:
+    """A saturated crown may have a flat top. Check the shadow beneath it.
+
+    Require an isolated trunk from both navigation surfaces. Opening the
+    colour masks separates crowns from thin fences and shadows at sunset.
+    """
+    left, top = round(foot[0] - 4 * unit), round(foot[1] - 5 * unit)
+    if min(left, top) < 0 or top + 7 * unit > image.shape[0] or left + 8 * unit > image.shape[1]:
+        return None
+    patch = image[top:top + 7 * unit, left:left + 8 * unit]
+    hue, sat, value = cv2.split(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV))
+    diameter = 2 * max(1, round(unit / 8)) + 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
+    best = None
+    # A sunlit face can touch an ochre cliff or fence. Isolate its
+    # saturated core separately from the paler outer silhouette.
+    yellow = (hue >= 20) & (hue <= 45)
+    blossom = (hue >= 3) & (hue <= 21)
+    for mask in (
+        yellow & (hue >= 28) & (sat >= 96) & (value >= 145),
+        yellow & (hue <= 31) & (sat >= 178) & (value >= 178),
+        blossom & (sat >= 56) & (value >= 149),
+        blossom & (hue <= 19) & (sat >= 96) & (value >= 192),
+    ):
+        opened = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, kernel)
+        solid = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(solid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            x, y, w, h = cv2.boundingRect(contour)
+            if (min(x, y) <= 0 or x+w >= patch.shape[1] or y+h+unit > patch.shape[0]
+                    or min(w, h) < 1.3 * unit or max(w, h) > 3.75 * unit or not .55 <= w/h <= 1.5):
+                continue
+            dx, dy = (x + .5*w) / unit - 4, (y + .56*h) / unit - 5
+            fill = cv2.contourArea(contour) / (w*h)
+            if abs(dx) > 1.75 or not -3.3 <= dy <= -.35 or fill < .48:
+                continue
+            light = value[y:y+h, x:x+w]
+            upper = float(np.median(light[:h//2]))
+            drop = upper - float(np.median(light[h//2:]))
+            shade = upper - float(np.median(value[y+h:y+h+unit, x+w//4:x+3*w//4]))
+            # The bright face must darken towards its base. Ignore flat
+            # paving, small fence posts and shadows cast onto adjacent sand.
+            if upper < 135 or drop < -3 or (drop < 28 and shade < 30):
+                continue
+            tone = hue[y:y+h, x:x+w]
+            # Cropping a standing actor at a brightness threshold can
+            # manufacture a raised canopy. A blossom has a distinct core.
+            if np.median(tone) <= 22 and np.ptp(tone[h//4:3*h//4, w//4:3*w//4]) < 5:
+                continue
+            score = .75 + min(.13, fill * .15) + min(.09, max(drop, shade) / 1200)
+            if best is None or score > best.confidence:
+                best = _Canopy((left+x, top+y, w, h), "fruit", score)
+    return best
+
+
 def _canopy(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | None:
     left, top = round(foot[0] - 2.5 * unit), round(foot[1] - 5 * unit)
     if min(left, top) < 0 or top + 7 * unit > image.shape[0] or left + 5 * unit > image.shape[1]:
@@ -126,6 +181,8 @@ def confirm_scan_trees(
             trees[i] = replace(tree, trunk=point, confidence=min(.99, tree.confidence + .03))
             continue
         crown = _canopy(image, point, cell_px)
+        if not crown or crown.confidence < .82:
+            crown = _lit_crown(image, point, cell_px)
         if not crown or crown.confidence < .82:
             continue
         x, y = crown.center

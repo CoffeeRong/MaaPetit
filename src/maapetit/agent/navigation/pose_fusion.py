@@ -19,6 +19,7 @@ from maapetit.agent.task_control import TaskStopped
 from ._pose_reprobe import (
     DetailedPanoLocate, _strip_player_mask, locate_player_on_pano_720p, locate_player_on_pano_detailed,
 )
+from ._scan_player import ScanPlayer
 from ._scan_search import compute_offscreen_follow_swipe, search_scan
 from .island_cache import DEFAULT_CALIBRATION, dpp_source_of
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
@@ -766,12 +767,14 @@ def reprobe_player_on_map(
     binder = getattr(pano_cache, "bind_runtime_scale", None)
     if callable(binder):
         binder(hs)
+    scan_player = ScanPlayer(self_name, planet_name, hs) if pano_cache.uses_max_zoom else None
     swipes_used = 0
     last_state = f"ocr={'on' if callable(ocr_fn) else 'off'}:none"
 
     def _log_miss(reason: str) -> None:
+        state = scan_player.status if scan_player and scan_player.status != "unobserved" else last_state
         if callable(log_fn := getattr(runtime, "log", None)):
-            log_fn(f"重定位未命中（{reason}）：网格 {grid_rows}×{grid_cols}，已滑动 {swipes_used} 步，末次状态={last_state}。", detail=True)
+            log_fn(f"重定位未命中（{reason}）：网格 {grid_rows}×{grid_cols}，已滑动 {swipes_used} 步，末次状态={state}。", detail=True)
 
     def _center_on(frame: Frame | None, frame_xy: tuple[float, float]) -> None:
         """把玩家拖到地图视口正中。
@@ -857,7 +860,7 @@ def reprobe_player_on_map(
             hint_pano_xy=(predicted_xy if use_hint else None),
             min_conf=(min_conf if threshold is None else float(threshold)),
             fallback_yaw_deg=fallback_yaw_deg,
-            horizontal_scale=hs,
+            horizontal_scale=hs, player=scan_player,
         )
         if det is not None and det.pano_xy is not None:
             last_state = f"hit:{det.source}"
@@ -922,7 +925,7 @@ def reprobe_player_on_map(
                 lambda fr: _inspect(fr, use_hint=True, threshold=max(min_conf, 0.50)),
                 predicted_xy=predicted_xy, horizontal_scale=hs, h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
                 max_directed_swipes=max_directed_swipes, max_arrow_swipes=max_arrow_swipes,
-                self_name=self_name, planet_name=planet_name,
+                self_name=self_name, planet_name=planet_name, player=scan_player,
             )
             if runtime.stopped:
                 return None

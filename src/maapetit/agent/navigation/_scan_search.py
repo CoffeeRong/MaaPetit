@@ -9,8 +9,8 @@ from typing import Any
 
 from maapetit.agent.game_view import click_hud
 from maapetit.agent.img_types import Frame
-from ._player_adaptive import fuzzy_name_similarity
-from ._pose_reprobe import DetailedPanoLocate, _strip_player_mask, observe_marker, registered_name
+from ._pose_reprobe import DetailedPanoLocate, _strip_player_mask, observe_marker
+from ._scan_player import ScanPlayer
 from .map_zoom import at_zoom, centered, seek_zoom, seek_zoom_pair, zoom_fraction
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_OUT_PT
 from .map_rectify import tile_rectifier
@@ -96,11 +96,42 @@ def _center_drag(foot: Direction, hs: float) -> Swipe | None:
     return sx, sy, sx + dx, sy + dy
 
 
+class _OverviewCenter:
+    """Detect a clamped map axis from repeated attempts on the same player."""
+
+    def __init__(self, hs: float):
+        self._hs = hs
+        self._previous: Direction | None = None
+        self._stuck = [0, 0]
+        self._attempted = (False, False)
+
+    def drag(self, point: Direction) -> Swipe | None:
+        last = self._previous
+        self._previous = point
+        x, y = point
+        if last is not None:
+            # At a physical stop a drag may still move the other axis. Let
+            # that one settle independently. Never zoom a clipped nameplate.
+            for axis, tolerance in enumerate((18 * self._hs, 11)):
+                if abs(last[axis] - point[axis]) > tolerance:
+                    self._stuck[axis] = 0
+                elif self._attempted[axis]:
+                    self._stuck[axis] += 1
+            if self._stuck[0] >= 2 and abs(x - 640) <= 246 * self._hs:
+                x = 640.
+            if self._stuck[1] >= 2 and 196 <= y <= 406:
+                y = 324.
+        swipe = _center_drag((x, y), self._hs)
+        if swipe:
+            self._attempted = (swipe[0] != swipe[2], swipe[1] != swipe[3])
+        return swipe
+
+
 def search_scan(
     runtime: Any, session: MapViewSession, cache: IslandPanoramaCache, frame: Frame, h_rect: Frame,
     probe: Probe, *, predicted_xy: Direction | None, horizontal_scale: float,
     h_swipe_px: int, v_swipe_px: int, max_directed_swipes: int, max_arrow_swipes: int,
-    self_name: str | None = None, planet_name: str | None = None,
+    self_name: str | None = None, planet_name: str | None = None, player: ScanPlayer | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[DetailedPanoLocate | None, int, str]:
     """One budget for wide acquisition, centering, zoom and full-scale registration."""
@@ -141,7 +172,9 @@ def search_scan(
     # The bottom toolbar can hide the marker. Check south, then north.
     checks = iter((v_swipe_px, -2 * v_swipe_px))
     older: Frame | None = None
-    name = registered_name(self_name, planet_name)
+    player = player or ScanPlayer(self_name, planet_name, horizontal_scale)
+    name = player.name
+    center = _OverviewCenter(horizontal_scale)
     fine_adjusted = False
     used = 0
     while not runtime.stopped and clock() < deadline:
@@ -151,21 +184,37 @@ def search_scan(
         if wide:
             marker = observe_marker(
                 frame, ocr_fn=getattr(runtime, "ocr", None), self_name=name,
-                planet_name=planet_name, horizontal_scale=horizontal_scale,
+                planet_name=planet_name, horizontal_scale=horizontal_scale, player=player,
             )
+            if runtime.stopped or clock() >= deadline:
+                return None, used, "stopped" if runtime.stopped else "timeout"
+            if callable(log := getattr(runtime, "log", None)):
+                log(f"扫描地图粗定位（{used}/{MAX_PANS}）{player.status}", detail=True)
             arrow = marker.offscreen_dir_xy if marker and marker.offscreen else None
             if marker and marker.found and marker.foot_xy is not None and not marker.offscreen:
-                swipe = _center_drag(marker.foot_xy, horizontal_scale)
+                swipe = center.drag(marker.foot_xy)
                 if swipe is None:
-                    # 边缘景深模糊会改变 OCR。只有居中帧能为本次精定位提供新昵称。
-                    name = name or registered_name(marker.discovered_name, planet_name)
+                    name = player.name or marker.discovered_name
                     detail = seek_zoom_pair(runtime, frame, "max", visible, deadline=deadline, clock=clock)
                     if detail is None:
                         return None, used, "max_unconfirmed"
                     zoom_reference, frame = detail
+                    # The player may disappear behind the HUD when zooming
+                    # at a map boundary. First look along the clamped axis.
+                    if not centered(marker.foot_xy, horizontal_scale):
+                        x, y = marker.foot_xy
+                        dx = 0. if centered((x, 324.), horizontal_scale) else (x - 640) / max(.4, horizontal_scale)
+                        dy = 0. if centered((640., y), horizontal_scale) else y - 324
+                        recovery = compute_offscreen_follow_swipe(
+                            (dx, dy), h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
+                            horizontal_scale=horizontal_scale,
+                        )
+                        moves = [recovery] * min(2, max_directed_swipes)
                     wide = False
                     previous = older = last_arrow = None
                     continue
+            else:
+                center = _OverviewCenter(horizontal_scale)
         else:
             hit, arrow = probe(frame)
             if runtime.stopped or clock() >= deadline:
@@ -175,7 +224,8 @@ def search_scan(
                     return hit, used, "pan" if used else "scan_zoom"
                 partial = (hit.zoom_marker is not None and len(hit.candidates_pano) == 1
                            and len(hit.discovered_name) == 1 and hit.discovered_name in (name or ""))
-                if name and hit.discovered_name and not partial and fuzzy_name_similarity(hit.discovered_name, name) < 0.5:
+                if name and not partial and (len(hit.discovered_name) == 1
+                                             or hit.discovered_name.casefold() != name.casefold()):
                     return None, used, "player_changed"
                 # 放大可能将角色推到景深模糊的视口边缘。在同一会话内至多纠正一次。
                 if (hit.frame_xy and not fine_adjusted and used < MAX_PANS
@@ -218,11 +268,12 @@ def search_scan(
             moves.clear()
         last_arrow = arrow
         if swipe is None:
-            if not wide and predicted_xy is not None and max_directed_swipes > 0:
+            if not wide and not moves and predicted_xy is not None and max_directed_swipes > 0:
                 moves = _towards_prediction(cache, frame, h_rect, predicted_xy, max_directed_swipes, horizontal_scale)
                 predicted_xy = None
             if moves:
                 swipe = moves.pop(0)
+                max_directed_swipes -= 1
             else:
                 dy = next(checks, None)
                 if dy is None:

@@ -98,6 +98,21 @@ def test_crown_recovers_missing_marker_without_promoting_lawn_or_post(cell):
     assert confirm_scan_trees(result, frame[:-1], world, cell) is result
 
 
+def test_saturated_crown_requires_a_real_trunk_and_shadow_below_the_bright_face():
+    world = _world()
+    image = np.full((256, 256, 3), (169, 246, 252), np.uint8)
+    # The flat top alone could also be paving. A compact trunk and a
+    # distinctly darker underside disambiguate the bright fruit canopy.
+    image[90:122, 112:144] = (45, 238, 224)
+    empty = MapObjectResult()
+    assert not confirm_scan_trees(empty, image, world, 16).trees
+    image[122:140, 115:141] = (27, 87, 96)
+    assert not confirm_scan_trees(empty, image, replace(world, clearance_polygons=()), 16).trees
+    trees = confirm_scan_trees(empty, image, world, 16).trees
+    assert len(trees) == 1 and trees[0].species == "fruit"
+    assert trees[0].trunk_xy == pytest.approx((128, 128), abs=1.6)
+
+
 def test_no_ambiguous_pairing_or_clobbering_existing_appearance():
     world = _world()
     frame = np.zeros((256, 256, 3), dtype=np.uint8)

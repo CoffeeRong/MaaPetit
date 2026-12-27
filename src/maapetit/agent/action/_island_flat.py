@@ -28,6 +28,7 @@ from maapetit.agent.navigation.terrain_cost import (
     HardMaskConfig, TERRAIN_BRIDGE, TERRAIN_BUILDING, TERRAIN_CLIFF_1, TERRAIN_FLAT,
     TERRAIN_RIVER_NARROW, TERRAIN_TREE_TRUNK, TERRAIN_WATER_DEEP, apply_hard_mask,
 )
+from maapetit.agent.navigation.tree_canopy import confirm_scan_trees
 from maapetit.agent.navigation.weighted_grid import build_weighted_grid_from_panorama, decode_building_mask
 
 # 海面 / navmesh 之外虚空的硬掩膜开关。
@@ -155,7 +156,7 @@ def compute_coastal_dock_mask(
 
 
 def _filter_scan_trees(
-    result: MapObjectResult, resolution_px: int, inland: MaskBool, coverage: F32Array, sea: MaskBool | None,
+    result: MapObjectResult, resolution_px: int, inland: MaskBool, coverage: F32Array, layers: dict[str, Any],
 ) -> MapObjectResult:
     """仅用配准后的明确反证去掉海桩和屋顶，保留临水树及单格树干碰撞。"""
     if not result.trees or not np.any(coverage >= 0.25):
@@ -166,14 +167,26 @@ def _filter_scan_trees(
     neighbors = cv2.boxFilter(
         holes.astype(np.uint8), -1, (3, 3), normalize=False, borderType=cv2.BORDER_CONSTANT,
     )
-    excluded = holes & (neighbors >= 5)
-    if sea is not None:
-        offshore = cv2.erode(sea.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-        excluded |= offshore
+    # A canopy may project onto the corner of a roof or its walkable
+    # entrance. Look for a solid footprint just under the crown, without
+    # treating a row of neighbouring single-cell trunks as a building.
+    roofs = cv2.dilate(
+        (holes & (neighbors >= 7)).astype(np.uint8), np.ones((3, 3), np.uint8), anchor=(1, 0),
+    ) > 0
+    excluded = (holes & (neighbors >= 5)) | roofs
+    if "Farmland" in layers:
+        excluded |= layers["Farmland"].mask
+    if "SeaCatchingArea" in layers:
+        sea = layers["SeaCatchingArea"].mask
+        # The tidal mask can have one dry sample at a mooring post. A
+        # straight shoreline only has six water samples in this window.
+        wet = cv2.boxFilter(sea.astype(np.uint8), -1, (3, 3), normalize=False, borderType=cv2.BORDER_CONSTANT)
+        excluded |= sea & (wet >= 8)
     kept = []
     for tree in result.trees:
         col, row = int(tree.x // resolution_px), int(tree.y // resolution_px)
-        if 0 <= row < excluded.shape[0] and 0 <= col < excluded.shape[1] and excluded[row, col]:
+        if (tree.trunk is None and 0 <= row < excluded.shape[0] and 0 <= col < excluded.shape[1]
+                and excluded[row, col]):
             continue
         kept.append(tree)
     if len(kept) == len(result.trees):
@@ -186,23 +199,22 @@ def _filter_scan_trees(
 
 
 def filter_objects_by_nav_world(
-    obj_result: MapObjectResult, world: Any, resolution_px: int, *, registered_scan: bool,
+    obj_result: MapObjectResult, world: Any, resolution_px: int, *, registered_scan: bool, image: Frame | None = None,
 ) -> MapObjectResult:
-    """用 1:1 对齐的地形和碰撞区复核建筑，以及已按海岸线配准的扫描树点。"""
+    """配准扫描先核对建筑，再匹配树干，最后剔除无树干佐证的屋顶、海桩和农田。"""
+    if image is not None and not registered_scan:
+        obj_result = confirm_scan_trees(obj_result, image, world, resolution_px)
     nav = getattr(world, "nav", None)
     wgrid = getattr(world, "grid", None)
     if nav is None or wgrid is None or resolution_px <= 0:
         return obj_result
-    if not obj_result.buildings and not (registered_scan and obj_result.trees):
+    if not obj_result.buildings and not (registered_scan and (obj_result.trees or image is not None)):
         return obj_result
     nav_cov = np.asarray(nav.coverage, dtype=np.float32)
     nav_h = np.asarray(nav.height, dtype=np.float32)
     gh, gw = nav_cov.shape
     layers = getattr(world, "layers", {}) or {}
     inland_mask, water_body = _compute_island_interior_mask(layers, nav_cov, nav_h)
-    if registered_scan:
-        sea = layers["SeaCatchingArea"].mask if "SeaCatchingArea" in layers else None
-        obj_result = _filter_scan_trees(obj_result, resolution_px, inland_mask, nav_cov, sea)
     dry_land = np.zeros((gh, gw), dtype=bool)
     for lname in ("OpenArea", "Beach", "RiverBank", "Farmland", "Cliff"):
         if lname in layers:
@@ -234,14 +246,20 @@ def filter_objects_by_nav_world(
         inland_holes = int(np.count_nonzero(inland_fg & (nav_cov[r0:r1, c0:c1] < 0.25)))
         if inland_holes >= 5 and (inland_holes / float(inland_cnt)) >= 0.26:
             kept.append(bd)
-    if len(kept) == len(obj_result.buildings):
+    if len(kept) != len(obj_result.buildings):
+        for idx, bd in enumerate(kept, start=1):
+            bd.id = f"bldg_{idx:04d}"
+        obj_result = replace(obj_result, buildings=kept, meta={
+            **obj_result.meta, "nvdb_filtered_buildings": len(obj_result.buildings) - len(kept),
+            "building_count": len(kept),
+        })
+    if not registered_scan:
         return obj_result
-    for idx, bd in enumerate(kept, start=1):
-        bd.id = f"bldg_{idx:04d}"
-    new_meta = dict(obj_result.meta)
-    new_meta["nvdb_filtered_buildings"] = len(obj_result.buildings) - len(kept)
-    new_meta["building_count"] = len(kept)
-    return replace(obj_result, buildings=kept, meta=new_meta)
+    # A shadow can merge a tree into an unconfirmed roof. Conversely, a
+    # crown over a valid roof edge can still have a real trunk on dry land.
+    if image is not None:
+        obj_result = confirm_scan_trees(obj_result, image, world, resolution_px)
+    return _filter_scan_trees(obj_result, resolution_px, inland_mask, nav_cov, layers)
 
 
 def attach_terrain(

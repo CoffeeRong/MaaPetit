@@ -45,7 +45,6 @@ from maapetit.agent.navigation.pose_fusion import (
 from maapetit.agent.navigation._panorama_spherical import build_rigid_valid_mask_with_unwarp, clamp_reprobe_grid
 from maapetit.agent.navigation._panorama_sweep import format_coverage_summary
 from maapetit.agent.navigation.map_zoom import centered, seek_zoom
-from maapetit.agent.navigation.tree_canopy import confirm_scan_trees
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, MAP_ZOOM_OUT_PT, StitchedPanorama, estimate_bg_shift_robust
 from maapetit.agent.navigation._scan_cleanup import clean_scan_player
 from maapetit.agent.navigation.map_rectify import (
@@ -787,9 +786,8 @@ def _assemble_island_scan(
         else:
             runtime.log("底图特征配准置信度不足，保持原坐标，请核对诊断图。")
     if exact:
-        objects = confirm_scan_trees(objects, image, cache_world, resolution_px)
         objects = filter_objects_by_nav_world(
-            objects, cache_world, resolution_px, registered_scan=registration is not None,
+            objects, cache_world, resolution_px, registered_scan=registration is not None, image=image,
         )
     if old_objects is not None:
         reserved = frozenset(uid for key in ("excluded_ids", "forced_ids", "runtime_false_positives", "miss_counts")
@@ -940,7 +938,7 @@ def run_island_map_init(
             if (det_pose is not None and det_pose.discovered_name and not self_name
                     and not det_pose.ambiguous and centered(det_pose.frame_xy, horizontal_scale_of(runtime))):
                 self_name = _clean_player_name_token(det_pose.discovered_name, planet_name=planet_name)
-            if not self_name:
+            if not self_name and not pano_cache.uses_max_zoom:
                 self_name = _clean_player_name_token(
                     _read_self_name(
                         runtime, center_frame,

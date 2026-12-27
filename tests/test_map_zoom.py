@@ -255,7 +255,7 @@ def test_one_session_wide_center_then_full_zoom_projection_only(tmp_path, monkey
     assert runtime.events == [MAP_ZOOM_OUT_PT] * 3 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 7
 
 
-@pytest.mark.parametrize("case", ["steady", "conflict", "recentered", "closed_after_pan"])
+@pytest.mark.parametrize("case", ["steady", "conflict", "recentered", "closed_after_pan", "partial", "partial_conflict"])
 def test_direction_uses_only_the_settled_pair_from_the_current_view(tmp_path, monkeypatch, case):
     import cv2
 
@@ -273,7 +273,7 @@ def test_direction_uses_only_the_settled_pair_from_the_current_view(tmp_path, mo
                 self.details += 1
                 if self.details == 4 and case == "closed_after_pan":
                     return view(None)
-                if self.details == 1 and case == "conflict":
+                if self.details == 1 and case in ("conflict", "partial_conflict"):
                     return frame
                 # Before the recentering swipe, the avatar is near the right edge.
                 shift = 338 if reposition and self.details <= 2 else 0
@@ -287,18 +287,19 @@ def test_direction_uses_only_the_settled_pair_from_the_current_view(tmp_path, mo
             x += 338
         pointer = read_zoom_marker(frame, (x, y, w, h), 1.)
         assert pointer is not None
+        name = "树" if case.startswith("partial") else "player"
         return DetailedPanoLocate((100., 110.), pointer.heading, True, .93, pointer.feet, "arrow",
-                                  discovered_name="player", zoom_marker=pointer)
+                                  discovered_name=name, zoom_marker=pointer, candidates_pano=((name, 100., 110.),))
 
     runtime, session = Captures(0), Session()
     monkeypatch.setattr(search, "observe_marker", lambda *a, **k: AdaptivePlayerResult(
-        found=True, foot_xy=(640., 328.), discovered_name="player",
+        found=True, foot_xy=(640., 328.), discovered_name="橡树" if case.startswith("partial") else "player",
     ))
     monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", project)
     anchor = reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session)
     assert runtime.details == (4 if reposition else 2)
     assert session.opened == session.closed == 1
-    if case == "closed_after_pan":
+    if case in ("closed_after_pan", "partial_conflict"):
         assert anchor is None
     else:
         assert anchor and anchor.yaw_known == (case != "conflict")
@@ -321,6 +322,31 @@ def test_magnification_can_push_marker_to_edge_but_only_one_fine_correction_is_a
     assert anchor and anchor.swipes_used == 1 and next(points, None) is None
     assert session.opened == session.closed == 1
     assert runtime.events[:-1] == [MAP_ZOOM_IN_PT] * 7 and len(runtime.events[-1]) == 4
+
+
+@pytest.mark.parametrize("x", [440., 840.])
+def test_clamped_overview_recovers_on_the_same_side_if_max_zoom_hides_the_player(tmp_path, monkeypatch, x):
+    cache, rect = reference(tmp_path)
+    runtime, session = Map(0), Session()
+    projected = []
+
+    def coarse(*args, **kwargs):
+        return AdaptivePlayerResult(found=True, foot_xy=(x, 324.), discovered_name="reader")
+
+    def projection(*args, **kwargs):
+        projected.append(runtime.level)
+        if len(projected) == 1:
+            return None
+        return DetailedPanoLocate((105., 204.), 27., True, .86, (630., 322.), "arrow",
+                                  discovered_name="reader")
+
+    monkeypatch.setattr(search, "observe_marker", coarse)
+    monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", projection)
+    anchor = reprobe_player_on_map(runtime, cache, rect, map_session=session)
+    assert anchor and anchor.swipes_used == 3 and projected == [7, 7]
+    pans = [e for e in runtime.events if len(e) == 4]
+    assert all((left - right) * (x - 640) > 0 and y1 == y2 for left, y1, right, y2 in pans)
+    assert len(pans) == 3 and session.opened == session.closed == 1
 
 
 def test_no_coarse_player_no_zoom_in_or_full_scan(tmp_path, monkeypatch):

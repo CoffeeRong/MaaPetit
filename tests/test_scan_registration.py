@@ -11,7 +11,7 @@ import pytest
 
 from maapetit.agent.action._island_flat import filter_objects_by_nav_world
 from maapetit.agent.navigation._panorama_rigid import check_short_pan, prepare_rigid_tile_features
-from maapetit.agent.navigation._scan_crowns import scan_crowns
+from maapetit.agent.navigation._scan_crowns import Crown, detect_scan_crowns, scan_crowns
 from maapetit.agent.navigation.island_cache import IslandCacheStore, default_overrides
 from maapetit.agent.navigation.map_objects import ClassicalVoxelObjectDetector, MapObjectResult, TreeObject, merge_objects_incremental
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
@@ -197,6 +197,34 @@ def test_planar_crowns_separate_fences_and_keep_a_shaded_yellow_tree_intact() ->
     assert left < 240 < left + width
 
 
+def test_warm_scan_needs_clipping_and_matching_crown_scale_for_supplement(monkeypatch):
+    image = np.full((120, 180, 3), (170, 246, 252), np.uint8)
+    image[40:80, 20:60] = (2, 166, 100)
+    valid = np.ones(image.shape[:2], dtype=bool)
+    first = Crown((24, 48, 20, 24), "plain", .91)
+    extra = Crown((96, 48, 20, 24), "fruit", .87)
+    adjusted_width = 20.
+    calls = []
+
+    def crowns(frame, valid, scale, *, planar):
+        calls.append(frame)
+        if frame is image:
+            return [first], 20.
+        assert frame[50, 32, 0] > 30
+        return [replace(first, box=(26, 50, 20, 24)), extra], adjusted_width
+
+    monkeypatch.setattr("maapetit.agent.navigation._scan_crowns.scan_crowns", crowns)
+    assert detect_scan_crowns(image, valid, 1., planar=True) == ([first, extra], 20.)
+    assert len(calls) == 2 and image[50, 32, 0] == 2
+    adjusted_width = 10.
+    assert detect_scan_crowns(image, valid, 1., planar=True) == ([first], 20.)
+    calls.clear()
+    assert detect_scan_crowns(image, valid, 1., planar=False) == ([first], 20.)
+    image[40:80, 20:60, 0] = 88
+    assert detect_scan_crowns(image, valid, 1., planar=True) == ([first], 20.)
+    assert len(calls) == 2
+
+
 def test_registered_scan_verifies_tree_support_without_erasing_shore_or_small_holes():
     coverage = np.ones((22, 30), np.float32)
     coverage[6:10, 11:16] = 0
@@ -207,12 +235,18 @@ def test_registered_scan_verifies_tree_support_without_erasing_shore_or_small_ho
         nav=SimpleNamespace(coverage=coverage, height=np.zeros_like(coverage)),
         grid=SimpleNamespace(width=30, height=22), layers={"SeaCatchingArea": SimpleNamespace(mask=sea)},
     )
-    posts = [tree("offshore", 25, 85), tree("roof", 135, 75)]
-    plants = [tree("shore", 55, 135), tree("trunk", 205, 145)]
+    sea[7, 1] = False
+    field = np.zeros_like(sea)
+    field[17:19, 23:26] = True
+    world.layers["Farmland"] = SimpleNamespace(mask=field)
+    coverage[16, 10:16] = 0
+    posts = [tree("offshore", 25, 85), tree("roof", 135, 75), tree("eave", 115, 55), tree("field", 245, 175)]
+    plants = [tree("shore", 55, 135), tree("trunk", 205, 145), tree("row", 125, 165),
+              replace(tree("behind-roof", 135, 55), trunk=(135., 45.))]
     raw = MapObjectResult(trees=posts + plants)
     checked = filter_objects_by_nav_world(raw, world, 10, registered_scan=True)
-    assert checked.trees == plants and checked.meta["nvdb_filtered_trees"] == 2
-    assert checked.meta["plain_count"] == 2 and checked.meta["fruit_count"] == 0
+    assert checked.trees == plants and checked.meta["nvdb_filtered_trees"] == len(posts)
+    assert checked.meta["plain_count"] == len(plants) and checked.meta["fruit_count"] == 0
     assert filter_objects_by_nav_world(raw, world, 10, registered_scan=False) is raw
     coverage[:] = 0
     assert filter_objects_by_nav_world(raw, world, 10, registered_scan=True) is raw

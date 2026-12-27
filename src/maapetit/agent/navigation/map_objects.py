@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool, U8Array
-from ._scan_crowns import scan_crowns
+from ._scan_crowns import detect_scan_crowns
 from ._map_diagnostic import render_diagnostic_overlay
 from .weighted_grid import capture_building_mask, decode_building_mask, encode_building_mask
 
@@ -598,7 +598,7 @@ class ClassicalVoxelObjectDetector:
         planar = bool(md.get("planar_grid"))
         pitched = isinstance(unwarp, dict) and unwarp.get("model") == "spherical_pinhole_v2"
         if (planar or pitched) and not md.get("flat_rectified") and "canopy_px" not in md:
-            crowns, optical = scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)), planar=planar)
+            crowns, optical = detect_scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)), planar=planar)
         else:
             crowns, optical = [], 0.
         canopy_px = optical or self._estimate_canopy_scale(canopy_mask, meta)

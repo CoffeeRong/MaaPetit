@@ -95,6 +95,40 @@ def _pine_profile(hsv: Frame, green: list[tuple[Box, MaskBool]], scale: float) -
     return median, max(38.0, min(45.0, float(np.median(hues)) - 12.0))
 
 
+def detect_scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool) -> tuple[list[Crown], float]:
+    """Keep native evidence and recover clipped colours on warm, snowy scans.
+
+    Multiplying a clipped blue channel cannot restore hue. Estimate an
+    additive cast from bright ground only when the canopy blues clip too.
+    Keep this second pass out of geometric relief correction.
+    """
+    crowns, width = scan_crowns(image, valid, scale, planar=planar)
+    if not planar or not crowns:
+        return crowns, width
+    blue, green, red = (image[:, :, i] for i in range(3))
+    clipped = valid & (blue <= 8) & (green > 115) & (red <= green)
+    if np.count_nonzero(clipped) < width * width * 2:
+        return crowns, width
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    high = cv2.max(cv2.max(blue, green), red)
+    low = cv2.min(cv2.min(blue, green), red)
+    bright = valid & (gray > 220) & (high - low <= 115)
+    if np.count_nonzero(bright) < max(512, valid.sum() * .05):
+        return crowns, width
+    neutral = np.median(image[bright], axis=0)
+    if neutral[1] - neutral[0] < 48 or neutral[2] < neutral[1]:
+        return crowns, width
+    cast = np.floor(neutral.mean() - neutral)
+    balanced = cv2.add(image, cast)
+    extra, adjusted = scan_crowns(balanced, valid, scale, planar=True)
+    if not .75 * width <= adjusted <= 1.25 * width:
+        return crowns, width
+    for candidate in extra:
+        if not any(c.overlaps(candidate.box) or candidate.overlaps(c.box) for c in crowns):
+            crowns.append(candidate)
+    return crowns, width
+
+
 def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = False) -> tuple[list[Crown], float]:
     """Use repeated mature crowns to recover the optical scale on a 3-D scan.
     Flat maps and scans without a clear population keep the general detector.
