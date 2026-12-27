@@ -1,15 +1,21 @@
-import { pointShifted, useIslandRoute, type RoutePreview } from '@/island/islandRoute';
+import { pointShifted, useIslandRoute } from '@/island/islandRoute';
+import { cellLabel } from '@/island/mapCoordinates';
+import { useRouteReview } from '@/island/useRouteReview';
 import { useIslandAtlas } from '@/island/useIslandAtlas';
 import { Slider } from '@/components/ui/Slider';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
-/** Tauri v2 独立透明置顶悬浮小地图子窗口（运行态鼠标穿透 / 编辑态点选排除与矩形框选）。 */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { subscribeDevicePixelRatioChange } from '@/utils/overlaySizing';
-import { AppWindow, Camera, Compass, Eraser, Eye, Layers, Lock, Map as MapIcon, Maximize2, MousePointerClick, Navigation, Route, Shield, SquareDashed, SquareX, Trash2, X } from 'lucide-react';
+import { installTextTooltip } from '@/utils/textTooltip';
+import { useMediaQuery } from '@/hooks/useIsMobile';
+import {
+  AppWindow, Camera, ChevronDown, Compass, Eraser, Eye, Layers, Lock, Map as MapIcon,
+  Maximize2, MousePointerClick, Navigation, Route, Shield, SquareDashed, SquareX, Trash2, X,
+} from 'lucide-react';
 import { pickTreeAtScreen, renderMinimapCanvas, screenToWorld } from '@/island/minimapCanvas';
 import { formatMinimapPoseDisplay } from './minimapPoseFormat';
 import { resolveMinimapStatus } from './minimapStatus';
@@ -34,6 +40,61 @@ const PREFS_STORAGE_KEY = 'maapetit:minimap_prefs';
 type SyncedMinimapConfig = Partial<MinimapSettings> & { language?: string | null; previewIsland?: string; editing?: boolean };
 const NO_TREES: MinimapTreeItem[] = [];
 
+const EDIT_TOOLS = [
+  { id: 'navigate', label: 'minimap.navigateLabel', hint: 'minimap.toolNavigate', Icon: Navigation, active: 'bg-cyan-400' },
+  { id: 'toggle', label: 'minimap.treeLabel', hint: 'minimap.toolToggle', Icon: MousePointerClick, active: 'bg-sky-400' },
+  { id: 'include_rect', label: 'minimap.includeLabel', hint: 'minimap.toolIncludeRect', Icon: SquareDashed, active: 'bg-emerald-400' },
+  { id: 'exclude_rect', label: 'minimap.excludeLabel', hint: 'minimap.toolExcludeRect', Icon: SquareX, active: 'bg-rose-400' },
+] as const;
+
+function MinimapOptions({ children }: React.PropsWithChildren) {
+  const compact = useMediaQuery('(max-width: 289px)');
+  return compact ? <CompactOptions>{children}</CompactOptions> : children;
+}
+
+function CompactOptions({ children }: React.PropsWithChildren) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  return (
+    <div
+      className="contents"
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+      }}
+      onKeyDown={event => {
+        if (expanded && event.key === 'Escape') {
+          event.preventDefault();
+          setExpanded(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={expanded}
+        data-mp-tooltip={t(expanded ? 'minimap.hideOptions' : 'minimap.showOptions')}
+        className="flex items-center gap-1 rounded bg-slate-800 px-1 py-1 hover:bg-slate-700"
+        onClick={() => setExpanded(!expanded)}
+      >
+        {t('common.more')}
+        <ChevronDown className={`size-3 ${expanded ? 'rotate-180' : ''}`} />
+      </button>
+      {expanded && (
+        <div className="absolute inset-x-0 top-full z-10 h-screen" onPointerDown={event => {
+          if (event.target === event.currentTarget) setExpanded(false);
+        }}>
+          <div className="flex max-h-[calc(100vh-64px)] flex-wrap items-center gap-1 overflow-auto bg-slate-900 p-1 shadow-lg">
+            {children}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function loadStoredPrefs(): Partial<MinimapSettings> {
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
@@ -57,6 +118,7 @@ function lerpAngleDeg(cur: number, target: number, alpha: number): number {
   return (cur + diff * alpha + 360) % 360;
 }
 
+/** 独立小地图窗口。悬浮模式锁定后鼠标穿透到游戏。 */
 export const MinimapOverlay: React.FC = () => {
   const { t, i18n } = useTranslation();
   const stored = useMemo(() => loadStoredPrefs(), []);
@@ -79,9 +141,6 @@ export const MinimapOverlay: React.FC = () => {
   const [islands, setIslands] = useState<IslandSummary[]>([]);
   const [previewIslandId, setPreviewIslandId] = useState<string>('');
   const [draftRect, setDraftRect] = useState<{ kind: 'include' | 'exclude'; rect: RectTuple } | null>(null);
-  const [review, setReview] = useState<{ plan: RoutePreview; simulated: boolean }>();
-  const landing = review?.plan.goals[0];
-  const [checking, setChecking] = useState(false);
   const [pendingTarget, setPendingTarget] = useState<[number, number] | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -117,6 +176,14 @@ export const MinimapOverlay: React.FC = () => {
   const { atlas, saveEdits, error: atlasError } = useIslandAtlas(activeIslandMeta, snapshot, false, panoReloadTick);
   const previewTrees = atlas?.trees ?? NO_TREES;
   const overrides = atlas?.overrides ?? EMPTY_OVERRIDES;
+  const route = useIslandRoute(activeIslandMeta, overrides.revision);
+  const { status: routeStatus, active: navigating, changing: canReplace } = route;
+  const selection = useMemo(() => pendingTarget && ({
+    goals: [{ x: pendingTarget[0], y: pendingTarget[1] }],
+  }), [pendingTarget]);
+  const { plan, error: routeError, pending: checking, refresh, needsLocation } =
+    useRouteReview(activeIslandMeta, overrides.revision, snapshot, routeStatus, selection);
+  const landing = plan?.goals[0];
   const panoImg = atlas?.scan ?? null;
   const cacheImg = atlas?.cache ?? null;
   const trees = useMemo<MinimapTreeItem[]>(() => {
@@ -316,8 +383,6 @@ export const MinimapOverlay: React.FC = () => {
   useEffect(() => {
     smoothPoseRef.current = null;
     setLayerFilter(null);
-    setDraftRect(null);
-    dragStartRef.current = null;
   }, [activeIslandId, activeIslandMeta?.map_revision]);
 
   // 切到单层或可用层不包含当前 layerFilter 时自动复位到全层。
@@ -349,8 +414,8 @@ export const MinimapOverlay: React.FC = () => {
       const canvas = canvasRef.current;
       const box = containerRef.current;
       if (canvas && box) {
-        const cssW = Math.max(80, box.clientWidth);
-        const cssH = Math.max(80, box.clientHeight);
+        const cssW = Math.max(1, box.clientWidth);
+        const cssH = Math.max(1, box.clientHeight);
         const dpr = Math.max(1, window.devicePixelRatio || 1);
         const pw = Math.round(cssW * dpr);
         const ph = Math.round(cssH * dpr);
@@ -389,11 +454,9 @@ export const MinimapOverlay: React.FC = () => {
           ? snapshot.gps
           : null;
         const keepRehearsePath = Boolean(!snapshot?.active && rawGps?.mode === 'rehearse' && (snapshot?.current_path?.length ?? 0) >= 2);
-        const liveTarget: [number, number] | null =
-          ((snapshot?.active || keepRehearsePath) && snapshot?.target_xy && snapshot.target_xy.length >= 2)
-            ? [snapshot.target_xy[0], snapshot.target_xy[1]]
-            : pendingTarget;
-        const activePath = review?.plan.path ?? ((snapshot?.active || keepRehearsePath) ? (snapshot?.current_path ?? []) : []);
+        const showLiveRoute = !pendingTarget && (snapshot?.active || keepRehearsePath);
+        const liveTarget = showLiveRoute ? snapshot?.target_xy : pendingTarget;
+        const activePath = plan?.path ?? (showLiveRoute ? snapshot?.current_path : null) ?? [];
         const pathSig = activePath.length >= 2
           ? `${activePath.length}:${Math.round(activePath[0].x)}:${Math.round(activePath[0].y)}:${Math.round(activePath[activePath.length - 1].x)}:${Math.round(activePath[activePath.length - 1].y)}`
           : '';
@@ -419,7 +482,7 @@ export const MinimapOverlay: React.FC = () => {
             viewMode, zoom,
             displayPose: snapshot?.active ? smoothPoseRef.current : null,
             trees, overrides,
-            currentPath: activePath,
+            currentPath: activePath, previewStart: plan?.start,
             remainingRouteIds: snapshot?.active ? snapshot.remaining_route_ids : [],
             currentTargetId: snapshot?.active ? snapshot.current_target_id : null,
             targetPoint: landing ? [landing.x, landing.y] : liveTarget,
@@ -442,7 +505,7 @@ export const MinimapOverlay: React.FC = () => {
       requestDrawRef.current = null;
       cancel();
     };
-  }, [panoImg, cacheImg, baseLayer, showTrail, layerFilter, trailClearBaseline, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget, review, landing]);
+  }, [panoImg, cacheImg, baseLayer, showTrail, layerFilter, trailClearBaseline, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget, plan, landing]);
 
   // 工具栏显隐也会改变画布的可用高度；避免在每次任务快照到达时重绑监听。
   useEffect(() => {
@@ -475,15 +538,31 @@ export const MinimapOverlay: React.FC = () => {
 
   const isWindowed = windowMode === 'windowed';
   const interactive = editMode || isWindowed;
-  const route = useIslandRoute(activeIslandMeta, overrides.revision);
-  const { status: routeStatus, active: navigating, changing: canReplace } = route;
+  const actionLabel = canReplace ? 'islandMap.replace' : needsLocation ? 'islandMap.locatePreview' : 'islandMap.begin';
   const requestNo = useRef(0);
-  useEffect(() => {
+  const cancelSelection = useCallback(() => {
     requestNo.current++;
-    setChecking(false);
     setPendingTarget(null);
-    setReview(undefined);
-  }, [activeIslandId, activeIslandMeta?.map_revision, overrides.revision]);
+    dragStartRef.current = null;
+    setDraftRect(null);
+  }, []);
+
+  useEffect(cancelSelection, [cancelSelection, activeIslandId, activeIslandMeta?.map_revision, overrides.revision, tool, interactive]);
+
+  // The minimap has its own WebView. A locked overlay stays click-through.
+  useEffect(() => {
+    if (interactive) return installTextTooltip();
+  }, [interactive]);
+
+  const selecting = !!pendingTarget || !!draftRect;
+  useEffect(() => {
+    if (!interactive || !selecting) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) cancelSelection();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [interactive, selecting, cancelSelection]);
 
   const applyOverridesPatch = async (patch: MinimapOverridesPatch) => {
     try {
@@ -545,28 +624,10 @@ export const MinimapOverlay: React.FC = () => {
     if (tool === 'navigate') {
       const [rawWx, rawWy] = screenToWorld(sx, sy, vpRef.current);
       if (!atlas || !activeIslandMeta || rawWx < 0 || rawWy < 0 || rawWx >= activeIslandMeta.pano_w || rawWy >= activeIslandMeta.pano_h) return;
-      if (!activeIslandMeta.has_scan) { showNotice(t('islandMap.ScanRequired')); return; }
+      if (!activeIslandMeta.has_scan || !activeIslandMeta.has_grid) { showNotice(t('islandMap.ScanRequired')); return; }
       if (navigating && !canReplace) { showNotice(t('islandMap.busy')); return; }
-      const request = ++requestNo.current;
+      requestNo.current++;
       setPendingTarget([rawWx, rawWy]);
-      setReview(undefined);
-      setChecking(true);
-      const chosen = [{ x: rawWx, y: rawWy }];
-      const player = snapshot?.active && snapshot.island_id === activeIslandId &&
-        snapshot.map_revision === activeIslandMeta.map_revision && snapshot.gps?.mode !== 'rehearse'
-        && snapshot.pose?.confidence && Math.abs(Date.now() - snapshot.updated_at_ms) < 5000 ? snapshot.pose : null;
-      const origin = player ?? { x: activeIslandMeta.pano_w / 2, y: activeIslandMeta.pano_h / 2 };
-      void route.preview(chosen, origin).catch((err) => {
-        if (request !== requestNo.current || player || !['NoPath', 'UnsupportedStart', 'goal_unreachable'].includes(String(err))) throw err;
-        // A synthetic origin can lie in water or on a separate island.
-        return route.preview(chosen);
-      }).then((plan) => {
-        if (request === requestNo.current) setReview({ plan, simulated: !player });
-      }).catch((err) => {
-        if (request !== requestNo.current) return;
-        setPendingTarget(null);
-        showNotice(t('islandMap.' + String(err), String(err)));
-      }).finally(() => { if (request === requestNo.current) setChecking(false); });
       return;
     }
 
@@ -665,6 +726,9 @@ export const MinimapOverlay: React.FC = () => {
     ? snapshot.gps
     : null;
   const availableLayers = activeGps?.available_layers ?? [];
+  const currentLayerIndex = layerFilter === null ? -1 : availableLayers.indexOf(layerFilter);
+  const nextLayer = availableLayers[currentLayerIndex + 1] ?? null;
+  const layerName = (layer: number | null) => layer === null ? t('minimap.layerAll') : `L${layer}`;
 
   const done = snapshot?.progress?.done ?? 0;
   const total = snapshot?.active ? (snapshot.progress?.total ?? trees.length) : trees.length;
@@ -712,152 +776,144 @@ export const MinimapOverlay: React.FC = () => {
       {interactive && (
         <div
           data-tauri-drag-region
-          className={`flex flex-wrap items-center gap-1 px-1.5 py-1 bg-slate-900/95 text-[11px] shrink-0 ${
+          data-mp-tooltip-group
+          className={`minimap-toolbar relative flex flex-wrap items-center gap-1 px-1.5 py-1 bg-slate-900/95 text-[11px] shrink-0
+            [&_button]:cursor-pointer [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-white ${
             isWindowed ? 'border-b border-slate-700/80' : 'border-b border-amber-400/40'
           }`}
         >
+          <div data-tauri-drag-region className="flex w-full items-center gap-1 min-[680px]:w-auto">
+            <button
+              onClick={toggleViewMode}
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700"
+              data-mp-tooltip="" aria-label={viewMode === 'follow' ? t('minimap.viewOverview') : t('minimap.viewFollow')}
+            >
+              {viewMode === 'follow' ? <Maximize2 className="w-3 h-3" /> : <Compass className="w-3 h-3" />}
+            </button>
+            {EDIT_TOOLS.map(({ id, label, hint, Icon, active }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTool(id)}
+                aria-label={t(label)}
+                aria-pressed={tool === id}
+                data-mp-tooltip={`${t(label)} · ${t(hint)}`}
+                className={`flex h-6 min-w-0 grow items-center justify-center gap-1 whitespace-nowrap rounded px-1 font-medium ${
+                  tool === id ? `${active} text-slate-950` : 'bg-slate-800 hover:bg-slate-700'
+                }`}
+              >
+                <Icon className="size-3 shrink-0 min-[290px]:max-[360px]:hidden" />
+                <span className="hidden min-[290px]:inline">{t(label)}</span>
+              </button>
+            ))}
+            <button
+              onClick={() => void applyOverridesPatch({ include_rects: [], exclude_rects: [] })}
+              className="p-1 rounded bg-slate-800 hover:bg-rose-600"
+              data-mp-tooltip="" aria-label={t('minimap.clearRects')}
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
           {!isWindowed && (
             <button
               onClick={() => void invoke('set_minimap_edit_mode', { editing: false })}
-              className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400"
-              data-mp-tooltip={t('minimap.lockDone')}
+              className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400"
+              data-mp-tooltip={t('minimap.lockHint')}
             >
               <Lock className="w-3 h-3" />
               <span>{t('minimap.lockDone')}</span>
             </button>
           )}
-          <button
-            onClick={toggleViewMode}
-            className="p-1 rounded bg-slate-800 hover:bg-slate-700"
-            data-mp-tooltip="" aria-label={viewMode === 'follow' ? t('minimap.viewOverview') : t('minimap.viewFollow')}
-          >
-            {viewMode === 'follow' ? <Maximize2 className="w-3 h-3" /> : <Compass className="w-3 h-3" />}
-          </button>
-          <button
-            onClick={() => setTool('navigate')}
-            className={`p-1 rounded ${tool === 'navigate' ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            data-mp-tooltip="" aria-label={t('minimap.toolNavigate')}
-          >
-            <Navigation className="w-3 h-3" />
-          </button>
-          <button
-            onClick={() => setTool('toggle')}
-            className={`p-1 rounded ${tool === 'toggle' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            data-mp-tooltip="" aria-label={t('minimap.toolToggle')}
-          >
-            <MousePointerClick className="w-3 h-3" />
-          </button>
-          <button
-            onClick={() => setTool('include_rect')}
-            className={`p-1 rounded ${tool === 'include_rect' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            data-mp-tooltip="" aria-label={t('minimap.toolIncludeRect')}
-          >
-            <SquareDashed className="w-3 h-3" />
-          </button>
-          <button
-            onClick={() => setTool('exclude_rect')}
-            className={`p-1 rounded ${tool === 'exclude_rect' ? 'bg-rose-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            data-mp-tooltip="" aria-label={t('minimap.toolExcludeRect')}
-          >
-            <SquareX className="w-3 h-3" />
-          </button>
-          <button
-            onClick={() => void applyOverridesPatch({ include_rects: [], exclude_rects: [] })}
-            className="p-1 rounded bg-slate-800 hover:bg-rose-600"
-            data-mp-tooltip="" aria-label={t('minimap.clearRects')}
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
-          <button
-            onClick={() => void handleToggleWindowMode()}
-            className={`p-1 rounded ${isWindowed ? 'bg-indigo-500 text-white hover:bg-indigo-400' : 'bg-slate-800 hover:bg-slate-700'}`}
-            data-mp-tooltip="" aria-label={isWindowed ? t('minimap.switchToOverlay') : t('minimap.switchToWindowed')}
-          >
-            {isWindowed ? <Layers className="w-3 h-3" /> : <AppWindow className="w-3 h-3" />}
-          </button>
-          <button
-            onClick={() => void handleToggleAllowCapture()}
-            disabled={isWindowed}
-            className={`p-1 rounded ${
-              isWindowed || allowCapture
-                ? 'bg-emerald-600/90 text-white hover:bg-emerald-500'
-                : 'bg-amber-600/90 text-white hover:bg-amber-500'
-            } ${isWindowed ? 'opacity-90 cursor-default' : ''}`}
-            data-mp-tooltip="" aria-label={
-              isWindowed
-                ? t('minimap.captureAlwaysAllowedWindowed')
-                : allowCapture
-                  ? t('minimap.captureAllowed')
-                  : t('minimap.captureProtected')
-            }
-          >
-            {isWindowed || allowCapture ? <Eye className="w-3 h-3" /> : <Shield className="w-3 h-3" />}
-          </button>
-          <button
-            onClick={toggleBaseLayer}
-            className={`p-1 rounded ${baseLayer === 'cache' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            data-mp-tooltip="" aria-label={baseLayer === 'scan' ? t('minimap.switchToCacheLayer') : t('minimap.switchToScanLayer')}
-          >
-            <MapIcon className="w-3 h-3" />
-          </button>
-          <button
-            onClick={toggleShowTrail}
-            className={`p-1 rounded ${showTrail ? 'bg-sky-500/90 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            data-mp-tooltip="" aria-label={showTrail ? t('minimap.hideGpsTrail') : t('minimap.showGpsTrail')}
-          >
-            <Route className="w-3 h-3" />
-          </button>
-          <button
-            onClick={() => void handleClearTrail()}
-            className="p-1 rounded bg-slate-800 hover:bg-amber-600"
-            data-mp-tooltip="" aria-label={t('minimap.clearGpsTrail')}
-          >
-            <Eraser className="w-3 h-3" />
-          </button>
-          {availableLayers.length > 1 && (
+          <MinimapOptions>
             <button
-              onClick={() => {
-                if (layerFilter === null) setLayerFilter(availableLayers[0]);
-                else {
-                  const idx = availableLayers.indexOf(layerFilter);
-                  setLayerFilter(idx >= 0 && idx + 1 < availableLayers.length ? availableLayers[idx + 1] : null);
-                }
-              }}
-              className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-mono text-[10px]"
-              data-mp-tooltip="" aria-label={t('minimap.cycleElevationLayer')}
+              onClick={() => void handleToggleWindowMode()}
+              className={`p-1 rounded ${isWindowed ? 'bg-indigo-500 text-white hover:bg-indigo-400' : 'bg-slate-800 hover:bg-slate-700'}`}
+              data-mp-tooltip="" aria-label={isWindowed ? t('minimap.switchToOverlay') : t('minimap.switchToWindowed')}
             >
-              {layerFilter === null ? t('minimap.layerAll') : `L${layerFilter}`}
+              {isWindowed ? <Layers className="w-3 h-3" /> : <AppWindow className="w-3 h-3" />}
             </button>
-          )}
-          <button
-            onClick={() => void handleSaveScreenshot()}
-            className="p-1 rounded bg-slate-800 hover:bg-sky-600"
-            data-mp-tooltip="" aria-label={t('minimap.saveScreenshot')}
-          >
-            <Camera className="w-3 h-3" />
-          </button>
-          {!isWindowed && (
-            <Slider
-              label={t('minimap.opacity')}
-              percent
-              step={1}
-              min={30}
-              max={100}
-              value={Math.round(opacity * 100)}
-              onChange={value => {
-                const next = value / 100;
-                setOpacity(next);
-                syncPrefsToMain({ opacity: next });
-              }}
-              className="w-12"
-            />
-          )}
-          {!snapshot?.active && islands.length > 0 && (
-            <SelectDropdown value={activeIslandId} onChange={setPreviewIslandId}
-              className="min-w-0 max-w-[92px]" triggerClassName="!h-6 !px-1 !text-[10px]"
-              ariaLabel={t('minimap.selectIsland')} minMenuWidth={148}
-              options={islands.map(isl => ({ value: isl.island_id, label: `${isl.planet_name} (${isl.tree_count})` }))} />
-          )}
+            <button
+              onClick={isWindowed ? undefined : handleToggleAllowCapture}
+              aria-disabled={isWindowed}
+              className={`p-1 rounded ${
+                isWindowed ? 'bg-slate-800 text-slate-400 !cursor-help'
+                  : allowCapture ? 'bg-emerald-600/90 text-white hover:bg-emerald-500'
+                    : 'bg-amber-600/90 text-white hover:bg-amber-500'
+              }`}
+              data-mp-tooltip="" aria-label={
+                isWindowed
+                  ? t('minimap.captureAlwaysAllowedWindowed')
+                  : allowCapture
+                    ? t('minimap.captureAllowed')
+                    : t('minimap.captureProtected')
+              }
+            >
+              {isWindowed || allowCapture ? <Eye className="w-3 h-3" /> : <Shield className="w-3 h-3" />}
+            </button>
+            <button
+              onClick={toggleBaseLayer}
+              className={`p-1 rounded ${baseLayer === 'cache' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
+              data-mp-tooltip="" aria-label={baseLayer === 'scan' ? t('minimap.switchToCacheLayer') : t('minimap.switchToScanLayer')}
+            >
+              <MapIcon className="w-3 h-3" />
+            </button>
+            <button
+              onClick={toggleShowTrail}
+              className={`p-1 rounded ${showTrail ? 'bg-sky-500/90 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
+              data-mp-tooltip="" aria-label={showTrail ? t('minimap.hideGpsTrail') : t('minimap.showGpsTrail')}
+            >
+              <Route className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => void handleClearTrail()}
+              className="p-1 rounded bg-slate-800 hover:bg-amber-600"
+              data-mp-tooltip="" aria-label={t('minimap.clearGpsTrail')}
+            >
+              <Eraser className="w-3 h-3" />
+            </button>
+            {availableLayers.length > 1 && (
+              <button
+                onClick={() => setLayerFilter(nextLayer)}
+                className="px-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-mono text-[10px]"
+                aria-label={t('minimap.cycleElevationLayer')}
+                data-mp-tooltip={`${t('minimap.cycleElevationLayer')} · ${layerName(layerFilter)} → ${layerName(nextLayer)}`}
+              >
+                {layerName(layerFilter)}
+              </button>
+            )}
+            <button
+              onClick={() => void handleSaveScreenshot()}
+              className="p-1 rounded bg-slate-800 hover:bg-sky-600"
+              data-mp-tooltip="" aria-label={t('minimap.saveScreenshot')}
+            >
+              <Camera className="w-3 h-3" />
+            </button>
+            {!isWindowed && (
+              <div className="flex items-center gap-1 text-slate-300">
+                <span>{t('minimap.opacity')}</span>
+                <Slider
+                  label={t('minimap.opacity')}
+                  percent
+                  step={1}
+                  min={30}
+                  max={100}
+                  value={Math.round(opacity * 100)}
+                  onChange={value => {
+                    const next = value / 100;
+                    setOpacity(next);
+                    syncPrefsToMain({ opacity: next });
+                  }}
+                  className="w-12 max-[440px]:w-10"
+                />
+              </div>
+            )}
+            {!snapshot?.active && islands.length > 0 && (
+              <SelectDropdown value={activeIslandId} onChange={setPreviewIslandId}
+                className="min-w-[64px] max-w-[110px] flex-1" triggerClassName="!h-6 !px-1 !gap-1 !text-[10px]"
+                title={t('minimap.selectIsland')} ariaLabel={t('minimap.selectIsland')} minMenuWidth={148}
+                options={islands.map(isl => ({ value: isl.island_id, label: `${isl.planet_name} (${isl.tree_count})` }))} />
+            )}
+          </MinimapOptions>
           <button
             onClick={() => void invoke('close_minimap_window')}
             className="ml-auto p-1 rounded bg-slate-800 hover:bg-rose-600"
@@ -874,6 +930,7 @@ export const MinimapOverlay: React.FC = () => {
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={cancelSelection}
           onWheel={handleWheel}
           className={`w-full h-full block ${interactive ? (tool === 'toggle' ? 'cursor-pointer' : 'cursor-crosshair') : ''}`}
         />
@@ -884,52 +941,70 @@ export const MinimapOverlay: React.FC = () => {
         )}
       </div>
 
-      {interactive && pendingTarget && activeIslandMeta && (checking || landing) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 bg-slate-900/95 px-2 py-1 text-[10px] text-white">
-          <span className="flex-1">{!landing ? t('islandMap.checking') :
-            pointShifted({ x: pendingTarget[0], y: pendingTarget[1] }, landing, activeIslandMeta.tile_px)
-              ? t('islandMap.landing') + ' ' + Math.floor(landing.x / activeIslandMeta.tile_px) + ', ' + Math.floor(landing.y / activeIslandMeta.tile_px)
-              : t('islandMap.selectOnly')}
-            {review && <span className="block text-slate-300">{review.plan.seconds == null
-              ? t('islandMap.landingOnly')
-              : (review.simulated ? t('islandMap.simulate') : t('islandMap.currentPos')) + ' · ' +
-                review.plan.meters + ' m · ' + review.plan.seconds + ' s'}</span>}
-          </span>
-          {landing && !navigating && <button className="rounded bg-slate-700 px-1.5 py-1"
-            title={t('islandMap.markHelp')} onClick={() => {
-              void route.markTarget(landing).then(() => {
-                setPendingTarget(null);
-                setReview(undefined);
-                showNotice(t('islandMap.marked'));
-              }).catch((err) => showNotice(t('islandMap.' + String(err), String(err))));
-            }}>{t('islandMap.markOnly')}</button>}
-          <button className="rounded bg-cyan-600 px-1.5 py-1 disabled:opacity-40"
-            disabled={!landing || (navigating && !canReplace)}
-            onClick={() => {
-              if (!landing) return;
-              void route.launch([landing]).catch((err) => showNotice(String(err)));
-              setPendingTarget(null);
-              setReview(undefined);
-            }}>{t(canReplace ? 'islandMap.replace' : 'islandMap.begin')}</button>
-          <button className="p-1" onClick={() => { requestNo.current++; setPendingTarget(null); setReview(undefined); }}
-            aria-label={t('islandMap.cancel')}><X size={12} /></button>
+      {interactive && pendingTarget && activeIslandMeta && (
+        <div data-mp-tooltip-group className="minimap-review flex shrink-0 flex-wrap items-center gap-1 bg-slate-900/95 px-2 py-1 text-[10px] text-white">
+          <div className="min-w-0 flex-1 max-[290px]:basis-full">
+            <span className="block truncate">{!landing ? t(routeError ? 'islandMap.preview' : 'islandMap.checking') :
+              t(pointShifted({ x: pendingTarget[0], y: pendingTarget[1] }, landing, activeIslandMeta.tile_px)
+                ? 'islandMap.landing' : 'islandMap.selectOnly') + ' ' + cellLabel(landing, activeIslandMeta)}</span>
+            {routeError ? <span className="block break-words text-rose-300" role="alert">{t('islandMap.' + routeError, routeError)}</span>
+              : plan && <span className="block truncate text-slate-300">{!plan.start
+                ? t('islandMap.landingOnly')
+                : t('islandMap.currentPos') + ' · ' + plan.meters + ' m · ' + plan.seconds + ' s'}</span>}
+          </div>
+          <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
+            {landing && !navigating && <button className="truncate rounded bg-slate-700 px-1.5 py-1"
+              data-mp-tooltip={t('islandMap.markHelp')} onClick={() => {
+                const request = requestNo.current;
+                void route.markTarget(landing).then(() => {
+                  if (request !== requestNo.current) return;
+                  cancelSelection();
+                  showNotice(t('islandMap.marked'));
+                }).catch((err) => {
+                  if (request === requestNo.current) showNotice(t('islandMap.' + String(err), String(err)));
+                });
+              }}>{t('islandMap.markOnly')}</button>}
+            <button className="truncate rounded bg-cyan-600 px-1.5 py-1 disabled:opacity-40"
+              aria-label={t(routeError ? 'islandMap.retryPreview' : actionLabel)}
+              disabled={checking || (navigating && (!canReplace || needsLocation))}
+              data-mp-tooltip={checking ? t('islandMap.checking') : routeError ? t('islandMap.retryPreview')
+                : navigating && !canReplace ? t('islandMap.busy') : needsLocation && canReplace ? t('islandMap.landingOnly')
+                  : needsLocation ? t('islandMap.locateHelp')
+                  : canReplace ? t('islandMap.willRestart') : t('islandMap.liveHint')}
+              onClick={() => {
+                if (routeError || !landing) return refresh();
+                if (needsLocation) {
+                  void route.locate([landing]).catch((err) => showNotice(String(err)));
+                } else if (plan?.start) {
+                  void route.launch([landing]).catch((err) => showNotice(String(err)));
+                  cancelSelection();
+                }
+              }}>
+              <span className="max-[210px]:hidden">{t(routeError ? 'islandMap.retryPreview' : actionLabel)}</span>
+              <span className="min-[210px]:hidden">{t(routeError ? 'islandMap.retryPreview'
+                : canReplace ? 'minimap.replaceShort' : needsLocation ? 'islandMap.locateShort' : 'minimap.startShort')}</span>
+            </button>
+            <button className="shrink-0 p-1" onClick={cancelSelection}
+              data-mp-tooltip={t('minimap.cancelTarget')} aria-label={t('islandMap.cancel')}><X size={12} /></button>
+          </div>
         </div>
       )}
-      {routeStatus && (navigating || (!pendingTarget && route.sameMap)) && (
+      {routeStatus && routeStatus.state !== 'located' && (navigating || (route.sameMap && (!pendingTarget || routeStatus.locate_only))) && (
         <div role="status" className="flex shrink-0 items-center gap-1 bg-slate-950/95 px-2 py-1 text-[10px] text-white">
           <span className="min-w-0 flex-1 truncate">
             {t('islandMap.' + routeStatus.state)}
             {routeStatus.reason ? ' · ' + t('islandMap.' + routeStatus.reason, routeStatus.reason)
-              : navigating && !routeStatus.legacy ? ' · ' + t('islandMap.remaining', { count: routeStatus.remaining }) : ''}
+              : navigating && !routeStatus.legacy && !routeStatus.locate_only ? ' · ' + t('islandMap.remaining', { count: routeStatus.remaining }) : ''}
           </span>
           {interactive && navigating && <button className="rounded bg-rose-600 px-1.5 py-1" disabled={routeStatus.state === 'stopping'}
+            data-mp-tooltip={t(routeStatus.state === 'stopping' ? 'islandMap.stopping' : 'minimap.stopNavigation')}
             onClick={() => void route.control('stop').catch((err) => showNotice(String(err)))}>{t('islandMap.stop')}</button>}
         </div>
       )}
       {poseDisplay && (
         <div
           data-mp-tooltip={poseDisplay.tooltip}
-          className="flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/85 border-t border-slate-800/70 text-[10px] leading-tight shrink-0"
+          className="minimap-info flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/85 border-t border-slate-800/70 text-[10px] leading-tight shrink-0"
         >
           <span className="font-mono tabular-nums tracking-tight text-sky-200 truncate">
             {poseDisplay.text}
@@ -942,7 +1017,7 @@ export const MinimapOverlay: React.FC = () => {
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/75 text-[10px] leading-tight shrink-0">
+      <div className="minimap-info flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/75 text-[10px] leading-tight shrink-0">
         <span className="font-mono font-semibold text-amber-300">
           {activeGps && activeGps.segment_total > 0
             ? `S${activeGps.segment_index}/${activeGps.segment_total}`

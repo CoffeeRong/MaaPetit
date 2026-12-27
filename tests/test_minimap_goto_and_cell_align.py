@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ import struct
 
 import cv2
 import numpy as np
+import pytest
 
 from maapetit.agent.action.coastal_route_test import run_coastal_route_test
 from maapetit.agent.action.minimap_goto import run_minimap_goto
@@ -100,7 +102,13 @@ def test_navigation_only_auto_selects_a_unique_cached_island(tmp_path: Path) -> 
     check("incomplete_cache", "island_b", explicit="island_b")
 
 
-def test_minimap_goto_plans_logs_and_arrives(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(("scenario", "expected"), [
+    ("direct", "arrived"), ("correct", "arrived"), ("turn", "arrived"),
+    ("miss", "ArrivalUnconfirmed"), ("drift", "ArrivalUnconfirmed"), ("weak", "ArrivalUnconfirmed"),
+    ("retarget", "LegTimeout"),
+    ("unknown", "HeadingUnconfirmed"), ("reject", "TurnRejected"), ("conflict", "HeadingUnconfirmed"),
+])
+def test_minimap_goto_plans_logs_and_checks_arrival(tmp_path: Path, monkeypatch, scenario, expected) -> None:
     cache_root = tmp_path / "cache"
     store = IslandCacheStore(cache_root / "islands")
     island_id = "test_island_1234abcd"
@@ -128,10 +136,30 @@ def test_minimap_goto_plans_logs_and_arrives(tmp_path: Path, monkeypatch) -> Non
     write_json(target_file, {"seq": 101, "island_id": island_id, "x": 300.0, "y": 80.0})
     assert read_minimap_nav_target(cache_root) == {"seq": 101, "island_id": island_id, "x": 300.0, "y": 80.0}
 
-    monkeypatch.setattr(
-        "maapetit.agent.action.minimap_goto._locate_player_anchor",
-        lambda *a, **kw: SimpleNamespace(x=80.0, y=80.0, yaw_deg=90.0, yaw_known=True, confidence=0.95),
-    )
+    now = 0.0
+    observations = 0
+    inputs: list[str] = []
+    needs_turn = scenario in ("turn", "reject", "conflict")
+
+    def locate(*args, **kwargs):
+        nonlocal observations, now
+        assert inputs[-1] == "release"
+        now += 1
+        observations += 1
+        if observations > 1 and scenario == "miss":
+            return None
+        if scenario == "retarget" and observations == 3:
+            now += 8
+        x = 304.
+        if observations == 1 or scenario in ("drift", "conflict"):
+            x = 80.
+        elif observations == 2 and scenario in ("turn", "correct"):
+            x = 110.
+        yaw = 0. if needs_turn and (observations == 1 or scenario == "conflict") else 90.
+        score = .3 if observations > 1 and scenario == "weak" else .95
+        return SimpleNamespace(x=x, y=80., yaw_deg=yaw, yaw_known=scenario != "unknown", confidence=score)
+
+    monkeypatch.setattr("maapetit.agent.action.minimap_goto._locate_player_anchor", locate)
     monkeypatch.setattr("maapetit.agent.action.minimap_goto.pitch_to_top_down", lambda *a, **kw: None)
 
     logs: list[str] = []
@@ -142,9 +170,12 @@ def test_minimap_goto_plans_logs_and_arrives(tmp_path: Path, monkeypatch) -> Non
 
         def log(self, msg: str, **_: object) -> None:
             logs.append(msg)
+            if scenario == "retarget" and "[定点到达]" in msg:
+                write_json(target_file, {"seq": 102, "island_id": island_id, "x": 100.0, "y": 80.0})
 
-        def sleep(self, _s: float) -> None:
-            pass
+        def sleep(self, seconds: float) -> None:
+            nonlocal now
+            now += seconds
 
         def capture(self) -> np.ndarray:
             return fake_frame
@@ -154,31 +185,59 @@ def test_minimap_goto_plans_logs_and_arrives(tmp_path: Path, monkeypatch) -> Non
         sprint_controller = SimpleNamespace(is_active=lambda _f: False)
 
         def move(self, _f: float, _s: float) -> None:
-            pass
+            inputs.append("move" if _f else "halt")
 
-        def turn(self, _dx: int, _dy: int = 0) -> None:
-            pass
+        def turn(self, _dx: int, _dy: int = 0) -> bool:
+            inputs.append("turn")
+            return scenario != "reject"
 
         def set_sprint(self, _w: bool, **_: object) -> None:
-            pass
+            if _w:
+                assert not needs_turn or observations > 1
+                inputs.append("sprint")
 
         def release_all(self) -> None:
-            pass
+            inputs.append("release")
 
     pub = MinimapStatePublisher(cache_root=cache_root)
     pub.publish(active=True, task_name="minimap_goto", target_xy=(300.0, 80.0), force=True)
 
     res = run_minimap_goto(
         FakeRuntime(),
-        standby_sec=0.0,
+        standby_sec=1. if scenario == "retarget" else 0.,
+        max_leg_sec=6. if scenario == "retarget" else 150.,
         cache_root=cache_root / "islands",
-        motion_driver=FakeDriver(),
+        motion_driver=FakeDriver(), clock=lambda: now,
     )
-    assert res.succeeded
-    assert res.reached_targets == 1
+    assert inputs[-1] == "release"
+    assert res.reason == expected
+    assert res.succeeded == (expected == "arrived")
+    previous_arrival = scenario == "retarget"
+    assert res.reached_targets == int(res.succeeded or previous_arrival)
     assert any("[路线规划]" in m for m in logs)
     assert any("[路线明细]" in m for m in logs)
-    assert any("[定点到达]" in m for m in logs)
+    assert any("[定点到达]" in m for m in logs) == bool(res.reached_targets)
+    run = next((cache_root / "navigation").rglob("summary.json")).parent
+    summary = json.loads((run / "summary.json").read_bytes())
+    replay = json.loads((run / "replay.json").read_bytes())
+    events = [e["kind"] for e in replay["events"]]
+    assert summary["mapObservationMs"] == (observations + (8 if previous_arrival else 0)) * 1000
+    assert summary["mapOpens"] == observations <= 4
+    assert "plan" in events
+    assert ("replan" in events) == (scenario in ("turn", "correct", "drift", "conflict", "retarget"))
+    assert ("arrival" in events) == bool(res.reached_targets)
+    if previous_arrival:
+        assert summary["failureCode"] == "LegTimeout"
+    assert ("turn" in events) == needs_turn
+    if res.succeeded:
+        assert res.final_xy == (304., 80.)
+        assert summary["arrivalErrorCells"] == 0.
+        assert observations == (2 if scenario == "direct" else 3)
+    else:
+        assert summary["arrivalErrorCells"] is None
+        assert "failure" in events
+    if scenario == "unknown":
+        assert "turn" not in inputs and "sprint" not in inputs
 
 
 def test_align_chunk_grid_lighting_invariant_sunset_sea() -> None:
@@ -445,6 +504,18 @@ def test_southern_crop_tab_bar_mask_and_seam_healing() -> None:
     diff = np.abs(canvas[115:155, 155:235].astype(np.int16) - world_img[115:155, 155:235].astype(np.int16))
     assert float(diff.mean()) < 1.5
     assert int(valid_cov[158, 300]) == 255
+
+
+def test_confirmed_pointer_heading_is_not_replaced_by_sideways_drift() -> None:
+    from maapetit.agent.navigation.pose_fusion import PoseEstimator2D
+
+    pose = PoseEstimator2D(x=100., y=100., yaw_deg=0., yaw_known=True)
+    pose.apply_map_anchor(100., 100., 0., now_sec=0.)
+    pose.predict_motion(1., move_forward=1.)
+    # The character faced north but slid east along a blocked edge.
+    pose.apply_map_anchor(160., 100., 0., verified_heading=True, now_sec=2.)
+    assert pose.yaw_deg == 0.
+    assert not pose.last_yaw_inferred
 
 
 def test_zoom_max_pan_damping_and_dpp_sigma_yaw_recovery() -> None:

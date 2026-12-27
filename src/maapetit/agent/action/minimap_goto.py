@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from pathlib import Path
@@ -40,7 +41,7 @@ from maapetit.agent.navigation.nav_events import (
     save_cache_terrain_preview,
 )
 from maapetit.agent.navigation.odometry import StallDetector, VisualOdometry2D, scene_motion
-from maapetit.agent.navigation.pose_fusion import PoseConfig, PoseEstimator2D, reprobe_player_on_map
+from maapetit.agent.navigation.pose_fusion import PlayerMapAnchor, PoseConfig, PoseEstimator2D, reprobe_player_on_map
 from maapetit.agent.navigation.weighted_grid import WeightedPath, WeightedTraversableGrid, weighted_astar_plan
 from maapetit.agent.registration import agent_action
 from maapetit.agent.task_control import TaskStopped
@@ -199,7 +200,7 @@ def _locate_player_anchor(
     planet_name: str,
     predicted_xy: tuple[float, float] | None = None,
     coord_mapper: IslandCoordinateMapper | None = None,
-) -> Any | None:
+) -> PlayerMapAnchor | None:
     eff_r, eff_c, zoom_modes = pano_cache.reprobe_profile(4, 4)
     ctx = getattr(runtime, "context", None) or getattr(runtime, "_context", None)
     for zmode in zoom_modes:
@@ -237,6 +238,7 @@ def run_minimap_goto(
     cache_root: Path | str | None = None,
     motion_driver: Any | None = None,
     map_session: MapViewSession | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> MinimapGotoResult:
     """读取小地图定点目标并执行实时闭环寻路与路线日志输出。"""
     store = IslandCacheStore(cache_root)
@@ -254,7 +256,7 @@ def run_minimap_goto(
         tx, ty = float(nav_cmd["x"]), float(nav_cmd["y"])
         cid = str(island_id or nav_cmd["island_id"] or "").strip()
     else:
-        runtime.log("未设置定点目标。请在「岛屿地图」添加一个航点，预演后点击「设为定点目标」，或在悬浮小地图选点后点击「仅设目标」，再启动此任务。")
+        runtime.log("未设置定点目标。请在「岛屿地图」添加一个航点并点击「设为定点目标」，或在悬浮小地图选点后点击「仅设目标」，再启动此任务。")
         return MinimapGotoResult(False, reason="no_target")
 
     if not cid:
@@ -345,7 +347,7 @@ def run_minimap_goto(
         finite_h = grid.terrain.height[np.isfinite(grid.terrain.height)]
         if finite_h.size > 0:
             tracker.set_available_layers(elevation_to_layer(float(v)) for v in np.unique(np.round(finite_h / 0.6) * 0.6))
-    writer = NavEventWriter(run_id, cache_root=runtime_base)
+    writer = NavEventWriter(run_id, cache_root=runtime_base, clock_ms=lambda: int(clock() * 1000))
     writer.write_manifest(NavRunManifest(
         run_id=run_id,
         case="MinimapGoto",
@@ -361,10 +363,55 @@ def run_minimap_goto(
     failure_tag: str | None = None
     reached_count = 0
     last_arrival_err_cells: float | None = None
-    t_mono0 = time.monotonic()
+    status = "定点寻路已停止"
+    t_mono0 = clock()
 
     def _mono_ms() -> int:
-        return max(0, int((time.monotonic() - t_mono0) * 1000.0))
+        return max(0, int((clock() - t_mono0) * 1000.0))
+
+    def _read_fix(reason: str, predicted_xy: tuple[float, float] | None = None) -> PlayerMapAnchor | None:
+        nonlocal map_opens
+        map_opens += 1
+        opened = _mono_ms()
+        anchor = None
+        try:
+            anchor = _locate_player_anchor(
+                runtime, pano_cache, h_rect, session=session, self_name=self_name,
+                planet_name=planet_name, predicted_xy=predicted_xy, coord_mapper=coord_mapper,
+            )
+            if anchor is not None and not (
+                0 <= anchor.x < pw and 0 <= anchor.y < ph and .5 <= anchor.confidence <= 1
+                and (not anchor.yaw_known or math.isfinite(anchor.yaw_deg))
+            ):
+                anchor = None
+            return anchor
+        finally:
+            writer.write_map_observation(
+                reason, _mono_ms() - opened, located=anchor is not None,
+                heading=anchor.yaw_deg if anchor and anchor.yaw_known else None,
+            )
+
+    def _abort(code: str, message: str) -> MinimapGotoResult:
+        nonlocal outcome_tag, failure_tag, status
+        outcome_tag, failure_tag, status = "Failed", code, message
+        runtime.log(f"[定点停止] {message}")
+        return MinimapGotoResult(False, island_id=cid, reason=code, reached_targets=reached_count)
+
+    def _record_fix(anchor: PlayerMapAnchor, reason: str, predicted_xy: tuple[float, float] | None) -> None:
+        nonlocal last_trail_xy
+        layer = _layer_at_xy(anchor.x, anchor.y)
+        last_trail_xy = (anchor.x, anchor.y)
+        tracker.record_fix(obs_xy=last_trail_xy, pred_xy=predicted_xy, layer=layer, reason=reason)
+        tracker.record_predicted(anchor.x, anchor.y, layer=layer, force=True)
+        pred = None
+        if predicted_xy:
+            x, y = predicted_xy
+            pred = (x / res_px - 0.5, y / res_px - 0.5, _layer_at_xy(x, y))
+        writer.write_fix_applied(
+            seq=tracker.sequence, mono_ms=_mono_ms(), map_id=cid, reason=reason,
+            pred_cell=pred, obs_cell=(anchor.x / res_px - 0.5, anchor.y / res_px - 0.5, layer),
+            meters_per_cell=cell_m, map_opens=map_opens, score=anchor.confidence,
+        )
 
     try:
         pub.publish(
@@ -388,34 +435,19 @@ def run_minimap_goto(
             driver.release_all()
         runtime.sleep(0.12)
 
-        map_opens += 1
-        anc0 = _locate_player_anchor(
-            runtime, pano_cache, h_rect, session=session, self_name=self_name,
-            planet_name=planet_name, coord_mapper=coord_mapper,
-        )
+        anc0 = _read_fix("Start")
         if anc0 is None or runtime.stopped:
-            failure_tag = "locate_failed"
-            runtime.log("定点寻路中止：未能在 M 大地图上定位角色起点。")
-            return MinimapGotoResult(False, island_id=cid, reason="locate_failed")
+            return _abort("locate_failed", "未能在 M 大地图上定位角色起点。")
 
         pose_cfg = _build_pose_config(cal, res_px, cell_m)
         vo = VisualOdometry2D()
         pose = PoseEstimator2D(
-            x=anc0.x, y=anc0.y, yaw_deg=anc0.yaw_deg, config=pose_cfg, odometry=vo,
+            x=anc0.x, y=anc0.y, yaw_deg=anc0.yaw_deg, config=pose_cfg, odometry=vo, clock_fn=clock,
             metric=MetricField.from_meta({**(meta or {}), **(cal or {})}),
             yaw_known=bool(anc0.yaw_known), coord_mapper=coord_mapper,
         )
         pose.apply_map_anchor(anc0.x, anc0.y, anc0.yaw_deg, allow_online_cal=False, yaw_known=bool(anc0.yaw_known))
-        start_layer = _layer_at_xy(anc0.x, anc0.y)
-        tracker.record_predicted(anc0.x, anc0.y, layer=start_layer, force=True)
-        tracker.record_fix(obs_xy=(anc0.x, anc0.y), pred_xy=None, layer=start_layer, error_cells=0.0, reason="Start")
-        last_trail_xy = (float(anc0.x), float(anc0.y))
-        writer.write_fix_applied(
-            seq=1, mono_ms=_mono_ms(), map_id=cid, reason="Start",
-            pred_cell=None,
-            obs_cell=(anc0.x / max(1.0, float(res_px)) - 0.5, anc0.y / max(1.0, float(res_px)) - 0.5, start_layer),
-            meters_per_cell=cell_m, map_opens=map_opens, score=float(anc0.confidence),
-        )
+        _record_fix(anc0, "Start", None)
         runtime.log(
             f"[起点定位] 角色位于 px=({anc0.x:.1f},{anc0.y:.1f}) [{_cell_desc(grid, wg, anc0.x, anc0.y)}]，"
             f"朝向={anc0.yaw_deg:.1f}°（yaw_known={anc0.yaw_known}，置信度={anc0.confidence:.2f}）"
@@ -465,6 +497,11 @@ def run_minimap_goto(
                 for w in path.waypoints if w.jump
             ])
             writer.write_plan({
+                "origin": [pose.x / res_px - 0.5, pose.y / res_px - 0.5],
+                "segments": [
+                    {"endCol": w.x / res_px - 0.5, "endRow": w.y / res_px - 0.5}
+                    for w in path.waypoints[1:] or path.waypoints
+                ],
                 "tag": tag,
                 "map": cid,
                 "waypoints": len(path.waypoints),
@@ -499,7 +536,7 @@ def run_minimap_goto(
 
         cur_path, goal_xy = _plan_route(tx, ty, "路线规划")
         wp_idx = 1 if len(cur_path.waypoints) >= 2 else 0
-        leg_start_t = time.monotonic()
+        leg_start_t = clock()
         last_tick_t = leg_start_t
         last_poll_t = leg_start_t
         last_progress_log_t = leg_start_t
@@ -508,10 +545,14 @@ def run_minimap_goto(
         stall_det = StallDetector(min_dt=0.35, threshold=1.45, max_ticks=4)
         prev_frame = runtime.capture()
         stall_det.reset(frame=prev_frame, now=leg_start_t, reset_ticks=True)
-        standby_until: float | None = (time.monotonic() + max(2.0, float(standby_sec))) if not cur_path.reachable else None
+        standby_until: float | None = (clock() + max(2.0, float(standby_sec))) if not cur_path.reachable else None
+        at_anchor = True
+        missed_arrivals = conflicts = receipt_id = 0
+        turn_total = 0.0
+        check = ""
 
         while not runtime.stopped:
-            now = time.monotonic()
+            now = clock()
             dt = max(0.01, min(0.25, now - last_tick_t))
             last_tick_t = now
 
@@ -523,7 +564,12 @@ def run_minimap_goto(
                     if (not latest["island_id"] or latest["island_id"] == cid) and matches_map(latest):
                         active_seq = int(latest["seq"])
                         tx, ty = float(latest["x"]), float(latest["y"])
-                        driver.move(0.0, 0.0)
+                        driver.release_all()
+                        missed_arrivals = conflicts = 0
+                        last_arrival_err_cells = failure_tag = None
+                        if standby_until is not None:
+                            check = "NewTarget"
+                        outcome_tag, status = "Failed", "定点寻路已停止"
                         cur_path, goal_xy = _plan_route(tx, ty, "路线重规划")
                         wp_idx = 1 if len(cur_path.waypoints) >= 2 else 0
                         leg_start_t = now
@@ -542,7 +588,7 @@ def run_minimap_goto(
                     pose=pose.snapshot(), current_path=(), target_xy=goal_xy,
                     trees=active_trees, overrides_revision=ov_rev, map_revision=map_revision(meta),
                     gps=tracker.to_gps_payload(
-                        coordinator_state="AtGoal", motion_phase="Idle",
+                        coordinator_state="AtGoal" if outcome_tag == "Completed" else "Failed", motion_phase="Idle",
                         display_layer=_layer_at_xy(pose.x, pose.y),
                         camera_yaw_deg=pose.yaw_deg, body_yaw_deg=pose.yaw_deg,
                         drift_cells=pose.sigma_xy / max(1.0, float(res_px)),
@@ -556,27 +602,85 @@ def run_minimap_goto(
             if (now - leg_start_t) > float(max_leg_sec):
                 driver.release_all()
                 runtime.log(f"[定点超时] 单段寻路超过 {max_leg_sec:.0f}s，停止当前目标并进入待命。")
+                failure_tag = "LegTimeout"
                 standby_until = now + min(10.0, max(0.0, float(standby_sec)))
                 continue
 
             wps = cur_path.waypoints
             dist_goal = math.hypot(goal_xy[0] - pose.x, goal_xy[1] - pose.y)
             goal_tol = max(16.0, res_px * 0.78)
-            if not wps or wp_idx >= len(wps) or dist_goal <= goal_tol:
+            if not wps or wp_idx >= len(wps):
+                return _abort("RouteExhausted", "路线已用尽，当前位置还未到达终点。")
+            if dist_goal <= goal_tol and not at_anchor:
+                check = "Arrival"
+            if check:
+                driver.release_all()
+                runtime.sleep(0.12)
+                reason, check = check, ""
+                pose.mark_reprobe_attempt(now_sec=clock())
+                pred = (pose.x, pose.y)
+                observed = _read_fix(reason, pred)
+                if runtime.stopped:
+                    raise TaskStopped("任务已停止")
+                if observed is None:
+                    if reason == "Arrival":
+                        return _abort("ArrivalUnconfirmed", "预计到达，松键后未能复核当前位置。")
+                    return _abort("AnchorUnavailable", "复核位置失败，已停止移动。")
+                _record_fix(observed, reason, pred)
+                dist_goal = math.dist(goal_xy, (observed.x, observed.y))
+                yaw_delta = _angle_diff_deg(pose.yaw_deg, observed.yaw_deg) if observed.yaw_known else None
+                if dist_goal > goal_tol:
+                    if yaw_delta is None:
+                        return _abort("HeadingUnconfirmed", "方向未确认，已停止移动。")
+                    if reason == "Arrival":
+                        missed_arrivals += 1
+                        if missed_arrivals > 2:
+                            return _abort("ArrivalUnconfirmed", "终点复核仍在目标范围外，已停止移动。")
+                    conflicts = conflicts + 1 if abs(yaw_delta) > 35 else 0
+                    if conflicts >= 2:
+                        return _abort("HeadingUnconfirmed", "连续两次实测航向与转向指令冲突，已停止移动。")
+                pose.apply_map_anchor(
+                    observed.x, observed.y, observed.yaw_deg, now_sec=clock(), yaw_known=observed.yaw_known,
+                    verified_heading=pano_cache.uses_max_zoom and observed.yaw_known,
+                    allow_online_cal=yaw_delta is not None and abs(yaw_delta) <= 35 and reason != "Turn",
+                )
+                if pose.last_online_cal_updated:
+                    cal.update(pose.calibration_dict())
+                    try:
+                        store.save_calibration(cid, cal)
+                    except OSError:
+                        pass
+                runtime.log(
+                    f"[闭环纠偏] 原因={reason}，实测=({observed.x:.0f},{observed.y:.0f})，"
+                    f"方向差={round(yaw_delta, 1) if yaw_delta is not None else '未知'}，剩余={dist_goal / px_per_m:.2f} m"
+                )
+                at_anchor = True
+                turn_total = 0.0
+                sprint_since = None
+                if dist_goal > goal_tol:
+                    cur_path, goal_xy = _plan_route(tx, ty, "纠偏重规划")
+                    wp_idx = 1 if len(cur_path.waypoints) >= 2 else 0
+                    if not cur_path.reachable:
+                        standby_until = clock() + max(2.0, float(standby_sec))
+                prev_frame = runtime.capture()
+                last_tick_t = clock()
+                stall_det.reset(frame=prev_frame, now=last_tick_t, reset_ticks=True)
+                continue
+            if dist_goal <= goal_tol:
                 driver.release_all()
                 reached_count += 1
                 elapsed_leg = now - leg_start_t
                 last_arrival_err_cells = dist_goal / max(1.0, float(res_px))
-                outcome_tag = "Completed"
+                outcome_tag, status = "Completed", "定点到达（位置已复核）"
                 arr_layer = _layer_at_xy(pose.x, pose.y)
                 tracker.record_predicted(pose.x, pose.y, layer=arr_layer, force=True)
                 writer.write_state_change(
-                    tracker._seq, _mono_ms(), "Travelling", "AtGoal",
+                    tracker.sequence, _mono_ms(), "Travelling", "AtGoal",
                     f"err_m={dist_goal / px_per_m:.2f},elapsed_s={elapsed_leg:.1f}",
                 )
                 runtime.log(
                     f"[定点到达] 已抵达目标 px=({goal_xy[0]:.0f},{goal_xy[1]:.0f}) [{_cell_desc(grid, wg, goal_xy[0], goal_xy[1])}]，"
-                    f"当前估计位姿=({pose.x:.0f},{pose.y:.0f})，误差={dist_goal / px_per_m:.2f} m，耗时={elapsed_leg:.1f}s。"
+                    f"松键后实测位置=({pose.x:.0f},{pose.y:.0f})，误差={dist_goal / px_per_m:.2f} m，耗时={elapsed_leg:.1f}s。"
                 )
                 if float(standby_sec) <= 0.0:
                     return MinimapGotoResult(True, island_id=cid, reached_targets=reached_count, final_xy=(pose.x, pose.y), reason="arrived")
@@ -598,6 +702,9 @@ def run_minimap_goto(
                 )
                 continue
 
+            if not pose.yaw_known:
+                return _abort("HeadingUnconfirmed", "未能确认玩家朝向，已停止移动。")
+
             # 推进已跨过的中间路点。
             wp_tol = max(18.0, res_px * 0.92)
             while wp_idx < len(wps) - 1 and math.hypot(wps[wp_idx].x - pose.x, wps[wp_idx].y - pose.y) <= wp_tol:
@@ -616,16 +723,38 @@ def run_minimap_goto(
                 turn_dx = int(max(-190, min(190, round((yaw_err / dpp) * gain))))
 
             pose.unlock_camera()
-            if turn_dx != 0:
-                driver.turn(turn_dx, 0)
-            fwd_cmd = 1.0 if abs(yaw_err) <= 58.0 else 0.0
+            if turn_dx:
+                # Stop the previous forward hold before turning away from it.
+                if abs(yaw_err) > 15:
+                    driver.move(0.0, 0.0)
+                receipt_id += 1
+                sent = False
+                try:
+                    sent = driver.turn(turn_dx, 0) is not False
+                finally:
+                    writer.write_turn(
+                        seq=tracker.sequence, mono_ms=_mono_ms(), receipt_id=receipt_id,
+                        requested_deg=turn_dx * dpp, before_deg=pose.yaw_deg,
+                        sent_dx=(turn_dx,) if sent else (), net_dx=turn_dx if sent else 0,
+                        scope="MinimapGoto", completed=sent,
+                    )
+                if not sent:
+                    return _abort("TurnRejected", "转向输入未被接受，已停止移动。")
+                turn_total += abs(turn_dx * dpp)
+            # The map shows the body, not a stationary camera. After a large
+            # turn, align the body briefly without sprinting, then re-observe.
+            align = turn_total >= 35
+            fwd_cmd = 1.0 if abs(yaw_err) <= (8 if align else 15) else 0.0
+            at_anchor = False
             need_jump_here = (
                 (bool(getattr(prev_wp, "jump", False)) and math.hypot(pose.x - prev_wp.x, pose.y - prev_wp.y) <= res_px * 1.5)
                 or (bool(wp.jump) and dist_wp <= res_px * 1.45)
             )
             want_sprint = (
                 fwd_cmd > 0.5
-                and abs(yaw_err) <= 18.0
+                and not align
+                and not conflicts
+                and abs(yaw_err) <= 10.0
                 and dist_goal >= res_px * 3.5
                 and not need_jump_here
             )
@@ -639,11 +768,17 @@ def run_minimap_goto(
                 sprint_since = None
 
             driver.move(fwd_cmd, 0.0)
-            if fwd_cmd > 0.5 and (need_jump_here or (cur_frame is not None and has_jump_prompt(
+            if fwd_cmd > 0.5 and not align and (need_jump_here or (cur_frame is not None and has_jump_prompt(
                 cur_frame, horizontal_scale=getattr(runtime, "capture_horizontal_scale", 1.0)
             ))):
                 jump_b = (getattr(driver.adapter, "bindings", {}) or {}).get("jump")
                 jumper.try_jump(driver.adapter, jump_b, now=now)
+            if align and fwd_cmd:
+                # Press forward for one short interval, independent of frame rate.
+                runtime.sleep(0.16)
+                driver.release_all()
+                dt = 0.16
+                check = "Turn"
 
             pose.predict_motion(
                 dt, move_forward=fwd_cmd, move_right=0.0, sprinting=sprinting_now,
@@ -656,7 +791,7 @@ def run_minimap_goto(
             )
 
             stalled = False
-            if fwd_cmd > 0.5 and cur_frame is not None:
+            if fwd_cmd > 0.5 and not align and cur_frame is not None:
                 stalled, mot = stall_det.update_frame(cur_frame, now, scene_motion)
                 if mot is not None and mot < 1.6 and jumper.can_jump(now):
                     # 碰到小台阶时先尝试一次起跳脱困。
@@ -673,6 +808,7 @@ def run_minimap_goto(
                 total_walked_px += math.hypot(pose.x - last_trail_xy[0], pose.y - last_trail_xy[1])
             last_trail_xy = (float(pose.x), float(pose.y))
             tracker.record_predicted(pose.x, pose.y, layer=cur_layer)
+            writer.record_prediction(pose.x / res_px - 0.5, pose.y / res_px - 0.5)
             m_phase = (
                 "Blocked" if stalled else
                 "Jumping" if need_jump_here else
@@ -703,9 +839,10 @@ def run_minimap_goto(
                 )
 
             reprobe_dec = pose.should_reprobe_map(now_sec=now, hard_stalled=stalled)
-            if reprobe_dec.should_reprobe:
+            if check:
+                continue
+            if reprobe_dec.should_reprobe and fwd_cmd:
                 driver.release_all()
-                pose.mark_reprobe_attempt(now_sec=now)
                 if stalled:
                     u_cell = grid.world_to_cell(prev_wp.x, prev_wp.y)
                     v_cell = grid.world_to_cell(wp.x, wp.y)
@@ -718,76 +855,54 @@ def run_minimap_goto(
                             hard_obs_px.append((float(wp.x), float(wp.y), obs_layer))
                             tracker.set_obstacles(hard=hard_obs_px)
                             writer.write_recovery(
-                                seq=tracker._seq, mono_ms=_mono_ms(), flow_state="Stuck",
+                                seq=tracker.sequence, mono_ms=_mono_ms(), flow_state="Stuck",
                                 action="BlockEdgeAndReplan", reason=f"{u_cell}->{v_cell}",
                                 contact_cell=(v_cell[0], v_cell[1], obs_layer),
                             )
                             runtime.log(f"[闭环避障] 边 {u_cell}→{v_cell} 连续受阻，已临时封边绕行。")
-                pred_before_xy = (float(pose.x), float(pose.y))
-                pred_before_layer = _layer_at_xy(pose.x, pose.y)
-                map_opens += 1
-                anc = _locate_player_anchor(
-                    runtime, pano_cache, h_rect, session=session, self_name=self_name,
-                    planet_name=planet_name, predicted_xy=(pose.x, pose.y), coord_mapper=coord_mapper,
-                )
-                if anc is not None:
-                    pose.apply_map_anchor(anc.x, anc.y, anc.yaw_deg, allow_online_cal=True, now_sec=time.monotonic(), yaw_known=bool(anc.yaw_known))
-                    fix_layer = _layer_at_xy(anc.x, anc.y)
-                    fix_reason = "Recovery" if stalled else str(reprobe_dec.reason or "LongDistance")
-                    tracker.record_fix(
-                        obs_xy=(anc.x, anc.y), pred_xy=pred_before_xy,
-                        layer=fix_layer, reason=fix_reason,
-                    )
-                    tracker.record_predicted(anc.x, anc.y, layer=fix_layer, force=True)
-                    last_trail_xy = (float(anc.x), float(anc.y))
-                    writer.write_fix_applied(
-                        seq=tracker._seq, mono_ms=_mono_ms(), map_id=cid, reason=fix_reason,
-                        pred_cell=(pred_before_xy[0] / max(1.0, float(res_px)) - 0.5, pred_before_xy[1] / max(1.0, float(res_px)) - 0.5, pred_before_layer),
-                        obs_cell=(anc.x / max(1.0, float(res_px)) - 0.5, anc.y / max(1.0, float(res_px)) - 0.5, fix_layer),
-                        meters_per_cell=cell_m, map_opens=map_opens, score=float(anc.confidence),
-                    )
-                    if pose.last_online_cal_updated:
-                        cal.update(pose.calibration_dict())
-                        try:
-                            store.save_calibration(cid, cal)
-                        except OSError:
-                            pass
-                    runtime.log(
-                        f"[闭环纠偏] 原因={reprobe_dec.reason}，M图重定位至 ({anc.x:.0f},{anc.y:.0f}) "
-                        f"[{_cell_desc(grid, wg, anc.x, anc.y)}]，航向={pose.yaw_deg:.1f}°"
-                    )
-                    cur_path, goal_xy = _plan_route(tx, ty, "纠偏重规划")
-                    wp_idx = 1 if len(cur_path.waypoints) >= 2 else 0
-                    standby_until = (time.monotonic() + max(2.0, float(standby_sec))) if not cur_path.reachable else None
-                stall_det.reset(frame=runtime.capture(), now=time.monotonic(), reset_ticks=True)
-                last_tick_t = time.monotonic()
+                check = "Recovery" if stalled else str(reprobe_dec.reason or "LongDistance")
                 continue
 
             runtime.sleep(0.055)
 
-        if reached_count > 0:
-            outcome_tag = "Completed"
-        return MinimapGotoResult(reached_count > 0, island_id=cid, reached_targets=reached_count, final_xy=(pose.x, pose.y), reason="ok" if reached_count > 0 else "standby_done")
+        if runtime.stopped:
+            raise TaskStopped("任务已停止")
+        if outcome_tag != "Completed":
+            if failure_tag == "LegTimeout":
+                return _abort("LegTimeout", "当前目标寻路超时。")
+            return _abort("NoPath", "当前目标不可达。")
+        return MinimapGotoResult(True, island_id=cid, reached_targets=reached_count, final_xy=(pose.x, pose.y), reason="ok")
     except TaskStopped:
         outcome_tag = "Cancelled"
         failure_tag = "Cancelled"
         raise
     finally:
         stop_ms = _mono_ms()
-        driver.release_all()
-        rel_ms = _mono_ms()
-        writer.write_stopped(
-            seq=tracker._seq, stop_at_ms=stop_ms, release_at_ms=rel_ms,
-            owned_keys=0, owned_buttons=0, in_flight=0, reason=failure_tag or outcome_tag,
-        )
-        writer.write_summary(
-            outcome=outcome_tag, failure_code=failure_tag,
-            map_opens=map_opens, completed_goals=reached_count,
-            arrival_error_cells=last_arrival_err_cells,
-            total_distance_m=total_walked_px / max(1e-3, px_per_m),
-        )
-        writer.close()
-        pub.close(phase="idle", status_text=f"{planet_name} (定点完成)")
+        released = False
+        try:
+            driver.release_all()
+            released = True
+        finally:
+            owned_keys = len(getattr(driver.adapter, "held", ()))
+            owned_buttons = len(getattr(driver.adapter, "buttons", ()))
+            release_fault = not released or owned_keys or owned_buttons
+            if release_fault:
+                outcome_tag = failure_tag = "ReleaseFault"
+                status = "未能确认输入已释放"
+            writer.write_stopped(
+                seq=tracker.sequence, stop_at_ms=stop_ms, release_at_ms=_mono_ms(),
+                owned_keys=owned_keys, owned_buttons=owned_buttons, in_flight=0, reason=failure_tag or outcome_tag,
+            )
+            writer.write_summary(
+                outcome=outcome_tag, failure_code=failure_tag,
+                map_opens=map_opens, completed_goals=reached_count, owned_keys=owned_keys, owned_buttons=owned_buttons,
+                arrival_error_cells=last_arrival_err_cells,
+                total_distance_m=total_walked_px / max(1e-3, px_per_m),
+            )
+            writer.close()
+            pub.close(phase="idle", status_text=f"{planet_name} ({status})")
+        if release_fault:
+            raise RuntimeError("ReleaseFault")
 
 
 @agent_action("maapetit.minimap_goto")

@@ -143,7 +143,7 @@ def remap_tree_marks(
 def register_scan(
     image: Frame, objects: MapObjectResult, beach: MaskBool, *,
     previous: Frame | None = None, previous_meta: dict[str, Any] | None = None,
-    old_objects: MapObjectResult | None = None, overrides: dict[str, Any],
+    old_objects: MapObjectResult | None = None, overrides: dict[str, Any], terrain: Frame | None = None,
 ) -> RegisteredScan | None:
     """Migrate from the old geometry using its own shoreline, not the new one.
 
@@ -159,7 +159,7 @@ def register_scan(
         old = ScanAlignment.restore(old_meta, previous.shape[1], previous.shape[0])
         if old is None:
             raise ScanRegistrationError("InvalidScanAlignment")
-    alignment = ScanAlignment.fit(image, beach, cell_px=old.cell_px if old else None)
+    alignment = ScanAlignment.fit(image, beach, cell_px=old.cell_px if old else None, terrain=terrain)
     if not alignment:
         if existing:
             raise ScanRegistrationError("ScanAlignmentLost")
@@ -168,6 +168,14 @@ def register_scan(
         if old:
             if previous.shape[:2] != (beach.shape[0] * old.cell_px, beach.shape[1] * old.cell_px):
                 raise ScanRegistrationError("WorldGridChanged")
+            if old_objects and old_meta.get("stitch_mode") == "planar_grid":
+                # Match the old visible crowns on the new surface. Pins, trunk
+                # anchors and forbidden zones are already in world coordinates.
+                def reproject(tree: TreeObject) -> TreeObject:
+                    x, y = alignment.surface(*old.surface(tree.x, tree.y, inverse=True))
+                    return replace(tree, x=x, y=y)
+
+                old_objects = replace(old_objects, trees=[reproject(t) for t in old_objects.trees])
         else:
             migration = ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
             if migration:

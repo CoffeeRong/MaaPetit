@@ -7,6 +7,7 @@ import { replayColors, validReplay, type ReplayData, type ReplayFrame } from './
 
 interface RecordInfo {
   id: string; mode: string; started: string; outcome: string; reason: string | null;
+  turns?: number | null; mapMs?: number | null;
   elapsedMs: number; errorCells: number | null; opens: number; collisions: number; replans: number; done: number;
 }
 
@@ -116,6 +117,8 @@ export default function ReplayPanel({ island, onFrame }: {
           <dt>{t('islandMap.mapOpens')}</dt><dd>{current.opens}</dd>
           <dt>{t('islandMap.collisions')}</dt><dd>{current.collisions}</dd>
           <dt>{t('islandMap.replans')}</dt><dd>{current.replans}</dd>
+          {current.turns != null && <><dt>{t('islandMap.turns')}</dt><dd>{current.turns}</dd></>}
+          {current.mapMs != null && <><dt>{t('islandMap.mapTime')}</dt><dd>{seconds(current.mapMs)}</dd></>}
         </dl>
         {current.reason && <p className="break-words text-xs text-red-500">{t('islandMap.' + current.reason, current.reason)}</p>}
         {data.truncated && <p className="text-xs text-text-muted">{t('islandMap.truncated')}</p>}

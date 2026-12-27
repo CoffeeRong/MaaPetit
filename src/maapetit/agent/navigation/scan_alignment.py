@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool, U8Array
+from ._scan_relief import ScanRelief
 
 
 def _overlap(source: U8Array, reference: U8Array, matrix: Frame) -> float:
@@ -74,16 +75,19 @@ def _fit(scan: U8Array, reference: U8Array) -> tuple[Frame, float] | None:
 
 @dataclass(frozen=True, slots=True)
 class ScanAlignment:
-    """One affine transform for imagery, annotations, and live viewport matches."""
+    """Register the camera plane first, then apply the same relief to every point."""
 
     _to_map: Frame
     _scan_size: tuple[int, int]
     _map_size: tuple[int, int]
     _iou: float
     cell_px: int
+    _relief: ScanRelief | None = None
 
     @classmethod
-    def fit(cls, image: Frame, beach: MaskBool, *, cell_px: int | None = None) -> ScanAlignment | None:
+    def fit(
+        cls, image: Frame, beach: MaskBool, *, cell_px: int | None = None, terrain: Frame | None = None,
+    ) -> ScanAlignment | None:
         if image.ndim != 3 or beach.ndim != 2 or min(beach.shape) < 32 or max(beach.shape) > 512:
             return None
         h, w = image.shape[:2]
@@ -111,16 +115,26 @@ class ScanAlignment:
         matrix[:, :2] = matrix[:, :2] * (3 / cell)
         if not 0.50 <= matrix[0, 0] <= 1.5 or not 0.50 <= matrix[1, 1] <= 1.60:
             return None
-        return cls(cv2.invertAffineTransform(matrix), (w, h), (gw * cell, gh * cell), iou, cell)
+        affine = cv2.invertAffineTransform(matrix)
+        size = gw * cell, gh * cell
+        relief = None
+        if terrain is not None and terrain.shape == beach.shape:
+            relief = ScanRelief.measure(cv2.warpAffine(image, affine, size), terrain, cell)
+        return cls(affine, (w, h), size, iou, cell, relief)
 
     def describe(self) -> dict[str, Any]:
-        return {"method": "beach_affine_v1", "to_map": self._to_map.tolist(), "source": list(self._scan_size),
-                "size": list(self._map_size), "cell_px": self.cell_px, "beach_iou": round(self._iou, 4)}
+        result: dict[str, Any] = {
+            "method": "beach_affine_v1", "to_map": self._to_map.tolist(), "source": list(self._scan_size),
+            "size": list(self._map_size), "cell_px": self.cell_px, "beach_iou": round(self._iou, 4),
+        }
+        if self._relief is not None:
+            result.update(method="beach_relief_v2", relief_px=self._relief.describe())
+        return result
 
     @classmethod
     def restore(cls, meta: dict[str, Any], width: int, height: int) -> ScanAlignment | None:
         info = meta.get("scan_alignment")
-        if not isinstance(info, dict) or info.get("method") != "beach_affine_v1":
+        if not isinstance(info, dict) or info.get("method") not in ("beach_affine_v1", "beach_relief_v2"):
             return None
         try:
             w, h = info["source"]
@@ -131,26 +145,35 @@ class ScanAlignment:
                     or mat.shape != (2, 3) or not np.isfinite(mat).all()
                     or not 0.25 <= np.linalg.det(mat[:, :2]) <= 4.1):
                 return None
-            return cls(mat, (w, h), (width, height), float(info["beach_iou"]), cell)
+            relief = None
+            if info["method"] == "beach_relief_v2":
+                relief = ScanRelief.restore(info["relief_px"], (width, height), cell)
+            return cls(mat, (w, h), (width, height), float(info["beach_iou"]), cell, relief)
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
 
     def render(self, image: Frame) -> Frame:
         if image.shape[:2] != self._scan_size[::-1]:
             raise ValueError("Mismatched scan size")
-        return cv2.warpAffine(image, self._to_map, self._map_size, flags=cv2.INTER_LINEAR)
+        plane = cv2.warpAffine(image, self._to_map, self._map_size, flags=cv2.INTER_LINEAR)
+        return self._relief.warp(plane) if self._relief else plane
 
     def restore_scan(self, gray: Frame) -> Frame:
-        return cv2.warpAffine(gray, self._to_map, self._scan_size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+        plane = self._relief.warp(gray, inverse=True) if self._relief else gray
+        return cv2.warpAffine(plane, self._to_map, self._scan_size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+
+    def surface(self, x: float, y: float, *, inverse: bool = False) -> tuple[float, float]:
+        """Convert between the registered camera plane and the navigation grid."""
+        return x, self._relief.project(x, y, inverse=inverse) if self._relief else y
 
     def to_map(self, x: float, y: float) -> tuple[float, float]:
         u, v = self._to_map @ np.array((x, y, 1.))
-        return float(u), float(v)
+        return self.surface(float(u), float(v))
 
     def to_scan(self, point: tuple[float, float] | None) -> tuple[float, float] | None:
         if point is None:
             return None
-        x, y = cv2.invertAffineTransform(self._to_map) @ np.array((*point, 1.))
+        x, y = cv2.invertAffineTransform(self._to_map) @ np.array((*self.surface(*point, inverse=True), 1.))
         return float(x), float(y)
 
     def map_delta(self, dx: float, dy: float) -> tuple[float, float]:
@@ -167,7 +190,9 @@ class ScanAlignment:
 
     def box(self, box: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
         x, y, w, h = box
-        corners = np.array([self.to_map(u, v) for u in (x, x+w) for v in (y, y+h)])
+        # A wide exclusion can cross higher terrain between its corners.
+        steps = min(1024, max(1, math.ceil(w / self.cell_px))) if self._relief else 1
+        corners = np.array([self.to_map(u, v) for u in np.linspace(x, x+w, steps+1) for v in (y, y+h)])
         a, b = np.maximum(np.floor(corners.min(axis=0)), 0).astype(int)
         c, d = np.minimum(np.ceil(corners.max(axis=0)), self._map_size).astype(int)
         return int(a), int(b), max(0, int(c-a)), max(0, int(d-b))

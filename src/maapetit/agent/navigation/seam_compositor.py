@@ -214,11 +214,61 @@ def _find_seam(a: Frame, b: Frame) -> Frame:
     return ((val + 0.5) * w / float(sw) - 0.5).astype(np.float32)
 
 
+def _align_crossings(a: Frame, b: Frame, common: Frame) -> None:
+    """Compensate local lateral parallax where one row meets the next.
+
+    Rows are transposed here. Estimate lateral shift from long edges crossing
+    the overlap, then fade each correction back to zero at the outside edge.
+    """
+    height, width = a.shape[:2]
+    if width < 80 or height < 160:
+        return
+    limit = min(12, width // 8)
+    x0, x1 = width // 8, width - width // 8
+
+    def profile(image: Frame) -> Frame:
+        gray = cv2.cvtColor(image[:, x0:x1], cv2.COLOR_BGR2GRAY)
+        return cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+
+    left, right = profile(a), profile(b)
+    samples = []
+    for y in range(48, height-47, 28):
+        ref = left[y-32:y+32]
+        test = right[y-32-limit:y+32+limit]
+        if ref.std() < 12:
+            continue
+        score = cv2.matchTemplate(test, ref, cv2.TM_CCORR_NORMED)[:, 0]
+        peak = int(np.argmax(score))
+        if peak in (0, 2*limit) or score[peak] < .6:
+            continue
+        rival = score.copy()
+        rival[max(0, peak-2):peak+3] = 0
+        if score[peak] - rival.max() < .06:
+            continue
+        samples.append((y, peak-limit))
+    if len(samples) < 2:
+        return
+    pos, shift = np.asarray(samples).T
+    dy = np.interp(np.arange(height), pos, shift)
+    # Do not bridge unmeasured areas or sample across missing coverage.
+    gaps = np.ones((height, 1), np.uint8)
+    gaps[pos] = 0
+    dy[cv2.distanceTransform(gaps, cv2.DIST_L1, 3)[:, 0] > 60] = 0
+    dy = cv2.GaussianBlur(dy.astype(np.float32)[:, None], (1, 31), 6)
+    yy, xx = np.indices((height, width), dtype=np.float32)
+    support = cv2.erode(common, np.ones((2*limit+3, 1), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=(0,))
+    t = xx / (width-1)
+    for tile, offset in ((a, -t), (b, 1-t)):
+        safely_shifted = np.where(support > 0, yy + dy * offset, yy)
+        tile[:] = cv2.remap(tile, xx, safely_shifted, cv2.INTER_LINEAR)
+
+
 def _join_strips(
     strips: Sequence[Frame],
     starts: Sequence[int],
     spans: Sequence[tuple[int, int]],
     strip_masks: Sequence[Frame] | None = None,
+    *, align_crossings: bool = False,
 ) -> tuple[Frame, Frame]:
     """按 `starts`/`spans` 拼接条带，重叠区执行 DP 接缝与兼容区 smoothstep 羽化（自动跳过并修补 HUD 掩膜空洞）。"""
     h, tile_w = strips[0].shape[:2]
@@ -239,6 +289,8 @@ def _join_strips(
 
     for i in range(1, len(strips)):
         a, b = strips[i - 1], strips[i]
+        if align_crossings:
+            b = b.copy()
         start_a, start_b = int(starts[i - 1]), int(starts[i])
         y1, y2 = spans[i]
         common_y1 = max(y1, spans[i - 1][0])
@@ -252,6 +304,12 @@ def _join_strips(
             sub_a = canvas[common_y1:common_y2, left:right]
             sub_b = b[common_y1:common_y2, left - start_b : right - start_b]
             if sub_a.size and sub_b.size and sub_a.shape == sub_b.shape:
+                if align_crossings and strip_masks is not None:
+                    both = cv2.bitwise_and(
+                        coverage[common_y1:common_y2, left:right],
+                        strip_masks[i][common_y1:common_y2, left - start_b:right - start_b],
+                    )
+                    _align_crossings(sub_a, sub_b, both)
                 local = _find_seam(sub_a, sub_b)
                 seam[common_y1 - y1 : common_y2 - y1] = left + local
 
@@ -321,7 +379,7 @@ def composite_rows(
     row_ids: Sequence[Sequence[int]],
     pairs: Sequence[tuple[int, int]],
     tile_valid_mask: Frame | None = None,
-    *, protect_highlights: bool = False, skip_blank_pixels: bool = False,
+    *, protect_highlights: bool = False, skip_blank_pixels: bool = False, align_rows: bool = False,
 ) -> tuple[Frame, Frame]:
     """先逐行横向接缝合成条带，再转置复用同一套逻辑竖向合成整图。"""
     if not images:
@@ -363,7 +421,9 @@ def composite_rows(
         starts.append(origins[ids[0]][1])
         spans.append((left, right))
 
-    v_canvas, v_cov = _join_strips(strips, starts, spans, strip_masks=v_masks if use_mask is not None else None)
+    v_canvas, v_cov = _join_strips(
+        strips, starts, spans, strip_masks=v_masks if use_mask is not None else None, align_crossings=align_rows,
+    )
     return np.ascontiguousarray(np.transpose(v_canvas, (1, 0, 2))), np.ascontiguousarray(v_cov.T)
 
 

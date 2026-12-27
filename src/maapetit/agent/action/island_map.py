@@ -47,7 +47,7 @@ from maapetit.agent.navigation._panorama_sweep import format_coverage_summary
 from maapetit.agent.navigation.map_zoom import centered, seek_zoom
 from maapetit.agent.navigation.tree_canopy import confirm_scan_trees
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, MAP_ZOOM_OUT_PT, StitchedPanorama, estimate_bg_shift_robust
-from maapetit.agent.navigation.map_player_locator import scan_player_mask
+from maapetit.agent.navigation._scan_cleanup import clean_scan_player
 from maapetit.agent.navigation.map_rectify import (
     RectifyConfig, build_island_id, build_player_overlay_mask, build_trapezoid_homography,
     compute_center_dhash, estimate_trapezoid_from_image, mask_player_overlay,
@@ -207,8 +207,7 @@ def _player_mask_for_strip(strip_bgr: Frame) -> Frame | None:
 def _clean_residual_player(pano_bgr: Frame, *, scan_scale: float | None = None) -> Frame:
     """若单帧区域无重叠瓦片覆盖导致玩家三角残留，用 inpaint 清理供物体检测。"""
     if scan_scale is not None:
-        mask = scan_player_mask(pano_bgr, scan_scale)
-        return cv2.inpaint(pano_bgr, mask, 5., cv2.INPAINT_TELEA) if mask.any() else pano_bgr
+        return clean_scan_player(pano_bgr, scan_scale)
     pose = detect_map_player_pose(pano_bgr, apply_ui_mask=False)
     return pano_bgr if pose is None else mask_player_overlay(pano_bgr, pose, pad_px=4)
 
@@ -432,6 +431,23 @@ def _refresh_approach_points(obj_result: MapObjectResult, grid: WeightedTraversa
         for t in obj_result.trees
     ]
     return replace(obj_result, trees=trees)
+
+
+def _export_scan_tiles(runtime: Any, directory: Path, tiles: list[Frame], meta: dict[str, Any]) -> None:
+    if not tiles:
+        return
+    rejected = int(meta.get("rejected_count") or 0)
+    if rejected:
+        why = f"丢弃 {rejected} 块"
+    elif (meta.get("stitch_quality") or {}).get("south_extension_px"):
+        why = "南侧补采"
+    elif any(float(v or 0.) >= .20 for v in (meta.get("border_land_ratios") or {}).values()):
+        why = "边沿仍有未见海陆地"
+    else:
+        return
+    dumped = _dump_debug_tiles(directory / "debug_tiles", tiles)
+    if dumped:
+        runtime.log(f"自动导出原始瓦片供排查（{why}）：{dumped}", detail=True)
 
 
 def _dump_debug_tiles(target_dir: Path, tiles: list[Frame], *, max_tiles: int = 96) -> str:
@@ -705,6 +721,7 @@ def _assemble_island_scan(
         registration = register_scan(
             image, objects, beach.mask, previous=previous, previous_meta=old_meta,
             old_objects=old_objects, overrides=overrides,
+            terrain=getattr(getattr(cache_world, "nav", None), "height", None) if planar else None,
         )
     if planar and cache_world is not None and registration is None:
         raise ScanRegistrationError("ShorelineMismatch")
@@ -720,6 +737,8 @@ def _assemble_island_scan(
                 raise ScanRegistrationError("ShorelineClipped")
             meta["scan_alignment"]["beach_coverage"] = round(coverage, 4)
         adjust_scan_geometry(meta, np.asarray(meta["scan_alignment"]["to_map"]))
+        if "relief_px" in meta["scan_alignment"]:
+            runtime.log("已根据可见崖顶校正高差，底图、树木和定位共用同一份校正。")
         confidence = meta["scan_alignment"]["beach_iou"]
         runtime.log(f"已按海滩轮廓校正方向与格距，轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
     elif old_meta.get("scan_alignment"):
@@ -981,13 +1000,8 @@ def run_island_map_init(
     )
     used_n, raw_n, rej_n = int(meta.get("tile_count", 0) or 0), int(meta.get("raw_tile_count", 0) or 0), int(meta.get("rejected_count", 0) or 0)
     raw_n = raw_n or used_n
-    b_ratios = meta["border_land_ratios"] if isinstance(meta.get("border_land_ratios"), dict) else {}
-    incomplete_edge = any(float(v or 0.0) >= 0.20 for v in b_ratios.values())
-    if export_diagnostic and (rej_n > 0 or incomplete_edge) and pano_cache.last_raw_tiles:
-        dumped = _dump_debug_tiles(store.island_dir(island_id) / "debug_tiles", pano_cache.last_raw_tiles)
-        if dumped:
-            why = f"丢弃 {rej_n} 块" if rej_n > 0 else "边沿仍有未见海陆地"
-            runtime.log(f"自动导出原始瓦片供排查（{why}）：{dumped}", detail=True)
+    if export_diagnostic:
+        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache.last_raw_tiles, meta)
     active = [t for t in obj_result.trees if not t.removed]
     fruit_n = sum(1 for t in active if t.species == "fruit")
     plain_n = len(active) - fruit_n
@@ -1096,11 +1110,8 @@ def run_island_map_update(
     )
     used_n = int(meta.get("tile_count", 0) or 0)
     raw_n = int(meta.get("raw_tile_count", used_n) or used_n)
-    rej_n = int(meta.get("rejected_count", 0) or 0)
-    if export_diagnostic and rej_n > 0 and pano_cache.last_raw_tiles:
-        dumped = _dump_debug_tiles(store.island_dir(island_id) / "debug_tiles", pano_cache.last_raw_tiles)
-        if dumped:
-            runtime.log(f"部分瓦片未挂接（丢弃 {rej_n} 块），已导出原始瓦片：{dumped}", detail=True)
+    if export_diagnostic:
+        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache.last_raw_tiles, meta)
     active = [t for t in merged.trees if not t.removed]
     fruit_n = sum(1 for t in active if t.species == "fruit")
     plain_n = len(active) - fruit_n

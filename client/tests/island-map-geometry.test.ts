@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { RouteStatus } from '@/island/islandRoute';
 import { worldToScreen, screenToWorld } from '@/island/minimapCanvas';
 import type { IslandSummary, MinimapSnapshot } from '@/island/minimapTypes';
 import { coveredRectangle } from '@/features/island-map/scanBounds';
-import { contains, liveSnapshot, mapState, rectangle, viewport, zoomAt } from '@/features/island-map/geometry';
+import { contains, liveSnapshot, playerFix } from '@/island/mapCoordinates';
+import { mapState, rectangle, viewport, zoomAt } from '@/features/island-map/geometry';
 
 const map: IslandSummary = {
   island_id: 'test', planet_name: '岛', updated_at: '', map_source: 'flat_cache', map_revision: 'r2',
@@ -69,6 +71,27 @@ describe('island coordinates', () => {
   it('normalizes reverse drags and rejects an empty margin or invalid point', () => {
     expect(rectangle({ x: 90, y: 40 }, { x: 20, y: 70 })).toEqual([20, 40, 70, 30]);
     for (const x of [-1, 2080, NaN, Infinity]) expect(contains(map, { x, y: 0 })).toBe(false);
+  });
+
+  it('chooses the player with a matching live pose or a recent locate-only receipt', () => {
+    const snap = { island_id: 'test', map_revision: 'r2', active: true, pose: { x: 120, y: 85, confidence: .9 },
+      updated_at_ms: 1000, pano_w: 2080, pano_h: 1440, gps: { mode: 'live' } } as MinimapSnapshot;
+    const receipt: RouteStatus = {
+      session_id: 'origin', seq: 1, island_id: 'test', map_revision: 'r2', overrides_revision: 4,
+      done: 0, skipped: 0, remaining: 0, state: 'located', observed_at_ms: 950, player: { x: 2, y: 4 },
+    };
+    expect(playerFix(map, 4, snap, receipt, 1000)?.point).toBe(snap.pose);
+    expect(playerFix(map, 4, snap, receipt, 6000)?.point).toBe(receipt.player);
+    expect(playerFix(map, 4, snap, receipt, 30950)).toBeNull();
+    expect(playerFix(map, 5, null, receipt, 1000)).toBeNull();
+    for (const change of [{ active: false }, { map_revision: 'old' }, { gps: { mode: 'rehearse' } },
+      { pose: { x: 10, y: 10, confidence: .4 } }, { pose: { x: 2080, y: 20, confidence: 1 } }]) {
+      expect(playerFix(map, 4, { ...snap, ...change } as MinimapSnapshot, undefined, 1000)).toBeNull();
+    }
+    for (const change of [{ map_revision: 'r1' }, { island_id: 'other' }, { player: { x: -1, y: 0 } },
+      { state: 'failed' as const }, { observed_at_ms: undefined }]) {
+      expect(playerFix(map, 4, null, { ...receipt, ...change }, 1000)).toBeNull();
+    }
   });
 
   it('exposes positioning only on fresh, active, matching live snapshots', () => {

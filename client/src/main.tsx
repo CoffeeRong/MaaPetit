@@ -104,6 +104,7 @@ if (isFishingOverlay) {
   document.documentElement.classList.add('maapetit-overlay-window');
   document.body.classList.add('maapetit-overlay-window');
 } else if (isMinimapWindow) {
+  // MinimapOverlay installs its own tooltips only while the window accepts input.
   document.documentElement.classList.add('minimap-transparent');
 } else if (!isDebugOverlay) {
   if (isTauri()) void restoreUiScale();

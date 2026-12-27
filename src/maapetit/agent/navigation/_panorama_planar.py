@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from ._panorama_south import SouthEdge
 from .bundle_stitcher import MIN_SCORE_CAP, extract_features, largest_valid_rect, match_overlap, solve_positions
 from .map_rectify import build_rectify_valid_mask, rectify_map_tile
 from .seam_compositor import composite_rows
@@ -124,7 +125,7 @@ def _solve_grid(
 
 def stitch_zoom_grid(
     raw: Sequence[Frame], cells: Sequence[_Cell], rect: Frame, *,
-    step: tuple[int, int], scale: float, canvas_limit: tuple[int, int],
+    step: tuple[int, int], scale: float, canvas_limit: tuple[int, int], south: SouthEdge | None = None,
 ) -> tuple[Frame, dict[str, Any]]:
     """在原始分辨率测位、选缝并裁边，一次性更新图块原点和输出比例。"""
     if not raw or len(raw) != len(cells) or len(set(cells)) != len(raw):
@@ -147,7 +148,7 @@ def stitch_zoom_grid(
         raise GridAlignmentError("拼接范围超出画布上限")
     canvas, mask = composite_rows(
         tiles, origins, rows, [(e[0], e[1]) for e in edges], tile_valid_mask=valid,
-        protect_highlights=True, skip_blank_pixels=True,
+        protect_highlights=True, skip_blank_pixels=True, align_rows=True,
     )
     x1, y1, x2, y2 = largest_valid_rect(mask)
     retained = (x2 - x1) * (y2 - y1) / mask.size
@@ -156,9 +157,20 @@ def stitch_zoom_grid(
     image = np.ascontiguousarray(canvas[y1:y2, x1:x2])
     if np.mean(image.max(axis=2) <= 6) > .002:
         raise GridAlignmentError("拼接内部存在未覆盖的黑色区域")
+    if south is not None:
+        image, inset, filled = south.extend(image, origins, rect, (x1, y1, x2, y2))
+        added = image.shape[0] - (y2 - y1)
+        if added:
+            if y2 + added > canvas_limit[1]:
+                raise GridAlignmentError("南侧补扫超出画布上限")
+            x1 += inset
+            x2, y2 = x1 + image.shape[1], y1 + image.shape[0]
+            quality.update(south_extension_px=added, interpolated_sea_px=filled)
     if scale != 1.:
         image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    quality.update(crop_xyxy=[x1, y1, x2, y2], canvas_size=[mask.shape[1], mask.shape[0]], retained=round(retained, 5))
+    canvas_h = max(mask.shape[0], y2)
+    retained = (x2 - x1) * (y2 - y1) / (mask.shape[1] * canvas_h)
+    quality.update(crop_xyxy=[x1, y1, x2, y2], canvas_size=[mask.shape[1], canvas_h], retained=round(retained, 5))
     transforms = {
         str(i): [[1., 0., (x - x1) * scale], [0., 1., (y - y1) * scale]] for i, (x, y) in enumerate(origins)
     }

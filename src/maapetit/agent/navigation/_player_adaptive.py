@@ -118,6 +118,7 @@ def _squash_adaptive_result(res: AdaptivePlayerResult, hs: float) -> AdaptivePla
         res,
         foot_xy=squash_xy(res.foot_xy, hs),
         arrow_xy=squash_xy(res.arrow_xy, hs),
+        selected_plate=None if res.selected_plate is None else squash_box(res.selected_plate, hs),
         offscreen_indicators=tuple(_squash_offscreen(o, hs) for o in res.offscreen_indicators),
         candidates=tuple(_squash_candidate(c, hs) for c in res.candidates),
     )
@@ -168,6 +169,7 @@ class AdaptivePlayerResult:
     ambiguous: bool = False
     candidates: tuple[AdaptivePlayerCandidate, ...] = ()
     is_blurred: bool = False
+    selected_plate: tuple[int, int, int, int] | None = None
 
 
 def _is_cjk_char(ch: str) -> bool:
@@ -921,7 +923,7 @@ def _locate_adaptive_core(
                 return AdaptivePlayerResult(
                     True, False, picked.foot_xy, picked.arrow_xy, picked.yaw_deg,
                     picked.score, picked.source, picked.name or target,
-                    None, tuple(offscreens), False, tuple(cands),
+                    None, tuple(offscreens), False, tuple(cands), selected_plate=picked.name_bbox,
                 )
             # 若在屏全是无名候选或明确不同名的他人，而离屏精确/1-距离命中 self_name，优先追离屏！
             off_match = [o for o in offscreens if o.name and fuzzy_name_similarity(o.name, target) >= 0.80]
@@ -955,7 +957,7 @@ def _locate_adaptive_core(
         return AdaptivePlayerResult(
             True, False, picked.foot_xy, picked.arrow_xy, picked.yaw_deg,
             picked.score, picked.source, picked.name,
-            None, tuple(offscreens), ambiguous, tuple(cands),
+            None, tuple(offscreens), ambiguous, tuple(cands), selected_plate=picked.name_bbox,
         )
 
     if offscreens:

@@ -1,4 +1,6 @@
 import { resolveMinimapStatus } from '@/windows/minimapStatus';
+import { computeViewportTransform, screenToWorld, worldToScreen } from '@/island/minimapCanvas';
+import type { Itinerary, RouteCommand } from '@/island/islandRoute';
 import type { MinimapSnapshot } from '@/island/minimapTypes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
@@ -7,6 +9,7 @@ import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import i18n from '@/i18n';
 import { makeWorkbenchDom, WorkbenchEvent } from './stubs/workbenchDom';
+import * as textTooltip from '@/utils/textTooltip';
 import { formatMinimapPoseDisplay } from '@/windows/minimapPoseFormat';
 import { DEFAULT_MINIMAP_SETTINGS, type MinimapPose } from '@/island/minimapTypes';
 import type { ProjectInterface, SelectedTask } from '@/types/interface';
@@ -221,7 +224,21 @@ describe('resolveMinimapStatus', () => {
   });
 });
 
-describe('MinimapOverlay canvas invalidation', () => {
+it.each([[158, 80], [298, 220], [434, 335]])('fits an HD island in a %d × %d minimap and preserves edge clicks', (w, h) => {
+  const vp = computeViewportTransform(w, h, 6400, 6700, 'overview', 2, basePose);
+  for (const [x, y] of [[0, 0], [6400, 6700], [3200, 6600]]) {
+    const [sx, sy] = worldToScreen(x, y, vp);
+    expect(sx).toBeGreaterThanOrEqual(5);
+    expect(sy).toBeGreaterThanOrEqual(5);
+    expect(sx).toBeLessThanOrEqual(w - 5);
+    expect(sy).toBeLessThanOrEqual(h - 5);
+    const [wx, wy] = screenToWorld(sx, sy, vp);
+    expect(wx).toBeCloseTo(x);
+    expect(wy).toBeCloseTo(y);
+  }
+});
+
+describe('MinimapOverlay interaction and canvas invalidation', () => {
   let dom: ReturnType<typeof makeWorkbenchDom>;
   let root: Root;
   let resize: () => void;
@@ -249,12 +266,15 @@ describe('MinimapOverlay canvas invalidation', () => {
       disconnect() { resize = () => {}; }
     });
     mockWindows('minimap');
-    mockIPC((cmd) => {
+    mockIPC((cmd, args) => {
       if (cmd === 'list_cached_islands') return [{
         island_id: 'home', planet_name: 'Home', map_revision: 'r1', has_scan: true, has_grid: true,
         tile_px: 16, pano_w: 800, pano_h: 400, tree_count: 0,
       }];
-      if (cmd === 'preview_island_route') return { goals: [{ x: 408, y: 200 }] };
+      if (cmd === 'preview_island_route') {
+        const { start } = (args as { route: Itinerary }).route;
+        return { goals: [{ x: 408, y: 200 }], start, meters: 5, seconds: 4 };
+      }
       return null;
     }, { shouldMockEvents: true });
     const { createRoot } = await import('react-dom/client');
@@ -266,12 +286,15 @@ describe('MinimapOverlay canvas invalidation', () => {
       clearRect: clear, save() {}, restore() {}, setTransform() {}, fillRect() {},
       beginPath() {}, arc() {}, fill() {}, fillText() {}, moveTo() {}, lineTo() {}, stroke() {},
     };
-    Object.assign(dom.document.body.elements('canvas')[0], { getContext: () => ctx });
+    const canvas = dom.document.body.elements('canvas')[0];
+    Object.assign(canvas.parentNode!, { clientWidth: 300, clientHeight: 220 });
+    Object.assign(canvas, { getContext: () => ctx });
   });
 
   afterEach(async () => {
     await act(async () => root.unmount());
     clearMocks();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     expect(dom.pendingFrames()).toBe(0);
   });
@@ -328,25 +351,117 @@ describe('MinimapOverlay canvas invalidation', () => {
     expect(dom.pendingFrames()).toBe(1);
   });
 
+  it('installs hints only while the window can receive input and names every tool', async () => {
+    const dispose = vi.fn();
+    const install = vi.spyOn(textTooltip, 'installTextTooltip').mockReturnValue(dispose);
+    await act(() => emit('minimap:edit-mode', true));
+    expect(install).toHaveBeenCalledTimes(1);
+    const buttons = () => dom.document.body.elements('button');
+    const modes = () => buttons().filter(button => button.getAttribute('aria-pressed') !== null);
+    expect(modes().map(button => button.textContent)).toEqual([
+      i18n.t('minimap.navigateLabel'), i18n.t('minimap.treeLabel'),
+      i18n.t('minimap.includeLabel'), i18n.t('minimap.excludeLabel'),
+    ]);
+    for (const button of buttons()) {
+      const hint = button.getAttribute('data-mp-tooltip');
+      expect(hint === '' ? button.getAttribute('aria-label') : hint).toBeTruthy();
+    }
+    expect(modes()[1].getAttribute('aria-pressed')).toBe('true');
+    await act(() => modes()[2].click());
+    expect(modes().map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true', 'false']);
+    expect(modes()[2].getAttribute('data-mp-tooltip')).toContain(i18n.t('minimap.toolIncludeRect'));
+    await act(() => emit('minimap:edit-mode', false));
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(buttons()).toHaveLength(0);
+
+    await act(() => emit('minimap:config', { windowMode: 'windowed' }));
+    expect(install).toHaveBeenCalledTimes(2);
+    const capture = buttons().find(button => button.getAttribute('aria-label') === i18n.t('minimap.captureAlwaysAllowedWindowed'));
+    expect(capture?.getAttribute('aria-disabled')).toBe('true');
+    expect(capture?.getAttribute('data-mp-tooltip')).toBe('');
+  });
+
+  it('updates the action hint when GPS visibility changes', async () => {
+    await act(() => emit('minimap:config', { windowMode: 'windowed', showTrail: true }));
+    const trail = dom.document.body.elements('button').find(
+      button => button.getAttribute('aria-label') === i18n.t('minimap.hideGpsTrail'),
+    )!;
+    await act(() => trail.click());
+    expect(trail.getAttribute('aria-label')).toBe(i18n.t('minimap.showGpsTrail'));
+    await act(() => trail.click());
+    expect(trail.getAttribute('aria-label')).toBe(i18n.t('minimap.hideGpsTrail'));
+  });
+
+  it('checks the landing offline, locates once on request and waits for a separate Start', async () => {
+    await act(() => emit('minimap:config', { windowMode: 'windowed' }));
+    await act(() => emit('minimap:state', snapshot({ island_id: 'home', map_revision: 'r1' })));
+    dom.flushFrames();
+    const byLabel = (key: string) => dom.document.body.elements('button')
+      .find(button => button.getAttribute('aria-label') === i18n.t(key));
+    const ipc = vi.spyOn(window.__TAURI_INTERNALS__, 'invoke');
+    const commands = () => ipc.mock.calls.filter(([name]) => name === 'plugin:event|emit_to')
+      .map(([, args]) => (args as { payload: RouteCommand }).payload);
+    await act(() => byLabel('minimap.navigateLabel')!.click());
+    const canvas = dom.document.body.elements('canvas')[0];
+    Object.assign(canvas, { getBoundingClientRect: () => ({ left: 0, top: 0 }) });
+    await act(async () => {
+      canvas.dispatchEvent(Object.assign(new WorkbenchEvent('pointerdown'), { clientX: 150, clientY: 110 }));
+    });
+    expect(commands()).toEqual([]);
+    expect(byLabel('islandMap.begin')).toBeUndefined();
+    await act(() => byLabel('islandMap.locatePreview')!.click());
+    const goal = { x: 408, y: 200 };
+    expect(commands()).toMatchObject([{ action: 'locate', route: { start: null, goals: [goal] } }]);
+    const status = {
+      session_id: 'review', island_id: 'home', map_revision: 'r1', state: 'located', seq: 1,
+      done: 0, skipped: 0, remaining: 0, overrides_revision: 0, observed_at_ms: Date.now(),
+      player: { x: 90, y: 130 }, locate_only: true,
+    };
+    await act(() => emit('minimap:route-status', status));
+    expect(ipc).toHaveBeenCalledWith('preview_island_route', expect.objectContaining({
+      route: expect.objectContaining({ start: status.player }),
+    }), undefined);
+    expect(commands()).toHaveLength(1);
+    await act(() => byLabel('islandMap.begin')!.click());
+    expect(commands()).toMatchObject([{ action: 'locate' }, { action: 'start', route: { start: null, goals: [goal] } }]);
+  });
+
   it('keeps a manually placed target pulsing before the task starts', async () => {
     await act(() => emit('minimap:config', { windowMode: 'windowed' }));
     await act(() => emit('minimap:state', snapshot({ island_id: 'home' })));
     dom.flushFrames();
     expect(dom.pendingFrames()).toBe(0);
     const navigate = dom.document.body.elements('button').find(
-      (button) => button.getAttribute('aria-label') === i18n.t('minimap.toolNavigate'),
+      (button) => button.getAttribute('aria-label') === i18n.t('minimap.navigateLabel'),
     );
     await act(() => navigate!.click());
     const canvas = dom.document.body.elements('canvas')[0];
     Object.assign(canvas, { getBoundingClientRect: () => ({ left: 0, top: 0 }) });
     await act(async () => {
-      canvas.dispatchEvent(Object.assign(new WorkbenchEvent('pointerdown'), { clientX: 40, clientY: 40 }));
+      canvas.dispatchEvent(Object.assign(new WorkbenchEvent('pointerdown'), { clientX: 150, clientY: 110 }));
     });
     dom.flushFrames();
     dom.flushFrames();
     expect(clear).toHaveBeenCalledTimes(3);
     expect(dom.pendingFrames()).toBe(1);
-    expect(dom.document.body.textContent).toContain(i18n.t('islandMap.begin'));
+    expect(dom.document.body.textContent).toContain(i18n.t('islandMap.locatePreview'));
+    const buttons = () => dom.document.body.elements('button');
+    const cancel = buttons().find(button => button.getAttribute('aria-label') === i18n.t('islandMap.cancel'));
+    expect(cancel?.getAttribute('data-mp-tooltip')).toBe(i18n.t('minimap.cancelTarget'));
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+    });
+    expect(dom.document.body.textContent).not.toContain(i18n.t('islandMap.locatePreview'));
+    dom.flushFrames();
+    expect(dom.pendingFrames()).toBe(0);
+
+    await act(async () => {
+      canvas.dispatchEvent(Object.assign(new WorkbenchEvent('pointerdown'), { clientX: 150, clientY: 110 }));
+    });
+    expect(dom.document.body.textContent).toContain(i18n.t('islandMap.locatePreview'));
+    const trees = buttons().find(button => button.getAttribute('aria-label') === i18n.t('minimap.treeLabel'));
+    await act(() => trees!.click());
+    expect(dom.document.body.textContent).not.toContain(i18n.t('islandMap.locatePreview'));
   });
 
   it('resumes with the latest state when the hidden window reopens', async () => {

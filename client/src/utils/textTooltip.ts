@@ -43,6 +43,16 @@ export function installTextTooltip(): () => void {
     tip.id = 'mp-text-tooltip';
     tip.setAttribute('role', 'tooltip');
     const help = target.hasAttribute('data-mp-help');
+    // Keep adjacent rows of a wrapped toolbar visible while inspecting a control.
+    const group = target.closest('[data-mp-tooltip-group]');
+    const gap = group ? offset(({ placement, rects: { reference } }) => {
+      const bounds = group.getBoundingClientRect();
+      if (reference.y < bounds.top || reference.y >= bounds.bottom) return 6;
+      const space = placement.startsWith('top')
+        ? reference.y - bounds.top
+        : bounds.bottom - reference.y - reference.height;
+      return Math.max(0, space) + 6;
+    }) : offset(6);
     tip.className = `${tooltipSurface} fixed pointer-events-none w-max ${help ? 'max-w-[min(var(--container-sm),calc(100vw-20px))] leading-relaxed' : 'max-w-xs'}`;
     tip.textContent = text;
     tip.style.visibility = 'hidden';
@@ -56,7 +66,7 @@ export function installTextTooltip(): () => void {
       void computePosition(target, tip, {
         strategy: 'fixed',
         placement: help ? 'top-start' : 'top',
-        middleware: [offset(6), flip({ padding: 10 }), shift({ padding: 10 })],
+        middleware: [gap, flip({ padding: 10 }), shift({ padding: 10, crossAxis: !!group })],
       }).then(({ x, y }) => {
         Object.assign(tip.style, { left: `${x}px`, top: `${y}px`, visibility: 'visible' });
       });

@@ -58,6 +58,7 @@ fn selected_runs(root: &Path, island: &str, revision: &str, selected: Option<&st
             "outcome":summary["outcome"], "reason":summary["failureCode"],
             "elapsedMs":summary["elapsedMs"], "errorCells":summary["arrivalErrorCells"],
             "opens":summary["mapOpens"], "collisions":summary["recoveryCount"],
+            "turns":summary["turnCount"], "mapMs":summary["mapObservationMs"],
             "replans":summary["replanCount"], "done":summary["completedGoals"]
         }));
     }

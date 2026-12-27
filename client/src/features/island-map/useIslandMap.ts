@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useIslandAtlas } from '@/island/useIslandAtlas';
 import type { IslandSummary, MinimapSnapshot } from '@/island/minimapTypes';
-import { liveSnapshot } from './geometry';
+import { liveSnapshot } from '@/island/mapCoordinates';
 
 export function useIslandCatalog() {
   const [islands, setIslands] = useState<IslandSummary[]>();

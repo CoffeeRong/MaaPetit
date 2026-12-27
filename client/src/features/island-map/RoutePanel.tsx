@@ -1,8 +1,8 @@
 import { ArrowDown, ArrowUp, Crosshair, FastForward, MapPin, Navigation, Pencil, Play, Route, Shuffle, Square, Trash2, Undo2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { IslandSummary, MinimapPose } from '@/island/minimapTypes';
+import type { IslandSummary } from '@/island/minimapTypes';
 import type { MapState, MapTool } from './geometry';
-import { cellLabel, contains } from './geometry';
+import { cellLabel } from './geometry';
 import { emptyDraft, moveGoal, optimizeOrder } from './routeDraft';
 import type { RouteEditor } from './useRouteEditor';
 
@@ -12,13 +12,12 @@ interface RouteProps {
   state: MapState;
   tool: MapTool;
   setTool: (tool: MapTool) => void;
-  player?: MinimapPose | null;
 }
 
 function Progress({ editor }: { editor: RouteEditor }) {
   const { t } = useTranslation();
   const { status, sameMap, active, changing, setError } = editor;
-  if (!status || !(sameMap || active)) return null;
+  if (!status || status.state === 'located' || !(sameMap || active)) return null;
   const dispatch = (action: 'skip' | 'stop') => {
     void editor.control(action).catch((err) => setError(String(err)));
   };
@@ -29,7 +28,7 @@ function Progress({ editor }: { editor: RouteEditor }) {
         onClick={() => dispatch('stop')}><Square />{t('islandMap.stop')}</button>}
     </div>
     {status.reason && <p className="mt-1 break-words">{t('islandMap.' + status.reason, status.reason)}</p>}
-    {!status.legacy && sameMap && (active || status.done > 0) && <>
+    {!status.legacy && !status.locate_only && sameMap && (active || status.done > 0) && <>
       <div className="my-1 flex flex-wrap gap-x-2 text-xs">
         <span>{t('islandMap.done', { count: status.done })}</span>
         <span>{t('islandMap.remaining', { count: status.remaining })}</span>
@@ -44,12 +43,14 @@ function Progress({ editor }: { editor: RouteEditor }) {
   </div>;
 }
 
-export default function RoutePanel({ island, editor, tool, state, setTool, player }: RouteProps) {
+export default function RoutePanel({ island, editor, tool, state, setTool }: RouteProps) {
   const { t } = useTranslation();
-  const { draft, edit, undo, hasHistory, replaceAt, setReplaceAt, checked, changes, pending, active, changing,
+  const { draft, edit, undo, hasHistory, replaceAt, setReplaceAt, changes, pending, active, changing,
     legacy, legacyAllowed, setLegacy, canLaunch, passesAllowed, rehearse, launch, error, notice } = editor;
   const { goals, start, passes, returnToStart } = draft;
-  const preview = checked?.preview;
+  const preview = editor.plan;
+  const locate = editor.needsLocation && island.has_scan && !active;
+  const usePlayer = () => { setTool('point'); edit({ ...draft, start: null }); };
   const adjusted = changes.some(Boolean);
   const remove = (index: number) => edit({ ...draft, goals: goals.filter((_, i) => i !== index) });
   const move = (index: number, delta: number) => edit({ ...draft, goals: moveGoal(goals, index, delta) });
@@ -60,19 +61,26 @@ export default function RoutePanel({ island, editor, tool, state, setTool, playe
         <span className="atlas-state">{t('islandMap.' + state)}</span>
       </div>
       <Progress editor={editor} />
-      <div className="grid grid-cols-2 gap-1">
-        <button aria-pressed={tool === 'origin'} onClick={() => { setTool('origin'); setReplaceAt(null); }}><Crosshair />{t('islandMap.origin')}</button>
-        <button aria-pressed={tool === 'point'} onClick={() => { setTool('point'); setReplaceAt(null); }}><MapPin />{t('islandMap.addPoint')}</button>
-      </div>
+      <button className="w-full" aria-pressed={tool === 'point'} onClick={() => { setTool('point'); setReplaceAt(null); }}>
+        <MapPin />{t('islandMap.addPoint')}
+      </button>
       <div className="my-2 flex flex-wrap items-center justify-between gap-1 text-xs text-text-muted">
         <span>{t('islandMap.previewStart')}</span>
         <span className="flex items-center gap-1 text-text-secondary">
-          {start ? cellLabel(start, island) : t((checked ? !checked.simulated : editor.liveStart) ? 'islandMap.currentPos' : 'islandMap.autoOrigin')}
-          {start && <button className="atlas-icon" title={t('islandMap.clear')} onClick={() => edit({ ...draft, start: null })}><X /></button>}
+          {start ? t('islandMap.simulate') + ' · ' + cellLabel(start, island)
+            : editor.liveStart ? t('islandMap.currentPos') + ' · ' + cellLabel(editor.liveStart, island)
+              : t('islandMap.autoOrigin')}
         </span>
-        {player && contains(island, player) && <button title={t('islandMap.currentPosHint')}
-          onClick={() => edit({ ...draft, start: { x: player.x, y: player.y } })}>{t('islandMap.currentPos')}</button>}
       </div>
+      <details className="my-2 text-xs text-text-secondary" onToggle={(e) => {
+        if (!e.currentTarget.open && tool === 'origin') setTool('point');
+      }}>
+        <summary className="cursor-pointer">{t('islandMap.advancedPreview')}</summary>
+        <p className="my-1 text-text-muted">{t('islandMap.manualHint')}</p>
+        <button aria-pressed={tool === 'origin'} onClick={() => { setTool('origin'); setReplaceAt(null); }}>
+          <Crosshair />{t('islandMap.origin')}
+        </button>
+      </details>
       {replaceAt != null && <p className="text-xs text-accent">{t('islandMap.editPoint', { number: replaceAt + 1 })}</p>}
       {!goals.length && <div className="atlas-help">{t('islandMap.pickFirst')}</div>}
       <ol className="atlas-stops" aria-label={t('islandMap.waypoints')}>
@@ -108,9 +116,9 @@ export default function RoutePanel({ island, editor, tool, state, setTool, playe
           {t('islandMap.returnToStart')}
         </label>
       </div>
-      {preview && <div className="atlas-progress my-2">
+      {preview?.start && <div className="atlas-progress my-2">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-xs font-semibold">
-          <span>{t('islandMap.previewBadge')}</span>
+          <span>{t(start ? 'islandMap.simulate' : 'islandMap.playerPreview')}</span>
           <span>{t('islandMap.visits', { count: preview.count })}</span>
         </div>
         <dl>
@@ -122,10 +130,13 @@ export default function RoutePanel({ island, editor, tool, state, setTool, playe
         {adjusted && <p className="mt-2 text-xs">{t('islandMap.differentGoal')}</p>}
       </div>}
       <div className="mt-2 grid gap-1.5">
-        <button disabled={editor.stale || !goals.length || pending || !island.has_grid} onClick={() => void rehearse()} title={t('islandMap.beforeMove')}>
-          <Route />{t(pending ? 'islandMap.planning' : 'islandMap.preview')}
-        </button>
-        {island.has_scan && <button className="atlas-primary" disabled={!canLaunch} onClick={() => void launch()}>
+        {(!editor.needsLocation || locate || !preview) && <button className={locate ? 'atlas-primary' : ''}
+          disabled={editor.stale || !goals.length || pending || !island.has_grid || (active && !changing)}
+          onClick={() => void rehearse()} title={t(locate ? 'islandMap.locateHelp' : 'islandMap.beforeMove')}>
+          <Route />{t(pending ? 'islandMap.planning' : locate && preview ? 'islandMap.locatePreview' : 'islandMap.preview')}
+        </button>}
+        {start && <button onClick={usePlayer}>{t('islandMap.usePlayer')}</button>}
+        {island.has_scan && !start && !locate && <button className="atlas-primary" disabled={!canLaunch} onClick={() => void launch()}>
           <Play />{t(changing ? 'islandMap.replace' : adjusted ? 'islandMap.confirmLanding' : 'islandMap.begin')}
         </button>}
         {island.has_scan && goals.length === 1 && !active && <button disabled={pending || !preview}
@@ -140,7 +151,8 @@ export default function RoutePanel({ island, editor, tool, state, setTool, playe
       {notice && <p className="mt-2 text-xs" role="status">{t('islandMap.' + notice)}
         {notice === 'targetSaved' && preview && ' · ' + cellLabel(preview.goals[0], island)}</p>}
       <p className="mt-2 text-xs text-text-muted">
-        {t(!island.has_scan ? 'islandMap.terrainNotice' : changing ? 'islandMap.willRestart' : active ? 'islandMap.beforeMove' : 'islandMap.liveHint')}
+        {t(!island.has_scan ? 'islandMap.terrainNotice' : changing ? 'islandMap.willRestart'
+          : locate || editor.status?.locate_only && active ? 'islandMap.locateHelp' : 'islandMap.liveHint')}
       </p>
     </section>
   );

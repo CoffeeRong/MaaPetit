@@ -170,6 +170,7 @@ def sweep_2d_grid_adaptive(
     land_thresh: float = 0.12,
     corner_retry_thresh: float = 0.14,
     keep_strips: bool = False,
+    observe_tile: Callable[[int, int, Frame], None] | None = None,
     band_px: int = 28,
 ) -> tuple[list[Frame], list[tuple[int, int] | None], list[tuple[int, int]], int, int, int, str]:
     """全岛自适应蛇形扫图：每行东西扫至见海或尽头，南向循环换行至整行见海或中段触底。
@@ -184,13 +185,15 @@ def sweep_2d_grid_adaptive(
     cur_r, cur_c = 0, 0
     min_c, max_c = 0, 0
     # 大倍率可采集数百块。只保留不含 HUD 的视口，当前帧和起点仍可做完整画面对比。
-    def retain(view: Frame) -> Frame:
+    def retain(view: Frame, index: int) -> Frame:
+        if observe_tile:
+            observe_tile(index, cur_r, view)
         return crop_fn(view).copy() if keep_strips else view
 
     def strip(index: int) -> Frame:
         return tiles[index] if keep_strips else crop_fn(tiles[index])
 
-    tiles: list[Frame] = [retain(cur)]
+    tiles: list[Frame] = [retain(cur, 0)]
     signs: list[tuple[int, int] | None] = []
     grid_coords: list[tuple[int, int]] = [(0, 0)]
     captured: dict[tuple[int, int], int] = {(0, 0): 0}
@@ -231,7 +234,7 @@ def sweep_2d_grid_adaptive(
         cur_c += dc
         if record and (cur_r, cur_c) not in captured:
             captured[(cur_r, cur_c)] = len(tiles)
-            tiles.append(retain(nxt))
+            tiles.append(retain(nxt, len(tiles)))
             signs.append((dc, dr) if sign_override == (0, 0) else sign_override)
             grid_coords.append((cur_r, cur_c))
             min_c = min(min_c, cur_c)

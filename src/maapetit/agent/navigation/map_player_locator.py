@@ -26,6 +26,7 @@ from maapetit.agent.game_view import (
 )
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation import beacon_nav as _bn
+from maapetit.agent.navigation._zoom_marker import read_zoom_marker
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 
@@ -1085,6 +1086,29 @@ def _squash_detection(det: MapPlayerDetection, hs: float) -> MapPlayerDetection:
     )
 
 
+def _mask_zoom_avatar(image: Frame, mask: Frame, plate: tuple[int, int, int, int], scale: float) -> bool:
+    # 拼图可能按比例缩小。仅把铭牌附近还原到 720p 指针判定所需的尺度。
+    x, y, w, h = plate
+    left, top = max(0, x - round(60 * scale)), max(0, y - round(20 * scale))
+    roi = image[top:y+h+round(85 * scale), left:x+w+round(60 * scale)]
+    if scale != 1:
+        roi = cv2.resize(roi, None, fx=1 / scale, fy=1 / scale)
+    box = (round((x-left) / scale), round((y-top) / scale), round(w / scale), round(h / scale))
+    marker = read_zoom_marker(roi, box, 1.)
+    if marker is None:
+        return False
+    pad = max(2, round(3 * scale))
+    cv2.rectangle(mask, (x-pad, y-pad), (x+w+pad, y+h+pad), 255, -1)
+    ax, ay = marker.center
+    cv2.circle(mask, (left+round(ax*scale), top+round(ay*scale)), round(17*scale), (255,), -1)
+    # 角色本体和右下方投影分开遮罩，避免把相邻格子一起抹掉。
+    cx, cy = x + w / 2, y + h / 2
+    for dx, dy, rx, ry, angle in ((0, 29, 17, 22, 0), (13, 51, 14, 20, -34)):
+        center = (round(cx+dx*scale), round(cy+dy*scale))
+        cv2.ellipse(mask, center, (round(rx*scale), round(ry*scale)), angle, 0., 360., (255,), -1)
+    return True
+
+
 def scan_player_mask(image: Frame, scale: float) -> Frame:
     """只清理有铭牌和对应箭头的角色。整岛拼图不能用画布高度推算 UI 尺寸。"""
     ui = scale * 720. / REF_HEIGHT
@@ -1092,6 +1116,8 @@ def scan_player_mask(image: Frame, scale: float) -> Frame:
     plates, _, _ = _detect_nameplate_candidates(image, np.full_like(mask, 255), ui)
     pad = max(2, round(5 * ui))
     for plate in plates:
+        if _mask_zoom_avatar(image, mask, plate, scale):
+            continue
         arrow = _find_local_orange_arrow(image, plate, ui)
         if arrow is None:
             continue

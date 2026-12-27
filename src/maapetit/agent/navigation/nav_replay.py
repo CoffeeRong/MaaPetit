@@ -56,10 +56,14 @@ class NavReplay:
         if math.isfinite(col) and math.isfinite(row):
             self._events.append({"at": self._elapsed(), "kind": kind, "point": [round(col, 3), round(row, 3)]})
 
+    def mark_current(self, kind: str) -> None:
+        if self._positions:
+            _, col, row = self._positions[-1]
+            self.mark(kind, col, row)
+
     def finish(self, failed: bool) -> dict[str, Any]:
-        if failed and self._positions:
-            _, x, y = self._positions[-1]
-            self.mark("failure", x, y)
+        if failed:
+            self.mark_current("failure")
         return {
             "elapsedMs": self._elapsed(), "replanCount": max(0, self._plans - 1),
             "positions": self._positions, "events": self._events, "truncated": self._truncated,

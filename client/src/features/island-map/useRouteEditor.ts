@@ -1,38 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
-import type { IslandSummary } from '@/island/minimapTypes';
-import { pointShifted, useIslandRoute, type RoutePreview } from '@/island/islandRoute';
-import { contains, type Point } from './geometry';
+import type { IslandSummary, MinimapSnapshot } from '@/island/minimapTypes';
+import { pointShifted, useIslandRoute } from '@/island/islandRoute';
+import type { Point } from './geometry';
+import { useRouteReview } from '@/island/useRouteReview';
 import { emptyDraft, MAX_POINTS, type Draft } from './routeDraft';
 
-type Review = { draft: Draft; edits: number; preview: RoutePreview; simulated: boolean };
-
-export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: boolean, player?: Point | null, devMode = false) {
+export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: boolean, snapshot: MinimapSnapshot | null, devMode = false) {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [history, setHistory] = useState<Draft[]>([]);
-  const [review, setReview] = useState<Review>();
   const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [legacy, setLegacy] = useState(false);
   const [replaceAt, setReplaceAt] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
   const operation = useRef(0);
   const route = useIslandRoute(island, edits);
   const { status, active, sameMap, changing, control } = route;
-  const liveStart = player && contains(island, player) ? player : null;
   const following = useRef<{ original: Draft; session: string; seq: number; cursor: number; dirty: boolean } | undefined>(undefined);
   const [stale, setStale] = useState(false);
   const [dismissed, setDismissed] = useState('');
-  const checked = !stale && review?.draft === draft && review.edits === edits ? review : undefined;
+  const review = useRouteReview(island, edits, snapshot, status, stale ? null : draft);
+  const { plan, player: liveStart, needsLocation } = review;
+  const pending = saving || review.pending;
   const legacyAllowed = devMode && !active && !hasBlocks && draft.goals.length === 1 && draft.passes === 1 && !draft.returnToStart;
-  const canLaunch = island.has_scan && !!checked && !pending && (changing || !active)
+  const canLaunch = island.has_scan && !!plan?.start && !draft.start && !pending && (changing || !active)
     && (!legacy || legacyAllowed);
   const passesAllowed = Math.min(20, Math.floor(256 / Math.max(1, draft.goals.length)));
-  const changes = checked?.preview.goals.map((goal, i) => pointShifted(goal, draft.goals[i], island.tile_px)) ?? [];
+  const changes = plan?.goals.map((goal, i) => pointShifted(goal, draft.goals[i], island.tile_px)) ?? [];
 
   const invalidate = () => {
     operation.current++;
-    setPending(false);
-    setReview(undefined);
+    setSaving(false);
     setError('');
     setNotice('');
     setReplaceAt(null);
@@ -105,54 +103,51 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
     edit({ ...draft, goals: [...draft.goals, coord] });
   }
   async function rehearse() {
-    if (!draft.goals.length || pending) return;
-    const token = ++operation.current;
-    setPending(true);
+    if (!draft.goals.length || pending || stale) return;
     setError('');
-    setReview(undefined);
     setNotice('');
-    const start = draft.start ?? liveStart ?? { x: island.pano_w / 2, y: island.pano_h / 2 };
+    if (!needsLocation || !island.has_scan || active || !plan) {
+      review.refresh();
+      return;
+    }
     try {
-      const preview = await route.preview(draft.goals, start, draft.passes, draft.returnToStart);
-      if (operation.current === token) setReview({ draft, edits, preview, simulated: !draft.start && !liveStart });
+      await route.locate(plan.goals);
     } catch (err) {
-      if (operation.current === token) setError(String(err));
-    } finally {
-      if (operation.current === token) setPending(false);
+      setError(String(err));
     }
   }
 
   async function markTarget() {
-    if (active || pending || !checked || checked.preview.goals.length !== 1) return;
+    if (active || pending || !plan || plan.goals.length !== 1) return;
     const token = ++operation.current;
     setError('');
     setNotice('');
-    setPending(true);
+    setSaving(true);
     try {
-      await route.markTarget(checked.preview.goals[0]);
+      await route.markTarget(plan.goals[0]);
       if (operation.current === token) setNotice('targetSaved');
     } catch (err) {
       if (operation.current === token) setError(String(err));
     } finally {
-      if (operation.current === token) setPending(false);
+      if (operation.current === token) setSaving(false);
     }
   }
 
   async function launch() {
-    if (!checked || !canLaunch) return;
+    if (!plan || !canLaunch) return;
     setError('');
     try {
-      await route.launch(checked.preview.goals, draft.passes, draft.returnToStart, legacy);
+      await route.launch(plan.goals, draft.passes, draft.returnToStart, legacy);
     } catch (err) {
       setError(String(err));
     }
   }
   return {
     draft, edit, undo, hasHistory: history.length > 0, add, replaceAt, setReplaceAt,
-    pending, checked, changes, rehearse, launch, markTarget, canLaunch, passesAllowed,
+    pending, plan, changes, rehearse, launch, markTarget, canLaunch, passesAllowed, needsLocation,
     legacy, setLegacy, legacyAllowed, status: !active && status?.session_id === dismissed ? undefined : status,
     sameMap, active, changing, control, stale, syncRemaining, liveStart,
-    error, setError, notice, setNotice,
+    error: error || review.error, setError, notice, setNotice,
   };
 }
 

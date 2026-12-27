@@ -326,7 +326,7 @@ def test_registration_requires_marker_evidence_independent_of_background_match(
     assert probe.locate_player_on_pano_detailed(cache, frame, rect) is None
     arrow = replace(arrow, ambiguous=True, discovered_name="candidate")
     plate = SimpleNamespace(
-        state=MapPlayerLocateState.IN_VIEW, effective_foot_pos=(610., 330.), name_text=None,
+        state=MapPlayerLocateState.IN_VIEW, effective_foot_pos=(610., 330.), name_text=None, nameplate_bbox=None,
         orange_arrow=SimpleNamespace(compass_heading_deg=90., is_blurred=False), source="nameplate_anchor",
     )
     plates.primary = plate

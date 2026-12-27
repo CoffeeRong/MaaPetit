@@ -56,7 +56,8 @@ def _canopy(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | Non
             if x == 0 or x + w == patch.shape[1] or y == 0 or y + h == patch.shape[0]:
                 continue
             cx, cy = (x + w / 2) / unit - 2.5, (y + h / 2) / unit - 5
-            if abs(cx) > 1.1 or not -3.8 <= cy <= .7 or not .4 <= w / h <= 1.8:
+            # 补检没有独立的树冠证据。与脚底齐平的暖色物体也可能是站立的 NPC。
+            if abs(cx) > 1.1 or not -3.8 <= cy <= -.4 or not .4 <= w / h <= 1.8:
                 continue
             area = cv2.contourArea(contour)
             fill = area / (w * h)

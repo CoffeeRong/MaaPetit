@@ -124,7 +124,7 @@ pub fn publish_island_route(
     }
     let mut owner = OWNER.lock().map_err(|_| "StaleRequest")?;
     let seq = match (action.as_str(), owner.as_ref()) {
-        ("start", _) => 1,
+        ("start" | "locate", _) if route.start.is_none() && cursor == 0 => 1,
         ("skip" | "replace", Some((id, last))) if *id == session_id => {
             let ack = get_island_route_status(session_id.clone())?.ok_or("StaleRequest")?;
             if ack["seq"] != *last

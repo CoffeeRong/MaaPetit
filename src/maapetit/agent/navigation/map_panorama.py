@@ -29,6 +29,7 @@ from .map_rectify import (
     RectifyConfig, build_rectify_valid_mask, build_trapezoid_homography, load_homography, tile_rectifier, transform_points,
 )
 from ._panorama_planar import GridAlignmentError, stitch_zoom_grid
+from ._panorama_south import SouthEdge
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
 from ._panorama_graph import (
@@ -36,7 +37,7 @@ from ._panorama_graph import (
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
-from ._panorama_sweep import ScanFrameReader
+from ._panorama_sweep import ScanFrameReader, border_land_ratio
 from .map_zoom import MAP_ZOOM_IN_PT as MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
 from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped, unwarp_spherical_strip
 from ._panorama_reg import (
@@ -249,7 +250,9 @@ class IslandPanoramaCache:
         offset = (target[0] - cx, target[1] - cy)
         alignment = self.scan_alignment
         if alignment is not None:
-            offset = alignment.scan_delta(*offset)
+            u, v = alignment.surface(*target, inverse=True)
+            x, y = alignment.surface(cx, cy, inverse=True)
+            offset = alignment.scan_delta(u-x, v-y)
         return offset, (tw, th)
 
     @property
@@ -762,6 +765,7 @@ class IslandPanoramaCache:
     def match_landmarks(
         self, frame: Frame, strip_points: Sequence[tuple[float, float]], h_rect: Frame | None, *,
         min_conf: float, player_mask_fn: Callable[[Frame], Frame | None], hint_xy: tuple[float, float] | None,
+        has_heading: bool = False,
     ) -> tuple[list[tuple[float, float]], float] | None:
         """把同一视口的锚点、朝向和候选点一次投影到全景。提示和覆盖检查以首点为准。"""
         gray = self.pano_gray
@@ -781,12 +785,16 @@ class IslandPanoramaCache:
         points = np.multiply(points, self.effective_strip_scale())
 
         # 搜索窗以视口中心定位，预测点却是玩家脚底。校正后的偏移也需先转为地图像素。
+        alignment = self.scan_alignment
         if hint_xy is not None:
             tw, th = self._scaled_tile_size()
             dx, dy = tw * 0.5 - points[0, 0], th * 0.5 - points[0, 1]
-            if (alignment := self.scan_alignment) is not None:
+            if alignment is not None:
                 dx, dy = alignment.map_delta(dx, dy)
-            cx, cy = hint_xy[0] + dx, hint_xy[1] + dy
+                ax, ay = alignment.surface(*hint_xy, inverse=True)
+                cx, cy = alignment.surface(ax + dx, ay + dy)
+            else:
+                cx, cy = hint_xy[0] + dx, hint_xy[1] + dy
             if 0 <= cx < width and 0 <= cy < height:
                 hint_xy = (float(cx), float(cy))
             elif not (0 <= hint_xy[0] < width and 0 <= hint_xy[1] < height):
@@ -797,6 +805,13 @@ class IslandPanoramaCache:
         if not matched:
             return None
         mapped = points @ matrix[:, :2].T + matrix[:, 2]
+        if alignment is not None:
+            # A bearing is a local direction at the player's feet. Sampling
+            # terrain under its tip would steer the player along a cliff.
+            vector = mapped[1] - mapped[0] if has_heading else None
+            mapped = np.asarray([alignment.surface(x, y) for x, y in mapped])
+            if vector is not None:
+                mapped[1] = mapped[0] + vector
         x, y = mapped[0]
         if not (0 <= x < width and 0 <= y < height):
             return None
@@ -909,7 +924,10 @@ class IslandPanoramaCache:
             return (False, 0.0, 0.0, conf)
         th, tw = strip_s.shape[:2]
         cx, cy = tw * 0.5, th * 0.5
-        return (True, float(mat[0, 0] * cx + mat[0, 1] * cy + mat[0, 2]) - cx, float(mat[1, 0] * cx + mat[1, 1] * cy + mat[1, 2]) - cy, conf)
+        x, y = mat @ np.array([cx, cy, 1.])
+        if (alignment := self.scan_alignment) is not None:
+            x, y = alignment.surface(x, y)
+        return True, float(x) - cx, float(y) - cy, conf
 
     def match_viewport(self, frame: Frame, *, min_conf: float = 0.45) -> tuple[bool, float, float, float]:
         """`match_frame` 兼容别名。"""
@@ -1162,11 +1180,13 @@ class IslandPanoramaCache:
             half_h = max(20, int(round(half_h * hs)))
         map_aborted = False
         cropped = auto_expand and max_zoom
+        south = SouthEdge(self.viewport_roi, hs) if cropped and plane_rect is not None else None
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
                 crop_fn=self.crop_map_strip, capture=reader.read, unchanged_fn=self.same_view, keep_strips=cropped,
+                observe_tile=south.observe if south else None,
             )
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
@@ -1232,15 +1252,28 @@ class IslandPanoramaCache:
             try:
                 pano, geometry = stitch_zoom_grid(
                     strips, grid_coords, plane_rect, step=(h_swipe_px, v_swipe_px), scale=self.scale,
+                    south=south if south_reason == "physical_edge" else None,
                     canvas_limit=(2 * self.config.max_canvas_w, 2 * self.config.max_canvas_h),
                 )
             except GridAlignmentError as exc:
                 return interrupt(str(exc))
             th, tw = strips[0].shape[:2]
             meta = self._canvas_metadata(pano, len(strips), (round(tw * self.scale), round(th * self.scale)))
+            quality = geometry["stitch_quality"]
+            if added := quality.get("south_extension_px"):
+                # The sweep recorded the old viewport edge. Remeasure the
+                # published edge without losing the original diagnostic.
+                quality["before_south_land_ratio"] = border_ratios["bottom"]
+                band = max(4, round(28 * self.scale))
+                border_ratios["bottom"] = round(max(
+                    border_land_ratio(part, "bottom", band_px=band)
+                    for part in np.array_split(pano, eff_cols, axis=1)
+                ), 4)
+                if callable(log_fn):
+                    log_fn(f"南侧补采 {added} 像素，边缘陆地占比 {border_ratios['bottom']:.1%}，"
+                           f"菜单遮挡处补全海面 {quality['interpolated_sea_px']} 像素。")
             meta.update(geometry, zoom="max", **extra)
             if callable(log_fn):
-                quality = geometry["stitch_quality"]
                 log_fn(f"高清拼接通过 {geometry['valid_edge_count']} 条连接，每次换行至少 {min(quality['row_support'])} 列核验，"
                        f"裁切保留 {quality['retained']:.1%}，有效区域 {pano.shape[1]}×{pano.shape[0]}。")
             return self.save(pano, meta)

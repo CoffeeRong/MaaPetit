@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 import math
 import time
 from typing import Any
@@ -170,7 +171,9 @@ def search_scan(
             if hit is not None:
                 if not cache.uses_max_zoom:
                     return hit, used, "pan" if used else "scan_zoom"
-                if name and hit.discovered_name and fuzzy_name_similarity(hit.discovered_name, name) < 0.5:
+                partial = (hit.zoom_marker is not None and len(hit.candidates_pano) == 1
+                           and len(hit.discovered_name) == 1 and hit.discovered_name in (name or ""))
+                if name and hit.discovered_name and not partial and fuzzy_name_similarity(hit.discovered_name, name) < 0.5:
                     return None, used, "player_changed"
                 # 放大可能将角色推到景深模糊的视口边缘。在同一会话内至多纠正一次。
                 if (hit.frame_xy and not fine_adjusted and used < MAX_PANS
@@ -179,6 +182,16 @@ def search_scan(
                     fine_adjusted = True
                     moves.clear()
                 if swipe is None:
+                    if hit.zoom_marker is not None:
+                        check = runtime.capture()
+                        if runtime.stopped or clock() >= deadline:
+                            return None, used, "stopped" if runtime.stopped else "timeout"
+                        if check is None or not visible(check) or not at_zoom(zoom_fraction(check, horizontal_scale), "max"):
+                            return None, used, "view_changed"
+                        if not hit.zoom_marker.confirmed_by(check, horizontal_scale):
+                            if partial:
+                                return None, used, "player_changed"
+                            hit = replace(hit, yaw_known=False)
                     return hit, used, "min_to_max"
 
         if used >= MAX_PANS:

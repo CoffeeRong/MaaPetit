@@ -572,7 +572,7 @@ class PoseEstimator2D:
     def apply_map_anchor(
         self, x: float, y: float, yaw_deg: float, *, allow_online_cal: bool = True, now_sec: float | None = None,
         sigma_yaw_override: float | None = None, yaw_known: bool = True, preserve_camera_yaw: bool = False,
-        calibration_mode: str = "",
+        calibration_mode: str = "", verified_heading: bool = False,
     ) -> PoseEstimate:
         """`M` 图硬锚定：解耦「角色身向(橙箭头)」与「相机航向」，原地转镜后绝不拿旧橙箭头覆盖镜头朝向。"""
         nx, ny, nyaw = float(x), float(y), _wrap_deg(yaw_deg)
@@ -585,7 +585,7 @@ class PoseEstimator2D:
             nyaw, skip_cal = self.yaw_deg, True
             eff_sy = max(float(self.config.sigma_yaw_init), min(float(self.sigma_yaw), 14.0)) if eff_sy is None else eff_sy
         elif (
-            yaw_known and self.trees_since_anchor == 0 and abs(self._post_walk_dyaw_deg) >= 12.0
+            yaw_known and not verified_heading and self.trees_since_anchor == 0 and abs(self._post_walk_dyaw_deg) >= 12.0
             and self._walk_after_turn_px <= 1e-6
             and abs(_angle_diff_deg(nyaw, self.yaw_deg)) > abs(_angle_diff_deg(_wrap_deg(nyaw + self._post_walk_dyaw_deg), self.yaw_deg)) + 10.0
         ):
@@ -594,7 +594,9 @@ class PoseEstimator2D:
             skip_cal = True
             eff_sy = max(float(self.config.sigma_yaw_init), 8.0) if eff_sy is None else eff_sy
         can_infer = (
-            (not preserve_camera_yaw) and self._anchor_xy is not None and (not self._had_stall)
+            # A multi-frame pointer measured after aligning the body supersedes
+            # displacement, which may represent sliding along an obstacle.
+            not (preserve_camera_yaw or verified_heading) and self._anchor_xy is not None and not self._had_stall
             and self.trees_since_anchor == 0 and (self._walk_sec + self._sprint_sec) >= 0.30 and self._cmd_path_len >= 6.0
             and (self._cmd_fwd_len / max(1e-6, self._cmd_path_len)) >= 0.85
             and (math.hypot(self._cmd_dx, self._cmd_dy) / self._cmd_path_len) >= 0.88 and self._walk_after_turn_px <= 6.0

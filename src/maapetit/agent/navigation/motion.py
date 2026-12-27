@@ -293,16 +293,16 @@ class ForegroundMotionDriver:
         self._sync_axis("_held_fb", want_fb)
         self._sync_axis("_held_lr", want_lr)
 
-    def turn(self, dx: int, dy: int = 0) -> None:
-        """发送相对镜头旋转增量。"""
+    def turn(self, dx: int, dy: int = 0) -> bool:
+        """发送相对镜头旋转增量并返回控制器是否接受。"""
         ix, iy = int(dx), int(dy)
         if ix == 0 and iy == 0:
-            return
+            return True
         if self._relative_camera_fn is None:
             from .controller import relative_camera as cam_fn
         else:
             cam_fn = self._relative_camera_fn
-        cam_fn(self.runtime.controller, ix, iy)
+        return cam_fn(self.runtime.controller, ix, iy) is not False
 
     def jump(self) -> None:
         """轻点跳跃键并在 `finally` 中安全抬起。"""

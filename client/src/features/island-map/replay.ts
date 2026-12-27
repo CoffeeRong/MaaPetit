@@ -2,13 +2,14 @@ import { worldToScreen } from '@/island/minimapCanvas';
 import type { ViewportTransform } from '@/island/minimapTypes';
 
 export const replayColors = {
+  turn: '#f97316', arrival: '#0d9488',
   plan: '#2563eb', prediction: '#16a34a', fix: '#facc15', collision: '#ef4444', replan: '#9333ea',
 };
 
 type Vertex = [number, number];
 type ReplayEvent =
   | { at: number; kind: 'plan' | 'replan'; path: Vertex[] }
-  | { at: number; kind: 'fix' | 'failure' | 'collision'; point: Vertex };
+  | { at: number; kind: 'fix' | 'failure' | 'collision' | 'turn' | 'arrival'; point: Vertex };
 
 export interface ReplayData {
   elapsedMs: number;
@@ -28,7 +29,7 @@ export function validReplay(data: ReplayData) {
     && Array.isArray(data.events) && data.events.length <= 8192
     && data.events.every((e) => e && Number.isFinite(e.at) && e.at >= 0 && e.at <= data.elapsedMs
       && ('path' in e ? ['plan', 'replan'].includes(e.kind) && Array.isArray(e.path)
-        && e.path.every((p) => valid(p, 2)) : ['fix', 'collision', 'failure'].includes(e.kind) && valid(e.point, 2)));
+        && e.path.every((p) => valid(p, 2)) : ['fix', 'collision', 'failure', 'turn', 'arrival'].includes(e.kind) && valid(e.point, 2)));
 }
 
 export function frameAt({ data, cursor }: ReplayFrame) {
@@ -72,7 +73,10 @@ export function paintReplay(ctx: CanvasRenderingContext2D, view: ViewportTransfo
   stroke(trail, replayColors.prediction);
   if (trail.length) dot(trail[trail.length - 1], '#fff', 6);
   for (const e of events) {
-    if ('point' in e) dot(e.point, e.kind === 'fix' ? replayColors.fix : replayColors.collision, e.kind === 'fix' ? 4 : 6);
+    if ('point' in e) {
+      const kind = e.kind === 'failure' ? 'collision' : e.kind;
+      dot(e.point, replayColors[kind], kind === 'turn' ? 3 : kind === 'fix' ? 4 : 6);
+    }
   }
   ctx.restore();
 }

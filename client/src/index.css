@@ -918,6 +918,27 @@ html.minimap-transparent #root {
   overflow: hidden;
 }
 
+html.minimap-transparent #mp-text-tooltip {
+  max-width: min(18rem, calc(100vw - 20px));
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+
+/* Reuse the toolbar row while confirming a target in a very short window.
+   Keep the map and the live stop action available. */
+@media (max-height: 200px) {
+  .minimap-toolbar:has(~ .minimap-review),
+  .minimap-review ~ .minimap-info {
+    display: none;
+  }
+
+  .minimap-review {
+    order: -1;
+  }
+}
+
 /* 独立调试信息悬浮窗透明背景 */
 html.debug-overlay-page,
 html.debug-overlay-page body,

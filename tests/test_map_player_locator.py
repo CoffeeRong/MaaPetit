@@ -157,6 +157,31 @@ def _draw_off_screen_marker(
     )
 
 
+@pytest.mark.parametrize(("pattern", "compress"), [(True, False), (True, True), (False, False)])
+def test_scan_cleanup_recovers_paving_under_player_and_shadow(pattern, compress):
+    from maapetit.agent.navigation._scan_cleanup import clean_scan_player
+
+    original = _blank_map(512, 448)
+    if pattern:
+        for col in range(0, 512, 64):
+            original[:, col:col+6] = (150, 188, 204)
+        for row in range(0, 448, 48):
+            original[row:row+6] = (150, 188, 204)
+    frame = original.copy()
+    _draw_nameplate(frame, 256, 190, scale=2/3)
+    cv2.circle(frame, (256, 220), 11, (42, 80, 115), -1)
+    cv2.ellipse(frame, (269, 241), (10, 16), -34, 0, 360, (15, 24, 37), -1)
+    _draw_triangle(frame, (281, 222), 0., tip_len=10, base_half=14, fill_bgr=(40, 162, 250))
+    if compress:
+        frame = cv2.imdecode(cv2.imencode(".jpg", frame)[1], cv2.IMREAD_COLOR)
+    cleaned = clean_scan_player(frame, 1.)
+    assert np.array_equal(cleaned[:150], frame[:150])
+    for x, y in ((256, 190), (256, 220), (281, 222), (269, 241)):
+        delta = cv2.absdiff(cleaned, original)[y-5:y+6, x-5:x+6]
+        assert delta.mean() < (8 if compress else 3)
+    assert clean_scan_player(original, 1.) is original
+
+
 def test_whole_scan_masks_only_the_arrow_with_a_nameplate() -> None:
     frame = _blank_map(2600, 2300)
     _draw_in_view_player(frame, 560, 480, facing_screen_deg=0., scale=1., with_nameplate=False)

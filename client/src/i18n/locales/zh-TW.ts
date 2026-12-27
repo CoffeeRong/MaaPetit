@@ -1,6 +1,7 @@
 import notifications from './notifications/zh-TW';
 import chromeBundle from './chrome/zh-TW';
 import islandMap from './islandMap/zh-TW';
+import minimap from './minimap/zh-TW';
 
 export default {
   islandMap,
@@ -4006,58 +4007,7 @@ export default {
     desktopOnlyDesc: '本機相簿匯出需要直接讀取本機遊戲目錄，請在 Windows 桌面端 MaaPetit 中使用。',
   },
 
-  minimap: {
-    renderError: "小地圖算繪異常",
-    retryRender: "重試算繪",
-    toggleTitle: '小地圖',
-    open: '開啟懸浮小地圖（防截圖穿透）',
-    close: '隱藏懸浮小地圖（背景定位照常執行）',
-    editMode: '進入小地圖編輯模式（拖曳／排除／框選）',
-    lockDone: '鎖定',
-    viewFollow: '切回正北局部跟隨',
-    viewOverview: '切換全島總覽',
-    badgeFollow: '跟隨',
-    badgeOverview: '總覽',
-    toolNavigate: '定點尋路測試（點擊任意位置自動規劃路線並前往）',
-    navDispatched: '已下發定點尋路',
-    toolToggle: '點選排除／恢復單棵樹',
-    toolIncludeRect: '框選僅砍區域',
-    toolExcludeRect: '框選排除區域',
-    clearRects: '清空全部框選矩形',
-    opacity: '透明度',
-    selectIsland: '選擇已快取島嶼預覽／編輯',
-    idle: '閒置',
-    noCache: '尚無島嶼地圖快取，請先執行自動化任務「島嶼地圖初始化」',
-    switchToWindowed: '切換為獨立視窗模式（可拖曳／可截圖／顯示工作列）',
-    switchToOverlay: '切回透明置頂懸浮模式',
-    requiresVisible: '請先開啟懸浮小地圖',
-    captureAllowed: '目前允許被截圖（點擊開啟防截圖保護）',
-    captureProtected: '目前已開啟防截圖保護（點擊允許被截圖）',
-    captureAlwaysAllowedWindowed: '獨立視窗模式下始終允許被任意工具截圖',
-    saveScreenshot: '一鍵儲存小地圖高畫質截圖至 cache/runtime/',
-    screenshotSaved: '截圖已儲存',
-    screenshotFailed: '截圖儲存失敗',
-    autoShowLabel: '尋路時自動顯示即時小地圖',
-    autoShowHint: '執行含地圖定位/尋路的任務時自動彈出懸浮小地圖，任務結束後自動隱藏',
-    coordGrid: '網格',
-    coordWorldGrid: '世界格',
-    coordTier: '層高',
-    coordZSource: '高程來源',
-    coordCalibrationMode: '校準方式',
-    modeImageRecognition: '圖像辨識',
-    modeAxisIntersection: '兩線相交',
-    zSourceNavmesh: 'NavMesh',
-    zSourceInferredTier: '地形推斷',
-    zSourceNone: '未知',
-    switchToCacheLayer: '切換快取地形底圖',
-    switchToScanLayer: '切回全景掃描底圖',
-    showGpsTrail: '顯示 GPS 軌跡與觀測糾偏',
-    hideGpsTrail: '隱藏 GPS 軌跡與觀測糾偏',
-    clearGpsTrail: '清空目前 GPS 軌跡（僅清除檢視）',
-    trailCleared: 'GPS 軌跡已清空',
-    cycleElevationLayer: '切換高程層過濾',
-    layerAll: '全層',
-  },
+  minimap,
   stats: {
     page: {
       tabs: {

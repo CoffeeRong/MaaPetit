@@ -1,0 +1,93 @@
+"""Read the large orange M-map pointer attached to one selected nameplate."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+import cv2
+import numpy as np
+
+from maapetit.agent.img_types import Frame
+
+Point = tuple[float, float]
+Box = tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
+class ZoomMarker:
+    plate: Box
+    center: Point
+    heading: float
+
+    @property
+    def feet(self) -> Point:
+        # In the normalized 720p max view the name floats above the avatar.
+        # Offsetting the orange pointer instead moves the fix as the player turns.
+        x, y, w, h = self.plate
+        return x + w / 2, y + h / 2 + 45
+
+    def confirmed_by(self, frame: Frame, horizontal_scale: float) -> bool:
+        other = read_zoom_marker(frame, self.plate, horizontal_scale)
+        return (other is not None and math.dist(self.center, other.center) <= 4
+                and abs((self.heading - other.heading + 180) % 360 - 180) <= 15)
+
+
+def _pointer(mask: Frame, origin: Point, scale: float) -> tuple[Point, float] | None:
+    _, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
+    matches = []
+    for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
+        if not (90 <= area / scale <= 365 and 11 <= w / scale <= 31 and 10 <= h <= 29):
+            continue
+        if x == 0 or y == 0 or x + w == mask.shape[1] or y + h == mask.shape[0]:
+            continue
+        center = (centers[index] - origin) / (scale, 1)
+        if not 13 <= math.hypot(*center) <= 36:
+            continue
+        points = np.argwhere(labels == index)[:, ::-1].astype(np.float32)
+        points[:, 0] /= scale
+        _, triangle = cv2.minEnclosingTriangle(points)
+        if triangle is None:
+            continue
+        vertices = triangle.reshape(3, 2)
+        # The broad vertex faces forward. A merged field edge or a near
+        # equilateral blob has no reliable base, even with a clear nameplate.
+        lengths = np.linalg.norm(vertices[[1, 2, 0]] - vertices[[2, 0, 1]], axis=1)
+        short, middle, base = sorted(lengths)
+        if base < 1.09 * middle or short < 0.6 * middle:
+            continue
+        tip = vertices[lengths.argmax()] - centers[index] / (scale, 1)
+        direction = math.atan2(tip[0], -tip[1])
+        orbit = math.atan2(center[0], -center[1])
+        if abs(math.remainder(direction - orbit, math.tau)) <= math.radians(35):
+            mx, my = centers[index]
+            matches.append(((float(mx), float(my)), direction))
+    return matches[0] if len(matches) == 1 else None
+
+
+def read_zoom_marker(frame: Frame, plate: Box | None, horizontal_scale: float) -> ZoomMarker | None:
+    """Vote over separate orange cores so soil, shadows and highlights cannot steer a turn."""
+    if plate is None or horizontal_scale <= 0:
+        return None
+    x, y, w, h = plate
+    if not 6 <= h <= 32:  # Large OCR search regions are not measured name boxes.
+        return None
+    cx, cy = x + w / 2, y + h / 2 + 32
+    half = round(48 * horizontal_scale)
+    x0, y0 = max(0, round(cx) - half), max(0, round(cy) - 48)
+    roi = frame[y0:round(cy) + 48, x0:round(cx) + half]
+    if roi.size == 0:
+        return None
+    votes = []
+    for red, green, blue in ((230, 180, 80), (235, 186, 96), (240, 192, 96), (244, 180, 110), (233, 194, 110)):
+        mask = cv2.inRange(roi, np.array((0, 116, red), np.uint8), np.array((blue, green, 255), np.uint8))
+        hit = _pointer(mask, (cx - x0, cy - y0), horizontal_scale)
+        if hit is not None:
+            votes.append(hit)
+    if len(votes) < 3:
+        return None
+    centers, angles = zip(*votes, strict=True)
+    mean = np.exp(1j * np.asarray(angles)).mean()
+    if abs(mean) < 0.975 or np.ptp(centers, axis=0).max() > 5:
+        return None
+    mx, my = np.median(centers, axis=0)
+    return ZoomMarker(plate, (x0 + float(mx), y0 + float(my)), math.degrees(np.angle(mean)) % 360)

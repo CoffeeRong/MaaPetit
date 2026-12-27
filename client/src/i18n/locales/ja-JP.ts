@@ -1,6 +1,7 @@
 import notifications from './notifications/ja-JP';
 import chromeBundle from './chrome/ja-JP';
 import islandMap from './islandMap/ja-JP';
+import minimap from './minimap/ja-JP';
 
 export default {
   islandMap,
@@ -4050,58 +4051,7 @@ export default {
       'ローカルアルバムの書き出しにはローカルのゲームフォルダへのアクセスが必要です。デスクトップ版 MaaPetit でご利用ください。',
   },
 
-  minimap: {
-    renderError: "ミニマップ描画エラー",
-    retryRender: "描画を再試行",
-    toggleTitle: 'ミニマップ',
-    open: 'ミニマップを表示（キャプチャ除外・クリック透過）',
-    close: 'ミニマップを隠す（バックグラウンド測位は継続）',
-    editMode: 'ミニマップ編集モード（移動・除外・範囲指定）',
-    lockDone: 'ロック',
-    viewFollow: '北向き追従表示に切替',
-    viewOverview: '島全体オーバービューに切替',
-    badgeFollow: '追従',
-    badgeOverview: '全体',
-    toolNavigate: '地点指定ナビテスト（クリックした場所へ経路計画・移動）',
-    navDispatched: '目的地を送信しました',
-    toolToggle: '木をクリックして除外／復元',
-    toolIncludeRect: '伐採対象エリアを枠指定',
-    toolExcludeRect: '除外エリアを枠指定',
-    clearRects: 'すべての枠指定を消去',
-    opacity: '不透明度',
-    selectIsland: 'キャッシュ済みの島を選択してプレビュー／編集',
-    idle: '待機中',
-    noCache: '島のマップキャッシュがありません。先に自動化タスク「島のマップ初期化」を実行してください。',
-    switchToWindowed: '独立ウィンドウモードに切替（移動可・キャプチャ可・タスクバー表示）',
-    switchToOverlay: '透明・最前面オーバーレイに戻す',
-    requiresVisible: '先にフローティングミニマップを開いてください',
-    captureAllowed: 'キャプチャ許可中（クリックでキャプチャ除外を有効化）',
-    captureProtected: 'キャプチャ除外有効（クリックでキャプチャを許可）',
-    captureAlwaysAllowedWindowed: '独立ウィンドウモードでは常にキャプチャ可能です',
-    saveScreenshot: 'ミニマップPNGを cache/runtime/ に保存',
-    screenshotSaved: '保存完了',
-    screenshotFailed: '保存に失敗しました',
-    autoShowLabel: 'ナビゲーション中にリアルタイムミニマップを自動表示',
-    autoShowHint: '移動・探索タスク実行時にミニマップを自動で開き、終了後に自動で非表示にします',
-    coordGrid: 'グリッド',
-    coordWorldGrid: 'ワールド格子',
-    coordTier: '階層',
-    coordZSource: '高度ソース',
-    coordCalibrationMode: '校正方式',
-    modeImageRecognition: '画像認識',
-    modeAxisIntersection: '二線交差',
-    zSourceNavmesh: 'NavMesh',
-    zSourceInferredTier: '地形推定',
-    zSourceNone: '不明',
-    switchToCacheLayer: 'キャッシュ地形ベースに切替',
-    switchToScanLayer: 'スキャン地図ベースに戻す',
-    showGpsTrail: 'GPS 軌跡と観測補正を表示',
-    hideGpsTrail: 'GPS 軌跡と観測補正を非表示',
-    clearGpsTrail: '現在の GPS 軌跡表示をクリア',
-    trailCleared: 'GPS 軌跡をクリアしました',
-    cycleElevationLayer: '標高レイヤーフィルタを切替',
-    layerAll: '全層',
-  },
+  minimap,
   stats: {
     page: {
       tabs: {

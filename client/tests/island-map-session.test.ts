@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/api/event', () => ({ emit: mock.emit }));
 vi.mock('sonner', () => ({ toast: { error: mock.error } }));
 vi.mock('@/services/maaService', () => ({ maaService: { onCallback: async () => () => {} } }));
 
+import { createRouteReviewer } from '@/island/useRouteReview';
 import { handleRouteCommand, stopActiveRoute } from '@/services/islandRouteService';
 import { waitForCtrlResult, waitForResResult, TaskResultWaitAbortedError } from '@/components/connection/callbackCache';
 
@@ -49,7 +50,77 @@ beforeEach(() => {
   mock.invoke.mockResolvedValue(1);
 });
 
+describe('offline route review', () => {
+  const single = { ...route, goals: [route.goals[0]], start: { x: 4, y: 10 } };
+
+  it('runs only the newest edit after an in-flight review without retrying a stale landing', async () => {
+    const submit = createRouteReviewer();
+    let entered!: () => void;
+    let finish!: (err: string) => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    mock.invoke.mockImplementationOnce(() => new Promise((_, reject) => {
+      finish = reject;
+      entered();
+    }));
+    const stale = vi.fn();
+    const cancel = submit(single, stale);
+    await started;
+    cancel();
+    const superseded = submit(route, stale);
+    superseded();
+    const last = { ...route, goals: [route.goals[1]] };
+    mock.invoke.mockResolvedValueOnce({ goals: last.goals });
+    const done = new Promise((resolve) => submit(last, resolve));
+    expect(mock.invoke).toHaveBeenCalledTimes(1);
+    finish('NoPath');
+    expect(await done).toEqual({ request: last, preview: { goals: last.goals } });
+    expect(stale).not.toHaveBeenCalled();
+    expect(mock.invoke.mock.calls.map(([, args]) => args.route)).toEqual([single, last]);
+  });
+
+  it('keeps a reachable landing for saving even when the player cannot get there', async () => {
+    mock.invoke.mockRejectedValueOnce('NoPath').mockResolvedValueOnce({ goals: single.goals });
+    const submit = createRouteReviewer();
+    const result = await new Promise((resolve) => submit(single, resolve));
+    expect(result).toEqual({ request: single, preview: { goals: single.goals }, error: 'NoPath' });
+    expect(mock.invoke).toHaveBeenLastCalledWith('preview_island_route', { route: { ...single, start: null } });
+  });
+
+  it.each(['MapChanged', 'PlannerBusy', 'PlannerUnavailable'])('does not repeat a %s failure', async (error) => {
+    mock.invoke.mockRejectedValueOnce(error);
+    const submit = createRouteReviewer();
+    const result = await new Promise((resolve) => submit(single, resolve));
+    expect(result).toEqual({ request: single, error });
+    expect(mock.invoke).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('desktop route ownership', () => {
+  it.each([
+    ['valid', 'located'], ['expired', 'failed'], ['changed', 'failed'], ['wrong session', 'failed'],
+    ['missing pose', 'failed'], ['wrong action', 'failed'],
+  ] as const)('checks the %s origin receipt without starting navigation', async (scenario, expected) => {
+    const final = untilState(expected);
+    mock.start.mockImplementation(async (task: NavLaunch) => {
+      await task.publish();
+      mock.invoke.mockResolvedValue({
+        ...route, seq: 1, session_id: scenario === 'wrong session' ? 'other' : task.session,
+        done: 0, skipped: 0, remaining: 0, state: scenario === 'wrong action' ? 'arrived' : 'located',
+        overrides_revision: scenario === 'changed' ? 3 : 2,
+        player: scenario === 'missing pose' ? null : { x: 120, y: 120 },
+        observed_at_ms: scenario === 'expired' ? Date.now() - 31_000 : Date.now(),
+      });
+      task.finished('succeeded');
+    });
+    handleRouteCommand({ action: 'locate', route });
+    expect(await final).toMatchObject({ state: expected, locate_only: true });
+    expect(mock.start).toHaveBeenCalledTimes(1);
+    expect(mock.start).toHaveBeenCalledWith(expect.objectContaining({ locateOnly: true, legacy: false }));
+    expect(mock.invoke).toHaveBeenCalledWith('publish_island_route', expect.objectContaining({
+      action: 'locate', cursor: 0, route,
+    }));
+  });
+
   it('requires the final agent receipt even when the framework succeeded', async () => {
     const status = await run('succeeded', null);
     expect(status.reason).toBe('MissingReceipt');

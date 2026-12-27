@@ -118,6 +118,10 @@ class GpsTrailTracker:
     step_cells: list[tuple[float, float, int]] = field(default_factory=list)
     available_layers: list[int] = field(default_factory=lambda: [0])
 
+    @property
+    def sequence(self) -> int:
+        return self._seq
+
     def reset_trail(self) -> None:
         self.predicted_trail.clear()
         self.observed_fixes.clear()
@@ -358,6 +362,7 @@ class NavEventWriter:
         self.enabled = bool(enabled)
         self._lock = threading.Lock()
         self._replay = NavReplay(clock_ms or (lambda: time.monotonic_ns() // 1_000_000))
+        self._map_ms = 0
         self._error_samples: list[float] = []
         self._total_distance_m: float = 0.0
         self._fix_count: int = 0
@@ -401,9 +406,19 @@ class NavEventWriter:
     def record_prediction(self, col: float, row: float) -> None:
         self._replay.position(col, row)
 
+    def write_map_observation(self, reason: str, elapsed_ms: int, *, located: bool, heading: float | None) -> None:
+        duration = max(0, int(elapsed_ms))
+        self._map_ms += duration
+        self._write_event({
+            "run": self.run_id, "event": "MapObservation", "reason": reason,
+            "elapsedMs": duration, "located": located, "yawDeg": heading,
+        })
+
     def write_state_change(
         self, seq: int, mono_ms: int, from_state: str, to_state: str, detail: str | None = None,
     ) -> None:
+        if to_state == "AtGoal":
+            self._replay.mark_current("arrival")
         self._write_event({
             "run": self.run_id,
             "seq": int(seq),
@@ -474,6 +489,7 @@ class NavEventWriter:
     ) -> None:
         with self._lock:
             self._turn_count += 1
+            self._replay.mark_current("turn")
         self._write_event({
             "run": self.run_id,
             "seq": int(seq),
@@ -651,6 +667,7 @@ class NavEventWriter:
         self._write_json("replay.json", replay)
         self._write_json("summary.json", {
             **summary.to_dict(), "replanCount": replay["replanCount"], "elapsedMs": replay["elapsedMs"],
+            "mapObservationMs": self._map_ms,
         })
         return summary
 

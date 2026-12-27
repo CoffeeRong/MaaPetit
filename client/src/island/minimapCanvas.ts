@@ -1,4 +1,5 @@
 /** High-DPI Canvas 渲染器与屏幕 ↔ 世界坐标换算（纯函数，无 React 状态耦合）。 */
+import type { Coordinate } from './islandRoute';
 import type {
   MinimapBaseLayer,
   MinimapGpsState,
@@ -31,6 +32,7 @@ export interface MinimapRenderInput {
   trees: MinimapTreeItem[];
   overrides: MinimapOverrides;
   currentPath: MinimapWaypoint[];
+  previewStart?: Coordinate;
   remainingRouteIds: string[];
   currentTargetId: string | null;
   targetPoint?: [number, number] | null;
@@ -41,6 +43,22 @@ export interface MinimapRenderInput {
   showObstacles?: boolean;
   layerFilter?: number | null;
   planRevealT?: number;
+}
+
+export function drawPin(ctx: CanvasRenderingContext2D, vp: ViewportTransform, point: Coordinate, title: string, accent: string, radius = 11) {
+  const [x, y] = worldToScreen(point.x, point.y, vp);
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.strokeStyle = 'white';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.fillStyle = 'white';
+  ctx.font = `bold ${radius + 1}px system-ui`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, x, y);
 }
 
 /** 计算正北局部跟随或全岛自适应总览的仿射视口参数。 */
@@ -55,8 +73,8 @@ export function computeViewportTransform(
 ): ViewportTransform {
   const safeW = Math.max(1, worldW);
   const safeH = Math.max(1, worldH);
-  const fitScale = Math.min((cssW - 12) / safeW, (cssH - 12) / safeH);
-  const baseFit = Math.max(0.05, fitScale);
+  // Keep the entire scan reachable even when the toolbar wraps in a small window.
+  const baseFit = Math.min(Math.max(1, cssW - 12) / safeW, Math.max(1, cssH - 12) / safeH);
 
   if (viewMode === 'overview' || !pose) {
     return {
@@ -173,9 +191,9 @@ function drawTreeMarker(
   state: string,
   vp: ViewportTransform,
   pulsePhase: number,
+  r: number,
 ): void {
   const [sx, sy] = worldToScreen(tree.x, tree.y, vp);
-  const r = Math.max(3.5, Math.min(7.5, 4.2 + vp.scale * 2.2));
 
   ctx.save();
   if (state === 'target') {
@@ -237,7 +255,7 @@ function drawTreeMarker(
 
   // 待砍树：plain 绿圈 / fruit 橙黄双圈带点（暗描边确保雪地与夜滩均清晰可读）。
   ctx.beginPath();
-  ctx.arc(sx, sy, r + 1, 0, Math.PI * 2);
+  ctx.arc(sx, sy, r + Math.min(1, r * 0.3), 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
   ctx.fill();
 
@@ -247,9 +265,9 @@ function drawTreeMarker(
     ctx.fillStyle = tree.has_fruit_now ? 'rgba(249, 115, 22, 0.90)' : 'rgba(249, 115, 22, 0.42)';
     ctx.fill();
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = Math.min(1.5, r * 0.5);
     ctx.stroke();
-    if (tree.has_fruit_now) {
+    if (tree.has_fruit_now && r >= 2.5) {
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(1.4, r * 0.32), 0, Math.PI * 2);
       ctx.fillStyle = '#fef9c3';
@@ -261,7 +279,7 @@ function drawTreeMarker(
     ctx.fillStyle = 'rgba(34, 197, 94, 0.88)';
     ctx.fill();
     ctx.strokeStyle = '#dcfce7';
-    ctx.lineWidth = 1.1;
+    ctx.lineWidth = Math.min(1.1, r * 0.4);
     ctx.stroke();
   }
   ctx.restore();
@@ -706,9 +724,13 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
   const excludedSet = new Set(overrides.excluded_ids);
   const forcedSet = new Set(overrides.forced_ids);
   const fpSet = new Set(overrides.runtime_false_positives);
+  // Only scale down dots on the auto-fitted minimap. The island editor has its own camera.
+  const radius = Math.min(7.5, 4.2 + vp.scale * 2.2);
+  const shortSide = Math.min(vp.worldW, vp.worldH) * vp.scale;
+  const markerRadius = input.viewport ? radius : Math.min(radius, Math.max(1.25, shortSide / 70));
   for (const t of trees) {
     const eff = resolveEffectiveState(t, currentTargetId, excludedSet, forcedSet, fpSet);
-    drawTreeMarker(ctx, t, eff, vp, pulsePhase);
+    drawTreeMarker(ctx, t, eff, vp, pulsePhase, markerRadius);
   }
 
   for (const pin of overrides.map_pins ?? []) {
@@ -729,6 +751,9 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
     ctx.restore();
   }
 
+  if (input.previewStart && !displayPose) {
+    drawPin(ctx, vp, input.previewStart, 'S', '#0f766e', 7);
+  }
   if (targetPoint) {
     drawTargetPin(ctx, targetPoint, vp, pulsePhase);
   }

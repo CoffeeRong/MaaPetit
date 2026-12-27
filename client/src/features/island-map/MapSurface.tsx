@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Crosshair, LocateFixed, Minus, Plus, Scan } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { renderMinimapCanvas, screenToWorld, worldToScreen } from '@/island/minimapCanvas';
+import { drawPin, renderMinimapCanvas, screenToWorld, worldToScreen } from '@/island/minimapCanvas';
 import type { IslandSummary, MinimapSnapshot, MinimapWaypoint, RectTuple, ViewportTransform } from '@/island/minimapTypes';
-import { cellLabel, contains, rectangle, viewport, zoomAt, type Camera, type MapLayer, type MapTool, type Point } from './geometry';
+import { contains } from '@/island/mapCoordinates';
+import { cellLabel, rectangle, viewport, zoomAt, type Camera, type MapLayer, type MapTool, type Point } from './geometry';
 import { scanBounds } from './scanBounds';
 import { pointShifted } from '@/island/islandRoute';
 import { paintReplay, type ReplayFrame } from './replay';
@@ -31,28 +32,13 @@ interface SurfaceProps {
   onPick: (point: Point, tool: MapTool) => void;
   onBlock: (rect: RectTuple) => void;
   origin?: Point | null;
+  player?: Point | null;
   goals?: Point[];
   path?: MinimapWaypoint[];
   actualGoals?: Point[];
 }
 
 type Drag = { id: number; start: Point; view: ViewportTransform; draw: boolean };
-
-function drawPin(ctx: CanvasRenderingContext2D, vp: ViewportTransform, point: Point, title: string, accent: string) {
-  const [x, y] = worldToScreen(point.x, point.y, vp);
-  ctx.beginPath();
-  ctx.arc(x, y, 11, 0, Math.PI * 2);
-  ctx.fillStyle = accent;
-  ctx.fill();
-  ctx.strokeStyle = 'white';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-  ctx.fillStyle = 'white';
-  ctx.font = 'bold 12px system-ui';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(title, x, y);
-}
 
 function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceProps, rect: RectTuple | null, imageBounds?: RectTuple) {
   const { island, atlas, snapshot, layer, showTrees, showTrail, selection, goals, origin, actualGoals, path } = props;
@@ -79,6 +65,9 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (props.patrol) paintPatrol(ctx, vp, { ...props.patrol, path: props.showPath ? props.patrol.path : undefined }, island.tile_px);
   if (props.replay) paintReplay(ctx, vp, island.tile_px, props.replay);
+  if (!live?.pose && props.showPlayer && props.player && (!origin || pointShifted(props.player, origin, island.tile_px))) {
+    drawPin(ctx, vp, props.player, '●', '#0f766e');
+  }
   if (origin) drawPin(ctx, vp, origin, 'S', '#0f766e');
   goals?.forEach((goal, i) => {
     const landing = actualGoals?.[i];
@@ -111,7 +100,7 @@ function unproject(position: Point, vp: ViewportTransform) {
 
 export default function MapSurface(props: SurfaceProps) {
   const { t } = useTranslation();
-  const { island, snapshot, tool, onPick, onBlock } = props;
+  const { island, tool, onPick, onBlock, player: actor } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<Drag | null>(null);
   const pick = useRef(onPick);
@@ -136,7 +125,6 @@ export default function MapSurface(props: SurfaceProps) {
   const vp = viewport(frame, island, camera, crop);
   const inView = (point: Point) => contains(island, point, crop);
   const middle = { x: frame.width / 2, y: frame.height / 2 };
-  const actor = snapshot?.gps?.mode !== 'rehearse' ? snapshot?.pose : null;
   useLayoutEffect(() => {
     const node = canvas.current!;
     const measure = () => setFrame({ width: node.clientWidth, height: node.clientHeight });

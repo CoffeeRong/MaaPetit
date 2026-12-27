@@ -35,16 +35,23 @@ export type RouteStatus = {
   remaining: number;
   pending_goals?: Coordinate[];
   state: 'idle' | 'preparing' | 'accepted' | 'locating' | 'running' | 'replanning' | 'stopping'
-    | 'stopped' | 'arrived' | 'busy' | 'failed';
+    | 'located' | 'stopped' | 'arrived' | 'busy' | 'failed';
   reason?: string;
   legacy?: boolean;
+  locate_only?: boolean;
+  overrides_revision?: number;
+  observed_at_ms?: number;
+  player?: Coordinate | null;
 };
 
 export type RouteCommand =
+  | { action: 'locate'; route: Itinerary }
   | { action: 'start'; route: Itinerary; legacy?: boolean }
   | { action: 'replace'; session: string; cursor: number; route: Itinerary }
   | { action: 'stop' | 'skip'; session: string; cursor: number }
   | { action: 'subscribe' };
+
+export const FIX_TTL_MS = 30_000;
 
 export const ROUTE_EVENT = 'minimap:route-command';
 export const STATUS_EVENT = 'minimap:route-status';
@@ -87,12 +94,10 @@ export function useIslandRoute(island: IslandSummary | null, revision: number) {
   const sameMap = !!island && status?.island_id === island.island_id && status.map_revision === island.map_revision;
   const changing = sameMap && status?.state === 'running' && !status.legacy;
 
-  async function preview(goals: Coordinate[], start: Coordinate | null = null, passes = 1, returnToStart = false) {
-    if (!island) throw 'MapChanged';
-    const route = makeItinerary(island, revision, goals, start, passes, returnToStart);
-    const result = await invoke<RoutePreview>('preview_island_route', { route });
-    if (result.goals.length !== goals.length) throw 'InvalidRoute';
-    return result;
+  async function locate(goals: Coordinate[]) {
+    if (!island?.has_scan) throw 'ScanRequired';
+    if (active) throw 'busy';
+    await sendRoute({ action: 'locate', route: makeItinerary(island, revision, goals) });
   }
 
   async function launch(goals: Coordinate[], passes = 1, returnToStart = false, legacy = false) {
@@ -113,7 +118,7 @@ export function useIslandRoute(island: IslandSummary | null, revision: number) {
     await invoke('save_minimap_target', { route: makeItinerary(island, revision, [goal]) });
   }
 
-  return { status, active, sameMap, changing, preview, launch, control, markTarget };
+  return { status, active, sameMap, changing, locate, launch, control, markTarget };
 }
 
 export function pointShifted(a: Coordinate, b: Coordinate, tile: number) {

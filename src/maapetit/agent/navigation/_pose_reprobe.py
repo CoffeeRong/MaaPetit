@@ -10,6 +10,7 @@ import cv2
 from maapetit.agent.game_view import hud_x, ocr_roi
 from maapetit.agent.img_types import Frame
 from ._player_adaptive import AdaptivePlayerResult, clean_player_name_token, fuzzy_name_similarity
+from ._zoom_marker import ZoomMarker, read_zoom_marker
 from .map_panorama import IslandPanoramaCache
 from .map_player_locator import MapPlayerLocateState, locate_map_player
 from .map_rectify import build_player_overlay_mask
@@ -38,6 +39,7 @@ class DetailedPanoLocate:
     offscreen_dir_xy: tuple[float, float] | None = None
     candidates_pano: tuple[tuple[str, float, float], ...] = ()
     is_blurred: bool = False
+    zoom_marker: ZoomMarker | None = None
 
 
 def _strip_player_mask(strip_bgr: Frame) -> Frame | None:
@@ -123,6 +125,7 @@ def _fallback_via_map_player_locator(
             syn = AdaptivePlayerResult(
                 found=True,
                 foot_xy=det.effective_foot_pos,
+                selected_plate=det.nameplate_bbox,
                 yaw_deg=(oa.compass_heading_deg if oa is not None else None),
                 source=det.source,
                 discovered_name=str(det.name_text or ""),
@@ -169,7 +172,7 @@ def registered_name(name: str | None, planet: str | None) -> str | None:
 def observe_marker(
     frame: Frame, *, ocr_fn: Any, self_name: str | None, planet_name: str | None,
     horizontal_scale: float, predicted_frame_xy: tuple[float, float] | None = None,
-    require_plate: bool = True,
+    require_plate: bool = True, max_detail: bool = False,
 ) -> AdaptivePlayerResult | None:
     """Locate a screen-space marker independently of zoom or background registration."""
     if require_plate:
@@ -180,6 +183,12 @@ def observe_marker(
     )
     if res.found and res.foot_xy is not None and (not require_plate or (res.discovered_name and not res.ambiguous)):
         if not require_plate or not self_name or fuzzy_name_similarity(res.discovered_name, self_name) >= 0.5:
+            return res
+        # The max-zoom pointer can cover the second glyph. A partial hit may
+        # corroborate one player, never break a tie or contradict the name.
+        if (max_detail and len(res.candidates) == 1 and len(res.discovered_name) == 1
+                and self_name and res.discovered_name in self_name
+                and read_zoom_marker(frame, res.selected_plate, horizontal_scale) is not None):
             return res
     if res.offscreen and res.offscreen_dir_xy is not None:
         return res
@@ -232,6 +241,7 @@ def locate_player_on_pano_detailed(
     res = observe_marker(
         full_720, ocr_fn=ocr_fn, self_name=self_name, planet_name=planet_name,
         predicted_frame_xy=predicted_frame_xy, horizontal_scale=hs, require_plate=registered,
+        max_detail=pano_cache.uses_max_zoom,
     )
     if res is None:
         return None
@@ -243,13 +253,20 @@ def locate_player_on_pano_detailed(
         )
     if res.foot_xy is None:
         return None
+    marker = None
     heading = res.yaw_deg
-    if registered and res.source == "arrow" and (arrow_xy := res.arrow_xy) is not None:
+    frame_xy = res.foot_xy
+    if pano_cache.uses_max_zoom:
+        marker = read_zoom_marker(full_720, res.selected_plate, hs) if not res.ambiguous else None
+        heading = marker.heading if marker else None
+        if marker is not None:
+            frame_xy = marker.feet
+    elif registered and res.source == "arrow" and (arrow_xy := res.arrow_xy) is not None:
         measured = _plate_heading(full_720, arrow_xy, hs)
         if measured is not None:
             heading = measured
 
-    foot = pano_cache.frame_xy_to_strip_xy(*res.foot_xy)
+    foot = pano_cache.frame_xy_to_strip_xy(*frame_xy)
     points = [foot]
     if heading is not None:
         rad = math.radians(float(heading))
@@ -258,6 +275,7 @@ def locate_player_on_pano_detailed(
     points.extend(pano_cache.frame_xy_to_strip_xy(*candidate.foot_xy) for candidate in res.candidates)
     match = pano_cache.match_landmarks(
         full_720, points, h_rect, min_conf=min_conf, player_mask_fn=_strip_player_mask, hint_xy=hint_pano_xy,
+        has_heading=heading is not None,
     )
     if match is None:
         return _edge_name_offscreen_fallback(res, fallback_yaw_deg, horizontal_scale=hs)
@@ -277,7 +295,7 @@ def locate_player_on_pano_detailed(
     )
     return DetailedPanoLocate(
         pano_xy=(px, py), yaw_deg=float(pano_yaw), yaw_known=yaw_known, confidence=float(conf),
-        frame_xy=res.foot_xy, source=res.source, discovered_name=res.discovered_name,
+        frame_xy=frame_xy, source=res.source, discovered_name=res.discovered_name, zoom_marker=marker,
         ambiguous=res.ambiguous, offscreen=False, offscreen_dir_xy=None, candidates_pano=candidates,
         is_blurred=bool(getattr(res, "is_blurred", False)),
     )

@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.game_cache import WorldGrid
 from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name
 from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher, read_minimap_nav_target
@@ -119,7 +120,7 @@ def _suppression_for(kind: SegmentKind, has_active_turn: bool, can_anchor_after:
 
 def _trusted_fix(
     policy: AnchorPolicy, driver: NavLiveDriver, grid: NavGridSnapshot,
-    permit: AnchorPermit, predicted: GridPoint | None,
+    permit: AnchorPermit, predicted: GridPoint | None, writer: NavEventWriter | None = None,
 ) -> PositionFix:
     """Retry weak evidence once. A completed search with no fix is terminal."""
     spec = grid.metadata.spec
@@ -132,7 +133,16 @@ def _trusted_fix(
                 raise NavPlanError("FocusLost")
             if permit.uses_map:
                 policy.map_opened(permit)
-            fix = driver.locate(grid, permit.reason, predicted=predicted if not attempt else None)
+            began = driver.now_ms()
+            fix = None
+            try:
+                fix = driver.locate(grid, permit.reason, predicted=predicted if not attempt else None)
+            finally:
+                if writer and permit.uses_map:
+                    writer.write_map_observation(
+                        permit.reason.name, driver.now_ms() - began, located=fix is not None,
+                        heading=fix.body_yaw_deg if fix else None,
+                    )
             if driver.stopped:
                 raise TaskStopped("任务已停止")
             if driver.focus_lost:
@@ -202,6 +212,7 @@ class RouteExecutor:
         active_turns: dict[int, CameraReceipt] = {}
         verified_recent: list[CellId] = []
         last_fix = initial_fix
+        measured = initial_fix is not None
         last_err: float | None = None
         goal_idx = 0
         start_rechecked = False
@@ -232,9 +243,22 @@ class RouteExecutor:
                 first_goal = remaining[0]
 
                 if not active_turns and self._within_tolerance(first_goal, start_frame):
+                    if first_goal.key_target and not measured:
+                        last_fix = self._try_anchor(
+                            0.0, safe_stop=True, suppressed=Suppression.NONE,
+                            key_target=first_goal.cell, leg=goal_idx, seg=-1,
+                        )
+                        if last_fix is None:
+                            return fail("ArrivalUnconfirmed")
+                        measured = True
+                        continue
                     arr = Arrival(first_goal, start_frame, last_fix, self._goal_error(first_goal, start_frame))
                     last_err = arr.error_cells
                     arrivals.append(arr)
+                    if self._writer is not None:
+                        self._writer.write_state_change(
+                            self._twin.current.seq, self._driver.now_ms(), "Travelling", "AtGoal", f"err_cells={arr.error_cells:.2f}",
+                        )
                     if on_arrival is not None:
                         on_arrival(arr)
                     goal_idx += 1
@@ -265,6 +289,7 @@ class RouteExecutor:
                         if fix is None:
                             return fail(exc.code)
                         last_fix = fix
+                        measured = True
                         verified_recent.clear()
                         continue
                     return fail(exc.code)
@@ -297,6 +322,7 @@ class RouteExecutor:
                         if len(verified_recent) > 64:
                             del verified_recent[0]
 
+                    measured = False
                     seg_dist_m = seg.length_m
                     suppression = _suppression_for(seg.kind, bool(active_turns), seg.can_anchor_after)
 
@@ -352,6 +378,7 @@ class RouteExecutor:
                                     fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=goal_idx, seg=seg_idx)
                                     if fix is not None:
                                         last_fix = fix
+                                        measured = True
                                 need_replan = True
                                 break
                             return fail(code)
@@ -396,6 +423,7 @@ class RouteExecutor:
                                 fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=goal_idx, seg=seg_idx)
                                 if fix is not None:
                                     last_fix = fix
+                                    measured = True
                             need_replan = True
                             break
                         crossed = seg.traversed_cells()
@@ -438,8 +466,12 @@ class RouteExecutor:
                     if seg.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
                         landing = seg.landing_cell()
                         can_anchor_here = bool(landing and self._grid.cells[landing].safe_anchor and not active_turns)
+                    key_target = reached_goal.cell if (reached_goal is not None and reached_goal.key_target) else None
+                    if key_target is not None and not active_turns and self._camera.pending_depth == outer_depth:
+                        # A restore or final step suppresses observation during the
+                        # segment. Once stationary, require an actual safe landing.
+                        can_anchor_here = True
                     if can_anchor_here:
-                        key_target = reached_goal.cell if (reached_goal is not None and reached_goal.key_target) else None
                         prev_cell = self._current_cell(self._twin.current)
                         fix = self._try_anchor(
                             seg_dist_m, safe_stop=True, suppressed=Suppression.NONE, key_target=key_target,
@@ -448,6 +480,7 @@ class RouteExecutor:
                         )
                         if fix is not None:
                             last_fix = arrival_fix = fix
+                            measured = True
                             if reached_goal is not None and not self._within_tolerance(reached_goal, self._twin.current):
                                 missed_targets += 1
                                 if missed_targets > 3:
@@ -460,11 +493,17 @@ class RouteExecutor:
 
                     while next_local_goal < len(plan.goal_end_indices) and plan.goal_end_indices[next_local_goal] == seg_idx:
                         g = remaining[next_local_goal]
+                        if g.key_target and (arrival_fix is None or not self._within_tolerance(g, self._twin.current)):
+                            return fail("ArrivalUnconfirmed")
                         next_local_goal += 1
                         err = self._goal_error(g, self._twin.current)
                         last_err = err
                         arr = Arrival(g, self._twin.current, arrival_fix, err)
                         arrivals.append(arr)
+                        if self._writer is not None:
+                            self._writer.write_state_change(
+                                self._twin.current.seq, self._driver.now_ms(), "Travelling", "AtGoal", f"err_cells={arr.error_cells:.2f}",
+                            )
                         if on_arrival is not None:
                             on_arrival(arr)
                         goal_idx += 1
@@ -541,7 +580,7 @@ class RouteExecutor:
             return None
         pred_before = self._twin.current
         pred_pt = GridPoint(pred_before.state.col, pred_before.state.row) if pred_before.position_valid else None
-        fix = _trusted_fix(self._anchor, self._driver, self._grid, permit, pred_pt)
+        fix = _trusted_fix(self._anchor, self._driver, self._grid, permit, pred_pt, self._writer)
         self._twin.apply(MotionEvent(pred_before.seq + 1, fix.captured_ms, MotionEventKind.FIX, fix=fix))
         if self._writer is not None:
             self._writer.write_fix_applied(
@@ -660,6 +699,20 @@ def _overlay_obstacles_px(overlay: SessionObstacleOverlay, grid: NavGridSnapshot
     return (hard, soft)
 
 
+def _bind_locator(driver: NavLiveDriver, island: IslandRouteMap, store: IslandCacheStore, pano: Frame) -> None:
+    if driver.has_localizer:
+        return
+    identity, terrain = island.grid.metadata, island.terrain
+    driver.bind_map_context(NavLiveDriver.make_map_context(
+        pano_bgr=pano, meta=island.metadata, tmp_dir=store.root / "_tmp_nav_v2",
+        island_id=identity.map_id, planet_name=identity.planet_name,
+        self_name=str(island.calibration.get("self_player_name") or load_player_name(store.root) or ""),
+        terrain_height=terrain.terrain.height if terrain.terrain is not None else None,
+        terrain_code=terrain.terrain_code, resolution_px=identity.spec.resolution_px,
+        world_grid=WorldGrid.from_meta(island.metadata.get("world_grid")),
+    ))
+
+
 def run_nav_v2_goto(
     driver: NavLiveDriver,
     *,
@@ -717,10 +770,9 @@ def run_nav_v2_goto(
         driver.log(f"[NavV2] 无法载入地图：{exc.code}")
         return NavV2RunResult(False, eff_mode, island_id=cid, reason=exc.code)
     meta, wgrid, nav_grid = island.metadata, island.terrain, island.grid
-    profile, cal = island.profile, island.calibration
+    profile = island.profile
     spec = nav_grid.metadata.spec
     planet_name = nav_grid.metadata.planet_name
-    wg = WorldGrid.from_meta(meta.get("world_grid"))
     pano = store.load_pano(cid) if eff_mode == "live" and nav_grid.metadata.supports_map_ui else None
     if eff_mode == "live" and (pano is None or not nav_grid.metadata.supports_map_ui) and not driver.has_localizer:
         return NavV2RunResult(False, eff_mode, island_id=cid, reason="ScanRequired")
@@ -911,22 +963,8 @@ def run_nav_v2_goto(
             return NavV2RunResult(True, eff_mode, island_id=cid, run_id=run_id, completed_goals=1, map_opens=0, arrival_error_cells=arrival_err, reason="rehearse_ok")
 
         # ── Live 实机执行 ─────────────────────────────────────────────
-        if pano is not None and not driver.has_localizer:
-            self_name = str(cal.get("self_player_name") or load_player_name(store.root) or "")
-            driver.bind_map_context(
-                NavLiveDriver.make_map_context(
-                    pano_bgr=pano,
-                    meta=meta,
-                    tmp_dir=store.root / "_tmp_nav_v2",
-                    island_id=cid,
-                    planet_name=planet_name,
-                    self_name=self_name,
-                    terrain_height=(wgrid.terrain.height if wgrid.terrain is not None else None),
-                    terrain_code=wgrid.terrain_code,
-                    resolution_px=spec.resolution_px,
-                    world_grid=wg,
-                )
-            )
+        if pano is not None:
+            _bind_locator(driver, island, store, pano)
 
         unanchored = TwinFrame(
             seq=0,
@@ -963,7 +1001,7 @@ def run_nav_v2_goto(
         permit = anchor_policy.evaluate(0.0, safe_stop=True, north_and_pitch_ready=True)
         if permit is None:
             raise NavPlanError("AnchorUnavailable")
-        start_fix = _trusted_fix(anchor_policy, driver, nav_grid, permit, None)
+        start_fix = _trusted_fix(anchor_policy, driver, nav_grid, permit, None, writer)
         twin.apply(MotionEvent(twin.current.seq + 1, start_fix.captured_ms, MotionEventKind.FIX, fix=start_fix))
         writer.write_fix_applied(
             seq=twin.current.seq,
@@ -1009,10 +1047,11 @@ def run_nav_v2_goto(
             if origin in island.policy.forbidden:
                 raise NavPlanError("UnsupportedStart")
             route.start(origin)
+        current_fix: PositionFix | None = start_fix
         while True:
             exec_res = executor.execute(
                 route.request(twin.current) if route else island.request(twin.current, goals),
-                initial_fix=start_fix if isinstance(route, PatrolRoute) else None,
+                initial_fix=current_fix,
                 on_arrival=route.arrived if route else None,
                 route_changed=route.checkpoint if route else None,
             )
@@ -1020,11 +1059,12 @@ def run_nav_v2_goto(
                 if not route.finish_leg(exec_res.failure_code):
                     break
                 active_plan = None
-                start_fix = executor.relocalize_after_work()
+                current_fix = executor.relocalize_after_work()
                 continue
             if not route or (exec_res.failure_code != "RouteChanged" and not (exec_res.succeeded and route.checkpoint())):
                 break
             active_plan = None
+            current_fix = None
         map_opens = exec_res.map_opens
         completed_goals = route.completed if route else exec_res.completed_goals
         arrival_err = exec_res.arrival_error_cells
@@ -1144,16 +1184,43 @@ def run_map_patrol(
         job.release()
 
 
+def _locate_desktop_origin(driver: NavLiveDriver, route: LiveRoute, store: IslandCacheStore) -> NavV2RunResult:
+    """Map UI only. Never run the pitch, north reset, movement or target-writing paths."""
+    island = route.claim_location()
+    pano = store.load_pano(route.island_id)
+    if pano is None:
+        raise NavPlanError("ScanRequired")
+    _bind_locator(driver, island, store, pano)
+    policy = AnchorPolicy(uses_map=True, threshold_meters=island.profile.anchor_meters)
+    permit = policy.evaluate(0.0, safe_stop=True)
+    if permit is None:
+        raise NavPlanError("AnchorUnavailable")
+    try:
+        fix = _trusted_fix(policy, driver, island.grid, permit, None)
+    finally:
+        held = driver.release_all()
+    if any(held):
+        raise NavPlanError("ReleaseFault")
+    route.located(fix.point, island)
+    return NavV2RunResult(True, "live", island_id=route.island_id, map_opens=policy.map_opens, reason="located")
+
+
 def run_desktop_route(
     driver: NavLiveDriver, session_id: str, *, cache_root: Path | str | None = None,
 ) -> NavV2RunResult:
     """Bind the one-shot pipeline invocation to a versioned desktop request."""
     try:
-        route = LiveRoute(IslandCacheStore(cache_root), session_id)
+        store = IslandCacheStore(cache_root)
+        route = LiveRoute(store, session_id)
     except NavPlanError as exc:
         return NavV2RunResult(False, "live", reason=exc.code)
     try:
+        if route.locate_only:
+            return _locate_desktop_origin(driver, route, store)
         result = run_nav_v2_goto(driver, route=route, cache_root=cache_root)
+    except NavPlanError as exc:
+        route.report("failed", exc.code)
+        return NavV2RunResult(False, "live", island_id=route.island_id, reason=exc.code)
     except TaskStopped:
         try:
             route.report("stopped")

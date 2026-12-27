@@ -34,12 +34,12 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
   const [marker, setMarker] = useState<Point | null>(null);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
-  const state = mapState(island, snapshot);
   const pins = atlas?.overrides.map_pins ?? [];
   const blocks = atlas?.overrides.nav_blocks ?? [];
   const player = snapshot?.gps?.mode === 'rehearse' || !snapshot?.pose?.confidence ? null : snapshot.pose;
-  const editor = useRouteEditor(island, atlas?.overrides.revision ?? 0, !!blocks.length, player, devMode);
-  const { draft, checked } = editor;
+  const editor = useRouteEditor(island, atlas?.overrides.revision ?? 0, !!blocks.length, snapshot, devMode);
+  const { draft, plan } = editor;
+  const state = editor.liveStart ? 'located' : mapState(island, null);
   const activeMode = editor.active ? 'route' : mode;
   const planning = activeMode === 'route';
   const patrolling = activeMode === 'patrol';
@@ -105,15 +105,16 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
         </div>
         <MapSurface key={activeMode} {...{ island, atlas, layer, tool, showTrees, showTrail, showPlayer, showPath, showObstacles, layerFilter }}
           snapshot={activeMode === 'replay' ? null : snapshot} replay={activeMode === 'replay' ? replay : undefined} readOnly={activeMode === 'replay'}
+          player={activeMode === 'replay' ? null : editor.liveStart}
           patrol={patrolling ? patrol.layer : undefined} onSite={patrol.focus}
-          selection={planning ? marker : null} origin={planning ? checked?.preview.start ?? draft.start : null} goals={planning ? draft.goals : []}
-          actualGoals={planning ? checked?.preview.goals : undefined} path={planning ? checked?.preview.path : undefined} onPick={pick} onBlock={block} />
+          selection={planning ? marker : null} origin={planning ? plan?.start ?? draft.start : null} goals={planning ? draft.goals : []}
+          actualGoals={planning ? plan?.goals : undefined} path={planning ? plan?.path : undefined} onPick={pick} onBlock={block} />
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-text-muted">
           <span>{t(activeMode === 'replay' ? 'islandMap.replayHint' :
             patrolling ? tool === 'area' ? 'islandMap.areaHint' : 'islandMap.patrolHint' : tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
             {snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :
-              player ? cellLabel(player, island) : t('islandMap.notLocated')}
+              editor.liveStart ? cellLabel(editor.liveStart, island) : t('islandMap.notLocated')}
             {player && snapshot?.gps && <span>· L{snapshot.gps.display_layer}</span>}
             {player && Number.isFinite(player.z) && <span>· {player.z!.toFixed(1)} m</span>}
             {player && <span>· {t('islandMap.confidence')} {Math.round(player.confidence * 100)}%</span>}
@@ -131,7 +132,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
         {activeMode === 'replay' && <ReplayPanel island={island} onFrame={setReplay} />}
         {patrolling && <PatrolPanel {...{ island, patrol, tool, setTool, onTasks }} />}
         {planning && <>
-        <RoutePanel {...{ island, tool, setTool, editor, state, player }} />
+        <RoutePanel {...{ island, tool, setTool, editor, state }} />
         <RouteBook island={island} editor={editor} />
         <section>
           <h2 className="mb-2"><Star />{t('islandMap.marks')}</h2>

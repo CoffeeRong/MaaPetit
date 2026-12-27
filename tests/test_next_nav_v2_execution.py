@@ -407,6 +407,45 @@ def _desktop_driver(lease: FakeNavLease) -> NavLiveDriver:
     return NavLiveDriver(bus, localizer=FixedLocalizer(bus, GridPoint(2.0, 2.0), layer=0))
 
 
+def test_locate_for_preview_observes_without_movement_or_target_file(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    command = {**_desktop_command(cid), "action": "locate", "start": None}
+    _publish_route(root, command)
+
+    class StationaryLease(FakeNavLease):
+        def key_down_mask(self, keys):
+            pytest.fail(f"Location attempted movement: {keys}")
+
+    lease = StationaryLease()
+    result = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
+    receipt = json.loads((root / "runtime" / "island_route_status.json").read_bytes())
+    assert result.succeeded and result.map_opens == 1 and not result.completed_goals
+    assert receipt["state"] == "located" and receipt["player"] == {"x": 40., "y": 40.}
+    assert receipt["observed_at_ms"] > 0 and receipt["overrides_revision"] == 0
+    assert not lease.camera_log and not lease.tapped_keys and not lease.held
+    assert not (root / "runtime" / "minimap_nav_target.json").exists()
+    assert not (root / "navigation" / "runs").exists()
+    again = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
+    assert not again.succeeded and again.reason == "StaleRequest"
+
+
+def test_desktop_route_does_not_confirm_predicted_arrival(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    _publish_route(root, _desktop_command(cid))
+    lease = FakeNavLease()
+    bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
+
+    class LostAtGoal(FixedLocalizer):
+        def locate(self, grid, reason, *, predicted=None):
+            return super().locate(grid, reason, predicted=predicted) if not self.map_open_count else None
+
+    driver = NavLiveDriver(bus, localizer=LostAtGoal(bus, GridPoint(2., 2.)))
+    result = run_desktop_route(driver, "demo-1", cache_root=root / "islands")
+    assert not result.succeeded and result.completed_goals == 0
+    assert result.reason in ("AnchorUnavailable", "ArrivalUnconfirmed")
+    assert not lease.held
+
+
 def test_desktop_route_previews_and_executes_all_waypoints(tmp_path: Path) -> None:
     root, cid = _setup_island_cache(tmp_path)
     store = IslandCacheStore(root / "islands")

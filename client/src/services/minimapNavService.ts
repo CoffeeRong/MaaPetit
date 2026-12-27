@@ -67,6 +67,7 @@ export type NavLaunch = {
   route: Itinerary;
   session: string;
   legacy: boolean;
+  locateOnly?: boolean;
   publish: () => Promise<void>;
   accepted: () => void;
   finished: (outcome: 'succeeded' | 'failed' | 'busy' | 'stopped', reason?: string) => void;
@@ -181,7 +182,7 @@ async function runMinimapNav(signal: AbortSignal, launch?: NavLaunch): Promise<v
     const latest = useAppStore.getState();
     const v2 = launch && !launch.legacy;
     const entry = v2 ? 'MaaPetit_IslandRoute' : 'MaaPetit_MinimapGoto';
-    const label = v2 ? '岛屿地图 · V2 导航' : '小地图定点寻路测试';
+    const label = launch?.locateOnly ? '岛屿地图 · 定位玩家' : v2 ? '岛屿地图 · V2 导航' : '小地图定点寻路测试';
     const task: SelectedTask = {
       id: INSTANCE_ID,
       taskName: v2 ? 'island_route' : 'minimap_goto',

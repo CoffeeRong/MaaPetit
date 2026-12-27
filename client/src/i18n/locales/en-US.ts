@@ -1,6 +1,7 @@
 import notifications from './notifications/en-US';
 import chromeBundle from './chrome/en-US';
 import islandMap from './islandMap/en-US';
+import minimap from './minimap/en-US';
 
 export default {
   islandMap,
@@ -4083,58 +4084,7 @@ export default {
       'Local album export requires direct access to your local game folder. Please open it in the MaaPetit desktop app.',
   },
 
-  minimap: {
-    renderError: "Minimap render error",
-    retryRender: "Retry render",
-    toggleTitle: 'Minimap',
-    open: 'Open minimap overlay (capture-excluded, click-through)',
-    close: 'Hide minimap overlay (tracking keeps running in background)',
-    editMode: 'Enter minimap edit mode (move / exclude / draw regions)',
-    lockDone: 'Lock',
-    viewFollow: 'Switch to north-up follow view',
-    viewOverview: 'Switch to full-island overview',
-    badgeFollow: 'Follow',
-    badgeOverview: 'Overview',
-    toolNavigate: 'Point-to-point navigation test (click anywhere to plan route & walk)',
-    navDispatched: 'Target dispatched',
-    toolToggle: 'Click tree to exclude / restore',
-    toolIncludeRect: 'Draw include-only rectangle',
-    toolExcludeRect: 'Draw exclude rectangle',
-    clearRects: 'Clear all rectangles',
-    opacity: 'Opacity',
-    selectIsland: 'Select cached island to preview / edit',
-    idle: 'Idle',
-    noCache: 'No island map cache yet. Run the automated "Island Map Init" task first.',
-    switchToWindowed: 'Switch to standalone window mode (draggable / capturable / taskbar)',
-    switchToOverlay: 'Switch back to transparent always-on-top overlay',
-    requiresVisible: 'Open the floating minimap first',
-    captureAllowed: 'Screen capture allowed (click to enable capture protection)',
-    captureProtected: 'Capture protection active (click to allow screen capture)',
-    captureAlwaysAllowedWindowed: 'Screen capture is always allowed in standalone window mode',
-    saveScreenshot: 'Save high-res minimap PNG to cache/runtime/',
-    screenshotSaved: 'Saved',
-    screenshotFailed: 'Screenshot failed',
-    autoShowLabel: 'Auto-show real-time minimap during navigation',
-    autoShowHint: 'Automatically open the floating minimap when navigation tasks run and hide it on finish',
-    coordGrid: 'Grid',
-    coordWorldGrid: 'World grid',
-    coordTier: 'Tier',
-    coordZSource: 'Z source',
-    coordCalibrationMode: 'Calibration',
-    modeImageRecognition: 'Image recognition',
-    modeAxisIntersection: 'Two-line intersection',
-    zSourceNavmesh: 'NavMesh',
-    zSourceInferredTier: 'Inferred tier',
-    zSourceNone: 'Unknown',
-    switchToCacheLayer: 'Switch to cache terrain base layer',
-    switchToScanLayer: 'Switch to scanned panorama base layer',
-    showGpsTrail: 'Show GPS trail and observed fixes',
-    hideGpsTrail: 'Hide GPS trail and observed fixes',
-    clearGpsTrail: 'Clear current GPS trail view',
-    trailCleared: 'GPS trail cleared',
-    cycleElevationLayer: 'Cycle elevation layer filter',
-    layerAll: 'All',
-  },
+  minimap,
   stats: {
     page: {
       tabs: {

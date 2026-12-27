@@ -24,13 +24,18 @@ def _client_locale_placeholders(locale: str) -> dict[str, list[str]]:
 
 
 def _client_locale_values(locale: str) -> dict[str, str]:
-    source = (ROOT / f"client/src/i18n/locales/{locale}.ts").read_text(encoding="utf-8")
-    # Include the notification namespace spread into the main locale object.
-    if "...notifications," in source:
-        module = ROOT / f"client/src/i18n/locales/notifications/{locale}.ts"
-        fields = module.read_text(encoding="utf-8").strip().removeprefix("export default {").removesuffix("};")
-        source = source.replace("...notifications,", fields)
-    return _locale_fields(source)
+    directory = ROOT / "client/src/i18n/locales"
+    source = (directory / f"{locale}.ts").read_text(encoding="utf-8")
+    values = _locale_fields(source)
+    # Follow local object imports whether a locale spreads them at the root
+    # (...notifications) or keeps the exported namespace (minimap, islandMap).
+    for name, path in re.findall(r"""^import (\w+) from ['"]\./([\w/-]+)['"];""", source, re.MULTILINE):
+        member = re.search(rf"^\s*(\.\.\.)?{name},\s*$", source, re.MULTILINE)
+        if member:
+            prefix = "" if member[1] else f"{name}."
+            fields = _locale_fields((directory / f"{path}.ts").read_text(encoding="utf-8"))
+            values.update((prefix + key, value) for key, value in fields.items())
+    return values
 
 
 def _locale_fields(source: str) -> dict[str, str]:
@@ -87,6 +92,8 @@ class I18nIntegrityTests(unittest.TestCase):
     def test_client_locales_match_keys_and_interpolations(self):
         reference = _client_locale_placeholders("zh-CN")
         self.assertIn("logs.messages.scheduleStarted", reference)
+        self.assertIn("minimap.toolIncludeRect", reference)
+        self.assertIn("islandMap.locatePreview", reference)
         for locale in ("en-US", "zh-TW", "ja-JP", "ko-KR"):
             with self.subTest(locale=locale):
                 actual = _client_locale_placeholders(locale)

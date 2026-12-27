@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import time
 from typing import Any
 
 from maapetit.agent.file_io import read_json, write_json
@@ -186,11 +187,11 @@ class LiveRoute:
     """One agent owns movement. Only a newer command for this session may edit its remaining legs."""
 
     def __init__(self, store: IslandCacheStore, session_id: str) -> None:
-        self.store = store
+        self._store = store
         self.runtime = store.root.parent / "runtime"
         self.session_id = session_id
         self._command = self._read()
-        if self._command.get("action") != "start" or self._command["seq"] != 1:
+        if self._command.get("action") not in ("start", "locate") or self._command["seq"] != 1:
             raise NavPlanError("StaleRequest")
         prior = read_json(self.runtime / "island_route_status.json")
         if isinstance(prior, dict) and prior.get("session_id") == session_id and prior.get("claimed"):
@@ -213,18 +214,45 @@ class LiveRoute:
             raise NavPlanError("StaleRequest")
         return data
 
-    def report(self, state: str, reason: str = "") -> None:
+    @property
+    def locate_only(self) -> bool:
+        return str(self._command["action"]) == "locate"
+
+    def claim_location(self) -> IslandRouteMap:
+        island = IslandRouteMap.load(self._store, self.island_id)
+        island.check(self._command)
+        if not self.locate_only or not island.grid.metadata.supports_map_ui:
+            raise NavPlanError("ScanRequired")
+        self._claimed = True
+        self.report("locating")
+        return island
+
+    def located(self, point: GridPoint, island: IslandRouteMap) -> None:
+        if self._read() != self._command:
+            raise NavPlanError("StaleRequest")
+        if (map_revision(self._store.load_meta(self.island_id) or {}) != self._command["map_revision"]
+                or self._store.load_overrides(self.island_id)["revision"] != island.edits):
+            raise NavPlanError("MapChanged")
+        x, y = island.grid.metadata.spec.cell_to_px(point.col, point.row)
+        _checked_point({"x": x, "y": y}, island.terrain.pano_w, island.terrain.pano_h)
+        self.report("located", player={"x": x, "y": y})
+
+    def report(self, state: str, reason: str = "", *, player: dict[str, float] | None = None) -> None:
         write_json(self.runtime / "island_route_status.json", {
             "session_id": self.session_id, "seq": self._command["seq"],
             "island_id": self.island_id, "map_revision": self._command["map_revision"],
+            "overrides_revision": self._command.get("overrides_revision"), "player": player,
             "state": state, "reason": reason, "claimed": self._claimed, "done": self.completed, "skipped": self._skipped,
             "remaining": len(self._remaining),
+            "observed_at_ms": time.time_ns() // 1_000_000 if player else None,
             "pending_goals": [self._island.point(g.cell) for g in self._remaining] if self._island else [],
         })
 
     def bind(self, island: IslandRouteMap, overlay: SessionObstacleOverlay) -> tuple[NavGoal, ...]:
         if not island.grid.metadata.supports_map_ui:
             raise NavPlanError("ScanRequired")
+        if self.locate_only:
+            raise NavPlanError("StaleRequest")
         self._island, self._overlay = island, overlay
         self._remaining = island.goals(self._command, overlay.snapshot().blocked, exact=True)
         itinerary(self._remaining, self._command, self._remaining[0].cell)
@@ -257,8 +285,8 @@ class LiveRoute:
         island, overlay = self._island, self._overlay
         if island is None or overlay is None or self._origin is None:
             raise NavPlanError("StaleRequest")
-        revision = map_revision(self.store.load_meta(self.island_id) or {})
-        if revision != island.grid.metadata.map_revision or self.store.load_overrides(self.island_id)["revision"] != island.edits:
+        revision = map_revision(self._store.load_meta(self.island_id) or {})
+        if revision != island.grid.metadata.map_revision or self._store.load_overrides(self.island_id)["revision"] != island.edits:
             raise NavPlanError("MapChanged")
         latest = self._read()
         if latest["seq"] == self._command["seq"]:

@@ -83,6 +83,12 @@ def test_crown_recovers_missing_marker_without_promoting_lawn_or_post(cell):
     for y in range(5*cell, 8*cell):
         half = round(cell * (.94 - .17 * ((y / cell) - 6.5)**2))
         frame[y, 8*cell-half:8*cell+half] = (50, 215 - round(100 * (y / cell - 5) / 3), 50)
+    # A shaded actor at ground level can share the same silhouette as a crown.
+    actor = np.roll(frame, round(cell*1.5), axis=0)
+    body = actor[:, :, 0] == 50
+    actor[body, 2] = actor[body, 1]
+    actor[body, 1] = actor[body, 1] * .65
+    assert not confirm_scan_trees(result, actor, world, cell).trees
     recovered = confirm_scan_trees(result, frame, world, cell)
     assert len(recovered.trees) == 1
     tree = recovered.trees[0]

@@ -1,5 +1,6 @@
 import type { IslandSummary } from '@/island/minimapTypes';
-import { contains, type Point } from './geometry';
+import { contains } from '@/island/mapCoordinates';
+import type { Point } from './geometry';
 
 export type Draft = {
   goals: Point[];

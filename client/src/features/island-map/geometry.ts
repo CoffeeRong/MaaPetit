@@ -16,19 +16,6 @@ export function mapState(island: IslandSummary, snap: MinimapSnapshot | null): M
   return island.has_terrain ? 'aligned' : 'scan';
 }
 
-export function liveSnapshot(island: IslandSummary, snap: MinimapSnapshot | null, now: number) {
-  if (!snap?.active || snap.island_id !== island.island_id || snap.map_revision !== island.map_revision
-      || !island.map_revision || snap.pano_w !== island.pano_w || snap.pano_h !== island.pano_h
-      || !Number.isFinite(snap.updated_at_ms) || Math.abs(now - snap.updated_at_ms) > 5000) return null;
-  return snap;
-}
-
-export function contains(map: IslandSummary, point: Point, bounds?: RectTuple) {
-  const [x, y, width, height] = bounds ?? [0, 0, map.pano_w, map.pano_h];
-  return Number.isFinite(point?.x) && Number.isFinite(point?.y)
-    && point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
-}
-
 export function rectangle(a: Point, b: Point): RectTuple {
   return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(a.x - b.x), Math.abs(a.y - b.y)];
 }
@@ -58,6 +45,4 @@ export function zoomAt(frame: Frame, map: IslandSummary, camera: Camera, focus: 
     y: y + (frame.height / 2 - focus.y) / (vp.scale * ratio), zoom };
 }
 
-export function cellLabel(point: Point, map: IslandSummary) {
-  return [point.x, point.y].map((v) => Math.floor(v / map.tile_px)).join(', ');
-}
+export { cellLabel } from '@/island/mapCoordinates';
