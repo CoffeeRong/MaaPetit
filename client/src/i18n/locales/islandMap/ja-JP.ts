@@ -201,6 +201,8 @@ export default {
   optimizeHint: "直線距離を基に並べ替えます。通行の可否と所要時間はシミュレーションで確認できます。",
   alreadyOptimized: "現在の順序で最適です。",
   passes: "周回数",
+  preferStairs: "階段を優先",
+  stairsHint: "オフにすると、段差を越える際に近くの安全なジャンプ地点を優先します。適した地点がなければ階段を使います。",
   returnToStart: "毎周出発点に戻る",
   visits: "計 {{count}} 地点",
   autoOrigin: "プレイヤーの現在地を未取得",

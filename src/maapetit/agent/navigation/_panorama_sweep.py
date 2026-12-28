@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 import cv2
 import numpy as np
@@ -217,14 +217,21 @@ def _stationary(a: Frame, b: Frame) -> bool:
     return bool(diff.mean() < 2.5 and np.mean(diff > 18) < .02)
 
 
+class ScanObserver(Protocol):
+    def captured(self, row: int, col: int) -> None: ...
+    def recapture(self, row: int, col: int) -> None: ...
+    def stitching(self) -> None: ...
+
+
 class TileReview:
     """Check adjacent raw views before leaving the current grid coordinate."""
 
     def __init__(
         self, runtime: Any, crop: Callable[[Frame], Frame], capture: Callable[[], Frame | None],
-        *, horizontal_scale: float = 1.,
+        *, horizontal_scale: float = 1., observer: ScanObserver | None = None,
     ):
         self._runtime = runtime
+        self._observer = observer
         self._crop = crop
         self._capture = capture
         self._horizontal_scale = horizontal_scale
@@ -305,6 +312,8 @@ class TileReview:
         for _ in range(min(2, 24 - self._retries)):
             if not self._active():
                 return None
+            if self._observer:
+                self._observer.recapture(*cell)
             self._runtime.sleep(.15)
             fresh = self._capture() if self._active() else None
             if fresh is None or not self._active():
@@ -357,6 +366,7 @@ def sweep_2d_grid_adaptive(
     observe_tile: Callable[[int, int, Frame], None] | None = None,
     keep_return: Callable[[Frame, Frame, int], bool] | None = None,
     review: TileReview | None = None,
+    observer: ScanObserver | None = None,
     band_px: int = 28,
 ) -> tuple[list[Frame], list[tuple[int, int] | None], list[tuple[int, int]], int, int, int, str]:
     """全岛自适应蛇形扫图：每行东西扫至见海或尽头，南向循环换行至整行见海或中段触底。
@@ -376,6 +386,8 @@ def sweep_2d_grid_adaptive(
             view, _ = diagnostic_image(view, full_frame=True)
         if observe_tile:
             observe_tile(index, cur_r, view)
+        if observer:
+            observer.captured(cur_r, cur_c)
         return crop_fn(view).copy() if keep_strips else view
 
     def strip(index: int) -> Frame:

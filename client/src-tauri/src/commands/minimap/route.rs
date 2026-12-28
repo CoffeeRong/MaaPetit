@@ -22,6 +22,12 @@ pub struct Itinerary {
     goals: Vec<Point>,
     passes: u8,
     return_to_start: bool,
+    #[serde(default = "default_prefer_stairs")]
+    prefer_stairs: bool,
+}
+
+fn default_prefer_stairs() -> bool {
+    true
 }
 
 impl Itinerary {
@@ -95,6 +101,7 @@ pub fn save_minimap_target(route: Itinerary) -> Result<(), String> {
     let body = serde_json::json!({
         "seq": seq.wrapping_add(1), "island_id": route.island_id, "map_revision": route.map_revision,
         "overrides_revision": route.overrides_revision, "x": route.goals[0].x, "y": route.goals[0].y,
+        "prefer_stairs": route.prefer_stairs,
     });
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -164,6 +171,21 @@ pub fn publish_island_route(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn stair_preference_defaults_on_and_survives_command_serialization() {
+        let mut body = json!({
+            "island_id":"i","map_revision":"r","overrides_revision":2,"goals":[{"x":40,"y":20}],
+            "passes":1,"return_to_start":false
+        });
+        let old: Itinerary = serde_json::from_value(body.clone()).unwrap();
+        assert!(old.prefer_stairs);
+        body["prefer_stairs"] = json!(false);
+        let new: Itinerary = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(serde_json::to_value(new).unwrap()["prefer_stairs"], false);
+        body["prefer_stairs"] = json!("false");
+        assert!(serde_json::from_value::<Itinerary>(body).is_err());
+    }
 
     #[test]
     fn reject_mismatched_map_edits_or_out_of_range_goals() {

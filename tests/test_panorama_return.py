@@ -1,5 +1,6 @@
 """Maximum-zoom scans with a clamped return stroke and different water colours."""
 from functools import partial
+import json
 
 import cv2
 import numpy as np
@@ -7,6 +8,7 @@ import pytest
 
 from maapetit.agent.navigation._panorama_planar import GridAlignmentError, displaced_return, stitch_zoom_grid
 from maapetit.agent.navigation._panorama_south import _bridge_water
+from maapetit.agent.navigation.minimap_bridge import MapBuildProgress
 from maapetit.agent.navigation._panorama_sweep import (
     _shadow_at_turn, border_land_ratio, compute_outer_border_land_ratios, cropped_border_ratios, sweep_2d_grid_adaptive,
 )
@@ -43,13 +45,38 @@ class _Camera:
         return True
 
 
-def _scan(camera: _Camera):
+def _scan(camera: _Camera, observer=None):
     return sweep_2d_grid_adaptive(
         camera, camera.capture(), rows=4, cols=4, anchor_nw=True, half_h=120, half_v=64,
         max_rows=4, max_cols=5, crop_fn=lambda view: view, capture=camera.capture,
-        unchanged_fn=np.array_equal, keep_strips=True,
+        unchanged_fn=np.array_equal, keep_strips=True, observer=observer,
         keep_return=partial(displaced_return, rect=np.eye(3), sx=240),
     )
+
+
+def test_scan_overlay_reports_real_turns_and_closes_without_overwriting_ready(tmp_path):
+    def state():
+        return json.loads((tmp_path / "runtime/minimap_state.json").read_text(encoding="utf-8"))
+
+    with MapBuildProgress(tmp_path / "islands") as progress:
+        assert state()["active"] and state()["phase"] == "opening"
+        tiles, *_ = _scan(_Camera(60), progress)
+        before = state()
+        assert before["progress"]["done"] == len(tiles) == len(before["scan"]["cells"])
+        assert before["scan"]["cells"][:5] == [[0, 0], [0, 1], [0, 2], [0, 3], [1, 3]]
+        progress.recapture(3, 2)
+        retry = state()
+        assert retry["scan"]["retry"] == [3, 2] and retry["scan"]["attempts"] == 1
+        assert retry["progress"] == before["progress"]
+        progress.stitching()
+        assert state()["phase"] == "stitching" and state()["scan"]["retry"] is None
+        progress.ready("home", {"tile_px": 16, "map_revision": "new"}, 320, 480, [], 2)
+    assert not state()["active"] and state()["phase"] == "ready" and state()["map_revision"] == "new"
+    assert "scan" not in state()
+    with pytest.raises(RuntimeError), MapBuildProgress(tmp_path / "islands") as other:
+        assert state()["scan"]["id"] != before["scan"]["id"] and state()["progress"]["done"] == 0
+        raise RuntimeError("cancelled")
+    assert not state()["active"] and state()["phase"] == "interrupted"
 
 
 def test_clamped_east_step_keeps_the_new_return_view_and_matches_staggered_rows():

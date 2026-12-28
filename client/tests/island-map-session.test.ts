@@ -20,7 +20,7 @@ import { waitForCtrlResult, waitForResResult, TaskResultWaitAbortedError } from 
 
 const route: Itinerary = {
   island_id: 'test', map_revision: 'r1', overrides_revision: 2, start: null,
-  goals: [{ x: 8, y: 16 }, { x: 50, y: 70 }], passes: 1, return_to_start: false,
+  goals: [{ x: 8, y: 16 }, { x: 50, y: 70 }], passes: 1, return_to_start: false, prefer_stairs: false,
 };
 
 function untilState(wanted: RouteStatus['state']) {

@@ -19,6 +19,7 @@ import {
 import { pickTreeAtScreen, renderMinimapCanvas, screenToWorld } from '@/island/minimapCanvas';
 import { formatMinimapPoseDisplay } from './minimapPoseFormat';
 import { resolveMinimapStatus } from './minimapStatus';
+import { ScanProgress } from './ScanProgress';
 import {
   DEFAULT_MINIMAP_SETTINGS,
   EMPTY_OVERRIDES,
@@ -138,6 +139,7 @@ export const MinimapOverlay: React.FC = () => {
   const noticeTimerRef = useRef<number | null>(null);
 
   const [received, setSnapshot] = useState<MinimapSnapshot | null>(null);
+  const scanning = !!(received?.active && received.task_name === 'island_map' && received.scan);
   const [islands, setIslands] = useState<IslandSummary[]>([]);
   const [previewIslandId, setPreviewIslandId] = useState<string>('');
   const [draftRect, setDraftRect] = useState<{ kind: 'include' | 'exclude'; rect: RectTuple } | null>(null);
@@ -178,9 +180,10 @@ export const MinimapOverlay: React.FC = () => {
   const overrides = atlas?.overrides ?? EMPTY_OVERRIDES;
   const route = useIslandRoute(activeIslandMeta, overrides.revision);
   const { status: routeStatus, active: navigating, changing: canReplace } = route;
+  const [preferStairs, setPreferStairs] = useState(true);
   const selection = useMemo(() => pendingTarget && ({
-    goals: [{ x: pendingTarget[0], y: pendingTarget[1] }],
-  }), [pendingTarget]);
+    goals: [{ x: pendingTarget[0], y: pendingTarget[1] }], preferStairs,
+  }), [pendingTarget, preferStairs]);
   const { plan, error: routeError, pending: checking, refresh, needsLocation } =
     useRouteReview(activeIslandMeta, overrides.revision, snapshot, routeStatus, selection);
   const landing = plan?.goals[0];
@@ -267,7 +270,9 @@ export const MinimapOverlay: React.FC = () => {
         ]);
         if (!alive) return;
         applyConfig(synced);
-        if (snap && (!snap.active || Math.abs(Date.now() - snap.updated_at_ms) < 5000)) setSnapshot(snap);
+        if (snap && (!snap.active || snap.scan || Math.abs(Date.now() - snap.updated_at_ms) < 5000)) {
+          setSnapshot((current) => current && current.updated_at_ms > snap.updated_at_ms ? current : snap);
+        }
         lastSnapIslandRef.current = snap ? JSON.stringify([snap.island_id, snap.map_revision]) : '';
         if (snap?.phase === 'ready') {
           lastReadyStatusKeyRef.current = `${snap.island_id}:${snap.updated_at_ms}`;
@@ -400,6 +405,7 @@ export const MinimapOverlay: React.FC = () => {
 
   // 空闲预览只在数据或尺寸变化时绘制；任务中的位姿插值和点选目标的脉冲仍需逐帧刷新。
   useEffect(() => {
+    if (scanning) return;
     let rafId: number | null = null;
     const cancel = () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -505,7 +511,7 @@ export const MinimapOverlay: React.FC = () => {
       requestDrawRef.current = null;
       cancel();
     };
-  }, [panoImg, cacheImg, baseLayer, showTrail, layerFilter, trailClearBaseline, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget, plan, landing]);
+  }, [scanning, panoImg, cacheImg, baseLayer, showTrail, layerFilter, trailClearBaseline, snapshot, activeIslandId, activeIslandMeta, viewMode, zoom, trees, overrides, draftRect, pendingTarget, plan, landing]);
 
   // 工具栏显隐也会改变画布的可用高度；避免在每次任务快照到达时重绑监听。
   useEffect(() => {
@@ -537,7 +543,7 @@ export const MinimapOverlay: React.FC = () => {
   }, []);
 
   const isWindowed = windowMode === 'windowed';
-  const interactive = editMode || isWindowed;
+  const interactive = !scanning && (editMode || isWindowed);
   const actionLabel = canReplace ? 'islandMap.replace' : needsLocation ? 'islandMap.locatePreview' : 'islandMap.begin';
   const requestNo = useRef(0);
   const cancelSelection = useCallback(() => {
@@ -927,7 +933,9 @@ export const MinimapOverlay: React.FC = () => {
       )}
 
       <div ref={containerRef} className="relative flex-1 min-h-0">
-        <canvas
+        {scanning && received && <ScanProgress snapshot={received}
+          onClose={editMode || isWindowed ? () => void invoke('close_minimap_window') : undefined} />}
+        <canvas hidden={scanning}
           ref={canvasRef}
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
@@ -936,7 +944,7 @@ export const MinimapOverlay: React.FC = () => {
           onWheel={handleWheel}
           className={`w-full h-full block ${interactive ? (tool === 'toggle' ? 'cursor-pointer' : 'cursor-crosshair') : ''}`}
         />
-        {!activeIslandId && (
+        {!scanning && !activeIslandId && (
           <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-300/90 px-3 text-center pointer-events-none">
             {t('minimap.noCache')}
           </div>
@@ -954,11 +962,16 @@ export const MinimapOverlay: React.FC = () => {
                 ? t('islandMap.landingOnly')
                 : t('islandMap.currentPos') + ' · ' + plan.meters + ' m · ' + plan.seconds + ' s'}</span>}
           </div>
+          <label className="flex items-center gap-1" data-mp-tooltip={t('islandMap.stairsHint')}>
+            <input type="checkbox" checked={preferStairs} onChange={(event) => setPreferStairs(event.target.checked)} />
+            {t('islandMap.preferStairs')}
+          </label>
+          {plan?.start && <span>{t('islandMap.jumps')} {plan.jumps}</span>}
           <div className="ml-auto flex min-w-0 max-w-full items-center gap-1">
             {landing && !navigating && <button className="truncate rounded bg-slate-700 px-1.5 py-1"
               data-mp-tooltip={t('islandMap.markHelp')} onClick={() => {
                 const request = requestNo.current;
-                void route.markTarget(landing).then(() => {
+                void route.markTarget(landing, preferStairs).then(() => {
                   if (request !== requestNo.current) return;
                   cancelSelection();
                   showNotice(t('islandMap.marked'));
@@ -978,7 +991,7 @@ export const MinimapOverlay: React.FC = () => {
                 if (needsLocation) {
                   void route.locate([landing]).catch((err) => showNotice(String(err)));
                 } else if (plan?.start) {
-                  void route.launch([landing]).catch((err) => showNotice(String(err)));
+                  void route.launch([landing], { preferStairs }).catch((err) => showNotice(String(err)));
                   cancelSelection();
                 }
               }}>
@@ -991,7 +1004,7 @@ export const MinimapOverlay: React.FC = () => {
           </div>
         </div>
       )}
-      {routeStatus && routeStatus.state !== 'located' && (navigating || (route.sameMap && (!pendingTarget || routeStatus.locate_only))) && (
+      {!scanning && routeStatus && routeStatus.state !== 'located' && (navigating || (route.sameMap && (!pendingTarget || routeStatus.locate_only))) && (
         <div role="status" className="flex shrink-0 items-center gap-1 bg-slate-950/95 px-2 py-1 text-[10px] text-white">
           <span className="min-w-0 flex-1 truncate">
             {t('islandMap.' + routeStatus.state)}
@@ -1019,7 +1032,7 @@ export const MinimapOverlay: React.FC = () => {
         </div>
       )}
 
-      <div className="minimap-info flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/75 text-[10px] leading-tight shrink-0">
+      {!scanning && <div className="minimap-info flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/75 text-[10px] leading-tight shrink-0">
         <span className="font-mono font-semibold text-amber-300">
           {activeGps && activeGps.segment_total > 0
             ? `S${activeGps.segment_index}/${activeGps.segment_total}`
@@ -1035,7 +1048,7 @@ export const MinimapOverlay: React.FC = () => {
         <span className="px-1 rounded bg-slate-700/80 text-slate-100 uppercase">
           {viewMode === 'follow' ? t('minimap.badgeFollow') : t('minimap.badgeOverview')}
         </span>
-      </div>
+      </div>}
     </div>
   );
 };

@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import datetime as _dt
 import math
 import hashlib
+from functools import partial
 from pathlib import Path
 import shutil
 from typing import Any
@@ -42,7 +43,7 @@ from maapetit.agent.navigation.map_objects import (
     ClassicalVoxelObjectDetector, MapObjectDetector, MapObjectResult,
     merge_objects_incremental, render_diagnostic_overlay,
 )
-from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher
+from maapetit.agent.navigation.minimap_bridge import MapBuildProgress
 from maapetit.agent.navigation.pose_fusion import (
     locate_player_on_pano_720p, locate_player_on_pano_detailed, reprobe_player_on_map,
 )
@@ -546,7 +547,7 @@ def _scan_rejected(
 def _sweep_2d_rectified(
     pano_cache: IslandPanoramaCache, runtime: Any, center_frame: Frame, session: MapViewSession,
     h_rect: Frame, rows: int, cols: int, *, rigid_mode: bool = True, auto_expand: bool = True,
-    settings: ScanSettings = ScanSettings(),
+    settings: ScanSettings = ScanSettings(), progress: MapBuildProgress | None = None,
 ) -> bool:
     is_eye = bool(np.allclose(np.asarray(h_rect, dtype=np.float64), np.eye(3), atol=1e-5))
     geometry = settings.capture_plan(runtime, horizontal_scale_of(runtime))
@@ -564,7 +565,7 @@ def _sweep_2d_rectified(
         tile_preprocessor=None if is_eye or rigid_mode else (lambda s: rectify_map_tile(s, h_rect)),
         player_mask_fn=_player_mask_for_strip, rigid_mode=bool(rigid_mode),
         auto_expand=bool(auto_expand), max_expand_rows=30, max_expand_cols=16, plane_rect=h_rect if rigid_mode else None,
-        max_zoom=True, h_swipe_px=width, v_swipe_px=height, settle_ms=geometry["settle"], capture_plan=geometry,
+        max_zoom=True, h_swipe_px=width, v_swipe_px=height, settle_ms=geometry["settle"], capture_plan=geometry, observer=progress,
     )
     if ok and pano_cache.ready and not pano_cache.is_collapsed():
         return True
@@ -724,7 +725,7 @@ def _assemble_island_scan(
     runtime: Any, *, store: IslandCacheStore, island_id: str, source: StitchedPanorama,
     detector: MapObjectDetector, resolution_px: int, cache_world: Any, chosen_cache: Any,
     rect_cfg: RectifyConfig, h_rect: Frame, preserve: bool, match_radius_px: float = 18.0,
-    allow_tree_loss: bool = False,
+    allow_tree_loss: bool = False, progress: MapBuildProgress | None = None,
 ) -> _IslandScan:
     """检测在原生扫描分辨率进行。树木、标记、导航栅格和定位统一在最终底图坐标系发布。"""
     meta = source.metadata
@@ -761,11 +762,15 @@ def _assemble_island_scan(
         columns = getattr(getattr(cache_world, "grid", None), "width", 208)
         optical_cell = image.shape[1] / max(1, columns)
         optical_scale = optical_cell / 10.
+    if progress:
+        progress.stage("trees")
     objects = detector.detect(image, meta={
         "scale": optical_scale, "tile_px": optical_cell, "unwarp": meta.get("unwarp"), "planar_grid": planar,
         "flat_rectified": chunks is not None, "chunk_grid": chunks,
         **({"valid_mask": valid} if valid is not None else {}),
     })
+    if progress:
+        progress.stage("registration")
     previous = store.load_pano(island_id) if preserve else None
     old_meta = (store.load_meta(island_id) or {}) if preserve else {}
     original_objects = store.load_objects(island_id) if preserve else None
@@ -854,6 +859,8 @@ def _assemble_island_scan(
                 check_tree_changes(old_objects, objects, image, resolution_px)
             overrides = remap_tree_marks(old_objects, objects, overrides, resolution_px)
     px_mult = max(1.0, resolution_px / 10.0)
+    if progress:
+        progress.stage("terrain")
     grid = build_weighted_grid_from_panorama(
         image, buildings=objects.buildings, trees=objects.trees,
         resolution_px=resolution_px, valid_mask=valid,
@@ -884,37 +891,16 @@ def _assemble_island_scan(
 def _save_island_artifacts(
     store: IslandCacheStore, island_id: str, clean_pano: Frame, center_rect: Frame,
     meta: dict[str, Any], grid: WeightedTraversableGrid, obj_result: MapObjectResult,
-    overrides: dict[str, Any], *, calibration: dict[str, Any] | None = None, export_diagnostic: bool = True,
+    overrides: dict[str, Any], *, progress: MapBuildProgress,
+    calibration: dict[str, Any] | None = None, export_diagnostic: bool = True,
 ) -> str:
+    progress.stage("saving")
     store.publish_map(island_id, clean_pano, center_rect, meta, grid, obj_result, overrides, calibration)
-    _publish_ready_snapshot(store, island_id, clean_pano, meta, obj_result, overrides)
+    active = [t for t in obj_result.trees if not t.removed]
+    progress.ready(island_id, meta, clean_pano.shape[1], clean_pano.shape[0], active, int(overrides.get("revision", 0) or 0))
     if not export_diagnostic:
         return ""
     return str(store.save_diagnostic(island_id, render_diagnostic_overlay(clean_pano, grid, obj_result, overrides=overrides)))
-
-
-def _publish_ready_snapshot(
-    store: IslandCacheStore, island_id: str, pano: Frame,
-    meta: dict[str, Any], obj_result: MapObjectResult, overrides: dict[str, Any],
-) -> None:
-    """建图/更新完成后发布一帧 `phase="ready"` 摘要快照并置 `active=false`。"""
-    active = [t for t in obj_result.trees if not t.removed]
-    ph, pw = pano.shape[:2]
-    runtime_base = store.root.parent if store.root.name == "islands" else store.root
-    try:
-        # 单次原子写出 active=False 的 ready 摘要，避免先写 True 再 close() 写 False 导致 auto_show 瞬时闪现。
-        pub = MinimapStatePublisher(cache_root=runtime_base)
-        pub.publish(
-            active=False, task_name="island_map", phase="ready", map_revision=meta["map_revision"],
-            status_text=f"{meta.get('planet_name', '')} ({len(active)})",
-            island_id=island_id, planet_name=str(meta.get("planet_name", "")),
-            pano_w=pw, pano_h=ph, tile_px=meta["tile_px"],
-            progress={"done": 0, "total": len(active)},
-            trees=active, overrides_revision=int(overrides.get("revision", 0) or 0),
-            force=True,
-        )
-    except OSError:
-        pass
 
 
 def _build_homography(sw: int, sh: int, cfg: RectifyConfig) -> Frame:
@@ -935,202 +921,208 @@ def run_island_map_init(
     # 判据是「M 图能不能打开」，不是「有没有回家按钮」——禾夏等主星球也带暖色按钮，
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
-    flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=_save_island_artifacts, result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
-    if flat_result is not None: return flat_result
-    history = ScanHistory(store.root)
-    access = CacheAccess(store.root)
-    try:
-        settings = history.settings_for_scan(game_cache_root)
-    except (OSError, ValueError):
-        runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
-        return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
-    session = map_session if map_session is not None else MapViewSession()
-    tmp_dir = store.root / "_tmp_stitch"
-    pano_cache = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=scale)
-    is_flat_src = str(map_source or "pano").strip().lower() in ("flat", "flat_scan", "flat_map", "flat_cache")
-    use_rigid = bool(rigid_mode) and not bool(auto_estimate_rectify) and not is_flat_src
-    rect_cfg = (
-        RectifyConfig(top_width_ratio=1.0, source="flat_chunk_grid") if is_flat_src
-        else RectifyConfig()
-    )
-    planet_name = "home"
-    manual = nameplate(store.root)
-    self_name = manual or load_player_name(store.root)
-    center_rect: Frame | None = None
-    h_rect: Frame | None = None
-    start_pose_pano: tuple[tuple[float, float], float, bool] | None = None
+    with MapBuildProgress(store.root) as progress:
+        flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=partial(_save_island_artifacts, progress=progress), result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
+        if flat_result is not None: return flat_result
+        history = ScanHistory(store.root)
+        access = CacheAccess(store.root)
+        try:
+            settings = history.settings_for_scan(game_cache_root)
+        except (OSError, ValueError):
+            runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
+            return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
+        session = map_session if map_session is not None else MapViewSession()
+        tmp_dir = store.root / "_tmp_stitch"
+        pano_cache = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=scale)
+        is_flat_src = str(map_source or "pano").strip().lower() in ("flat", "flat_scan", "flat_map", "flat_cache")
+        use_rigid = bool(rigid_mode) and not bool(auto_estimate_rectify) and not is_flat_src
+        rect_cfg = (
+            RectifyConfig(top_width_ratio=1.0, source="flat_chunk_grid") if is_flat_src
+            else RectifyConfig()
+        )
+        planet_name = "home"
+        manual = nameplate(store.root)
+        self_name = manual or load_player_name(store.root)
+        center_rect: Frame | None = None
+        h_rect: Frame | None = None
+        start_pose_pano: tuple[tuple[float, float], float, bool] | None = None
 
-    try:
-        with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
-            if open_frame is None or runtime.stopped:
-                return _scan_open_failure(runtime, session)
-            pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
-            planet_name = read_planet_name(runtime, open_frame)
-            views = _scan_views(runtime, session, open_frame, pano_cache)
-            if views is None:
-                return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
-            center_rect, center_frame = views
-            if use_rigid:
-                rect_cfg, h_rect = pano_cache.max_zoom_rectification()
-            elif is_flat_src:
-                h_rect = np.eye(3, dtype=np.float64)
-            else:
-                strip = pano_cache.crop_map_strip(center_frame)
-                if auto_estimate_rectify:
-                    rect_cfg = estimate_trapezoid_from_image(strip)
-                h_rect = _build_homography(strip.shape[1], strip.shape[0], rect_cfg)
-            if is_flat_src:
-                from ._flat_wasd import capture_wasd, stitch_wasd
-                rows = capture_wasd(runtime, zoom_clicks=0)
-                ok_scan = bool(rows) and stitch_wasd(rows, pano_cache, runtime)
-            else:
-                ok_scan = _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, rigid_mode=use_rigid)
-            if not ok_scan:
-                if export_diagnostic and pano_cache.last_raw_tiles:
-                    fail_id = match_existing_island_id(store.root, planet_name, center_rect) or build_island_id(planet_name, center_rect)
-                    dumped = _dump_debug_tiles(store.root / f"_failed_{fail_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
-                    if dumped:
-                        runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
-                return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="stitch_failed")
-            # 拉正统一走下面 _rectify_pano_by_chunk_grid（它自带裁黑边/限边/合理性校验）。
-            # 旧路径先跑一次 rectify_flat_pano 会把 pano 换成拉正图，
-            # 后续再检测必然「未检测到网格」，等于把拉正成果又丢掉。
-            exclude_planet = excluded_planet(manual, planet_name)
-            det_pose = locate_player_on_pano_detailed(
-                pano_cache, center_frame, h_rect, ocr_fn=getattr(runtime, "ocr", None),
-                self_name=self_name or None, planet_name=exclude_planet, min_conf=0.38,
-            )
-            if (det_pose is not None and det_pose.discovered_name and not self_name
-                    and not det_pose.ambiguous and centered(det_pose.frame_xy, horizontal_scale_of(runtime))):
-                self_name = _clean_player_name_token(det_pose.discovered_name, planet_name=planet_name)
-            if not self_name and not pano_cache.uses_max_zoom:
-                self_name = _clean_player_name_token(
-                    _read_self_name(
-                        runtime, center_frame,
-                        detect_map_player_pose(center_frame, horizontal_scale=horizontal_scale_of(runtime)),
-                    ),
-                    planet_name=planet_name,
+        try:
+            with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
+                if open_frame is None or runtime.stopped:
+                    return _scan_open_failure(runtime, session)
+                pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
+                planet_name = read_planet_name(runtime, open_frame)
+                progress.stage("zooming", planet=planet_name)
+                views = _scan_views(runtime, session, open_frame, pano_cache)
+                if views is None:
+                    return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
+                center_rect, center_frame = views
+                progress.stage("anchoring")
+                if use_rigid:
+                    rect_cfg, h_rect = pano_cache.max_zoom_rectification()
+                elif is_flat_src:
+                    h_rect = np.eye(3, dtype=np.float64)
+                else:
+                    strip = pano_cache.crop_map_strip(center_frame)
+                    if auto_estimate_rectify:
+                        rect_cfg = estimate_trapezoid_from_image(strip)
+                    h_rect = _build_homography(strip.shape[1], strip.shape[0], rect_cfg)
+                if is_flat_src:
+                    from ._flat_wasd import capture_wasd, stitch_wasd
+                    rows = capture_wasd(runtime, zoom_clicks=0, on_capture=progress.captured)
+                    progress.stitching()
+                    ok_scan = bool(rows) and stitch_wasd(rows, pano_cache, runtime)
+                else:
+                    ok_scan = _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, progress=progress, rigid_mode=use_rigid)
+                if not ok_scan:
+                    if export_diagnostic and pano_cache.last_raw_tiles:
+                        fail_id = match_existing_island_id(store.root, planet_name, center_rect) or build_island_id(planet_name, center_rect)
+                        dumped = _dump_debug_tiles(store.root / f"_failed_{fail_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
+                        if dumped:
+                            runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
+                    return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="stitch_failed")
+                # 拉正统一走下面 _rectify_pano_by_chunk_grid（它自带裁黑边/限边/合理性校验）。
+                # 旧路径先跑一次 rectify_flat_pano 会把 pano 换成拉正图，
+                # 后续再检测必然「未检测到网格」，等于把拉正成果又丢掉。
+                exclude_planet = excluded_planet(manual, planet_name)
+                det_pose = locate_player_on_pano_detailed(
+                    pano_cache, center_frame, h_rect, ocr_fn=getattr(runtime, "ocr", None),
+                    self_name=self_name or None, planet_name=exclude_planet, min_conf=0.38,
                 )
-            if det_pose is not None and det_pose.pano_xy is not None:
-                start_pose_pano = (det_pose.pano_xy, det_pose.yaw_deg, bool(det_pose.yaw_known))
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+                if (det_pose is not None and det_pose.discovered_name and not self_name
+                        and not det_pose.ambiguous and centered(det_pose.frame_xy, horizontal_scale_of(runtime))):
+                    self_name = _clean_player_name_token(det_pose.discovered_name, planet_name=planet_name)
+                if not self_name and not pano_cache.uses_max_zoom:
+                    self_name = _clean_player_name_token(
+                        _read_self_name(
+                            runtime, center_frame,
+                            detect_map_player_pose(center_frame, horizontal_scale=horizontal_scale_of(runtime)),
+                        ),
+                        planet_name=planet_name,
+                    )
+                if det_pose is not None and det_pose.pano_xy is not None:
+                    start_pose_pano = (det_pose.pano_xy, det_pose.yaw_deg, bool(det_pose.yaw_known))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    assert center_rect is not None and h_rect is not None
-    source = pano_cache.stitched_panorama()
-    raw, used, _ = pano_cache.stitch_diagnostics()
-    height, width = source.image.shape[:2]
-    runtime.log(f"全景拼接完成（{used}/{raw} 块，{width}×{height}），正在识别树木/建筑与构建导航栅格…")
-    chosen_cache, cache_world = _probe_game_cache_world(
-        runtime, access, source.metadata, game_cache_root, settings.snapshot,
-    )
-    existing_id = match_existing_island_id(store.root, planet_name, center_rect)
-    # 双保险：匹配层已按星球名硬过滤，这里再校验目录前缀，防止历史脏目录被继续覆盖。
-    if existing_id is not None and not _same_planet_dir(existing_id, planet_name):
-        runtime.log(f"[警告] 复用的岛屿目录 {existing_id} 与当前星球「{planet_name}」不符，改为新建目录。")
-        existing_id = None
-    island_id = store.resolve_import_id(
-        existing_id or build_island_id(planet_name, center_rect), source.metadata,
-    )
-    existing_id = island_id if store.load_meta(island_id) else None
-    try:
-        ticket = history.remember(source, center_rect, island_id, planet_name)
-    except (OSError, ValueError, TypeError, cv2.error) as exc:
-        ticket = ""
-        runtime.log(f"无法保存本次扫描历史：{exc}")
-    try:
-        if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
-            reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
-            raise ScanRegistrationError(reason)
-        scan = _assemble_island_scan(
-            runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
-            detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
-            rect_cfg=rect_cfg, h_rect=h_rect, preserve=bool(existing_id and preserve_overrides),
+        assert center_rect is not None and h_rect is not None
+        source = pano_cache.stitched_panorama()
+        raw, used, _ = pano_cache.stitch_diagnostics()
+        height, width = source.image.shape[:2]
+        runtime.log(f"全景拼接完成（{used}/{raw} 块，{width}×{height}），正在识别树木/建筑与构建导航栅格…")
+        progress.stage("analysis")
+        chosen_cache, cache_world = _probe_game_cache_world(
+            runtime, access, source.metadata, game_cache_root, settings.snapshot,
         )
-    except ScanRegistrationError as exc:
-        if ticket:
-            history.finish(ticket, str(exc))
-        return _scan_rejected(
-            runtime, store, island_id, planet_name, exc, pano_cache if export_diagnostic else None,
-            preview=source.image,
+        existing_id = match_existing_island_id(store.root, planet_name, center_rect)
+        # 双保险：匹配层已按星球名硬过滤，这里再校验目录前缀，防止历史脏目录被继续覆盖。
+        if existing_id is not None and not _same_planet_dir(existing_id, planet_name):
+            runtime.log(f"[警告] 复用的岛屿目录 {existing_id} 与当前星球「{planet_name}」不符，改为新建目录。")
+            existing_id = None
+        island_id = store.resolve_import_id(
+            existing_id or build_island_id(planet_name, center_rect), source.metadata,
         )
-    clean_pano, grid, meta = scan.image, scan.grid, scan.meta
-    obj_result, overrides = scan.objects, scan.overrides
-    prev_cal = store.load_calibration(island_id) if existing_id else default_calibration()
-    calibration = dict(prev_cal)
-    # 清洗既有 calibration.json 中可能残留的低置信度/单字符脏昵称（如实机 "1"）。
-    cal_name = _clean_player_name_token(str(calibration.get("self_player_name") or ""), planet_name=planet_name)
-    calibration["self_player_name"] = self_name or cal_name
-    if not self_name and cal_name:
-        self_name = cal_name
-
-    if run_calibration and not runtime.stopped:
-        calibration_cache, h_rect = IslandPanoramaCache.from_memory(
-            clean_pano, meta, cache_dir=tmp_dir, runtime_horizontal_scale=horizontal_scale_of(runtime),
-        )
-        # A pre-crop pose cannot be used on the rectified image.
-        if meta.get("scan_alignment") or meta.get("flat_rectified") or clean_pano.shape != source.image.shape:
-            start_pose_pano = None
-        eff_r, eff_c = clamp_reprobe_grid(meta, grid_rows, grid_cols)
-        active_driver = _try_build_motion_driver(runtime) if motion_driver is None else motion_driver
-        if start_pose_pano is None and active_driver is not None:
-            anc = reprobe_player_on_map(
-                runtime, calibration_cache, h_rect, self_name=self_name or None, planet_name=exclude_planet,
-                grid_rows=eff_r, grid_cols=eff_c, map_session=session,
+        existing_id = island_id if store.load_meta(island_id) else None
+        try:
+            ticket = history.remember(source, center_rect, island_id, planet_name)
+        except (OSError, ValueError, TypeError, cv2.error) as exc:
+            ticket = ""
+            runtime.log(f"无法保存本次扫描历史：{exc}")
+        try:
+            if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
+                reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
+                raise ScanRegistrationError(reason)
+            scan = _assemble_island_scan(
+                runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss, progress=progress,
+                detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
+                rect_cfg=rect_cfg, h_rect=h_rect, preserve=bool(existing_id and preserve_overrides),
             )
-            if anc is not None:
-                start_pose_pano = ((anc.x, anc.y), anc.yaw_deg, bool(anc.yaw_known))
-                if not self_name and anc.discovered_name:
-                    self_name = _clean_player_name_token(anc.discovered_name, planet_name=planet_name)
-        avoid_pts = [(t.x, t.y) for t in obj_result.trees if not t.removed]
-        calibration = run_safe_auto_calibration(
-            runtime, calibration_cache, grid, start_pose_pano, h_rect, map_session=session, motion_driver=active_driver,
-            self_name=self_name, planet_name=exclude_planet, grid_rows=eff_r, grid_cols=eff_c,
-            base_calibration=calibration, avoid_points=avoid_pts,
-        )
-    calibration = preserve_calibration_if_fallback(prev_cal, calibration, runtime.log)
-    if manual:
-        calibration["self_player_name"] = cal_name
-    elif self_name:
-        calibration["self_player_name"] = self_name
-        save_player_name(self_name, store.root)
+        except ScanRegistrationError as exc:
+            if ticket:
+                history.finish(ticket, str(exc))
+            return _scan_rejected(
+                runtime, store, island_id, planet_name, exc, pano_cache if export_diagnostic else None,
+                preview=source.image,
+            )
+        clean_pano, grid, meta = scan.image, scan.grid, scan.meta
+        obj_result, overrides = scan.objects, scan.overrides
+        prev_cal = store.load_calibration(island_id) if existing_id else default_calibration()
+        calibration = dict(prev_cal)
+        # 清洗既有 calibration.json 中可能残留的低置信度/单字符脏昵称（如实机 "1"）。
+        cal_name = _clean_player_name_token(str(calibration.get("self_player_name") or ""), planet_name=planet_name)
+        calibration["self_player_name"] = self_name or cal_name
+        if not self_name and cal_name:
+            self_name = cal_name
 
-    ph, pw = clean_pano.shape[:2]
-    meta.update({
-        "island_id": island_id, "planet_name": planet_name, "center_dhash": compute_center_dhash(center_rect),
-        "built_at": _dt.datetime.now().isoformat(timespec="seconds"),
-    })
-    diag_path = _save_island_artifacts(
-        store, island_id, clean_pano, center_rect, meta, grid, obj_result, overrides,
-        calibration=calibration, export_diagnostic=export_diagnostic,
-    )
-    used_n, raw_n, rej_n = int(meta.get("tile_count", 0) or 0), int(meta.get("raw_tile_count", 0) or 0), int(meta.get("rejected_count", 0) or 0)
-    raw_n = raw_n or used_n
-    if ticket:
-        history.finish(ticket, "ready")
-    if export_diagnostic:
-        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
-    active = [t for t in obj_result.trees if not t.removed]
-    fruit_n = sum(1 for t in active if t.species == "fruit")
-    plain_n = len(active) - fruit_n
-    ph, pw = clean_pano.shape[:2]
-    gr, gc, exp_n = int(meta.get("grid_rows", grid_rows) or grid_rows), int(meta.get("grid_cols", grid_cols) or grid_cols), int(meta.get("expanded_tiles", 0) or 0)
-    cov_s = format_coverage_summary(meta)
-    # WASD 全岛扫描的实际行列数和 grid_rows/grid_cols（4×4 的旧参数）无关，
-    # 日志照抄后者会让人以为只扫了 16 块。
-    stitch_sum = meta.get("stitch") if isinstance(meta.get("stitch"), dict) else None
-    row_ids = stitch_sum.get("row_ids") if isinstance(stitch_sum, dict) else None
-    if isinstance(row_ids, list) and row_ids:
-        grid_desc = f"（{len(row_ids)}行×{max(len(r) for r in row_ids)}张"
-        grid_desc += f"，扩扫+{exp_n}）" if exp_n > 0 else "）"
-    else:
-        grid_desc = f"（{gr}×{gc}" + (f"，扩扫+{exp_n}）" if exp_n > 0 else "）")
-    runtime.log(
-        f"岛屿地图初始化完成：{island_id}（{planet_name}），拼接={used_n}/{raw_n} 块{grid_desc}、尺寸={pw}×{ph}，"
-        f"{(cov_s + '，') if cov_s else ''}识别树木 {len(active)} 棵（果树 {fruit_n} / 普通 {plain_n}）、建筑 {len(obj_result.buildings)} 处，"
-        f"自动标定={'成功' if calibration.get('calibrated') else '默认回退'}。"
-    )
-    return IslandMapTaskResult(True, island_id, planet_name, len(active), fruit_n, plain_n, len(obj_result.buildings), bool(calibration.get("calibrated")), diag_path, "ok")
+        if run_calibration and not runtime.stopped:
+            progress.stage("calibrating")
+            calibration_cache, h_rect = IslandPanoramaCache.from_memory(
+                clean_pano, meta, cache_dir=tmp_dir, runtime_horizontal_scale=horizontal_scale_of(runtime),
+            )
+            # A pre-crop pose cannot be used on the rectified image.
+            if meta.get("scan_alignment") or meta.get("flat_rectified") or clean_pano.shape != source.image.shape:
+                start_pose_pano = None
+            eff_r, eff_c = clamp_reprobe_grid(meta, grid_rows, grid_cols)
+            active_driver = _try_build_motion_driver(runtime) if motion_driver is None else motion_driver
+            if start_pose_pano is None and active_driver is not None:
+                anc = reprobe_player_on_map(
+                    runtime, calibration_cache, h_rect, self_name=self_name or None, planet_name=exclude_planet,
+                    grid_rows=eff_r, grid_cols=eff_c, map_session=session,
+                )
+                if anc is not None:
+                    start_pose_pano = ((anc.x, anc.y), anc.yaw_deg, bool(anc.yaw_known))
+                    if not self_name and anc.discovered_name:
+                        self_name = _clean_player_name_token(anc.discovered_name, planet_name=planet_name)
+            avoid_pts = [(t.x, t.y) for t in obj_result.trees if not t.removed]
+            calibration = run_safe_auto_calibration(
+                runtime, calibration_cache, grid, start_pose_pano, h_rect, map_session=session, motion_driver=active_driver,
+                self_name=self_name, planet_name=exclude_planet, grid_rows=eff_r, grid_cols=eff_c,
+                base_calibration=calibration, avoid_points=avoid_pts,
+            )
+        calibration = preserve_calibration_if_fallback(prev_cal, calibration, runtime.log)
+        if manual:
+            calibration["self_player_name"] = cal_name
+        elif self_name:
+            calibration["self_player_name"] = self_name
+            save_player_name(self_name, store.root)
+
+        ph, pw = clean_pano.shape[:2]
+        meta.update({
+            "island_id": island_id, "planet_name": planet_name, "center_dhash": compute_center_dhash(center_rect),
+            "built_at": _dt.datetime.now().isoformat(timespec="seconds"),
+        })
+        diag_path = _save_island_artifacts(
+            store, island_id, clean_pano, center_rect, meta, grid, obj_result, overrides,
+            progress=progress, calibration=calibration, export_diagnostic=export_diagnostic,
+        )
+        used_n, raw_n, rej_n = int(meta.get("tile_count", 0) or 0), int(meta.get("raw_tile_count", 0) or 0), int(meta.get("rejected_count", 0) or 0)
+        raw_n = raw_n or used_n
+        if ticket:
+            history.finish(ticket, "ready")
+        if export_diagnostic:
+            _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
+        active = [t for t in obj_result.trees if not t.removed]
+        fruit_n = sum(1 for t in active if t.species == "fruit")
+        plain_n = len(active) - fruit_n
+        ph, pw = clean_pano.shape[:2]
+        gr, gc, exp_n = int(meta.get("grid_rows", grid_rows) or grid_rows), int(meta.get("grid_cols", grid_cols) or grid_cols), int(meta.get("expanded_tiles", 0) or 0)
+        cov_s = format_coverage_summary(meta)
+        # WASD 全岛扫描的实际行列数和 grid_rows/grid_cols（4×4 的旧参数）无关，
+        # 日志照抄后者会让人以为只扫了 16 块。
+        stitch_sum = meta.get("stitch") if isinstance(meta.get("stitch"), dict) else None
+        row_ids = stitch_sum.get("row_ids") if isinstance(stitch_sum, dict) else None
+        if isinstance(row_ids, list) and row_ids:
+            grid_desc = f"（{len(row_ids)}行×{max(len(r) for r in row_ids)}张"
+            grid_desc += f"，扩扫+{exp_n}）" if exp_n > 0 else "）"
+        else:
+            grid_desc = f"（{gr}×{gc}" + (f"，扩扫+{exp_n}）" if exp_n > 0 else "）")
+        runtime.log(
+            f"岛屿地图初始化完成：{island_id}（{planet_name}），拼接={used_n}/{raw_n} 块{grid_desc}、尺寸={pw}×{ph}，"
+            f"{(cov_s + '，') if cov_s else ''}识别树木 {len(active)} 棵（果树 {fruit_n} / 普通 {plain_n}）、建筑 {len(obj_result.buildings)} 处，"
+            f"自动标定={'成功' if calibration.get('calibrated') else '默认回退'}。"
+        )
+        return IslandMapTaskResult(True, island_id, planet_name, len(active), fruit_n, plain_n, len(obj_result.buildings), bool(calibration.get("calibrated")), diag_path, "ok")
 
 
 def run_island_map_update(
@@ -1142,112 +1134,116 @@ def run_island_map_update(
 ) -> IslandMapTaskResult:
     """增量更新既有岛屿底图与树点：保留 overrides、calibration 与摇果后 `fruit` 树种。"""
     store = IslandCacheStore(cache_root)
-    history = ScanHistory(store.root)
-    access = CacheAccess(store.root)
-    try:
-        settings = history.settings_for_scan(game_cache_root)
-    except (OSError, ValueError):
-        runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
-        return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
-    det = detector if detector is not None else ClassicalVoxelObjectDetector()
-    session = map_session if map_session is not None else MapViewSession()
-    tmp_dir = store.root / "_tmp_stitch"
-    pano_cache = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=scale)
-    planet_name, island_id = "home", None
-    rect_cfg = RectifyConfig()
-    center_rect: Frame | None = None
-    h_rect: Frame | None = None
+    with MapBuildProgress(store.root) as progress:
+        history = ScanHistory(store.root)
+        access = CacheAccess(store.root)
+        try:
+            settings = history.settings_for_scan(game_cache_root)
+        except (OSError, ValueError):
+            runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
+            return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
+        det = detector if detector is not None else ClassicalVoxelObjectDetector()
+        session = map_session if map_session is not None else MapViewSession()
+        tmp_dir = store.root / "_tmp_stitch"
+        pano_cache = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=scale)
+        planet_name, island_id = "home", None
+        rect_cfg = RectifyConfig()
+        center_rect: Frame | None = None
+        h_rect: Frame | None = None
 
-    try:
-        with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
-            if open_frame is None or runtime.stopped:
-                return _scan_open_failure(runtime, session)
-            pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
-            planet_name = read_planet_name(runtime, open_frame)
-            views = _scan_views(runtime, session, open_frame, pano_cache)
-            if views is None:
-                return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
-            center_rect, center_frame = views
-            island_id = match_existing_island_id(store.root, planet_name, center_rect)
-            if island_id is not None and not _same_planet_dir(island_id, planet_name):
-                runtime.log(f"[警告] 增量更新匹配到 {island_id}，与当前星球「{planet_name}」不符，放弃复用。")
-                island_id = None
-            if island_id is None:
-                runtime.log(f"未找到星球「{planet_name}」的既有地图缓存，请先执行「岛屿地图初始化」。")
-                return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="cache_not_found")
-            if rigid_mode:
-                rect_cfg, h_rect = pano_cache.max_zoom_rectification()
-            else:
-                sh, sw = pano_cache.crop_map_strip(center_frame).shape[:2]
-                rect_cfg = RectifyConfig.from_dict((store.load_meta(island_id) or {}).get("rectify"))
-                h_rect = _build_homography(sw, sh, rect_cfg)
-            if not _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, rigid_mode=bool(rigid_mode)):
-                if export_diagnostic and pano_cache.last_raw_tiles:
-                    dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
-                    if dumped:
-                        runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
-                return IslandMapTaskResult(succeeded=False, island_id=island_id, planet_name=planet_name, reason="stitch_failed")
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        try:
+            with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
+                if open_frame is None or runtime.stopped:
+                    return _scan_open_failure(runtime, session)
+                pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
+                planet_name = read_planet_name(runtime, open_frame)
+                progress.stage("zooming", planet=planet_name)
+                views = _scan_views(runtime, session, open_frame, pano_cache)
+                if views is None:
+                    return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
+                center_rect, center_frame = views
+                progress.stage("anchoring")
+                island_id = match_existing_island_id(store.root, planet_name, center_rect)
+                if island_id is not None and not _same_planet_dir(island_id, planet_name):
+                    runtime.log(f"[警告] 增量更新匹配到 {island_id}，与当前星球「{planet_name}」不符，放弃复用。")
+                    island_id = None
+                if island_id is None:
+                    runtime.log(f"未找到星球「{planet_name}」的既有地图缓存，请先执行「岛屿地图初始化」。")
+                    return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="cache_not_found")
+                if rigid_mode:
+                    rect_cfg, h_rect = pano_cache.max_zoom_rectification()
+                else:
+                    sh, sw = pano_cache.crop_map_strip(center_frame).shape[:2]
+                    rect_cfg = RectifyConfig.from_dict((store.load_meta(island_id) or {}).get("rectify"))
+                    h_rect = _build_homography(sw, sh, rect_cfg)
+                if not _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, progress=progress, rigid_mode=bool(rigid_mode)):
+                    if export_diagnostic and pano_cache.last_raw_tiles:
+                        dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
+                        if dumped:
+                            runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
+                    return IslandMapTaskResult(succeeded=False, island_id=island_id, planet_name=planet_name, reason="stitch_failed")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    assert island_id is not None and center_rect is not None and h_rect is not None
-    existing = store.load_meta(island_id) or {}
-    source = pano_cache.stitched_panorama(existing)
-    chosen_cache, cache_world = _probe_game_cache_world(
-        runtime, access, source.metadata, game_cache_root, settings.snapshot,
-    )
-    if store.resolve_import_id(island_id, source.metadata) != island_id:
-        runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
-        return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
-    try:
-        ticket = history.remember(source, center_rect, island_id, planet_name)
-    except (OSError, ValueError, TypeError, cv2.error) as exc:
-        ticket = ""
-        runtime.log(f"无法保存本次扫描历史：{exc}")
-    try:
-        if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
-            reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
-            raise ScanRegistrationError(reason)
-        scan = _assemble_island_scan(
-            runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
-            detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
-            rect_cfg=rect_cfg, h_rect=h_rect, preserve=True, match_radius_px=match_radius_px,
+        assert island_id is not None and center_rect is not None and h_rect is not None
+        existing = store.load_meta(island_id) or {}
+        source = pano_cache.stitched_panorama(existing)
+        progress.stage("analysis")
+        chosen_cache, cache_world = _probe_game_cache_world(
+            runtime, access, source.metadata, game_cache_root, settings.snapshot,
         )
-    except ScanRegistrationError as exc:
+        if store.resolve_import_id(island_id, source.metadata) != island_id:
+            runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
+            return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
+        try:
+            ticket = history.remember(source, center_rect, island_id, planet_name)
+        except (OSError, ValueError, TypeError, cv2.error) as exc:
+            ticket = ""
+            runtime.log(f"无法保存本次扫描历史：{exc}")
+        try:
+            if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
+                reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
+                raise ScanRegistrationError(reason)
+            scan = _assemble_island_scan(
+                runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss, progress=progress,
+                detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
+                rect_cfg=rect_cfg, h_rect=h_rect, preserve=True, match_radius_px=match_radius_px,
+            )
+        except ScanRegistrationError as exc:
+            if ticket:
+                history.finish(ticket, str(exc))
+            return _scan_rejected(
+                runtime, store, island_id, planet_name, exc, pano_cache if export_diagnostic else None,
+                preview=source.image,
+            )
+        clean_pano, grid, meta = scan.image, scan.grid, scan.meta
+        merged, updated_ov = scan.objects, scan.overrides
+        shift_xy = meta["align_shift_xy"]
+        old_cal = store.load_calibration(island_id)
+        meta.update({
+            "island_id": island_id, "planet_name": planet_name, "center_dhash": compute_center_dhash(center_rect),
+            "updated_at": _dt.datetime.now().isoformat(timespec="seconds"),
+        })
+        # calibration=None 保持既有 calibration.json 不被覆盖。
+        diag_path = _save_island_artifacts(
+            store, island_id, clean_pano, center_rect, meta, grid, merged, updated_ov,
+            progress=progress, calibration=None, export_diagnostic=export_diagnostic,
+        )
+        used_n = int(meta.get("tile_count", 0) or 0)
+        raw_n = int(meta.get("raw_tile_count", used_n) or used_n)
         if ticket:
-            history.finish(ticket, str(exc))
-        return _scan_rejected(
-            runtime, store, island_id, planet_name, exc, pano_cache if export_diagnostic else None,
-            preview=source.image,
+            history.finish(ticket, "ready")
+        if export_diagnostic:
+            _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
+        active = [t for t in merged.trees if not t.removed]
+        fruit_n = sum(1 for t in active if t.species == "fruit")
+        plain_n = len(active) - fruit_n
+        ph, pw = clean_pano.shape[:2]
+        runtime.log(
+            f"岛屿地图更新完成：{island_id}（拼接={used_n}/{raw_n} 块、尺寸={pw}×{ph}，平移={shift_xy[0]:+.1f},{shift_xy[1]:+.1f}px），"
+            f"树木 {len(active)} 棵（果树 {fruit_n} / 普通 {plain_n}，保种果树 {int(merged.meta.get('preserved_fruit_count', 0))}）。"
         )
-    clean_pano, grid, meta = scan.image, scan.grid, scan.meta
-    merged, updated_ov = scan.objects, scan.overrides
-    shift_xy = meta["align_shift_xy"]
-    old_cal = store.load_calibration(island_id)
-    meta.update({
-        "island_id": island_id, "planet_name": planet_name, "center_dhash": compute_center_dhash(center_rect),
-        "updated_at": _dt.datetime.now().isoformat(timespec="seconds"),
-    })
-    # calibration=None 保持既有 calibration.json 不被覆盖。
-    diag_path = _save_island_artifacts(
-        store, island_id, clean_pano, center_rect, meta, grid, merged, updated_ov,
-        calibration=None, export_diagnostic=export_diagnostic,
-    )
-    used_n = int(meta.get("tile_count", 0) or 0)
-    raw_n = int(meta.get("raw_tile_count", used_n) or used_n)
-    if ticket:
-        history.finish(ticket, "ready")
-    if export_diagnostic:
-        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
-    active = [t for t in merged.trees if not t.removed]
-    fruit_n = sum(1 for t in active if t.species == "fruit")
-    plain_n = len(active) - fruit_n
-    ph, pw = clean_pano.shape[:2]
-    runtime.log(
-        f"岛屿地图更新完成：{island_id}（拼接={used_n}/{raw_n} 块、尺寸={pw}×{ph}，平移={shift_xy[0]:+.1f},{shift_xy[1]:+.1f}px），"
-        f"树木 {len(active)} 棵（果树 {fruit_n} / 普通 {plain_n}，保种果树 {int(merged.meta.get('preserved_fruit_count', 0))}）。"
-    )
-    return IslandMapTaskResult(True, island_id, planet_name, len(active), fruit_n, plain_n, len(merged.buildings), bool(old_cal.get("calibrated")), diag_path, "ok")
+        return IslandMapTaskResult(True, island_id, planet_name, len(active), fruit_n, plain_n, len(merged.buildings), bool(old_cal.get("calibrated")), diag_path, "ok")
 
 
 def _try_build_motion_driver(runtime: Runtime) -> Any | None:

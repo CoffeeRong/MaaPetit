@@ -398,6 +398,11 @@ class TimeCostSearch:
         speed = self._speed_for_mode(policy.travel_mode)
         meters_per_cell = grid.metadata.spec.meters_per_cell
         inv_speed = 1.0 / max(0.1, speed)
+        # The normal time model already charges jumps for their prompt and animation.
+        # When testing jumps, allow up to one jump's overhead for a nearby alternative
+        # to stairs. This changes route choice only, never the simulated motion or ETA.
+        climb = goal.layer - start.layer
+        stair_bias = 0.0 if policy.prefer_stairs or not climb else self.profile.jump_duration(1, up=climb > 0)
 
         def heuristic(a: CellId) -> float:
             d = cell_distance(a.col - goal.col, a.row - goal.row) * meters_per_cell
@@ -430,7 +435,10 @@ class TimeCostSearch:
 
             for edge in neighbors(cur):
                 nxt = edge.dst
-                seconds = round(cost + self._edge_seconds(edge, inv_speed, overlay, policy), 9)
+                weight = self._edge_seconds(edge, inv_speed, overlay, policy)
+                if edge.kind is SegmentKind.STAIR and (nxt.layer - cur.layer) * climb > 0:
+                    weight += stair_bias
+                seconds = round(cost + weight, 9)
                 if seconds > best.get(nxt, math.inf):
                     continue
                 stop = edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP, SegmentKind.STAIR)

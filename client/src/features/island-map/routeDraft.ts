@@ -7,6 +7,7 @@ export type Draft = {
   start: Point | null;
   passes: number;
   returnToStart: boolean;
+  preferStairs: boolean;
 };
 
 export type SavedRoute = {
@@ -22,7 +23,7 @@ export type SavedRoute = {
 
 export const MAX_POINTS = 64;
 export const MAX_FAVORITES = 60;
-export const emptyDraft = (): Draft => ({ goals: [], start: null, passes: 1, returnToStart: false });
+export const emptyDraft = (): Draft => ({ goals: [], start: null, passes: 1, returnToStart: false, preferStairs: true });
 
 export function moveGoal(goals: Point[], index: number, delta: number) {
   const moved = [...goals];
@@ -86,8 +87,9 @@ export function readDraft(island: IslandSummary, raw: unknown): SavedRoute {
   }
   if (saved.island !== island.island_id || saved.width !== island.pano_w || saved.height !== island.pano_h
       || saved.tile !== island.tile_px) throw new Error('WrongIsland');
-  const { start, goals, passes, returnToStart } = saved.draft;
+  const { start, goals, passes, returnToStart, preferStairs = true } = saved.draft;
   if (!Array.isArray(goals) || !goals.length || goals.length > MAX_POINTS || typeof returnToStart !== 'boolean'
+      || typeof preferStairs !== 'boolean'
       || !Number.isInteger(passes) || passes < 1 || passes > 20 || goals.length * passes > 256) {
     throw new Error('InvalidRoute');
   }
@@ -96,7 +98,7 @@ export function readDraft(island: IslandSummary, raw: unknown): SavedRoute {
     return { x: p.x, y: p.y };
   };
   const clean = saveDraft(island, saved.name, { start: start === null ? null : point(start),
-    goals: goals.map(point), passes, returnToStart });
+    goals: goals.map(point), passes, returnToStart, preferStairs });
   return { ...clean, revision: saved.revision };
 }
 

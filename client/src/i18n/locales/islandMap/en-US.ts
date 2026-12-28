@@ -201,6 +201,8 @@ export default {
   optimizeHint: "Optimizes geometric distance. Preview to check terrain, reachability and time.",
   alreadyOptimized: "No shorter order found.",
   passes: "Rounds",
+  preferStairs: "Prefer stairs",
+  stairsHint: "Turn off to favor nearby safe jumps between levels. Stairs remain available if needed.",
   returnToStart: "Return each round",
   visits: "{{count}} visits",
   autoOrigin: "Player · awaiting location",

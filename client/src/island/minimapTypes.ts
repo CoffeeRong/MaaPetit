@@ -164,6 +164,13 @@ export interface MinimapSnapshot {
   current_target_id: string | null;
   target_xy?: [number, number] | null;
   progress: MinimapProgress;
+  /** Adaptive scans report actual samples. The final grid dimensions are not known yet. */
+  scan?: {
+    id: string;
+    cells: [row: number, col: number][];
+    retry: [row: number, col: number] | null;
+    attempts: number;
+  };
   trees: MinimapTreeItem[];
   overrides_revision: number;
   gps?: MinimapGpsState | null;

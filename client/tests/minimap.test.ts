@@ -381,6 +381,36 @@ describe('MinimapOverlay interaction and canvas invalidation', () => {
     expect(capture?.getAttribute('data-mp-tooltip')).toBe('');
   });
 
+  it('shows scan cells on the first build, then releases the overlay on interruption', async () => {
+    const scan = { id: 'run', cells: [[0, 0], [0, 1], [1, 1]] as [number, number][],
+      retry: [1, 0] as [number, number], attempts: 1 };
+    await act(() => emit('minimap:state', snapshot({ task_name: 'island_map', island_id: '',
+      active: true, phase: 'recapture', scan })));
+    const contents = () => dom.document.body.textContent;
+    expect(contents()).toContain(i18n.t('minimap.buildStages.recapture'));
+    expect(contents()).toContain(i18n.t('minimap.buildPosition', { row: 2, col: 1 }));
+    expect(contents()).toContain(i18n.t('minimap.buildTiles', { count: 3 }));
+    expect(contents()).not.toContain(i18n.t('minimap.noCache'));
+    expect(dom.document.body.elements('rect')).toHaveLength(4);
+    expect(dom.pendingFrames()).toBe(0);
+    await act(() => emit('minimap:state', snapshot({ task_name: 'island_map', island_id: '',
+      active: true, phase: 'stitching', scan: { ...scan, retry: null } })));
+    expect(contents()).toContain(i18n.t('minimap.buildStages.stitching'));
+    await act(() => emit('minimap:state', snapshot({ task_name: 'island_map', active: false, phase: 'interrupted' })));
+    expect(contents()).not.toContain(i18n.t('minimap.buildMap'));
+    dom.flushFrames();
+    expect(dom.pendingFrames()).toBe(0);
+  });
+
+  it('mirrors the privacy setting in the overlay toolbar', async () => {
+    await act(() => emit('minimap:edit-mode', true));
+    for (const allowCapture of [true, false]) {
+      await act(() => emit('minimap:config', { allowCapture, windowMode: 'overlay' }));
+      const hint = i18n.t(allowCapture ? 'minimap.captureAllowed' : 'minimap.captureProtected');
+      expect(dom.document.body.elements('button').some((btn) => btn.getAttribute('aria-label') === hint)).toBe(true);
+    }
+  });
+
   it('updates the action hint when GPS visibility changes', async () => {
     await act(() => emit('minimap:config', { windowMode: 'windowed', showTrail: true }));
     const trail = dom.document.body.elements('button').find(

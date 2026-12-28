@@ -18,6 +18,8 @@ export function PrivacySection() {
     setFishingOverlay,
     debugOverlay,
     setDebugOverlay,
+    minimapSettings,
+    updateMinimapSettings,
     helpImproveSoftware,
     helpImproveUsageTelemetry,
     helpImproveCoastalSamples,
@@ -33,6 +35,8 @@ export function PrivacySection() {
       setFishingOverlay: state.setFishingOverlay,
       debugOverlay: state.debugOverlay,
       setDebugOverlay: state.setDebugOverlay,
+      minimapSettings: state.minimapSettings,
+      updateMinimapSettings: state.updateMinimapSettings,
       helpImproveSoftware: state.helpImproveSoftware,
       helpImproveUsageTelemetry: state.helpImproveUsageTelemetry,
       helpImproveCoastalSamples: state.helpImproveCoastalSamples,
@@ -58,6 +62,7 @@ export function PrivacySection() {
       'TaskUidMask',
       'settings.overlayAntiCapture',
       'settings.debugOverlayAntiCapture',
+      'minimap.captureProtection',
     );
 
   return (
@@ -114,6 +119,24 @@ export function PrivacySection() {
                     ariaLabel={t('settings.debugOverlayAntiCapture')}
                     value={Boolean(debugOverlay?.antiCapture)}
                     onChange={(v) => setDebugOverlay({ antiCapture: v })}
+                  />
+                </div>
+              </div>
+              <div hidden={!show('settings.cards.screenPrivacy', 'minimap.captureProtection')} className="mp-set-row">
+                <div className="mp-set-row-left">
+                  <div className="mp-set-row-label">
+                    <span>{t('minimap.captureProtection')}</span>
+                    <HelpTip alwaysVisible content={t('minimap.captureProtectionHint')} />
+                  </div>
+                  {minimapSettings.windowMode === 'windowed' && (
+                    <p className="text-xs text-text-secondary">{t('minimap.captureAlwaysAllowedWindowed')}</p>
+                  )}
+                </div>
+                <div className="mp-set-row-right">
+                  <SwitchButton
+                    ariaLabel={t('minimap.captureProtection')}
+                    value={!minimapSettings.allowCapture}
+                    onChange={(protect) => updateMinimapSettings({ allowCapture: !protect })}
                   />
                 </div>
               </div>

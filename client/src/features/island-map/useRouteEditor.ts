@@ -22,7 +22,8 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
   const review = useRouteReview(island, edits, snapshot, status, stale ? null : draft);
   const { plan, player: liveStart, needsLocation } = review;
   const pending = saving || review.pending;
-  const legacyAllowed = devMode && !active && !hasBlocks && draft.goals.length === 1 && draft.passes === 1 && !draft.returnToStart;
+  const legacyAllowed = devMode && !active && !hasBlocks && draft.goals.length === 1 && draft.passes === 1
+    && !draft.returnToStart && draft.preferStairs;
   const canLaunch = island.has_scan && !!plan?.start && !draft.start && !pending && (changing || !active)
     && (!legacy || legacyAllowed);
   const passesAllowed = Math.min(20, Math.floor(256 / Math.max(1, draft.goals.length)));
@@ -51,7 +52,8 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
     invalidate();
     setStale(false);
     setHistory([]);
-    setDraft({ ...emptyDraft(), goals: remaining.length <= MAX_POINTS ? remaining : [] });
+    setDraft({ ...emptyDraft(), preferStairs: status.prefer_stairs ?? true,
+      goals: remaining.length <= MAX_POINTS ? remaining : [] });
     if (remaining.length > MAX_POINTS) setNotice('largePatrol');
   }
 
@@ -124,7 +126,7 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
     setNotice('');
     setSaving(true);
     try {
-      await route.markTarget(plan.goals[0]);
+      await route.markTarget(plan.goals[0], draft.preferStairs);
       if (operation.current === token) setNotice('targetSaved');
     } catch (err) {
       if (operation.current === token) setError(String(err));
@@ -137,7 +139,7 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
     if (!plan || !canLaunch) return;
     setError('');
     try {
-      await route.launch(plan.goals, draft.passes, draft.returnToStart, legacy);
+      await route.launch(plan.goals, draft, legacy);
     } catch (err) {
       setError(String(err));
     }

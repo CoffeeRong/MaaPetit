@@ -104,7 +104,8 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
         <button title={t('islandMap.optimizeHint')} disabled={goals.length < 2}
           onClick={() => edit(optimizeOrder(draft))}><Shuffle />{t('islandMap.optimize')}</button>
         <button title={t('islandMap.undo')} disabled={!hasHistory} onClick={undo}><Undo2 /></button>
-        <button title={t('islandMap.clear')} disabled={!goals.length && !start} onClick={() => edit(emptyDraft())}><Trash2 /></button>
+        <button title={t('islandMap.clear')} disabled={!goals.length && !start}
+          onClick={() => edit({ ...emptyDraft(), preferStairs: draft.preferStairs })}><Trash2 /></button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
         <label className="flex items-center gap-1">{t('islandMap.passes')}
@@ -117,6 +118,14 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
           {t('islandMap.returnToStart')}
         </label>
       </div>
+      {!legacy && <div className="mt-2 text-xs">
+        <label className="flex items-center gap-1" title={t('islandMap.stairsHint')}>
+          <input type="checkbox" checked={draft.preferStairs}
+            onChange={(event) => edit({ ...draft, preferStairs: event.target.checked })} />
+          {t('islandMap.preferStairs')}
+        </label>
+        {!draft.preferStairs && <p className="mt-1 text-text-secondary">{t('islandMap.stairsHint')}</p>}
+      </div>}
       {preview?.start && <div className="atlas-progress my-2">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-xs font-semibold">
           <span>{t(start ? 'islandMap.simulate' : 'islandMap.playerPreview')}</span>

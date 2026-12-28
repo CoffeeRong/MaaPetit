@@ -429,6 +429,7 @@ class RoutePolicy:
     forbidden: frozenset[CellId] = frozenset()
     risk_seconds: dict[CellId, float] = field(default_factory=dict)
     allow_map_fix_in_view: bool = False
+    prefer_stairs: bool = True
 
 
 @dataclass(frozen=True)

@@ -5,6 +5,12 @@ import type { IslandSummary, MinimapWaypoint } from './minimapTypes';
 
 export interface Coordinate { x: number; y: number }
 
+export interface RouteOptions {
+  passes?: number;
+  returnToStart?: boolean;
+  preferStairs?: boolean;
+}
+
 export interface Itinerary {
   island_id: string;
   map_revision: string;
@@ -13,6 +19,7 @@ export interface Itinerary {
   start: Coordinate | null;
   passes: number;
   return_to_start: boolean;
+  prefer_stairs: boolean;
 }
 
 export interface RoutePreview {
@@ -36,6 +43,7 @@ export type RouteStatus = {
   skipped: number;
   remaining: number;
   pending_goals?: Coordinate[];
+  prefer_stairs?: boolean;
   state: 'idle' | 'preparing' | 'accepted' | 'locating' | 'running' | 'replanning' | 'stopping'
     | 'located' | 'stopped' | 'arrived' | 'busy' | 'failed';
   reason?: string;
@@ -80,11 +88,12 @@ function useRouteStatus() {
 }
 
 export function makeItinerary(island: IslandSummary, revision: number, goals: Coordinate[],
-  start: Coordinate | null = null, passes = 1, returnToStart = false): Itinerary {
+  start: Coordinate | null = null, options: RouteOptions = {}): Itinerary {
   return {
     island_id: island.island_id, map_revision: island.map_revision, overrides_revision: revision,
     goals: goals.map(({ x, y }) => ({ x, y })), start: start && { x: start.x, y: start.y },
-    passes, return_to_start: returnToStart,
+    passes: options.passes ?? 1, return_to_start: options.returnToStart ?? false,
+    prefer_stairs: options.preferStairs ?? true,
   };
 }
 
@@ -102,10 +111,10 @@ export function useIslandRoute(island: IslandSummary | null, revision: number) {
     await sendRoute({ action: 'locate', route: makeItinerary(island, revision, goals) });
   }
 
-  async function launch(goals: Coordinate[], passes = 1, returnToStart = false, legacy = false) {
+  async function launch(goals: Coordinate[], options: RouteOptions = {}, legacy = false) {
     if (!island?.has_scan) throw 'ScanRequired';
     if (active && (!changing || legacy)) throw 'busy';
-    const route = makeItinerary(island, revision, goals, null, passes, returnToStart);
+    const route = makeItinerary(island, revision, goals, null, options);
     if (changing && status) await sendRoute({ action: 'replace', session: status.session_id, cursor: status.done + status.skipped, route });
     else await sendRoute({ action: 'start', route, legacy });
   }
@@ -115,9 +124,9 @@ export function useIslandRoute(island: IslandSummary | null, revision: number) {
     await sendRoute({ action, session: status.session_id, cursor: status.done + status.skipped });
   }
 
-  async function markTarget(goal: Coordinate) {
+  async function markTarget(goal: Coordinate, preferStairs: boolean) {
     if (!island?.has_scan || active) throw 'busy';
-    await invoke('save_minimap_target', { route: makeItinerary(island, revision, [goal]) });
+    await invoke('save_minimap_target', { route: makeItinerary(island, revision, [goal], null, { preferStairs }) });
   }
 
   return { status, active, sameMap, changing, locate, launch, control, markTarget };

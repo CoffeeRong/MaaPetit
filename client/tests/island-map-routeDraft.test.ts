@@ -42,9 +42,17 @@ describe('route editing', () => {
 
   it.each([{ goals: [] }, { goals: new Array(65).fill({ x: 1, y: 1 }) },
     { goals: [null] }, { goals: [{ x: Infinity, y: 1 }] }, { start: { x: 1, y: 160 } },
-    { passes: 0 }, { passes: 21 }, { passes: 1.5 }, { returnToStart: 'true' },
+    { passes: 0 }, { passes: 21 }, { passes: 1.5 }, { returnToStart: 'true' }, { preferStairs: 'false' },
   ])('rejects malformed waypoints or patrol settings %j', (bad) => {
     expect(() => readDraft(map, { ...saved, draft: { ...draft, ...bad } })).toThrow();
+  });
+
+  it('keeps stair preference in saved routes, previews and navigation, including old favorites', () => {
+    const old = readDraft(map, { ...saved, draft: { ...draft, preferStairs: undefined } });
+    expect(old.draft.preferStairs).toBe(true);
+    const restored = readDraft(map, saveDraft(map, 'jump', { ...draft, preferStairs: false })).draft;
+    expect(makeItinerary(map, 4, goals, restored.start, restored).prefer_stairs).toBe(false);
+    expect(makeItinerary(map, 4, goals, null, restored).prefer_stairs).toBe(false);
   });
 
   it('resolves a confirmed point independently from a simulated start', () => {
@@ -52,7 +60,7 @@ describe('route editing', () => {
     expect(pointShifted({ x: 12, y: 8 }, { x: 24, y: 8 }, 16)).toBe(true);
     expect(makeItinerary(map, 4, goals)).toEqual({
       island_id: 'A', map_revision: 'a1', overrides_revision: 4, start: null, goals,
-      passes: 1, return_to_start: false,
+      passes: 1, return_to_start: false, prefer_stairs: true,
     });
   });
 });

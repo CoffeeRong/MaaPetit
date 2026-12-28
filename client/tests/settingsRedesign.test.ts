@@ -39,6 +39,7 @@ vi.mock('@/components/OptionEditor', () => ({
     globalScope ? createElement('span', { 'data-option': optionKey }) : null,
 }));
 const delivery = vi.hoisted(() => ({ enable: false, botCommands: false, botControl: false }));
+const minimapSettings = vi.hoisted(() => ({ autoShow: false, allowCapture: false, windowMode: 'overlay' }));
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (select: (state: unknown) => unknown) => select({
     externalNotification: { delivery },
@@ -49,7 +50,7 @@ vi.mock('@/stores/appStore', () => ({
     projectInterface: project,
     fishingOverlay: { enabled: false, antiCapture: false },
     debugOverlay: { enabled: false, antiCapture: false },
-    minimapSettings: { autoShow: false },
+    minimapSettings,
     helpImproveSoftware: false,
     helpImproveUsageTelemetry: false,
     helpImproveCoastalSamples: false,
@@ -233,6 +234,26 @@ it('lets the LAN WebUI change the UID cover in Privacy, and finds it only by its
   // A search for the engine card no longer turns up the cover.
   expect(render('settings.cards.engineAndCompat')).not.toContain('TaskUidMask');
   expect(render('TaskUidMask')).toContain('TaskUidMask');
+});
+
+it('shows the inverse of the saved capture permission in desktop privacy settings', () => {
+  Object.assign(platform, { desktop: true, backendOS: 'windows' });
+  const render = () => renderToStaticMarkup(createElement(SettingFilter.Provider,
+    { value: (...keys: string[]) => keys.includes('minimap.captureProtection') }, createElement(PrivacySection)));
+  try {
+    const html = render();
+    expect(html).toContain('aria-checked="true" aria-label="minimap.captureProtection"');
+    expect(html).not.toContain('hidden="" id="card-screen-privacy"');
+    minimapSettings.allowCapture = true;
+    minimapSettings.windowMode = 'windowed';
+    expect(render()).toContain('aria-checked="false" aria-label="minimap.captureProtection"');
+    expect(render()).toContain('minimap.captureAlwaysAllowedWindowed');
+    platform.desktop = false;
+    expect(render()).not.toContain('aria-label="minimap.captureProtection"');
+  } finally {
+    Object.assign(minimapSettings, { allowCapture: false, windowMode: 'overlay' });
+    platform.desktop = false;
+  }
 });
 
 it('anchors the support navigation group to the bottom outside active search', () => {

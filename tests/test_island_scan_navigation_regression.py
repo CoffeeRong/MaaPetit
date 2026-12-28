@@ -5,12 +5,14 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from maapetit.agent.navigation.jump_edges import JumpTable
 from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings
 from maapetit.agent.navigation.scan_registration import TreeReviewRequired, check_tree_changes
 from maapetit.agent.navigation.tree_canopy import _repeat_crown
-from maapetit.agent.navigation.v2_contracts import CellId, SegmentKind, build_nav_grid_from_weighted
-from maapetit.agent.next.l4.nav_planner import RecoveryPolicy, SessionObstacleOverlay
+from maapetit.agent.navigation.v2_contracts import CellId, RoutePolicy, SegmentKind, build_nav_grid_from_weighted
+from maapetit.agent.next.l3.nav_twin import MotionProfile
+from maapetit.agent.next.l4.nav_planner import RecoveryPolicy, SessionObstacleOverlay, TimeCostSearch
 from tests.test_next_nav_v2_core import _make_sample_grid
 
 
@@ -56,6 +58,33 @@ def test_descending_a_cliff_requires_a_real_link_or_a_graded_stair():
     assert not grid.edges_by_src.get(CellId(12, 5, 0))
     assert not any(e.dst.row > 5 for e in grid.edges_by_src[CellId(4, 5, 1)])
     assert not any(e.dst.row < 6 for e in grid.edges_by_src[CellId(4, 6, 0)])
+
+
+def test_route_preference_uses_only_valid_directional_links_and_keeps_stairs_as_fallback():
+    terrain = _make_sample_grid()
+    assert terrain.terrain
+    terrain.terrain.height[:6, :] = .60
+    terrain.terrain.height[5:8, 5:8] = np.array([[.48], [.27], [.09]])
+    takeoff, landing = CellId(9, 6, 0), CellId(9, 5, 1)
+    u, v = 6 * 16 + 9, 5 * 16 + 9
+    table = JumpTable({u: ((v, 1., 0),)}, frozenset({(u, v)}), {"up": 1})
+    grid = build_nav_grid_from_weighted(replace(terrain, terrain=replace(terrain.terrain, jumps=table)), map_id="choice")
+    overlay = SessionObstacleOverlay(grid).snapshot()
+    search = TimeCostSearch(MotionProfile())
+    low, high = CellId(9, 9, 0), CellId(9, 2, 1)
+    options = RoutePolicy(prefer_stairs=False)
+
+    def crossings(policy, start=low, goal=high):
+        path, _ = search.search(grid, overlay, policy, start, goal)
+        return [edge.kind for edge in path if edge.src.layer != edge.dst.layer]
+
+    assert crossings(RoutePolicy()) == [SegmentKind.STAIR]
+    assert crossings(options) == [SegmentKind.SINGLE_STEP]
+    assert crossings(options, high, low) == [SegmentKind.STAIR]
+    assert crossings(options, low, CellId(6, 9, 0)) == []
+    for closed in (takeoff, landing):
+        assert crossings(replace(options, forbidden=frozenset({closed}))) == [SegmentKind.STAIR]
+    assert crossings(replace(options, risk_seconds={landing: 20.})) == [SegmentKind.STAIR]
 
 
 def test_unsupported_jump_is_not_an_exit():

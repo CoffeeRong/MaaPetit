@@ -68,7 +68,7 @@ function settingsKeys(desktop: boolean, windows: boolean, inSeason: boolean): Re
     ],
     privacy: [
       ...(windows ? ['settings.cards.screenPrivacy'] : []),
-      ...(desktop && windows ? ['settings.overlayAntiCapture', 'settings.debugOverlayAntiCapture'] : []),
+      ...(desktop && windows ? ['settings.overlayAntiCapture', 'settings.debugOverlayAntiCapture', 'minimap.captureProtection'] : []),
       'settings.helpImproveSoftware',
       'settings.helpImproveDiagnostics', 'settings.helpImproveUsageTelemetry', 'settings.helpImproveCoastalSamples',
     ],

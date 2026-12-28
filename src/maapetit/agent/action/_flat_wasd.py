@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import cv2
 import numpy as np
@@ -321,6 +321,7 @@ def capture_wasd(
     hold_x: float | None = None,
     hold_y: float | None = None,
     settle: float | None = None,
+    on_capture: Callable[[int, int], None] | None = None,
 ) -> list[list[Frame]]:
     """按住 S→A 归位左下角，再按 D/A/W 蛇形采集全岛瓦片（对齐 BPP `RunLiveScanAsync`）。"""
     prepared = _prepare_map_frame(runtime, zoom_clicks=zoom_clicks)
@@ -328,7 +329,7 @@ def capture_wasd(
         return []
 
     try:
-        return _scan_rows(runtime, prepared, max_rows, max_cols, hold_x, hold_y, settle)
+        return _scan_rows(runtime, prepared, max_rows, max_cols, hold_x, hold_y, settle, on_capture)
     except _ScanInterrupted:
         _log(runtime, "平面扫描中止：未能保持最大倍率和区域网格，保留原地图。")
         return []
@@ -337,6 +338,7 @@ def capture_wasd(
 def _scan_rows(
     runtime: Any, prepared: Frame, max_rows: int, max_cols: int,
     hold_x: float | None, hold_y: float | None, settle: float | None,
+    on_capture: Callable[[int, int], None] | None = None,
 ) -> list[list[Frame]]:
     auto_hx, auto_hy, auto_settle, preset = _detect_scan_timing(runtime, prepared)
     hx = auto_hx if hold_x is None else float(hold_x)
@@ -361,9 +363,12 @@ def _scan_rows(
     current = _crop(corner, hs)
     rows: list[list[Frame]] = []
     reached_top = False
+    col = 0
 
     for r in range(max(1, int(max_rows))):
         row = [current]
+        if on_capture:
+            on_capture(-r, col)
         key = "right" if r % 2 == 0 else "left"
         hit_side = False
         for _ in range(max(1, int(max_cols)) - 1):
@@ -373,6 +378,9 @@ def _scan_rows(
                 break
             current = nxt
             row.append(current)
+            col += 1 if key == "right" else -1
+            if on_capture:
+                on_capture(-r, col)
         rows.append(row)
         _log(runtime, f"平面扫描：第 {r + 1} 行完成，{len(row)} 张（累计 {sum(len(x) for x in rows)} 张）。")
         if not hit_side:

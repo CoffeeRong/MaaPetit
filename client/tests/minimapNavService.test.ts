@@ -700,7 +700,7 @@ describe('desktop navigation launch', () => {
     return {
       route: {
         island_id: 'test', map_revision: 'rev', overrides_revision: 2,
-        goals: [{ x: 24, y: 40 }], start: null, passes: 1, return_to_start: false,
+        goals: [{ x: 24, y: 40 }], start: null, passes: 1, return_to_start: false, prefer_stairs: true,
       },
       session: 'request-1',
       legacy: false,

@@ -898,6 +898,7 @@ def run_nav_v2_goto(
     runtime_base = store.root.parent if store.root.name == "islands" else store.root
     nav_cmd = None if route else read_minimap_nav_target(runtime_base)
     from_target_file = nav_cmd is not None and (target_x is None or target_y is None)
+    target_options = nav_cmd if from_target_file else None
 
     if route is not None:
         cid = route.island_id
@@ -1098,7 +1099,7 @@ def run_nav_v2_goto(
                 return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
             init_frame = island.frame(s_cell, driver.now_ms())
             try:
-                plan = planner.rehearse(nav_grid, overlay.snapshot(), island.request(init_frame, goals))
+                plan = planner.rehearse(nav_grid, overlay.snapshot(), island.request(init_frame, goals, target_options))
                 writer.write_plan(plan_summary(plan))
             except NavPlanError as exc:
                 failure_code = exc.code
@@ -1224,7 +1225,7 @@ def run_nav_v2_goto(
         current_fix: PositionFix | None = start_fix
         while True:
             exec_res = executor.execute(
-                route.request(twin.current) if route else island.request(twin.current, goals),
+                route.request(twin.current) if route else island.request(twin.current, goals, target_options),
                 initial_fix=current_fix,
                 on_arrival=route.arrived if route else None,
                 route_changed=route.checkpoint if route else None,

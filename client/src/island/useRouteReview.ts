@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { makeItinerary, type Coordinate, type Itinerary, type RoutePreview, type RouteStatus } from './islandRoute';
+import { makeItinerary, type Coordinate, type Itinerary, type RouteOptions, type RoutePreview, type RouteStatus } from './islandRoute';
 import type { IslandSummary, MinimapSnapshot } from './minimapTypes';
 import { playerFix } from './mapCoordinates';
 
 type Review = { request: Itinerary; preview?: RoutePreview; error?: string };
-type Selection = { goals: Coordinate[]; start?: Coordinate | null; passes?: number; returnToStart?: boolean };
+type Selection = RouteOptions & { goals: Coordinate[]; start?: Coordinate | null };
 
 async function preview(route: Itinerary) {
   const plan = await invoke<RoutePreview>('preview_island_route', { route });
@@ -64,7 +64,7 @@ export function useRouteReview(island: IslandSummary | null, revision: number, s
     : Math.floor(start.x / tile) + ',' + Math.floor(start.y / tile));
   const request = useMemo(() => {
     if (!island?.has_grid || !selection?.goals.length) return null;
-    return makeItinerary(island, revision, selection.goals, start, selection.passes, selection.returnToStart);
+    return makeItinerary(island, revision, selection.goals, start, selection);
   }, [island?.island_id, island?.map_revision, island?.has_grid, revision, selection, origin, retry]);
 
   const submit = useMemo(createRouteReviewer, []);

@@ -68,6 +68,10 @@ def read_minimap_nav_target(cache_root: Path | str | None = None) -> dict[str, A
         if not isinstance(revision, str) or not revision or type(edits) is not int or edits < 0:
             return None
         target.update(map_revision=revision, overrides_revision=edits)
+        if "prefer_stairs" in raw:
+            if type(raw["prefer_stairs"]) is not bool:
+                return None
+            target["prefer_stairs"] = raw["prefer_stairs"]
     return target
 
 
@@ -343,6 +347,7 @@ class MinimapStatePublisher:
         overrides_revision: int = 0,
         map_revision: str = "",
         gps: dict[str, Any] | None = None,
+        scan: dict[str, Any] | None = None,
         force: bool = False,
     ) -> bool:
         """按 `max_hz` 限频写入快照；`force=True`、阶段变化或启停切换时立即落盘。"""
@@ -388,6 +393,8 @@ class MinimapStatePublisher:
         ser_gps = _serialize_gps(gps)
         if ser_gps is not None:
             payload["gps"] = ser_gps
+        if scan is not None:
+            payload["scan"] = scan
         write_json(self.state_path, payload)
         self._last_write_t = now
         self._last_phase = str(phase)
@@ -450,6 +457,62 @@ class MinimapStatePublisher:
         self._last_payload = base
         self._closed = True
         return True
+
+
+class MapBuildProgress:
+    """A self-contained scan snapshot lets a late-opening overlay catch up in one read."""
+
+    def __init__(self, islands: Path):
+        self._publisher = MinimapStatePublisher(cache_root=islands.parent if islands.name == "islands" else islands)
+        self._id = str(time.time_ns())
+        self._cells: list[tuple[int, int]] = []
+        self._attempts = 0
+        self._planet = ""
+
+    def __enter__(self) -> MapBuildProgress:
+        self.stage("opening")
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        # close() is a no-op after a successful inactive ready snapshot.
+        self._publisher.close(phase="interrupted")
+
+    def stage(self, phase: str, *, planet: str = "", retry: tuple[int, int] | None = None) -> None:
+        self._planet = planet or self._planet
+        try:
+            self._publisher.publish(
+                task_name="island_map", phase=phase, planet_name=self._planet, force=True,
+                progress={"done": len(self._cells)},
+                scan={"id": self._id, "cells": list(self._cells), "retry": retry, "attempts": self._attempts},
+            )
+        except OSError:
+            # A locked snapshot must not interrupt the map or request another drag.
+            pass
+
+    def captured(self, row: int, col: int) -> None:
+        self._cells.append((row, col))
+        self.stage("sweeping")
+
+    def recapture(self, row: int, col: int) -> None:
+        self._attempts += 1
+        self.stage("recapture", retry=(row, col))
+
+    def stitching(self) -> None:
+        self.stage("stitching")
+
+    def ready(self, island_id: str, meta: dict[str, Any], width: int, height: int,
+              trees: Sequence[Any], overrides_revision: int) -> None:
+        try:
+            self._publisher.publish(
+                active=False, task_name="island_map", phase="ready", map_revision=meta["map_revision"],
+                status_text=f"{meta.get('planet_name', '')} ({len(trees)})",
+                island_id=island_id, planet_name=str(meta.get("planet_name", "")),
+                pano_w=width, pano_h=height, tile_px=meta["tile_px"],
+                progress={"done": 0, "total": len(trees)}, trees=trees,
+                overrides_revision=overrides_revision, force=True,
+            )
+        except OSError:
+            pass
 
 
 def poll_overrides_if_changed(

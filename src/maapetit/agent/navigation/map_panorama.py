@@ -40,7 +40,7 @@ from ._panorama_graph import (
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
-from ._panorama_sweep import ScanFrameReader, TileReview, cropped_border_ratios
+from ._panorama_sweep import ScanFrameReader, ScanObserver, TileReview, cropped_border_ratios
 from .map_zoom import MAP_ZOOM_IN_PT as MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
 from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped, unwarp_spherical_strip
 from ._panorama_reg import (
@@ -1180,6 +1180,7 @@ class IslandPanoramaCache:
         auto_expand: bool = False, max_expand_rows: int = 12, max_expand_cols: int = 8, spherical_unwarp: Any = None,
         max_zoom: bool = False, plane_rect: Frame | None = None, settle_ms: int = 280,
         capture_plan: dict[str, Any] | None = None,
+        observer: ScanObserver | None = None,
     ) -> bool:
         """多行蛇形 2D 全岛全景拖扫拼接（居中保守步长 + 2D 多父节点图配准；`auto_expand=True` 扫至四边见海或尽头）。"""
         if not callable(getattr(runtime, "swipe", None)) or initial_frame is None or runtime.stopped or rows < 1 or cols < 1:
@@ -1229,14 +1230,14 @@ class IslandPanoramaCache:
                 sea = SeaModel.northwest(self.crop_map_strip(cur))
             south = SouthEdge(self.viewport_roi, hs)
             keep_return = partial(displaced_return, rect=plane_rect, sx=h_swipe_px)
-            review = TileReview(runtime, self.crop_map_strip, reader.read, horizontal_scale=hs)
+            review = TileReview(runtime, self.crop_map_strip, reader.read, horizontal_scale=hs, observer=observer)
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
                 crop_fn=self.crop_map_strip, capture=reader.read, unchanged_fn=self.same_view, keep_strips=cropped,
                 observe_tile=south.observe if south else None, settle_ms=settle_ms,
-                keep_return=keep_return, model=sea, review=review,
+                keep_return=keep_return, model=sea, review=review, observer=observer,
             )
             self._south_row = south
         else:
@@ -1300,6 +1301,8 @@ class IslandPanoramaCache:
             extra["capture_horizontal_scale"] = round(hs, 4)
         if callable(log_fn := getattr(runtime, "log", None)):
             log_fn(f"已扫完 {len(tiles)} 块（{eff_rows}×{eff_cols}），正在拼接全岛全景，请稍候…")
+        if observer:
+            observer.stitching()
         if plane_rect is not None:
             strips = tiles if cropped else [self.crop_map_strip(frame) for frame in tiles]
             self.last_raw_tiles = strips

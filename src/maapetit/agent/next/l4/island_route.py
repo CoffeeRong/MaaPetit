@@ -1,7 +1,7 @@
 """Map admission, route resolution and in-flight edits shared by the desktop and the agent."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import time
 from typing import Any
@@ -89,6 +89,8 @@ class IslandRouteMap:
         return cls(grid, terrain, meta, cal, profile, policy, int(edits["revision"]))
 
     def check(self, command: dict[str, Any]) -> None:
+        if type(command.get("prefer_stairs", True)) is not bool:
+            raise NavPlanError("InvalidRoute")
         identity = self.grid.metadata
         if (command.get("island_id") != identity.map_id or command.get("map_revision") != identity.map_revision
                 or command.get("overrides_revision") != self.edits):
@@ -119,8 +121,12 @@ class IslandRouteMap:
         return tuple(NavGoal(cell=self.resolve(p, blocked, exact=exact), tolerance_cells=0.85, key_target=True)
                      for p in points)
 
-    def request(self, start: TwinFrame, goals: tuple[NavGoal, ...]) -> RouteRequest:
-        return RouteRequest(start=start, goals=goals, policy=self.policy, profile_id=self.profile.profile_id)
+    def request(self, start: TwinFrame, goals: tuple[NavGoal, ...],
+                command: dict[str, Any] | None = None) -> RouteRequest:
+        policy = self.policy
+        if command is not None and command.get("prefer_stairs") is False:
+            policy = replace(policy, prefer_stairs=False)
+        return RouteRequest(start=start, goals=goals, policy=policy, profile_id=self.profile.profile_id)
 
     def frame(self, cell: CellId, now_ms: int = 0) -> TwinFrame:
         node = self.grid.get(cell)
@@ -165,7 +171,7 @@ def preview_route(store: IslandCacheStore, command: dict[str, Any]) -> dict[str,
         return result
     start = island.resolve(command["start"], obstacles.blocked)
     plan = RoutePreRehearsalPlanner(island.profile).rehearse(
-        island.grid, obstacles, island.request(island.frame(start), itinerary(goals, command, start)),
+        island.grid, obstacles, island.request(island.frame(start), itinerary(goals, command, start), command),
     )
     spec = island.grid.metadata.spec
     path = [{**island.point(start), "jump": False}]
@@ -257,6 +263,7 @@ class LiveRoute:
             "session_id": self.session_id, "seq": self._command["seq"],
             "island_id": self.island_id, "map_revision": self._command["map_revision"],
             "overrides_revision": self._command.get("overrides_revision"), "player": player,
+            "prefer_stairs": self._command.get("prefer_stairs", True),
             "state": state, "reason": reason, "claimed": self._claimed, "done": self.completed, "skipped": self._skipped,
             "remaining": len(self._remaining),
             "observed_at_ms": time.time_ns() // 1_000_000 if player else None,
@@ -300,7 +307,7 @@ class LiveRoute:
     def request(self, frame: TwinFrame) -> RouteRequest:
         if self._island is None or not self._remaining:
             raise NavPlanError("StaleRequest")
-        return self._island.request(frame, self._remaining)
+        return self._island.request(frame, self._remaining, self._command)
 
     def target(self) -> NavGoal:
         return self._remaining[0] if self._remaining else self._last_arrival

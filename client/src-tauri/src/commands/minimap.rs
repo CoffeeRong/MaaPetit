@@ -262,6 +262,26 @@ fn ensure_minimap_window(app: &AppHandle, state: &Arc<MinimapState>, geom: Optio
     Ok(win)
 }
 
+/// A killed scanner cannot publish its final snapshot. Allow time for stitching,
+/// but never bring back a stale progress window on the next application start.
+fn scan_deadline(snapshot: &mut Value, now: SystemTime) -> Option<SystemTime> {
+    if snapshot["task_name"] != "island_map" || snapshot["active"] != true || !snapshot["scan"].is_object() {
+        return None;
+    }
+    let updated = snapshot["updated_at_ms"].as_u64().unwrap_or_default();
+    let limit = Duration::from_secs(120);
+    if let Some(stamp) = SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(updated)) {
+        if let Some(deadline) = stamp.checked_add(limit) {
+            if deadline > now && stamp.duration_since(now).unwrap_or_default() < limit {
+                return Some(deadline);
+            }
+        }
+    }
+    snapshot["active"] = json!(false);
+    snapshot["phase"] = json!("interrupted");
+    None
+}
+
 /// 启动全局唯一的轻量状态文件轮询协程（~100ms 仅检查 `modified + len`，空闲关闭零读盘）。
 pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
     if state.app_exiting.load(Ordering::SeqCst) {
@@ -274,6 +294,8 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
     let st = Arc::clone(state);
     tauri::async_runtime::spawn(async move {
         let mut last_sig: Option<(Option<SystemTime>, u64)> = None;
+        let mut scan_until: Option<SystemTime> = None;
+        let mut shown_scan: Option<String> = None;
         let mut last_err_log: Option<Instant> = None;
         let warn_throttled = |slot: &mut Option<Instant>, msg: String| {
             let now = Instant::now();
@@ -301,14 +323,18 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
             }
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             let sig = (meta.modified().ok(), meta.len());
-            if last_sig == Some(sig) {
+            let now = SystemTime::now();
+            if last_sig == Some(sig) && scan_until.is_none_or(|deadline| now < deadline) {
                 continue;
             }
-            let Ok(Some(val)) = read_json_limited(&path) else { continue };
+            let Ok(Some(mut val)) = read_json_limited(&path) else { continue };
+            scan_until = scan_deadline(&mut val, now);
+            let scan_id = scan_until.and_then(|_| val["scan"]["id"].as_str());
 
             let active = val.get("active").and_then(Value::as_bool).unwrap_or(false);
             let mut commit_sig = true;
-            if active && auto_show && !visible {
+            // Respect manual dismissal across all later tiles of this scan.
+            if active && auto_show && !visible && (scan_id.is_none() || scan_id != shown_scan.as_deref()) {
                 match ensure_minimap_window(&app_h, &st, None) {
                     Ok(win) => {
                         apply_window_appearance(&win, &window_mode, edit_mode, allow_capture);
@@ -334,6 +360,7 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
                 }
             }
             if commit_sig {
+                shown_scan = scan_id.map(str::to_owned);
                 last_sig = Some(sig);
             }
             let _ = app_h.emit_to(MINIMAP_WINDOW_LABEL, "minimap:state", &val);
@@ -663,7 +690,11 @@ pub fn get_minimap_settings(app: AppHandle, state: State<'_, Arc<MinimapState>>)
 
 #[tauri::command]
 pub fn get_minimap_snapshot() -> Result<Option<Value>, String> {
-    read_json_limited(&state_json_path()?)
+    let mut value = read_json_limited(&state_json_path()?)?;
+    if let Some(snapshot) = &mut value {
+        scan_deadline(snapshot, SystemTime::now());
+    }
+    Ok(value)
 }
 
 #[tauri::command]
@@ -783,5 +814,23 @@ mod tests {
         let inner = MinimapInner::default();
         assert_eq!(inner.window_mode, "overlay");
         assert!(!inner.allow_capture);
+    }
+
+    #[test]
+    fn stale_build_expires_without_expiring_a_route_or_ready_map() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(200);
+        let mut build = json!({"task_name":"island_map","active":true,"phase":"stitching",
+                               "updated_at_ms":200000,"scan":{"id":"scan1"}});
+        let deadline = scan_deadline(&mut build, now).unwrap();
+        assert_eq!(build["active"], true);
+        assert_eq!(scan_deadline(&mut build, deadline), None);
+        assert_eq!(build["active"], false);
+        assert_eq!(build["phase"], "interrupted");
+        for mut status in [json!({"task_name":"nav","active":true}),
+                           json!({"task_name":"island_map","active":false,"phase":"ready"})] {
+            let original = status.clone();
+            assert_eq!(scan_deadline(&mut status, deadline), None);
+            assert_eq!(status, original);
+        }
     }
 }

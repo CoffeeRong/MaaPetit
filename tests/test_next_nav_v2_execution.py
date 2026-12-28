@@ -484,6 +484,7 @@ def test_desktop_route_fails_closed_before_input(tmp_path: Path) -> None:
         ({"goals": [{"x": -1, "y": 0}]}, "InvalidPoint"),
         ({"goals": [{"x": 256, "y": 22}]}, "InvalidPoint"),
         ({"goals": request["goals"] * 33}, "InvalidRoute"),
+        ({"prefer_stairs": "false"}, "InvalidRoute"),
     ]:
         _publish_route(root, {**request, **invalid})
         res = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=store.root)
@@ -515,19 +516,23 @@ def test_route_update_and_skip_have_versioned_receipts(tmp_path: Path) -> None:
     live.bind(island, SessionObstacleOverlay(island.grid))
     live.start(CellId(2, 2, 0))
     assert not live.checkpoint()
+    assert live.request(island.frame(CellId(2, 2, 0))).policy.prefer_stairs
     _publish_route(root, {**command, "action": "skip", "cursor": 0, "seq": 2})
     assert live.checkpoint() and live.target().cell == CellId(11, 2, 0)
     receipt = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
     assert receipt["skipped"] == 1 and receipt["remaining"] == 1
     assert not live.checkpoint()
-    _publish_route(root, {**command, "action": "replace", "seq": 3, "cursor": 1, "passes": 2, "return_to_start": True})
+    _publish_route(root, {**command, "action": "replace", "seq": 3, "cursor": 1, "passes": 2,
+                          "return_to_start": True, "prefer_stairs": False})
     assert live.checkpoint()
     req = live.request(island.frame(CellId(2, 2, 0)))
+    assert not req.policy.prefer_stairs and island.policy.prefer_stairs
     assert len(req.goals) == 6 and req.goals[-1].cell == CellId(2, 2, 0)
     _publish_route(root, {**command, "action": "skip", "seq": 4, "cursor": 0})
     assert not live.checkpoint()
     receipt = json.loads((root / "runtime" / "island_route_status.json").read_text(encoding="utf-8"))
     assert receipt["reason"] == "WaypointChanged" and receipt["remaining"] == 6
+    assert receipt["prefer_stairs"] is False
     assert receipt["pending_goals"][0] == command["goals"][0]
     store.save_meta(cid, {"map_revision": "new"})
     with pytest.raises(NavPlanError, match="MapChanged"):
