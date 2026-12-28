@@ -34,12 +34,13 @@ from ._panorama_south import SouthEdge
 from ._panorama_water import SeaModel
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
+from ._scan_views import ScanViews
 from ._panorama_graph import (
     blend_translation_tiles, compute_outer_border_land_ratios, solve_tile_positions_graph,
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
-from ._panorama_sweep import ScanFrameReader, cropped_border_ratios
+from ._panorama_sweep import ScanFrameReader, TileReview, cropped_border_ratios
 from .map_zoom import MAP_ZOOM_IN_PT as MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
 from ._panorama_spherical import coerce_unwarp_spec, project_frame_pt_to_unwarped, unwarp_spherical_strip
 from ._panorama_reg import (
@@ -123,6 +124,7 @@ class StitchedPanorama:
     image: Frame
     metadata: dict[str, Any]
     valid_mask: Frame | None
+    views: ScanViews | None = None
 
 
 class IslandPanoramaCache:
@@ -154,6 +156,7 @@ class IslandPanoramaCache:
         self._pano_hp: Frame | None = None
         self._pano_hp_src_id: int = 0
         self._scan_view: tuple[ScanAlignment, Frame, Frame] | None = None
+        self._clamp: tuple[str, float, tuple[float, float], tuple[float, float]] | None = None
         self.meta: dict[str, Any] = {}
         self.last_stitch_rejections: list[tuple[int, str, float]] = []
         self._scan_failure = ""
@@ -161,7 +164,19 @@ class IslandPanoramaCache:
         self._south_row: SouthEdge | None = None
         self.last_rigid_edges: list[tuple[int, int, float, float]] = []
 
+    def remember_edge(self, name: str, hs: float, point: tuple[float, float], offset: tuple[float, float]) -> None:
+        self._clamp = (name.casefold(), hs, point, offset)
+
+    def take_edge(self, name: str, hs: float, prediction: tuple[float, float] | None) -> tuple[float, float]:
+        saved, self._clamp = self._clamp, None
+        if saved and prediction and saved[:2] == (name.casefold(), hs):
+            alignment = self.scan_alignment
+            if alignment and math.dist(saved[2], prediction) <= 4 * alignment.cell_px:
+                return saved[3]
+        return 0., 0.
+
     def _set_pano_images(self, img: Frame) -> None:
+        self._clamp = None
         self._scan_view = None
         self.pano_bgr = img
         self.pano_gray = _to_gray(img).copy()
@@ -227,7 +242,11 @@ class IslandPanoramaCache:
             for key in ("game_cache", "world_grid"):
                 if key in previous:
                     metadata.setdefault(key, previous[key])
-        return StitchedPanorama(self.pano_bgr, metadata, self.valid_mask)
+        views = None
+        if (metadata.get("stitch_mode") == "planar_grid" and self.last_raw_tiles
+                and self._south_row is not None and len(metadata.get("tile_transforms", {})) == len(self.last_raw_tiles)):
+            views = ScanViews(self.last_raw_tiles, metadata)
+        return StitchedPanorama(self.pano_bgr, metadata, self.valid_mask, views)
 
     def stitch_diagnostics(self) -> tuple[int, int, str]:
         if self._scan_failure:
@@ -1209,13 +1228,14 @@ class IslandPanoramaCache:
                 sea = SeaModel.northwest(self.crop_map_strip(cur))
             south = SouthEdge(self.viewport_roi, hs)
             keep_return = partial(displaced_return, rect=plane_rect, sx=h_swipe_px)
+        review = TileReview(runtime, self.crop_map_strip, reader.read) if cropped and plane_rect is not None else None
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
                 crop_fn=self.crop_map_strip, capture=reader.read, unchanged_fn=self.same_view, keep_strips=cropped,
                 observe_tile=south.observe if south else None, settle_ms=settle_ms,
-                keep_return=keep_return, model=sea,
+                keep_return=keep_return, model=sea, review=review,
             )
             self._south_row = south
         else:
@@ -1294,6 +1314,8 @@ class IslandPanoramaCache:
             th, tw = strips[0].shape[:2]
             meta = self._canvas_metadata(pano, len(strips), (round(tw * self.scale), round(th * self.scale)))
             quality = geometry["stitch_quality"]
+            if review is not None:
+                quality["tile_review"] = review.summary()
             if sea is not None:
                 quality["sea_lab"] = list(sea.lab)
                 quality["sea_radius"] = round(sea.radius, 2)

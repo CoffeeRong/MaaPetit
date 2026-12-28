@@ -584,6 +584,14 @@ class Runtime:
             self.sleep(post_delay)
         return succeeded
 
+    def map_input_ready(self) -> bool:
+        """Do not retry a map gesture while a mouse contact is still held."""
+        if self.stopped:
+            return False
+        adapter = self._foreground_input()
+        released = getattr(adapter, "map_drag_released", None)
+        return adapter.poll_input_focus() and (not callable(released) or bool(released()))
+
     def swipe(
         self,
         x1: int,

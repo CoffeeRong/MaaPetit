@@ -119,6 +119,14 @@ class ScanAlignment:
         x, y = cv2.invertAffineTransform(self._to_map) @ np.array((*self.surface(*point, inverse=True), 1.))
         return float(x), float(y)
 
+    def scan_window(self, x: int, y: int, radius: int) -> Frame:
+        """Pixel coordinates in the original mosaic for a registered square."""
+        axis = np.arange(-radius, radius, dtype=np.float32)
+        xs, ys = np.meshgrid(axis + x, axis + y)
+        if self._relief:
+            ys = self._relief.sample_rows(axis + x, axis + y)
+        return cv2.transform(np.dstack((xs, ys)), cv2.invertAffineTransform(self._to_map))
+
     def map_delta(self, dx: float, dy: float) -> tuple[float, float]:
         """A viewport offset has no origin translation, even on a padded canvas."""
         x, y = self._to_map[:, :2] @ np.array((dx, dy))

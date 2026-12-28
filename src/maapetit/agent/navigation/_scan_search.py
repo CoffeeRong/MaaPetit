@@ -121,13 +121,17 @@ def _center_drag(foot: Direction, hs: float) -> Swipe | None:
 class _OverviewCenter:
     """Detect a clamped map axis from repeated attempts on the same player."""
 
-    def __init__(self, hs: float):
+    def __init__(self, hs: float, prior: Direction = (0., 0.)):
         self._hs = hs
+        self._prior = prior
         self._previous: Direction | None = None
         self._stuck = [0, 0]
         self._attempted = (False, False)
         self._limit = [0., 0.]
         self._bearing: tuple[str, Direction] | None = None
+
+    def boundary(self) -> Direction:
+        return self._limit[0], self._limit[1]
 
     def _paired(self, marker: AdaptivePlayerResult | None, point: Direction) -> bool:
         previous, self._bearing = self._bearing, None
@@ -157,6 +161,12 @@ class _OverviewCenter:
                     self._limit[axis] = 0.
                 elif self._attempted[axis]:
                     self._stuck[axis] += 1
+                    # Reuse only a recent same-side limit after the same
+                    # named pointer has failed to move in this session.
+                    offset = point[axis] - (640., 324.)[axis]
+                    if (paired and self._prior[axis] * offset > 0
+                            and abs(self._prior[axis]-offset) <= 2 * tolerance):
+                        self._stuck[axis] = 2
             # At the outer beach the physical stop is farther from the
             # zoom focus. A name alone cannot expand this capture window.
             limit = 390 if paired else 246
@@ -299,7 +309,8 @@ def search_scan(
     checks = iter((v_swipe_px, -2 * v_swipe_px))
     older: Frame | None = None
     name = player.name
-    center = _OverviewCenter(horizontal_scale)
+    prior = cache.take_edge(name or "", horizontal_scale, predicted_xy) if wide else (0., 0.)
+    center = _OverviewCenter(horizontal_scale, prior)
     adjustment: Direction | None = None
     pointer_rechecks = 0
     arrow_used = 0
@@ -365,7 +376,7 @@ def search_scan(
                     budget.enter("center")
                 swipe = center.drag(marker.foot_xy, marker)
             else:
-                center = _OverviewCenter(horizontal_scale)
+                center = _OverviewCenter(horizontal_scale, prior)
             if hint_zoom or (marker and marker.found and marker.foot_xy is not None and not marker.offscreen and swipe is None):
                 if marker and marker.foot_xy is not None:
                     if not centered(marker.foot_xy, horizontal_scale) and callable(log := getattr(runtime, "log", None)):
@@ -441,6 +452,24 @@ def search_scan(
                             and not centered(hit.frame_xy, horizontal_scale, detail=True)):
                         return finish(None, used, "player_changed")
                     budget.enter("verify")
+                    if hit.source == "name_only":
+                        # Occlusion can place a valid name over another tree or
+                        # player. Re-project the other stable frame independently.
+                        check = zoom_reference if zoom_reference is not None else runtime.capture()
+                        if (check is None or runtime.stopped or clock() >= budget.deadline or not visible(check)
+                                or not at_zoom(zoom_fraction(check, horizontal_scale), "max")):
+                            return finish(None, used, "view_changed")
+                        second, _ = probe(check)
+                        if runtime.stopped or clock() >= budget.deadline:
+                            return finish(None, used, "stopped" if runtime.stopped else "timeout")
+                        alignment = cache.scan_alignment
+                        if (not name or len(name) < 2 or not alignment or not hit.pano_xy or not second
+                                or not second.pano_xy or second.ambiguous or second.offscreen
+                                or second.discovered_name.casefold() != name.casefold()
+                                or not centered(second.frame_xy, horizontal_scale, detail=True)
+                                or math.dist(hit.pano_xy, second.pano_xy) > .65 * alignment.cell_px):
+                            return finish(None, used, "player_changed")
+                        hit = replace(hit, yaw_known=False, confidence=min(hit.confidence, second.confidence))
                     if hit.zoom_marker is not None:
                         # The two settled endpoint frames already share a view.
                         # After a pan the earlier pointer belongs to another ROI.
@@ -459,6 +488,10 @@ def search_scan(
                             if callable(log := getattr(runtime, "log", None)):
                                 log("扫描地图朝向未通过双帧复核，保留位置并拒绝本次朝向。", detail=True)
                             hit = replace(hit, yaw_known=False)
+                    if (any(center.boundary()) and hit.pano_xy and hit.yaw_known and hit.source == "arrow"
+                            and name and hit.discovered_name.casefold() == name.casefold() and hit.confidence >= .8
+                            and not runtime.stopped and clock() < budget.deadline):
+                        cache.remember_edge(name, horizontal_scale, hit.pano_xy, center.boundary())
                     return finish(hit, used, "min_to_max")
 
         if used >= MAX_PANS:

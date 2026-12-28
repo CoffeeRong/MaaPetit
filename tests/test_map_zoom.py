@@ -122,7 +122,8 @@ def test_measure_before_input_and_skip_verified_endpoints(monkeypatch, target, b
     if initial == end:
         assert not runtime.events and reads == [0, 0]
     else:
-        assert runtime.events == [button] * 8 and reads == [0, 8, 8]
+        count = abs(end-initial)
+        assert runtime.events == [button] * count and reads == [*range(count+1), count]
     assert frame is not None and zoom_fraction(frame) == pytest.approx(end / 7, abs=.01)
 
 
@@ -147,7 +148,7 @@ def test_wheel_measures_before_each_burst_and_stops_at_target(target, initial, d
 
 
 @pytest.mark.parametrize("case", ["ignored", "rejected", "reversed", "unreadable", "partial"])
-def test_failed_wheel_falls_back_to_verified_fixed_taps(case):
+def test_failed_wheel_measures_remaining_taps(case):
     runtime = WheelMap(3)
     calls = []
 
@@ -164,7 +165,7 @@ def test_failed_wheel_falls_back_to_verified_fixed_taps(case):
     frame = seek_zoom(runtime, view(3), "max", lambda _: True)
     assert frame is not None and map_zoom.at_zoom(zoom_fraction(frame), "max")
     assert calls == ([4, 3] if case == "partial" else [4])
-    assert runtime.events == [MAP_ZOOM_IN_PT] * 8
+    assert runtime.events == [MAP_ZOOM_IN_PT] * {"partial": 3, "reversed": 5}.get(case, 4)
 
 
 @pytest.mark.parametrize("cause", ["focus", "stop", "deadline", "closed"])
@@ -198,7 +199,7 @@ def test_unreadable_middle_and_transient_final_frames_do_not_break_burst():
 
 @pytest.mark.parametrize("target,button,initial", [("max", MAP_ZOOM_IN_PT, 0), ("min", MAP_ZOOM_OUT_PT, 7)])
 @pytest.mark.parametrize("missed,rounds", [(1, 1), (3, 2), (12, 3)])
-def test_missed_inputs_retry_whole_rounds_and_stop_on_success(target, button, initial, missed, rounds):
+def test_missed_inputs_retry_within_budget_and_stop_on_success(target, button, initial, missed, rounds):
     runtime = Map(initial)
     click = runtime.click
 
@@ -208,8 +209,8 @@ def test_missed_inputs_retry_whole_rounds_and_stop_on_success(target, button, in
 
     runtime.click = drop_first_taps
     confirmed = seek_zoom(runtime, view(initial), target, lambda _: True)
-    assert confirmed is not None and runtime.events == [button] * (8 * rounds)
-    assert len(runtime.messages) == rounds - 1
+    assert confirmed is not None and runtime.events == [button] * (missed + 7)
+    assert len(runtime.messages) == rounds
 
 
 @pytest.mark.parametrize("cause", ["stopped", "closed", "rejected", "deadline"])
@@ -338,7 +339,7 @@ def test_retries_never_use_frames_from_an_earlier_round():
     bright = False
     runtime.capture = moving_scene
     assert seek_zoom(runtime, view(0), "max", lambda _: True) is None
-    assert runtime.events == [MAP_ZOOM_IN_PT] * 8
+    assert runtime.events == [MAP_ZOOM_IN_PT]
     assert len(runtime.messages) == 3 and "未取得连续稳定画面" in runtime.messages[-1]
 
 
@@ -385,7 +386,7 @@ def test_one_session_wide_center_then_full_zoom_projection_only(tmp_path, monkey
         assert anchor and (anchor.x, anchor.y, anchor.swipes_used) == (105., 204., 1)
     assert observed == ["wide", "wide", "detail"]
     assert session.opened == session.closed == 1
-    assert runtime.events == [MAP_ZOOM_OUT_PT] * 8 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 8
+    assert runtime.events == [MAP_ZOOM_OUT_PT] * 3 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 7
 
 
 @pytest.mark.parametrize("edge", [False, True])
@@ -443,8 +444,7 @@ def test_direction_uses_only_the_settled_pair_from_the_current_view(tmp_path, mo
 
         def capture(self):
             frame = super().capture()
-            # An early end stop seen during the burst is not a heading sample.
-            if self.level == 7 and self.events.count(MAP_ZOOM_IN_PT) == 8:
+            if self.level == 7:
                 self.details += 1
                 if self.details == 4 and case == "closed_after_pan":
                     return view(None)
@@ -496,7 +496,7 @@ def test_magnification_can_push_marker_to_edge_but_only_one_fine_correction_is_a
     anchor = reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session)
     assert anchor and anchor.swipes_used == 1 and next(points, None) is None
     assert session.opened == session.closed == 1
-    assert runtime.events[:-1] == [MAP_ZOOM_IN_PT] * 8 and len(runtime.events[-1]) == 4
+    assert runtime.events[:-1] == [MAP_ZOOM_IN_PT] * 7 and len(runtime.events[-1]) == 4
 
 
 @pytest.mark.parametrize("x", [440., 840.])
@@ -530,8 +530,8 @@ def test_no_coarse_player_no_zoom_in_or_full_scan(tmp_path, monkeypatch):
     monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", lambda *a, **k: pytest.fail("wrong scale"))
     assert reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session) is None
     assert session.closed == session.opened == 1
-    assert runtime.events[:8] == [MAP_ZOOM_OUT_PT] * 8
-    assert runtime.level == 0 and len(runtime.events) == 10
+    assert runtime.events[:7] == [MAP_ZOOM_OUT_PT] * 7
+    assert runtime.level == 0 and len(runtime.events) == 9
 
 
 def test_fine_matching_and_inputs_stop_after_slow_marker_read(tmp_path, monkeypatch):
@@ -723,4 +723,42 @@ def test_late_projection_has_bounded_final_verification(tmp_path, monkeypatch, e
     )
     assert state == expected and not pans
     assert bool(fix) == (elapsed == 0.)
-    assert runtime.events == [MAP_ZOOM_IN_PT] * 8
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 7
+
+
+@pytest.mark.parametrize("other,delta,ok", [("Maple", 4., True), ("Other", 1., False), ("Maple", 18., False)])
+def test_occluded_pointer_needs_a_repeatable_named_location(tmp_path, monkeypatch, other, delta, ok):
+    runtime = Map(0)
+    cache, rect = reference(tmp_path)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
+    }
+    marker = AdaptivePlayerResult(True, foot_xy=(640., 324.), discovered_name="Maple")
+    monkeypatch.setattr(search, "observe_marker", lambda *a, **kw: marker)
+    hits = iter([("Maple", 0.), (other, delta)])
+    def project(frame):
+        name, shift = next(hits)
+        return DetailedPanoLocate((300.+shift, 240.), 45., True, .9, (640., 324.), "name_only", name), None
+    fix, pans, state = search.search_scan(
+        runtime, Session(), cache, view(0), rect, project, predicted_xy=None, horizontal_scale=1.,
+        h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3, max_arrow_swipes=16,
+        player=search.ScanPlayer("Maple", "Forest", 1.), clock=lambda: 0.,
+    )
+    assert state == ("min_to_max" if ok else "player_changed")
+    assert bool(fix) == ok and not pans
+    assert not fix or not fix.yaw_known
+    assert next(hits, None) is None
+
+
+def test_edge_hint_has_one_use_and_requires_nearby_prediction(tmp_path):
+    cache, _ = reference(tmp_path)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
+    }
+    for name, scale, dx in [("Maple", 1., 5.), ("Other", 1., 5.), ("Maple", .8, 5.), ("Maple", 1., 70.)]:
+        cache.remember_edge("Maple", 1., (100., 140.), (-240., 0.))
+        edge = cache.take_edge(name, scale, (100. + dx, 140.))
+        assert bool(edge[0]) == (name == "Maple" and scale == 1. and dx == 5.)
+        assert not any(cache.take_edge("Maple", 1., (100., 140.)))

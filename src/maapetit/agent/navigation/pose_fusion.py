@@ -762,7 +762,7 @@ def reprobe_player_on_map(
             if callable(log_fn := getattr(runtime, "log", None)):
                 log_fn(f"[reprobe] 校准器 {eff_mode} 未返回有效全景坐标，回退图像识别。", detail=True)
 
-    session = map_session if map_session is not None else MapViewSession()
+    session = map_session if map_session is not None else MapViewSession(recover_phone=pano_cache.uses_max_zoom)
     ocr_fn = getattr(runtime, "ocr", None)
     # 全景几何属于建图时比例；帧坐标与裁切始终以当前 runtime 采集比例为准。
     hs = min(1.0, max(0.4, float(horizontal_scale_of(runtime))))
@@ -922,6 +922,8 @@ def reprobe_player_on_map(
 
     with session.open(runtime) as open_frame:
         if open_frame is None or runtime.stopped:
+            if not runtime.stopped and getattr(session, "last_status", "") == "entry_failed":
+                _log_miss("entry_failed")
             return None
         if pano_cache.uses_max_zoom or pano_cache.scan_alignment is not None:
             det, swipes_used, state = search_scan(

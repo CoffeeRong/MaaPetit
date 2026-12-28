@@ -1263,12 +1263,22 @@ def start_map_tracking(
     )
 
 
+def _phone_open(runtime: Any, frame: Frame) -> bool:
+    find = getattr(runtime, "find_text", None)
+    if not callable(find):
+        return False
+    roi = (95, 290, 450, 300)
+    return (find(("地图", "マップ"), roi=roi, frame=frame, anchor="hud") is not None
+            and find(("生活指南", "相机", "相册", "カメラ", "アルバム"), roi=roi, frame=frame, anchor="hud") is not None)
+
+
 def _recover_map_entry(
     runtime: Any, frame: Frame | None, open_chk: Callable[[Any, Any], bool], max_escapes: int,
+    *, phone_only: bool = False,
 ) -> tuple[Frame | None, bool]:
     """Only callers opting into menu recovery require a confirmed HUD before M."""
     for attempt in range(max_escapes + 1):
-        if runtime.stopped or frame is None:
+        if runtime.stopped or frame is None or getattr(runtime, "focus_lost", False) is True:
             break
         if open_chk(runtime, frame):
             return frame, True
@@ -1278,6 +1288,10 @@ def _recover_map_entry(
             return frame, False
         if runtime.stopped or attempt == max_escapes:
             break
+        if phone_only:
+            ready = getattr(runtime, "map_input_ready", None)
+            if not callable(ready) or not _phone_open(runtime, frame) or not ready():
+                break
         runtime.log(f"当前不在游戏主界面，尝试按 Esc 返回（{attempt + 1}/{max_escapes}）。")
         if runtime.stopped:
             break
@@ -1312,7 +1326,9 @@ class MapViewSession:
         max_click_retries: int = 2,
         is_map_open_fn: Callable[[Any, Any], bool] | None = None,
         overlay_fn: Callable[[Any], bool] | None = None,
+        recover_phone: bool = False,
     ) -> None:
+        self._recover_phone = recover_phone
         self.prefer_vk_m = bool(prefer_vk_m)
         self.open_delay = float(open_delay)
         self.poll_retries = int(poll_retries)
@@ -1349,7 +1365,7 @@ class MapViewSession:
         retry_ocr_on_new_bar: bool = True,
         max_escapes: int = 0,
     ) -> Generator[Any | None]:
-        """打开地图并返回稳定帧。仅建图任务指定 max_escapes 时，按 M 前才尝试从菜单返回。"""
+        """建图可退回主界面，导航只在确认手机菜单和前台后尝试返回。"""
         open_chk = is_map_open if self._is_map_open_fn is None else self._is_map_open_fn
 
         self._runtime = runtime
@@ -1366,14 +1382,19 @@ class MapViewSession:
                 yield None
                 return
             initial = runtime.capture() if pre_frame is None else pre_frame
-            if max_escapes > 0:
-                initial, already_open = _recover_map_entry(runtime, initial, open_chk, max_escapes)
+            already_open = open_chk(runtime, initial) if not max_escapes else False
+            phone = (self._recover_phone and not already_open and initial is not None
+                     and not runtime.stopped and _phone_open(runtime, initial))
+            if max_escapes > 0 or phone:
+                initial, already_open = _recover_map_entry(
+                    runtime, initial, open_chk, 3 if phone else max_escapes, phone_only=phone,
+                )
                 if runtime.stopped or initial is None:
                     self.last_status = "stopped" if runtime.stopped else "entry_failed"
+                    if phone and not runtime.stopped:
+                        runtime.log("未能从手机菜单返回主界面，已停止定位。")
                     yield None
                     return
-            else:
-                already_open = open_chk(runtime, initial)
             map_frame = initial
             # 打开前若疑似已在地图界面，必须经 OCR 明确确认后才置 _need_close，避免极端主画面帧误按 M。
             if already_open:

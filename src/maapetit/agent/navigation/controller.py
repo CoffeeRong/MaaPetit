@@ -821,6 +821,10 @@ class Win32ForegroundInput(ForegroundInput):
     def foreground(self) -> bool:
         return bool(self.user32.IsWindow(self.hwnd) and self.user32.GetForegroundWindow() == self.hwnd)
 
+    def map_drag_released(self) -> bool:
+        """Verify the Win32 left button after a rejected foreground drag."""
+        return not (self.user32.GetAsyncKeyState(0x01) & 0x8000)
+
     def _process_basename(self, pid: int) -> str | None:
         """Return only the executable basename for a PID (never full user paths)."""
         if not pid:

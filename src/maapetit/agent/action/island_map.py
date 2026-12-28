@@ -481,9 +481,13 @@ def _dump_debug_tiles(
         return ""
     tails = cache.retained_strips(tiles) if cache else None
     try:
-        if target_dir.exists():
+        if target_dir.parent.name.startswith("_failed_"):
+            # Each failed capture is independent evidence, including a
+            # partial row. Never remove an earlier failure during export.
+            target_dir = target_dir.parent / _dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f") / target_dir.name
+        elif target_dir.exists():
             shutil.rmtree(target_dir, ignore_errors=True)
-        target_dir.mkdir(parents=True, exist_ok=True)
+        target_dir.mkdir(parents=True, exist_ok=False)
         hashes = {}
         for idx, tile in enumerate(tiles[:max(1, max_tiles)]):
             if tile is None or not getattr(tile, "size", 0):
@@ -833,7 +837,12 @@ def _assemble_island_scan(
         if registration and original_objects and previous is not None and old_meta.get("scan_alignment"):
             # Templates belong to the original pixels. Only the merge uses
             # the reprojected positions on the new relief surface.
-            objects = recheck_registered_trees(original_objects, objects, previous, image, cache_world, resolution_px)
+            objects = recheck_registered_trees(
+                original_objects, objects, previous, image, cache_world, resolution_px,
+                views=source.views, alignment=registration.alignment,
+            )
+            if count := objects.meta.get("multi_view_recovered"):
+                runtime.log(f"已用重叠原图交叉复核，补回 {count} 个树标。")
         reserved = frozenset(uid for key in ("excluded_ids", "forced_ids", "runtime_false_positives", "miss_counts")
                              for uid in overrides[key])
         objects = merge_objects_incremental(

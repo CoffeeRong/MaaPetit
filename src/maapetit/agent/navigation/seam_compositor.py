@@ -152,7 +152,7 @@ def _apply_gain(
     return np.clip(np.rint(out), 0, 255).astype(np.uint8)
 
 
-def _canopy_mask(image: Frame, planar: bool, *, downsampled: bool = False) -> Frame:
+def _canopy_mask(image: Frame, planar: bool, *, downsampled: bool = False, lawn: bool = False) -> Frame:
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     if planar:
         # 暮色下积雪和沙地偏黄。将成片暖色地面判成树冠会把接缝挤到视口暗角。
@@ -163,7 +163,16 @@ def _canopy_mask(image: Frame, planar: bool, *, downsampled: bool = False) -> Fr
         diameter = 44 if downsampled else 88
         compact = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) <= diameter
         compact[0] = False
-        return (compact[labels] * 255).astype(np.uint8)
+        isolated = (compact[labels] * 255).astype(np.uint8)
+        # A night canopy often touches grass of the same hue. Its lit top
+        # and shaded foot still have local contrast, even on blue-green land.
+        if downsampled or not lawn:
+            return isolated
+        green = cv2.inRange(hsv, np.array((46, 97, 80), np.uint8), np.array((85, 255, 255), np.uint8))
+        window = 25
+        relief = cv2.morphologyEx(hsv[:, :, 2], cv2.MORPH_GRADIENT, np.ones((window, window), np.uint8))
+        leaf = (green != 0) & (relief >= 47)
+        return cv2.bitwise_or(isolated, cv2.dilate(leaf.astype(np.uint8) * 255, np.ones((5, 5), np.uint8)))
     return cv2.inRange(hsv, _CANOPY_LO, _CANOPY_HI)
 
 
@@ -285,7 +294,7 @@ def _align_crossings(a: Frame, b: Frame, common: Frame) -> None:
 
 def _blend_sea(
     a: Frame, b: Frame, usable_a: MaskBool, usable_b: MaskBool, mix: Frame,
-    *, model: SeaModel | None = None, horizontal: bool = False,
+    *, model: SeaModel | None = None, horizontal: bool = False, lawn: bool = False,
 ) -> None:
     """按两侧的实际覆盖距离过渡暗角。只调整共同海面，不越过码头、海滩或 HUD。"""
     if not np.any(cv2.absdiff(a, b) > 14):
@@ -303,6 +312,13 @@ def _blend_sea(
         # Long horizontal overlaps include both dark corners. Cross-fade near
         # their midpoint where the two views have comparable exposure.
         t = np.clip((t - .25) * 2., 0., 1.)
+    if lawn:
+        # When lawn and sea share the same hue, only smooth, untextured
+        # water may override a foreground seam.
+        kernel = np.ones((9, 9), np.uint8)
+        for view in (a, b):
+            gray = cv2.cvtColor(view, cv2.COLOR_BGR2GRAY)
+            sea &= cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, kernel) < 26
     distance = cv2.distanceTransform(sea.astype(np.uint8), cv2.DIST_L2, 3)
     strength = np.clip((distance - 3.) / 12., 0., 1.)
     mix[:] = mix + strength * (t * t * (3. - 2. * t) - mix)
@@ -322,7 +338,7 @@ def _join_strips(
     starts: Sequence[int],
     spans: Sequence[tuple[int, int]],
     strip_masks: Sequence[Frame] | None = None,
-    *, planar: bool = False, align_crossings: bool = False, model: SeaModel | None = None,
+    *, planar: bool = False, lawn: bool = False, align_crossings: bool = False, model: SeaModel | None = None,
 ) -> tuple[Frame, Frame]:
     """按 `starts`/`spans` 拼接条带，重叠区执行 DP 接缝与兼容区 smoothstep 羽化（自动跳过并修补 HUD 掩膜空洞）。"""
     h, tile_w = strips[0].shape[:2]
@@ -414,7 +430,7 @@ def _join_strips(
             flat = _smooth_surface(aa, kernel7) & _smooth_surface(bb, kernel7)
             compat_raw[flat & (diff_max < 50)] = 1.
         compat = cv2.erode(compat_raw, kernel7)
-        canopy_union = cv2.bitwise_or(_canopy_mask(aa, planar), _canopy_mask(bb, planar))
+        canopy_union = cv2.bitwise_or(_canopy_mask(aa, planar, lawn=lawn), _canopy_mask(bb, planar, lawn=lawn))
         comp = np.where(canopy_union != 0, 0.0, compat).astype(np.float32)
 
         seam_rows = seam[common_y1 - y1 : common_y2 - y1][:, None]
@@ -425,7 +441,12 @@ def _join_strips(
         mix = ((dist >= 0).astype(np.float32)) * (1.0 - comp) + smooth.astype(np.float32) * comp
         if planar and mb is not None:
             region = np.s_[common_y1 - y1 : common_y2 - y1, lo_x - start_b : lo_x - start_b + fw]
-            _blend_sea(aa, bb, prev_cov[region] > 0, mb[region], mix, model=model, horizontal=not align_crossings)
+            _blend_sea(aa, bb, prev_cov[region] > 0, mb[region], mix, model=model, horizontal=not align_crossings, lawn=lawn)
+            # A cool lawn can fall into the sea-colour model. Keep the
+            # chosen foreground from the seam on textured, vegetated areas.
+            if lawn:
+                protected = canopy_union != 0
+                mix[protected] = (dist[protected] >= 0).astype(np.float32)
         blended = np.clip(
             np.rint(aa.astype(np.float32) + mix[:, :, None] * (bb.astype(np.float32) - aa.astype(np.float32))),
             0, 255,
@@ -440,6 +461,14 @@ def _join_strips(
             canvas[common_y1:common_y2, lo_x : lo_x + fw] = blended
 
     return canvas, coverage
+
+
+def _has_lawn(images: Sequence[Frame]) -> bool:
+    # Measure the scene once. Scattered crowns on snow do not form a lawn.
+    sample = np.vstack([view[::12, ::12] for view in images])
+    hsv = cv2.cvtColor(sample, cv2.COLOR_BGR2HSV)
+    grass = cv2.inRange(hsv, np.array((38, 93, 60), np.uint8), np.array((66, 255, 255), np.uint8))
+    return np.count_nonzero(grass) >= .16 * grass.size
 
 
 def composite_rows(
@@ -459,6 +488,7 @@ def composite_rows(
     balance = tile_balance(images, origins, pairs, use_mask, gain) if protect_highlights else None
     width = int(max(o[0] for o in origins)) + w
 
+    lawn = align_rows and _has_lawn(images)
     sorted_rows = sorted(row_ids, key=lambda ids: origins[ids[0]][1])
     strips: list[Frame] = []
     v_masks: list[Frame] = []
@@ -481,7 +511,7 @@ def composite_rows(
             # 对单张视口的黑色缺口，优先使用相邻视口实拍像素，不能跨缺口羽化。
             lower, upper = np.zeros(3, np.uint8), np.full(3, 6, np.uint8)
             row_masks = [cv2.bitwise_and(use_mask, cv2.bitwise_not(cv2.inRange(t, lower, upper))) for t in row_tiles]
-        strip, strip_cov = _join_strips(row_tiles, row_starts, row_spans, strip_masks=row_masks, planar=align_rows, model=model)
+        strip, strip_cov = _join_strips(row_tiles, row_starts, row_spans, strip_masks=row_masks, planar=align_rows, model=model, lawn=lawn)
         padded = np.zeros((width, h, 3), dtype=np.uint8)
         padded[left:right] = np.transpose(strip, (1, 0, 2))
         strips.append(padded)
@@ -494,7 +524,7 @@ def composite_rows(
 
     v_canvas, v_cov = _join_strips(
         strips, starts, spans, strip_masks=v_masks if use_mask is not None else None,
-        planar=align_rows, align_crossings=align_rows, model=model,
+        planar=align_rows, align_crossings=align_rows, model=model, lawn=lawn,
     )
     return np.ascontiguousarray(np.transpose(v_canvas, (1, 0, 2))), np.ascontiguousarray(v_cov.T)
 

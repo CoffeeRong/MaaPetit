@@ -148,7 +148,7 @@ def seek_zoom_pair(
     runtime: Any, initial: Frame, target: Endpoint, visible: Callable[[Frame], bool], *,
     deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, clicks: int = ZOOM_CLICKS,
 ) -> tuple[Frame, Frame] | None:
-    """Verify the current view, try measured wheel steps, then fall back to button bursts."""
+    """Verify the current view and measure progress after each wheel burst or tap."""
     button = MAP_ZOOM_IN_PT if target == "max" else MAP_ZOOM_OUT_PT
     label = "最大" if target == "max" else "最小"
     scale = horizontal_scale_of(runtime)
@@ -194,22 +194,30 @@ def seek_zoom_pair(
             if (not sent or fraction is None or at_zoom(fraction, target)
                     or direction * (fraction - before) < .05):
                 break
+        if (ticks and fraction is not None and not at_zoom(fraction, target)
+                and abs(fraction - (1 if target == "max" else 0)) <= .12):
+            current = capture(settle=True)
+            if current is None:
+                return None
+            frame, fraction = current, zoom_fraction(current, scale)
         if not at_zoom(fraction, target):
             log_state(f"滚轮 {ticks} 格后未到位，改用按钮。")
 
     for attempt in range(1, _ZOOM_ATTEMPTS + 1):
         # Never accept the input receipt or one frame as proof of zoom.
         # A noisy or moving scene at an end stop only needs re-observation.
-        tapped = not at_zoom(fraction, target)
-        if tapped:
+        taps = 0
+        if not at_zoom(fraction, target):
             for _ in range(clicks):
                 if not active() or not click_hud(runtime, *button, post_delay=0.19):
                     return None
                 current = capture()
                 if current is None:
                     return None
-                frame = current
-            fraction = zoom_fraction(frame, scale)
+                taps += 1
+                frame, fraction = current, zoom_fraction(current, scale)
+                if at_zoom(fraction, target):
+                    break
         previous = None
         for sample in range(_SETTLE_SAMPLES):
             if sample:
@@ -219,19 +227,18 @@ def seek_zoom_pair(
                 frame = current
                 fraction = zoom_fraction(frame, scale)
             if not at_zoom(fraction, target):
-                if not tapped:
+                if not taps:
                     break
                 previous = None
             elif previous is not None and _stable(previous, frame):
                 if not active():
                     return None
-                if not tapped:
-                    log_state(f"已确认，滚轮 {ticks} 格。" if ticks else "已到位，跳过切换。")
+                log_state(f"已确认，滚轮 {ticks} 格，补点 {taps} 次。" if ticks or taps else "已到位，跳过切换。")
                 return previous, frame
             else:
                 previous = frame.copy()
         state = "缩放条不可读" if fraction is None else f"滑块位置 {fraction:.0%}"
         if at_zoom(fraction, target):
             state += "，未取得连续稳定画面"
-        log_state(f"未确认（第 {attempt}/{_ZOOM_ATTEMPTS} 轮，点击 {clicks if tapped else 0} 次），{state}。")
+        log_state(f"未确认（第 {attempt}/{_ZOOM_ATTEMPTS} 轮，点击 {taps} 次），{state}。")
     return None

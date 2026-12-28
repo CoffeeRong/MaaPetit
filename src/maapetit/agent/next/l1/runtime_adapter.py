@@ -282,7 +282,7 @@ class RuntimeNavInput:
             lambda: bool(runtime.stopped),
             bindings=getattr(runtime, "game_keys", None),
         )
-        self._map_session = MapViewSession()
+        self._map_session = MapViewSession(recover_phone=True)
         self._held: set[KeyMask] = set()
         self._in_flight: int = 0
         self._release_fault: bool = False
@@ -573,7 +573,7 @@ class RuntimeNavInput:
                 "player_changed": "PlayerChanged", "view_changed": "MapViewChanged",
                 "max_unconfirmed": "MapZoomFailed", "min_unconfirmed": "MapZoomFailed",
                 "zoom_changed": "MapZoomFailed", "map_closed": "MapViewChanged",
-                "input_rejected": "MapInputRejected",
+                "input_rejected": "MapInputRejected", "entry_failed": "MapViewChanged",
             }.get(reason, "PlayerNotFound")
             raise NavPlanError(code)
         return None

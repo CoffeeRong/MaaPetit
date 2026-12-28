@@ -277,13 +277,18 @@ class TwoStageMapLocalizer:
                 self._player_name = name
             self._last_observed = (float(anc.x), float(anc.y))
         err_c = 0.25 if score >= 0.7 else 0.65
+        name_only = getattr(anc, "source", "") == "name_only"
+        if name_only:
+            # Two stable nameplates confirm identity, not the heading or
+            # exact foot position underneath a canopy.
+            err_c = max(err_c, .60)
         # The prediction residual belongs in the GPS / event history. A trusted
         # observation resets drift even after a substantial position correction.
         return PositionFix(
             point=pt,
             layer=layer,
             elevation_m=elev,
-            body_yaw_deg=float(anc.yaw_deg) if getattr(anc, "yaw_known", False) else None,
+            body_yaw_deg=float(anc.yaw_deg) if not name_only and getattr(anc, "yaw_known", False) else None,
             error_cells=err_c,
             score=score,
             captured_ms=self._bus.now_ms(),

@@ -163,6 +163,13 @@ class ScanRelief:
         profile = self._profile(x)
         return float(np.interp(y, self._rows, profile) if inverse else np.interp(y, profile, self._rows))
 
+    def sample_rows(self, columns: Frame, rows: Frame, *, inverse: bool = False) -> Frame:
+        ys = np.empty((len(rows), len(columns)), np.float32)
+        for i, x in enumerate(columns):
+            profile = self._profile(float(x))
+            ys[:, i] = np.interp(rows, profile, self._rows) if inverse else np.interp(rows, self._rows, profile)
+        return ys
+
     def warp(self, image: Frame, *, inverse: bool = False) -> Frame:
         # Tile the sampling grids to keep temporary memory bounded at 4096².
         h, w = image.shape[:2]
@@ -170,10 +177,7 @@ class ScanRelief:
         rows = np.arange(h)
         for start in range(0, w, 128):
             columns = np.arange(start, min(w, start+128), dtype=np.float32)
-            ys = np.empty((h, len(columns)), np.float32)
-            for i, x in enumerate(columns):
-                profile = self._profile(float(x))
-                ys[:, i] = np.interp(rows, profile, self._rows) if inverse else np.interp(rows, self._rows, profile)
+            ys = self.sample_rows(columns, rows, inverse=inverse)
             xs = np.broadcast_to(columns, ys.shape).copy()
             result[:, start:start+128] = cv2.remap(image, xs, ys, cv2.INTER_LINEAR)
         return result

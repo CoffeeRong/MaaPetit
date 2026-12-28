@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+import cv2
 import numpy as np
 
 from maapetit.agent.diagnostics import diagnostic_image
@@ -168,7 +169,7 @@ def format_coverage_summary(meta: dict[str, Any], *, thresh: float = 0.12) -> st
 
 
 class ScanFrameReader:
-    """One pan yields at most one tile. Only the camera is retried at the same position."""
+    """Read a visible, zoom-verified view. Never move the camera here."""
 
     def __init__(
         self, runtime: Any, visible: Callable[[Frame], bool], *, max_zoom_scale: float | None = None,
@@ -180,7 +181,9 @@ class ScanFrameReader:
 
     def accept(self, frame: Frame | None) -> bool:
         self.failure = ""
-        if frame is None:
+        if self._runtime.stopped or getattr(self._runtime, "focus_lost", False) is True:
+            self.failure = "扫图停止或游戏失去焦点"
+        elif frame is None:
             self.failure = "未收到地图画面"
         elif not self._visible(frame):
             self.failure = "地图界面已不可见"
@@ -193,7 +196,7 @@ class ScanFrameReader:
     def read(self) -> Frame | None:
         # Read-only retries. A second swipe here would skip a row or column.
         for attempt in range(3 if self._max_zoom_scale is not None else 1):
-            if self._runtime.stopped:
+            if self._runtime.stopped or getattr(self._runtime, "focus_lost", False) is True:
                 break
             if attempt and callable(wait := getattr(self._runtime, "sleep", None)):
                 wait(.12)
@@ -205,6 +208,124 @@ class ScanFrameReader:
             if self.accept(frame) and not self._runtime.stopped:
                 return frame
         return None
+
+
+def _stationary(a: Frame, b: Frame) -> bool:
+    if a.shape != b.shape:
+        return False
+    diff = cv2.absdiff(a[::2, ::2], b[::2, ::2])
+    return bool(diff.mean() < 2.5 and np.mean(diff > 18) < .02)
+
+
+class TileReview:
+    """Check adjacent raw views before leaving the current grid coordinate."""
+
+    def __init__(self, runtime: Any, crop: Callable[[Frame], Frame], capture: Callable[[], Frame | None]):
+        self._runtime = runtime
+        self._crop = crop
+        self._capture = capture
+        self._retries = 0
+        self._accepted = 0
+
+    def summary(self) -> dict[str, int]:
+        return {"recaptures": self._retries, "replaced": self._accepted}
+
+    def _active(self) -> bool:
+        return not self._runtime.stopped and getattr(self._runtime, "focus_lost", False) is not True
+
+    def drag(
+        self, start: Frame, gesture: tuple[int, int, int, int], duration: int, delay: float,
+    ) -> Frame | None:
+        # Runtime.swipe releases the contact in its finally block. A failed
+        # receipt can still mean that a partial or complete pan took place.
+        for attempt in range(3):
+            if not self._active():
+                return None
+            if self._runtime.swipe(*gesture, duration_ms=duration, post_delay=delay) is not False:
+                return self._capture() if self._active() else None
+            if attempt == 2 or not self._active():
+                return None
+            ready = getattr(self._runtime, "map_input_ready", None)
+            if not callable(ready) or not ready():
+                return None
+            ref = self._crop(start)
+            if extract_features(ref).std() < 2.:
+                return None
+            for pause in (delay, .12):
+                self._runtime.sleep(pause)
+                anchor = self._capture() if self._active() and ready() else None
+                if anchor is None or not self._active() or not _stationary(ref, self._crop(anchor)):
+                    return None
+            self._runtime.log(f"拖动未完成，已复核前台、倍率和原视口，重试 {attempt+1}/2。")
+            if not ready():
+                return None
+        return None
+
+    def select(
+        self, before: Frame, current: Frame, step: tuple[int, int], cell: tuple[int, int],
+    ) -> Frame | None:
+        if self._retries >= 24:
+            return current
+        base, view = self._crop(before), self._crop(current)
+        if view.shape != base.shape:
+            return None
+        dx, dy = step
+        # Use the overlap direction, including westbound rows. A short last
+        # step against an edge is valid. Do not chase textureless ocean.
+        if min(view.shape[:2]) < 120:
+            return current
+        ref = extract_features(base)
+        if ref.std() < 2.:
+            return current
+        bounds = (6, round(abs(dx)*1.25), -18, 18) if dx else (-24, 24, 6, round(abs(dy)*1.25))
+
+        def assess(strip: Frame) -> tuple[float, float]:
+            features = extract_features(strip)
+            left, right = (features, ref) if dx < 0 or dy < 0 else (ref, features)
+            _, _, score = match_overlap(left, right, bounds, prefer_consistent_patches=True)
+            # A blurred shoreline can still correlate very well. Check for
+            # real, fine edges independently of low-frequency scene structure.
+            gray = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY)
+            detail = cv2.absdiff(gray, cv2.GaussianBlur(gray, (7, 7), 1.5))
+            return score, float(detail.std())
+
+        score, sharpness = assess(view)
+        if score >= .60 and sharpness >= .45:
+            return current
+        best, initial = current, score
+        settled = False
+        candidate = view
+        for _ in range(min(2, 24 - self._retries)):
+            if not self._active():
+                return None
+            self._runtime.sleep(.15)
+            fresh = self._capture() if self._active() else None
+            if fresh is None or not self._active():
+                return None
+            self._retries += 1
+            candidate = self._crop(fresh)
+            if candidate.shape != view.shape:
+                return None
+            settled = _stationary(view, candidate)
+            if not settled:
+                # A settling frame can be blurred. Confirm the new view
+                # before allowing it to replace the one at this coordinate.
+                view = candidate
+                continue
+            quality, contrast = assess(candidate)
+            clearer = sharpness < .45 and contrast >= sharpness*1.5 and quality >= score-.06
+            if quality >= .60 and contrast >= .45 and (quality > score + .025 or clearer):
+                best, score = fresh, quality
+                self._accepted += 1
+                break
+            if _stationary(candidate, self._crop(best)):
+                break
+        if not settled or not _stationary(candidate, self._crop(best)):
+            self._runtime.log(f"瓦片 {cell} 补扫未能确认稳定视口，停止扫图。")
+            return None
+        self._runtime.log(f"低置信瓦片 {cell} 原位补扫，原始清晰度 {sharpness:.2f}，重叠分 {initial:.3f} → {score:.3f}，"
+                          + ("已替换。" if best is not current else "保留原帧，交由全局拼接核验。"))
+        return best
 
 
 def sweep_2d_grid_adaptive(
@@ -228,6 +349,7 @@ def sweep_2d_grid_adaptive(
     model: SeaModel | None = None,
     observe_tile: Callable[[int, int, Frame], None] | None = None,
     keep_return: Callable[[Frame, Frame, int], bool] | None = None,
+    review: TileReview | None = None,
     band_px: int = 28,
 ) -> tuple[list[Frame], list[tuple[int, int] | None], list[tuple[int, int]], int, int, int, str]:
     """全岛自适应蛇形扫图：每行东西扫至见海或尽头，南向循环换行至整行见海或中段触底。
@@ -281,10 +403,13 @@ def sweep_2d_grid_adaptive(
             return (False, True)
         hv = half_v if hv_override is None else max(30, min(180, int(hv_override)))
         dur, delay = (320, settle_ms / 1000) if record else (280, max(220, settle_ms - 60) / 1000)
-        if runtime.swipe(*_swipe_coords(dr, dc, hv), duration_ms=dur, post_delay=delay) is False:
-            aborted = True
-            return False, True
-        nxt = capture()
+        gesture = _swipe_coords(dr, dc, hv)
+        if review is not None:
+            nxt = review.drag(cur, gesture, dur, delay)
+            if nxt is not None and record and not unchanged_fn(cur, nxt):
+                nxt = review.select(cur, nxt, (dc * 2 * half_h, dr * 2 * hv), (cur_r + dr, cur_c + dc))
+        else:
+            nxt = None if runtime.swipe(*gesture, duration_ms=dur, post_delay=delay) is False else capture()
         if nxt is None:
             aborted = True
             return (False, True)

@@ -11,6 +11,8 @@ from maapetit.agent.img_types import Frame, MaskBool
 from .game_cache import GameCacheWorld
 from .map_objects import MapObjectResult, TreeObject, TreeSpecies
 from .tree_anchors import trunk_candidates
+from ._scan_views import ScanViews
+from .scan_alignment import ScanAlignment
 
 
 @dataclass(frozen=True)
@@ -259,7 +261,9 @@ def _pine_tip(hue: Frame, sat: Frame, value: Frame, r: int) -> bool:
                 and value[:r].mean() - value[r:].mean() >= 18)
 
 
-def _repeat_crown(tree: TreeObject, previous: Frame, current: Frame, unit: int) -> TreeObject | None:
+def _repeat_crown(
+    tree: TreeObject, previous: Frame, current: Frame, unit: int, *, independent: bool = False,
+) -> TreeObject | None:
     """Local shape under changed lighting, with an independent colour test."""
     x, y = round(tree.x), round(tree.y)
     r = round(1.65 * unit)
@@ -298,19 +302,53 @@ def _repeat_crown(tree: TreeObject, previous: Frame, current: Frame, unit: int) 
     if value.std() < 20 or np.median(sat) < 80:
         return None
     if tree.species == "plain":
-        if not _pine_tip(hue, sat, value, r):
+        # A cliff cuts off the lower shadow. The weaker light gradient is
+        # usable only when two different views agree on the crown.
+        edge_pine = (independent and confidence >= .91 and 50 <= tip <= 85 and np.median(sat) >= 120
+                     and value[:r].mean() - value[r:].mean() >= 14)
+        if not edge_pine and not _pine_tip(hue, sat, value, r):
             return None
     elif not 22 <= tip <= 44 or np.median(sat) < 135:
-        return None
+        # A pale pink fruit crown stays bright and warm under blue light.
+        # Retain a known fruit ID only with a matching prior and a shaded rim.
+        warm = (hue <= 21) & (sat >= 48) & (value >= 158)
+        if not (confidence >= .93 and 5 <= tip <= 21 and np.median(sat) >= 90
+                and warm.mean() >= .18 and value.std() >= 32
+                and cv2.matchTemplate(match, previous[y-r:y+r, x-r:x+r], cv2.TM_CCOEFF_NORMED)[0, 0] >= .84):
+            return None
     left, top, width, height = tree.bbox
     return replace(tree, x=tree.x+dx, y=tree.y+dy, bbox=(left+dx, top+dy, width, height),
                    confidence=min(.94, confidence), detector="registered_crown", has_fruit_now=False,
                    dot_score=0., trunk=None)
 
 
+def _overlap_crown(
+    tree: TreeObject, previous: Frame, views: ScanViews, alignment: ScanAlignment, unit: int,
+) -> TreeObject | None:
+    x, y = round(tree.x), round(tree.y)
+    pad = round(1.65 * unit) * 2
+    if not (pad <= x <= previous.shape[1]-pad and pad <= y <= previous.shape[0]-pad):
+        return None
+    ref = previous[y-pad:y+pad, x-pad:x+pad]
+    center = replace(tree, x=float(pad), y=float(pad))
+    hits: list[TreeObject] = []
+    for patch in views.patches(alignment, x, y, pad):
+        hit = _repeat_crown(center, ref, patch, unit, independent=True)
+        if hit is None:
+            continue
+        for prior in hits:
+            if math.hypot(prior.x-hit.x, prior.y-hit.y) <= .65 * unit:
+                dx, dy = (hit.x+prior.x)/2-pad, (hit.y+prior.y)/2-pad
+                left, top, width, height = tree.bbox
+                return replace(hit, x=tree.x+dx, y=tree.y+dy, bbox=(round(left+dx), round(top+dy), width, height),
+                               confidence=min(hit.confidence, prior.confidence), detector="overlap_crown")
+        hits.append(hit)
+    return None
+
+
 def recheck_registered_trees(
     old: MapObjectResult, result: MapObjectResult, previous: Frame, image: Frame,
-    world: GameCacheWorld, unit: int,
+    world: GameCacheWorld, unit: int, *, views: ScanViews | None = None, alignment: ScanAlignment | None = None,
 ) -> MapObjectResult:
     """Only registered images of the same island and geometry supply templates."""
     if previous.shape != image.shape or unit < 4:
@@ -321,6 +359,8 @@ def recheck_registered_trees(
         if tree.removed or any(math.hypot(tree.x-t.x, tree.y-t.y) < 2*unit for t in trees):
             continue
         candidate = _repeat_crown(tree, previous, image, unit)
+        if candidate is None and views is not None and alignment is not None:
+            candidate = _overlap_crown(tree, previous, views, alignment, unit)
         if candidate is None:
             continue
         x, y = candidate.x, candidate.y
@@ -338,9 +378,24 @@ def recheck_registered_trees(
         trees.append(replace(candidate, trunk=trunk))
     return replace(result, trees=trees, meta={
         **result.meta, "profile_recovered": len(trees) - len(result.trees),
+        "multi_view_recovered": sum(t.detector == "overlap_crown" for t in trees[len(result.trees):]),
         "plain_count": sum(t.species == "plain" for t in trees),
         "fruit_count": sum(t.species == "fruit" for t in trees),
     })
+
+
+def _cliff_shadow(tree: TreeObject, image: Frame, unit: int) -> bool:
+    if tree.species != "plain" or tree.trunk is not None:
+        return False
+    x, y, r = round(tree.x), round(tree.y), round(1.5*unit)
+    if min(x, y) < r or x+r > image.shape[1] or y+r > image.shape[0]:
+        return False
+    patch = image[y-r:y+r, x-r:x+r]
+    value = patch.max(axis=2)
+    # A dark vertical cut through almost flat grass lacks both a bright
+    # crown and a light-to-shadow transition. Grounded trees never use this.
+    return bool(value[:r].mean()-value[r:].mean() < 14 and np.percentile(value, 95) < 180
+                and value.std() > 18)
 
 
 def confirm_scan_trees(
@@ -381,6 +436,7 @@ def confirm_scan_trees(
         ))
         added += 1
         shaded += int(rechecked)
+    trees = [tree for tree in trees if not _cliff_shadow(tree, image, cell_px)]
     local = _same_scan_pines(result, trees, feet, image, cell_px)
     return replace(result, trees=trees, meta={
         **result.meta, "trunk_candidates": len(feet), "trunk_matches": len(matches), "trunk_recovered": added,
