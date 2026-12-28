@@ -10,6 +10,7 @@ from maapetit.agent.img_types import Frame
 from ._player_adaptive import (
     AdaptivePlayerCandidate, AdaptivePlayerResult, clean_player_name_token, in_map_view, map_name_boxes,
 )
+from .nav_evidence import MarkerEvidence
 from ._zoom_marker import Box, Point, read_zoom_marker
 
 
@@ -83,6 +84,7 @@ class ScanPlayer:
         self._scale = horizontal_scale
         self._templates: dict[bool, Frame] = {}
         self.status = "unobserved"
+        self.evidence = MarkerEvidence()
 
     def _from_template(
         self, frame: Frame, labels: list[tuple[str, Box]], detail: bool,
@@ -108,6 +110,7 @@ class ScanPlayer:
             if score >= .65 and _outlined(frame, box, hs)
         ]
         choices: list[AdaptivePlayerCandidate] = []
+        eligible = []
         guides: list[tuple[str, Point]] = []
         for name, box in labels:
             same = self.name is not None and name.casefold() == self.name.casefold()
@@ -117,6 +120,7 @@ class ScanPlayer:
                 continue
             if self.name and not same and not (detail and len(name) == 1 and name in self.name):
                 continue
+            eligible.append(box)
             pointer = read_zoom_marker(frame, box, hs, overview=not detail)
             if pointer:
                 choices.append(_candidate(name, box, pointer.center, detail, "arrow", 1.))
@@ -132,6 +136,8 @@ class ScanPlayer:
             choices.append(recovered)
         phase = "detail" if detail else "overview"
         self.status = f"{phase}:plates={len(labels)},candidates={len(choices)},edges={len(guides)}"
+        if len(eligible) == 1:
+            self.evidence.remember(frame, eligible[0], phase)
         if len(choices) == 1:
             picked = choices[0]
             box = picked.name_bbox
@@ -144,6 +150,14 @@ class ScanPlayer:
                 found=True, foot_xy=picked.foot_xy, arrow_xy=picked.arrow_xy, source=picked.source,
                 discovered_name=picked.name, selected_plate=box, candidates=tuple(choices),
             )
+        if len(choices) > 1 or len(guides) > 1:
+            self.status += ",reject=ambiguous"
+        elif not labels:
+            self.status += ",reject=no_plate"
+        elif not eligible:
+            self.status += ",reject=identity"
+        elif not guides:
+            self.status += ",reject=pointer"
         if not choices and len(guides) == 1:
             name, direction = guides[0]
             return AdaptivePlayerResult(

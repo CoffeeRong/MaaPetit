@@ -53,7 +53,9 @@ from maapetit.agent.navigation.map_rectify import (
     match_existing_island_id, rectify_map_tile, same_planet_name, slugify_planet_name,
 )
 from maapetit.agent.navigation.map_session import MapViewSession
-from maapetit.agent.navigation.scan_registration import ScanRegistrationError, adjust_scan_geometry, register_scan, remap_tree_marks
+from maapetit.agent.navigation.scan_registration import (
+    ScanRegistrationError, TreeReviewRequired, adjust_scan_geometry, check_tree_changes, register_scan, remap_tree_marks,
+)
 from ._island_flat import (
     attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, prepare_scan_canvas, try_flat_map_source,
 )
@@ -494,9 +496,11 @@ def _dump_debug_tiles(target_dir: Path, tiles: list[Frame], *, max_tiles: int = 
 
 
 def _scan_rejected(
-    runtime: Any, store: IslandCacheStore, island_id: str, planet_name: str, reason: str,
+    runtime: Any, store: IslandCacheStore, island_id: str, planet_name: str, reason: str | ScanRegistrationError,
     tiles: list[Frame] | None, preview: Frame,
 ) -> IslandMapTaskResult:
+    review = reason if isinstance(reason, TreeReviewRequired) else None
+    reason = str(reason)
     detail = {
         "ShorelineMismatch": "扫描图与游戏地形的海岸或码头未能可靠对齐",
         "WorldGridChanged": "新旧地形网格不一致",
@@ -507,10 +511,15 @@ def _scan_rejected(
         "PreviousAlignmentUnavailable": "旧图含有个人标记，无法可靠换算其位置",
         "MarkerOutsideMap": "个人标记超出新地图范围",
     }.get(reason, "无法确认新旧地图的坐标关系")
-    runtime.log(f"{detail}（{reason}），已取消保存并保留原地图与标记。请检查游戏缓存和扫描范围。")
+    if review:
+        preview = review.preview
+        runtime.log(f"树标从 {review.before} 棵减少到 {review.after} 棵，已保留原地图与标记。"
+                    "预览中红叉表示消失，蓝圈表示新增。确认变化后可开启「允许树标大幅减少」重新扫图。")
+    else:
+        runtime.log(f"{detail}（{reason}），已取消保存并保留原地图与标记。请检查游戏缓存和扫描范围。")
     try:
         store.update_scan_preview(preview)
-        runtime.log("已保留未配准扫描，可从「岛屿地图」打开只读预览。该预览无法用于导航。")
+        runtime.log("已保留待核对扫描，可从「岛屿地图」打开只读预览。该预览无法用于导航。")
     except (OSError, ValueError, cv2.error) as exc:
         runtime.log(f"未能写入扫描预览：{exc}")
     if tiles:
@@ -685,6 +694,7 @@ def _assemble_island_scan(
     runtime: Any, *, store: IslandCacheStore, island_id: str, source: StitchedPanorama,
     detector: MapObjectDetector, resolution_px: int, cache_world: Any, chosen_cache: Any,
     rect_cfg: RectifyConfig, h_rect: Frame, preserve: bool, match_radius_px: float = 18.0,
+    allow_tree_loss: bool = False,
 ) -> _IslandScan:
     """检测在原生扫描分辨率进行。树木、标记、导航栅格和定位统一在最终底图坐标系发布。"""
     meta = source.metadata
@@ -773,6 +783,8 @@ def _assemble_island_scan(
         adjust_scan_geometry(meta, np.asarray(meta["scan_alignment"]["to_map"]))
         if "relief_px" in meta["scan_alignment"]:
             runtime.log("已根据可见崖顶校正高差，底图、树木和定位共用同一份校正。")
+        elif planar:
+            runtime.log("可见崖顶不足或高差拟合不一致，仅完成海岸配准。请核对高地的树标与定位。")
         confidence = meta["scan_alignment"]["beach_iou"]
         runtime.log(f"已校正方向与格距，海滩轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
     elif old_meta.get("scan_alignment"):
@@ -797,6 +809,8 @@ def _assemble_island_scan(
             old_objects, objects, shift_xy=shift, match_radius_px=match_radius_px, reserved_ids=reserved,
         )
         if registration:
+            if not allow_tree_loss:
+                check_tree_changes(old_objects, objects, image, resolution_px)
             overrides = remap_tree_marks(old_objects, objects, overrides, resolution_px)
     px_mult = max(1.0, resolution_px / 10.0)
     grid = build_weighted_grid_from_panorama(
@@ -871,7 +885,7 @@ def _build_homography(sw: int, sh: int, cfg: RectifyConfig) -> Frame:
 
 def run_island_map_init(
     runtime: Any, *, grid_rows: int = 4, grid_cols: int = 4, run_calibration: bool = False,
-    preserve_overrides: bool = True, export_diagnostic: bool = True, auto_estimate_rectify: bool = False,
+    allow_tree_loss: bool = False, preserve_overrides: bool = True, export_diagnostic: bool = True, auto_estimate_rectify: bool = False,
     rigid_mode: bool = True, scale: float = 1.0, resolution_px: int = 6, cache_root: Path | str | None = None,
     detector: MapObjectDetector | None = None, map_session: MapViewSession | None = None,
     motion_driver: Any | None = None, map_source: str = "pano", flat_map_dir: str | Path | None = None, game_cache_root: str | Path | None = None,
@@ -969,13 +983,13 @@ def run_island_map_init(
     existing_id = island_id if store.load_meta(island_id) else None
     try:
         scan = _assemble_island_scan(
-            runtime, store=store, island_id=island_id, source=source,
+            runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
             detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
             rect_cfg=rect_cfg, h_rect=h_rect, preserve=bool(existing_id and preserve_overrides),
         )
     except ScanRegistrationError as exc:
         return _scan_rejected(
-            runtime, store, island_id, planet_name, str(exc), pano_cache.last_raw_tiles if export_diagnostic else None,
+            runtime, store, island_id, planet_name, exc, pano_cache.last_raw_tiles if export_diagnostic else None,
             preview=source.image,
         )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
@@ -1055,6 +1069,7 @@ def run_island_map_init(
 
 def run_island_map_update(
     runtime: Any, *, grid_rows: int = 4, grid_cols: int = 4, export_diagnostic: bool = True,
+    allow_tree_loss: bool = False,
     rigid_mode: bool = True, scale: float = 1.0, resolution_px: int = 6, match_radius_px: float = 18.0,
     cache_root: Path | str | None = None, detector: MapObjectDetector | None = None,
     map_session: MapViewSession | None = None, game_cache_root: Path | str | None = None,
@@ -1111,13 +1126,13 @@ def run_island_map_update(
         return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
     try:
         scan = _assemble_island_scan(
-            runtime, store=store, island_id=island_id, source=source,
+            runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
             detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
             rect_cfg=rect_cfg, h_rect=h_rect, preserve=True, match_radius_px=match_radius_px,
         )
     except ScanRegistrationError as exc:
         return _scan_rejected(
-            runtime, store, island_id, planet_name, str(exc), pano_cache.last_raw_tiles if export_diagnostic else None,
+            runtime, store, island_id, planet_name, exc, pano_cache.last_raw_tiles if export_diagnostic else None,
             preview=source.image,
         )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
@@ -1178,6 +1193,7 @@ class IslandMapInitAction(CustomAction):
             run_calibration=run_cal,
             preserve_overrides=_parse_bool(params.get("preserve_overrides"), True),
             export_diagnostic=_parse_bool(params.get("export_diagnostic"), True),
+            allow_tree_loss=_parse_bool(params.get("allow_tree_loss"), False),
             map_source=str(params.get("map_source", "pano") or "pano"),
             flat_map_dir=params.get("flat_map_dir") or None,
             game_cache_root=params.get("game_cache_root") or None,
@@ -1197,5 +1213,6 @@ class IslandMapUpdateAction(CustomAction):
             grid_rows=_parse_grid_dim(params.get("grid_rows", 4), 4),
             grid_cols=_parse_grid_dim(params.get("grid_cols", 4), 4),
             export_diagnostic=_parse_bool(params.get("export_diagnostic"), True),
+            allow_tree_loss=_parse_bool(params.get("allow_tree_loss"), False),
             game_cache_root=params.get("game_cache_root") or None,
         ).succeeded

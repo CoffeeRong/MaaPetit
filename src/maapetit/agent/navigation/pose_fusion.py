@@ -772,6 +772,8 @@ def reprobe_player_on_map(
     last_state = f"ocr={'on' if callable(ocr_fn) else 'off'}:none"
 
     def _log_miss(reason: str) -> None:
+        if scan_player:
+            scan_player.evidence.save(reason)
         state = scan_player.status if scan_player and scan_player.status != "unobserved" else last_state
         if callable(log_fn := getattr(runtime, "log", None)):
             log_fn(f"重定位未命中（{reason}）：网格 {grid_rows}×{grid_cols}，已滑动 {swipes_used} 步，末次状态={state}。", detail=True)

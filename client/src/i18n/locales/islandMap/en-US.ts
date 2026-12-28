@@ -1,6 +1,6 @@
 export default {
-  scanPreview: "Unaligned scan",
-  scanPreviewNote: "This scan could not be aligned to the terrain. Navigation and marker editing are disabled in this preview. Saved maps are unchanged.",
+  scanPreview: "Scan preview",
+  scanPreviewNote: "Read-only preview. Your saved map and markers are unchanged. When tree counts drop sharply, red crosses mark missing trees and blue circles mark new ones.",
   previewMissing: "The preview changed or could not be loaded. Close it and refresh the map.",
   closePreview: "Close preview",
   title: "Island map",

@@ -155,6 +155,17 @@ def _blossoms(hsv: Frame, valid: MaskBool, scale: float, *, planar: bool) -> Ite
             yield box, mask
 
 
+def _lawn_hue(hue: Frame, leaves: MaskBool, valid: MaskBool) -> float | None:
+    # A broad, uniform lawn joins unrelated crowns. Snow, sea and scattered
+    # foliage must not calibrate the background, even in warm light.
+    sample = hue[::4, ::4]
+    grass = sample[leaves[::4, ::4] & (sample >= 38) & (sample <= 66)]
+    if len(grass) < max(256, .16 * np.count_nonzero(valid[::4, ::4])):
+        return None
+    center = float(np.median(grass))
+    return center if np.median(np.abs(grass - center)) <= 3 else None
+
+
 def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = False) -> tuple[list[Crown], float]:
     """Use repeated mature crowns to recover the optical scale on a 3-D scan.
     Flat maps and scans without a clear population keep the general detector.
@@ -164,7 +175,10 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = F
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     hue, sat, val = cv2.split(hsv)
     leaves = valid & (hue >= 30) & (hue <= 86) & (sat >= 93) & (val >= 60)
+    lawn = _lawn_hue(hue, leaves, valid) if planar else None
     if planar:
+        if lawn is not None:
+            leaves &= (hue >= lawn + 7) | (hue <= lawn - 10)
         # A narrow strip of cliff or fence can join a crown to the bank.
         diameter = 2 * max(1, round(5 * scale)) + 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
@@ -190,8 +204,11 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = F
             # On a seam the same conifer can have two overlapping tips.
             # A full, narrow silhouette still belongs to a single trunk.
             max_height = 2.05 if group == "leaf" and mask.mean() > 0.76 else 1.83
-            min_height = 0.55 if group == "blossom" else 0.66
-            if not min_height * width <= h <= max_height * width:
+            min_height = (0.55 if group == "blossom" else 0.66) * width
+            if lawn is not None and group == "leaf":
+                # Keep a square fruit crown whose sampled height rounded down.
+                min_height = round(min_height)
+            if not min_height <= h <= max_height * width:
                 continue
             sections = _split_row(mask, width)
             max_width = 1.48 if len(sections) > 1 else 1.32

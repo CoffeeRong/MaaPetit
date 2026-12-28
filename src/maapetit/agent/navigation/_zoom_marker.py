@@ -32,7 +32,7 @@ class ZoomMarker:
                 and abs((self.heading - other.heading + 180) % 360 - 180) <= 15)
 
 
-def _pointer(mask: Frame, origin: Point, scale: float, *, overview: bool = False) -> tuple[Point, float] | None:
+def _pointer(mask: Frame, origin: Point, scale: float, *, min_radius: float) -> tuple[Point, float] | None:
     _, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
     matches = []
     for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
@@ -41,7 +41,7 @@ def _pointer(mask: Frame, origin: Point, scale: float, *, overview: bool = False
         if x == 0 or y == 0 or x + w == mask.shape[1] or y + h == mask.shape[0]:
             continue
         center = (centers[index] - origin) / (scale, 1)
-        if not (10 if overview else 13) <= math.hypot(*center) <= 36:
+        if not min_radius <= math.hypot(*center) <= 36:
             continue
         points = np.argwhere(labels == index)[:, ::-1].astype(np.float32)
         points[:, 0] /= scale
@@ -62,6 +62,29 @@ def _pointer(mask: Frame, origin: Point, scale: float, *, overview: bool = False
             mx, my = centers[index]
             matches.append(((float(mx), float(my)), direction))
     return matches[0] if len(matches) == 1 else None
+
+
+def _sand_votes(hsv: Frame, origin: Point, scale: float, overview: bool) -> list[tuple[Point, float]]:
+    # Sand can be as saturated as the regular pointer mask. Estimate its
+    # chroma away from the avatar and keep only the distinctly orange core.
+    border = np.concatenate((hsv[:, :8], hsv[:, -8:])).reshape(-1, 3)
+    h, s, v = border.T
+    sand = (h >= 15) & (h <= 29) & (s >= 80) & (v >= 135)
+    if np.count_nonzero(sand) < .3 * len(border):
+        return []
+    baseline = int(np.median(s[sand]))
+    votes = []
+    for excess in (52, 60, 68, 76, 84):
+        threshold = max(155, baseline + excess)
+        if threshold > 255:
+            break
+        mask = cv2.inRange(hsv, np.array((7, threshold, 128), np.uint8), np.array((22, 255, 255), np.uint8))
+        # In the overview a one-pixel nameplate shift changes a short
+        # orbit appreciably. The contour, heading and vote checks still apply.
+        hit = _pointer(mask, origin, scale, min_radius=8 if overview else 13)
+        if hit is not None:
+            votes.append(hit)
+    return votes
 
 
 def read_zoom_marker(
@@ -88,7 +111,7 @@ def read_zoom_marker(
         cores += ((212, 176, 60), (222, 185, 86), (228, 192, 95))
     for red, green, blue in cores:
         mask = cv2.inRange(roi, np.array((0, 116, red), np.uint8), np.array((blue, green, 255), np.uint8))
-        hit = _pointer(mask, origin, horizontal_scale, overview=overview)
+        hit = _pointer(mask, origin, horizontal_scale, min_radius=10 if overview else 13)
         if hit is not None:
             votes.append(hit)
     if len(votes) < 3:
@@ -99,9 +122,11 @@ def read_zoom_marker(
         votes = []
         for saturation in (106, 114, 122, 130, 138):
             mask = cv2.inRange(hsv, np.array((8, saturation, 128), np.uint8), np.array((23, 255, 255), np.uint8))
-            hit = _pointer(mask, origin, horizontal_scale, overview=overview)
+            hit = _pointer(mask, origin, horizontal_scale, min_radius=10 if overview else 13)
             if hit is not None:
                 votes.append(hit)
+        if len(votes) < 3:
+            votes = _sand_votes(hsv, origin, horizontal_scale, overview)
     if len(votes) < 3:
         return None
     centers, angles = zip(*votes, strict=True)

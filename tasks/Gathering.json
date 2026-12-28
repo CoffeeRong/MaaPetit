@@ -17,6 +17,7 @@
         "FlatMapDir",
         "GameCacheRoot",
         "IslandMap_PreserveOverrides",
+        "IslandMap_AllowTreeLoss",
         "IslandMap_ExportDiagnostic"
       ]
     },
@@ -33,6 +34,7 @@
         "petit_windows"
       ],
       "option": [
+        "IslandMap_AllowTreeLoss",
         "IslandMap_ExportDiagnostic"
       ]
     }

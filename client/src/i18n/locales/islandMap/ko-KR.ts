@@ -1,6 +1,6 @@
 export default {
-  scanPreview: "정렬 전 미리보기",
-  scanPreviewNote: "지형과 정렬하지 못한 스캔 이미지입니다. 미리보기에서는 길 안내 및 마커 편집을 사용할 수 없습니다. 저장된 지도는 그대로 유지됩니다.",
+  scanPreview: "스캔 미리보기",
+  scanPreviewNote: "확인 전용입니다. 저장된 지도와 표시는 유지됩니다. 나무 수가 급감하면 사라진 나무는 빨간색 ×로, 새 나무는 파란색 ○로 표시합니다.",
   previewMissing: "미리보기가 변경되었거나 불러올 수 없습니다. 창을 닫고 지도를 새로 고치세요.",
   closePreview: "미리보기 닫기",
   title: "섬 지도",

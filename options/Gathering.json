@@ -122,6 +122,46 @@
         }
       ]
     },
+    "IslandMap_AllowTreeLoss": {
+      "type": "switch",
+      "label": "$option.IslandMap_AllowTreeLoss.label",
+      "description": "$option.IslandMap_AllowTreeLoss.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.IslandMap_AllowTreeLoss.case.Yes",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "allow_tree_loss": true
+              }
+            },
+            "MaaPetit_IslandMapUpdate": {
+              "custom_action_param": {
+                "allow_tree_loss": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.IslandMap_AllowTreeLoss.case.No",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "allow_tree_loss": false
+              }
+            },
+            "MaaPetit_IslandMapUpdate": {
+              "custom_action_param": {
+                "allow_tree_loss": false
+              }
+            }
+          }
+        }
+      ]
+    },
     "IslandMap_ExportDiagnostic": {
       "type": "switch",
       "label": "$option.IslandMap_ExportDiagnostic.label",

@@ -120,6 +120,10 @@ def _canopy(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | Non
                 continue
             values = patch[y:y+h, x:x+w].max(axis=2)
             inside = mask[y:y+h, x:x+w]
+            # A post crossing a bright fence rail fills the lower half but
+            # pinches to a narrow stem above it. Fruit crowns have shoulders.
+            if family in (1, 2, 3) and inside[h//6:h//2].mean() < .55:
+                continue
             light = values[inside]
             if light.size < area * .45 or light.std() < 9:
                 continue

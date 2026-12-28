@@ -9,6 +9,7 @@ from typing import Any
 
 from maapetit.agent.game_view import click_hud
 from maapetit.agent.img_types import Frame
+from ._player_adaptive import AdaptivePlayerResult
 from ._pose_reprobe import DetailedPanoLocate, _strip_player_mask, observe_marker
 from ._scan_player import ScanPlayer
 from .map_zoom import at_zoom, centered, seek_zoom, seek_zoom_pair, zoom_fraction
@@ -104,8 +105,24 @@ class _OverviewCenter:
         self._previous: Direction | None = None
         self._stuck = [0, 0]
         self._attempted = (False, False)
+        self._bearing: tuple[str, Direction] | None = None
 
-    def drag(self, point: Direction) -> Swipe | None:
+    def _paired(self, marker: AdaptivePlayerResult | None, point: Direction) -> bool:
+        previous, self._bearing = self._bearing, None
+        if (marker is None or marker.ambiguous or marker.offscreen or marker.source != "arrow"
+                or not marker.arrow_xy or len(marker.discovered_name) < 2 or len(marker.candidates) != 1
+                or not marker.selected_plate):
+            return False
+        x, y, w, h = marker.selected_plate
+        if x < 100 * self._hs or x + w > 1280 - 100 * self._hs or y <= 90 or y + h >= 482:
+            return False
+        offset = ((marker.arrow_xy[0] - point[0]) / self._hs, marker.arrow_xy[1] - point[1])
+        name = marker.discovered_name.casefold()
+        self._bearing = name, offset
+        return previous is not None and previous[0] == name and math.dist(previous[1], offset) <= 4
+
+    def drag(self, point: Direction, marker: AdaptivePlayerResult | None = None) -> Swipe | None:
+        paired = self._paired(marker, point)
         last = self._previous
         self._previous = point
         x, y = point
@@ -117,9 +134,12 @@ class _OverviewCenter:
                     self._stuck[axis] = 0
                 elif self._attempted[axis]:
                     self._stuck[axis] += 1
-            if self._stuck[0] >= 2 and abs(x - 640) <= 246 * self._hs:
+            # At the outer beach the physical stop is farther from the
+            # zoom focus. A name alone cannot expand this capture window.
+            limit = 390 if paired else 246
+            if self._stuck[0] >= 2 and abs(x - 640) <= limit * self._hs:
                 x = 640.
-            if self._stuck[1] >= 2 and 196 <= y <= 406:
+            if self._stuck[1] >= 2 and (196 <= y <= 406 or (paired and 164 <= y <= 450)):
                 y = 324.
         swipe = _center_drag((x, y), self._hs)
         if swipe:
@@ -234,8 +254,10 @@ def search_scan(
                 log(f"扫描地图粗定位（{used}/{MAX_PANS}）{player.status}", detail=True)
             arrow = marker.offscreen_dir_xy if marker and marker.offscreen else None
             if marker and marker.found and marker.foot_xy is not None and not marker.offscreen:
-                swipe = center.drag(marker.foot_xy)
+                swipe = center.drag(marker.foot_xy, marker)
                 if swipe is None:
+                    if not centered(marker.foot_xy, horizontal_scale) and callable(log := getattr(runtime, "log", None)):
+                        log("扫描地图已到拖动边界，保留当前玩家并放大复核。", detail=True)
                     name = player.name or marker.discovered_name
                     detail = seek_zoom_pair(runtime, frame, "max", visible, deadline=deadline, clock=clock)
                     if detail is None:
@@ -259,6 +281,9 @@ def search_scan(
                 center = _OverviewCenter(horizontal_scale)
         else:
             hit, arrow = probe(frame)
+            if callable(log := getattr(runtime, "log", None)):
+                outcome = "matched" if hit else "offscreen" if arrow else "miss"
+                log(f"扫描地图精定位（{used}/{MAX_PANS}）{player.status},projection={outcome}", detail=True)
             if runtime.stopped or clock() >= deadline:
                 return None, used, "stopped" if runtime.stopped else "timeout"
             if hit is not None:
@@ -289,6 +314,8 @@ def search_scan(
                         if not hit.zoom_marker.confirmed_by(check, horizontal_scale):
                             if partial:
                                 return None, used, "player_changed"
+                            if callable(log := getattr(runtime, "log", None)):
+                                log("扫描地图朝向未通过双帧复核，保留位置并拒绝本次朝向。", detail=True)
                             hit = replace(hit, yaw_known=False)
                     return hit, used, "min_to_max"
 

@@ -157,6 +157,7 @@ def compute_coastal_dock_mask(
 
 def _filter_scan_trees(
     result: MapObjectResult, resolution_px: int, inland: MaskBool, coverage: F32Array, layers: dict[str, Any],
+    height: F32Array,
 ) -> MapObjectResult:
     """仅用配准后的明确反证去掉海桩和屋顶，保留临水树及单格树干碰撞。"""
     if not result.trees or not np.any(coverage >= 0.25):
@@ -182,6 +183,11 @@ def _filter_scan_trees(
         # straight shoreline only has six water samples in this window.
         wet = cv2.boxFilter(sea.astype(np.uint8), -1, (3, 3), normalize=False, borderType=cv2.BORDER_CONSTANT)
         excluded |= sea & (wet >= 8)
+    # A pier is walkable, as are courtyards with missing vegetation
+    # classes. Only exclude raised decking connected to the outer sea.
+    if "Beach" in layers and "OpenArea" in layers:
+        dock, offshore = compute_coastal_dock_mask(layers, coverage, height)
+        excluded |= dock & offshore
     kept = []
     for tree in result.trees:
         col, row = int(tree.x // resolution_px), int(tree.y // resolution_px)
@@ -259,7 +265,7 @@ def filter_objects_by_nav_world(
     # crown over a valid roof edge can still have a real trunk on dry land.
     if image is not None:
         obj_result = confirm_scan_trees(obj_result, image, world, resolution_px)
-    return _filter_scan_trees(obj_result, resolution_px, inland_mask, nav_cov, layers)
+    return _filter_scan_trees(obj_result, resolution_px, inland_mask, nav_cov, layers, nav_h)
 
 
 def attach_terrain(

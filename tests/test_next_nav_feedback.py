@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from maapetit.agent.navigation.island_cache import IslandCacheStore
-from maapetit.agent.navigation.nav_evidence import NavigationFrames
+from maapetit.agent.navigation.nav_evidence import MarkerEvidence, NavigationFrames
 from maapetit.agent.navigation.v2_contracts import (
     CellId, FixReason, GridPoint, GroundFlowObservation, KeyMask, MotionPhase, NavEdge,
     NavPlanError, RouteSegment, SegmentKind, TwinFrame, TwinState, build_nav_grid_from_weighted,
@@ -330,6 +330,28 @@ def test_double_step_checks_actual_layer_before_arrival(tmp_path, landing):
         assert result.succeeded and result.completed_goals == 1
     else:
         assert result.reason == "StepUnconfirmed" and not result.completed_goals
+
+
+def test_marker_evidence_masks_before_cropping_and_only_persists_on_failure(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAAPETIT_DATA_DIR", str(tmp_path))
+    image = np.full((720, 1280, 3), 201, np.uint8)
+    dest = tmp_path / "debug" / "map-location"
+    box = (1200, 650, 40, 20)
+    disabled = MarkerEvidence()
+    disabled.remember(image, box, "overview")
+    disabled.save("no_marker")
+    assert not dest.exists()
+    prefs = tmp_path / "config"
+    prefs.mkdir()
+    (prefs / "maa_option.json").write_text('{"save_draw":true}', encoding="utf8")
+    (prefs / "mxu-MaaPetit.json").write_text('{"settings":{"devMode":true}}', encoding="utf8")
+    evidence = MarkerEvidence()
+    evidence.remember(image, box, "overview")
+    assert not dest.exists()
+    evidence.save("no_marker")
+    saved = cv2.imdecode(np.fromfile(next(dest.glob("*-overview.png")), np.uint8), cv2.IMREAD_COLOR)
+    assert saved.shape == (100, 140, 3) and saved[:80].min() == 201 and not saved[80:].any()
+    assert image.min() == 201
 
 
 def test_navigation_evidence_requires_opt_in_masks_uid_and_flushes_after_release(tmp_path, monkeypatch):

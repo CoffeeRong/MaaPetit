@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from maapetit.agent.navigation._panorama_south import SouthEdge
+from maapetit.agent.navigation._scan_relief import ScanRelief
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.scan_alignment import ScanAlignment
 from maapetit.agent.navigation.seam_compositor import _align_crossings, _blend_sea
@@ -25,6 +26,20 @@ def _terraces():
             top = 10*row - offset
             image[top:top+12, x*10:(x+12)*10] = (55, 83, 60)
     return image, beach > 0, terrain
+
+
+def test_grass_lips_require_agreement_in_green_and_chroma():
+    image, _, terrain = _terraces()
+    faces = image[:, :, 1] == 83
+    image[:] = (48, 164, 64)
+    image[faces] = (48, 104, 182)
+    assert np.ptp(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)) <= 1
+    fit = ScanRelief.measure(image, terrain, 10)
+    assert fit and fit.project(730, 312) == pytest.approx(340, abs=3)
+    # No chromatic edge. A green-only response cannot calibrate the scan.
+    image[:] = (10, 150, 90)
+    image[faces] = (255, 108, 48)
+    assert ScanRelief.measure(image, terrain, 10) is None
 
 
 def test_ground_and_camera_points_share_the_persisted_monotone_surface() -> None:

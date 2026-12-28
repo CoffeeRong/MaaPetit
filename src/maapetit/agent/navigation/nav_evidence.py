@@ -9,11 +9,59 @@ from typing import Any
 
 import cv2
 
-from maapetit.agent.diagnostics import save_image
+from maapetit.agent.diagnostics import diagnostic_image, save_image
 from maapetit.agent.file_io import write_json
 from maapetit.agent.img_types import Frame
 from maapetit.agent.runtime_paths import data_directory
 from maapetit.paths import app_root
+
+
+def _enabled() -> bool:
+    config = data_directory(app_root()) / "config"
+    try:
+        prefs = json.loads((config / "maa_option.json").read_text("utf-8-sig"))
+        if not isinstance(prefs, dict) or prefs.get("save_draw") is not True:
+            return False
+        client = json.loads((config / "mxu-MaaPetit.json").read_text("utf-8-sig"))
+        if not isinstance(client, dict) or not isinstance(client.get("settings"), dict):
+            return False
+        return client["settings"].get("devMode") is True
+    except (ValueError, OSError):
+        return False
+
+
+class MarkerEvidence:
+    """Record the last visible label per zoom only if a search fails."""
+
+    def __init__(self) -> None:
+        self._pending: dict[str, Frame] = {}
+        self._active = _enabled()
+
+    def remember(self, frame: Frame, box: tuple[int, int, int, int], stage: str) -> None:
+        if not self._active:
+            return
+        x, y, w, h = box
+        left, top = max(0, x-60), max(0, y-30)
+        right, bottom = min(frame.shape[1], x+w+60), min(frame.shape[0], y+h+100)
+        try:
+            crop, _ = diagnostic_image(frame, roi=(left, top, right-left, bottom-top))
+            self._pending[stage] = crop.copy()
+        except (ValueError, KeyError, OSError, cv2.error):
+            return
+
+    def save(self, reason: str) -> None:
+        if not self._pending or not _enabled():
+            return
+        folder = data_directory(app_root()) / "debug" / "map-location"
+        try:
+            # Fixed slots cap recurring failures without deleting other files.
+            stamp = time.time_ns()
+            slot = stamp // 1_000_000 % 24
+            for stage, crop in self._pending.items():
+                save_image(folder / f"{slot:02d}-{stage}.png", crop, full_frame=False)
+            write_json(folder / f"{slot:02d}.json", dict(unixMs=stamp // 1_000_000, reason=reason, stages=list(self._pending)))
+        except (OSError, ValueError, cv2.error):
+            return
 
 
 class NavigationFrames:
@@ -31,17 +79,7 @@ class NavigationFrames:
     def open(cls, run: Path | None) -> NavigationFrames | None:
         if run is None:
             return None
-        config = data_directory(app_root()) / "config"
-        try:
-            prefs = json.loads((config / "maa_option.json").read_text("utf-8-sig"))
-            if not isinstance(prefs, dict) or prefs.get("save_draw") is not True:
-                return None
-            client = json.loads((config / "mxu-MaaPetit.json").read_text("utf-8-sig"))
-            if not isinstance(client, dict) or not isinstance(client.get("settings"), dict):
-                return None
-            return cls(run / "frames") if client["settings"].get("devMode") is True else None
-        except (ValueError, OSError):
-            return None
+        return cls(run / "frames") if _enabled() else None
 
     def remember(self, stage: str, frame: Frame | None, mono_ms: int) -> None:
         if self._failed or frame is None or not frame.size:

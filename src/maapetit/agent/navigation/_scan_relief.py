@@ -10,10 +10,9 @@ from maapetit.agent.img_types import Frame
 from ._scan_crowns import scan_crowns
 
 
-def _cliff_tops(image: Frame, terrain: Frame, cell: int) -> Iterator[tuple[float, float]]:
+def _cliff_tops(gray: Frame, terrain: Frame, cell: int) -> Iterator[tuple[float, float]]:
     # Only long, level south-facing drops expose an unambiguous lit→dark lip.
     # Pitch predicts the search band, never the displacement of a saved point.
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     for row, face in enumerate(terrain[:-1] - terrain[1:]):
         columns = np.flatnonzero((face > .4) & np.isfinite(face))
         for run in np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1):
@@ -36,6 +35,43 @@ def _cliff_tops(image: Frame, terrain: Frame, cell: int) -> Iterator[tuple[float
             index = int(np.argmax(edge))
             if 0 < index < len(edge)-1 and edge[index] >= 16:
                 yield level, (y-start-index)/cell
+
+
+_Fit = tuple[float, float, float]
+
+
+def _fit_cliffs(channel: Frame, terrain: Frame, cell: int) -> _Fit | None:
+    samples = np.asarray(list(_cliff_tops(channel, terrain, cell)))
+    if len(samples) < 6 or np.ptp(samples[:, 0]) < 1.1:
+        return None
+    height, shift = samples.T
+    slope, bias = np.polyfit(height, shift, 1)
+    inliers = np.abs(height * slope + bias - shift) < .4
+    if inliers.mean() < .75 or np.ptp(height[inliers]) < 1.1:
+        return None
+    slope, bias = np.polyfit(height[inliers], shift[inliers], 1)
+    if not 1.0 <= slope <= 1.8 or not -1.1 <= bias <= .1:
+        return None
+    return float(slope), float(bias), min(7., float(max(shift[inliers])))
+
+
+def _measure_cliffs(image: Frame, terrain: Frame, cell: int) -> _Fit | None:
+    fit = _fit_cliffs(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), terrain, cell)
+    if fit is not None:
+        return fit
+    # A grass lip and its brown face can be nearly isoluminant. Require two
+    # independently fitted profiles to agree over the entire visible relief.
+    green = image[:, :, 1]
+    brightness = _fit_cliffs(green, terrain, cell)
+    if brightness is None:
+        return None
+    chroma = _fit_cliffs(green.astype(np.int16) - image[:, :, 2], terrain, cell)
+    if chroma is None:
+        return None
+    for level in (.35, 5.):
+        if abs((brightness[0] - chroma[0]) * level + brightness[1] - chroma[1]) > .35:
+            return None
+    return chroma
 
 
 def _bound_slopes(delta: Frame) -> None:
@@ -87,22 +123,15 @@ class ScanRelief:
     def measure(cls, image: Frame, terrain: Frame, cell: int) -> ScanRelief | None:
         if image.shape[:2] != (terrain.shape[0] * cell, terrain.shape[1] * cell):
             return None
-        samples = np.asarray(list(_cliff_tops(image, terrain.astype(np.float32), cell)))
-        if len(samples) < 6 or np.ptp(samples[:, 0]) < 1.1:
+        fit = _measure_cliffs(image, terrain.astype(np.float32), cell)
+        if fit is None:
             return None
-        height, shift = samples.T
-        slope, bias = np.polyfit(height, shift, 1)
-        inliers = np.abs(height * slope + bias - shift) < .4
-        if inliers.mean() < .75 or np.ptp(height[inliers]) < 1.1:
-            return None
-        slope, bias = np.polyfit(height[inliers], shift[inliers], 1)
-        if not 1.0 <= slope <= 1.8 or not -1.1 <= bias <= .1:
-            return None
+        slope, bias, cap = fit
         # Use the high side of a tile boundary. A hidden north face cannot
         # fold the image over itself, and a south face must retain some depth.
         levels = np.where(np.isfinite(terrain), terrain, 0.).astype(np.float32)
         nodes = cv2.dilate(np.pad(levels, ((0, 1), (0, 1))), np.ones((2, 2), np.uint8))
-        delta = np.clip(nodes * slope + bias, 0., min(7., max(shift[inliers])))
+        delta = np.clip(nodes * slope + bias, 0., cap)
         delta = cv2.GaussianBlur(delta, (7, 1), 1.15)
         delta[[0, -1]] = 0.
         _bound_slopes(delta)

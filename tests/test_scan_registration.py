@@ -133,6 +133,20 @@ def test_clipped_pan_repairs_only_a_better_unambiguous_overlap() -> None:
     assert check_short_pan(a, b, bad) is None
 
 
+def test_planar_lawn_separates_shaded_pines_and_short_square_fruit():
+    hsv = np.full((270, 410, 3), (52, 203, 159), np.uint8)
+    for x in range(46, 400, 70):
+        cv2.ellipse(hsv, (x, 70), (14, 21), 0, 0, 360, (64, 170, 198), -1)
+    hsv[71:94, :, 2] = 110
+    hsv[142:161, 100:122] = (35, 173, 216)
+    hsv[140:180, 225:254] = (64, 170, 190)  # flat paint, no shading
+    bgr = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    crowns, width = scan_crowns(bgr, np.ones(hsv.shape[:2], bool), 1., planar=True)
+    assert 27 <= width <= 30
+    assert sum(p.species == "plain" for p in crowns) == 6
+    assert sum(p.species == "fruit" for p in crowns) == 1
+
+
 def test_pitched_crowns_use_optical_width_and_ignore_grass_roofs_and_hidden_parts() -> None:
     hsv = np.zeros((280, 440, 3), np.uint8)
     hsv[:] = (25, 16, 244)

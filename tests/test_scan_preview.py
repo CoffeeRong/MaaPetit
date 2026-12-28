@@ -7,9 +7,32 @@ import pytest
 
 from maapetit.agent.action import island_map as action
 from maapetit.agent.navigation.island_cache import IslandCacheStore, default_overrides
-from maapetit.agent.navigation.map_objects import MapObjectResult
+from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject, merge_objects_incremental
 from maapetit.agent.navigation.map_panorama import StitchedPanorama
-from maapetit.agent.navigation.scan_registration import ScanRegistrationError
+from maapetit.agent.navigation.scan_registration import ScanRegistrationError, TreeReviewRequired, check_tree_changes
+
+
+def test_large_tree_loss_writes_only_a_difference_preview(tmp_path):
+    store = IslandCacheStore(tmp_path)
+    stored = np.full((360, 640, 3), 100, np.uint8)
+    store.save_pano("home", stored)
+    trees = [TreeObject(str(i), i*45, 100, i*45, 122, "plain", False, .9, 1., (i*45, 90, 23, 30))
+             for i in range(1, 12)]
+    old = MapObjectResult(trees=trees[:10])
+    image = np.full_like(stored, 140)
+    check_tree_changes(old, MapObjectResult(trees=trees[:7]), image, 10)
+    merged = merge_objects_incremental(old, MapObjectResult(trees=trees[:5] + trees[10:]))
+    with pytest.raises(TreeReviewRequired) as caught:
+        check_tree_changes(old, merged, image, 10)
+    messages = []
+    result = action._scan_rejected(SimpleNamespace(log=messages.append), store, "home", "home",
+                                   caught.value, None, preview=image)
+    assert not result.succeeded and result.reason == "TreeReviewRequired"
+    preview = cv2.imdecode(np.fromfile(tmp_path / "unregistered-preview.png", np.uint8), 1)
+    assert np.all(image == 140) and np.all(preview[100, 45] == 140)
+    assert preview[100, 270, 2] > 215 and preview[100, 515, 0] > 210
+    np.testing.assert_array_equal(store.load_pano("home"), stored)
+    assert "10" in messages[0] and "6" in messages[0]
 
 
 @pytest.mark.parametrize("existing", [False, True])

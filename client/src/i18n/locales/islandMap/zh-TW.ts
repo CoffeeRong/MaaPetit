@@ -1,6 +1,6 @@
 export default {
-  scanPreview: "未配準預覽",
-  scanPreviewNote: "此掃描圖尚未與地形對齊，僅供檢視。無法在預覽中導航或編輯標記，已儲存的地圖維持不變。",
+  scanPreview: "掃描預覽",
+  scanPreviewNote: "預覽僅供核對，原地圖與標記保持不變。若樹木標記大幅減少，紅叉表示消失，藍圈表示新增。",
   previewMissing: "預覽已更新或無法讀取，請關閉後重新整理地圖。",
   closePreview: "關閉預覽",
   title: "島嶼地圖",

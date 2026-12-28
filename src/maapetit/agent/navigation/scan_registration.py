@@ -19,6 +19,37 @@ class ScanRegistrationError(ValueError):
     """Publishing a scan would invalidate existing map coordinates."""
 
 
+class TreeReviewRequired(ScanRegistrationError):
+    """A count collapse is reviewable only against the last published map."""
+
+    def __init__(self, preview: Frame, before: int, after: int) -> None:
+        super().__init__("TreeReviewRequired")
+        self.preview = preview
+        self.before = before
+        self.after = after
+
+
+def check_tree_changes(old: MapObjectResult, merged: MapObjectResult, image: Frame, cell: int) -> None:
+    previous = [t for t in old.trees if not t.removed]
+    current = [t for t in merged.trees if not t.removed]
+    if len(previous) < 10 or len(current) > .65 * len(previous):
+        return
+    # Show only differences. Crosses remain distinguishable from circles
+    # when the preview is downsampled or viewed without colour.
+    preview = image.copy()
+    survivors = {t.id for t in current}
+    known = {t.id for t in previous}
+    for tree in previous:
+        if tree.id not in survivors:
+            cv2.drawMarker(preview, (round(tree.x), round(tree.y)), (45, 45, 245),
+                           cv2.MARKER_TILTED_CROSS, 4 * cell, max(2, cell // 2), cv2.LINE_AA)
+    for tree in current:
+        if tree.id not in known:
+            cv2.circle(preview, (round(tree.x), round(tree.y)), 2 * cell, (255, 105, 25),
+                       max(2, cell // 2), cv2.LINE_AA)
+    raise TreeReviewRequired(preview, len(previous), len(current))
+
+
 def adjust_scan_geometry(meta: dict[str, Any], affine: Frame, *, resize: bool = False) -> None:
     """图块使用当前采样比例下的局部像素，地图地标使用输出画布像素。"""
     def point(xy: Sequence[float] | Frame) -> list[float]:

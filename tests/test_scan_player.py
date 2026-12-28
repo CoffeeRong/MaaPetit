@@ -1,4 +1,5 @@
 """One identity across snow, bystanders, clamped panning and a zoom change."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 import cv2
@@ -100,6 +101,28 @@ def test_stops_and_low_confidence_labels_do_not_seed_a_template(name, score):
     frame = _snow()
     assert _read(player, frame, _badge(frame, 640, name, score=score)) is None
     assert not player.name
+
+
+def test_sand_requires_a_pointer_and_repeated_full_identity_to_zoom_at_the_western_stop():
+    # The usual orange mask merges with the sand. Only the pointer stands
+    # out from its local background, and it is too dim for the red core.
+    frame = np.full((720, 1280, 3), (107, 185, 211), np.uint8)
+    hit = _badge(frame, 347, y=281, pointer=False)
+    player = ScanPlayer(None, None, 1.)
+    assert not _read(player, frame, hit)
+    cv2.fillConvexPoly(frame, np.array([[369, 323], [357, 312], [357, 334]]), (30, 135, 197))
+    observed = _read(player, frame, hit)
+    assert observed and observed.foot_xy == (347., 323.) and observed.source == "arrow"
+    point = observed.foot_xy
+    center = _OverviewCenter(1.)
+    assert center.drag(point, observed) and center.drag(point, observed)
+    assert center.drag(point, observed) is None
+    for invalid in (replace(observed, source="name_only"), replace(observed, discovered_name="Other"),
+                    replace(observed, ambiguous=True), replace(observed, arrow_xy=(322., 323.)),
+                    replace(observed, selected_plate=(1, 281, 40, 20))):
+        check = _OverviewCenter(1.)
+        assert check.drag(point, observed) and check.drag(point, observed)
+        assert check.drag(point, invalid)
 
 
 def test_clamped_axis_can_zoom_only_after_two_attempts_with_the_player_still_visible():
