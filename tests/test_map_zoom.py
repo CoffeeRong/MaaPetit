@@ -556,3 +556,59 @@ def test_scaled_max_view_keeps_original_viewport_before_projection(tmp_path):
     strip = cache.crop_map_strip(view(7, scale=.75))
     assert strip.shape[:2] == (398, 1120)
     assert cache._prep_strip_scaled(view(7, scale=.75)).shape[:2] == (391, 840)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("row", [-1, 1])
+def test_clamp_transfers_only_to_same_identity_and_side(side, row):
+    from dataclasses import replace
+    from maapetit.agent.navigation._player_adaptive import AdaptivePlayerCandidate
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+
+    coarse = (640. + 300*side, 324. + 120*row)
+    arrow = (coarse[0], coarse[1] - 20)
+    candidate = AdaptivePlayerCandidate(coarse, arrow, 0., .95, "arrow", "player")
+    marker = AdaptivePlayerResult(True, foot_xy=coarse, arrow_xy=arrow, source="arrow", discovered_name="player",
+                                  candidates=(candidate,), selected_plate=(int(coarse[0])-20, int(coarse[1])-48, 40, 20))
+    center = search._OverviewCenter(1.)
+    assert center.drag(coarse, marker)
+    assert center.drag(coarse, marker)
+    assert center.drag(coarse, marker) is None
+    plate = (620 + side*470, 266 + row*130, 40, 20)
+    pointer = ZoomMarker(plate, arrow, 0.)
+    hit = DetailedPanoLocate((92., 180.), 0., True, .94, pointer.feet, "arrow", "player",
+                             candidates_pano=(("player", 92., 180.),), zoom_marker=pointer)
+    assert center.detail_drag(hit, "player") is None
+    assert center.detail_drag(replace(hit, ambiguous=True), "player")
+    assert center.detail_drag(replace(hit, confidence=.52), "player")
+    assert center.detail_drag(replace(hit, frame_xy=(640. - side*470, 324.)), "player")
+    assert center.detail_drag(replace(hit, discovered_name="other"), "player")
+
+
+@pytest.mark.parametrize("elapsed,expected", [(0., "min_to_max"), (4., "timeout_verify")])
+def test_late_projection_has_bounded_final_verification(tmp_path, monkeypatch, elapsed, expected):
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+
+    now = [0.]
+    runtime = Map(0)
+    cache, rect = reference(tmp_path)
+    def marker(*a, **kw):
+        now[0] = 7.
+        return AdaptivePlayerResult(True, foot_xy=(640., 324.), discovered_name="player")
+    def project(frame):
+        now[0] = 12.484
+        pointer = ZoomMarker((620, 240, 40, 20), (650., 275.), 0.)
+        return DetailedPanoLocate((300., 240.), 0., True, .95, pointer.feet, "arrow",
+                                  "player", zoom_marker=pointer), None
+    def verify(*a):
+        now[0] += elapsed
+        return True
+    monkeypatch.setattr(search, "observe_marker", marker)
+    monkeypatch.setattr(ZoomMarker, "confirmed_by", verify)
+    fix, pans, state = search.search_scan(
+        runtime, Session(), cache, view(0), rect, project, predicted_xy=None, horizontal_scale=1.,
+        h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3, max_arrow_swipes=16, clock=lambda: now[0],
+    )
+    assert state == expected and not pans
+    assert bool(fix) == (elapsed == 0.)
+    assert runtime.events == [MAP_ZOOM_OUT_PT] * 8 + [MAP_ZOOM_IN_PT] * 8

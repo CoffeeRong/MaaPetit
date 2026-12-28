@@ -50,6 +50,7 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
   const { goals, start, passes, returnToStart } = draft;
   const preview = editor.plan;
   const locate = editor.needsLocation && island.has_scan && !active;
+  const retry = locate && editor.sameMap && editor.status?.state === 'failed' && editor.status.locate_only;
   const usePlayer = () => { setTool('point'); edit({ ...draft, start: null }); };
   const adjusted = changes.some(Boolean);
   const remove = (index: number) => edit({ ...draft, goals: goals.filter((_, i) => i !== index) });
@@ -124,7 +125,8 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
         <dl>
           {preview.start && <><dt>{t('islandMap.actualStart')}</dt><dd>{cellLabel(preview.start, island)}</dd></>}
           <dt>{t('islandMap.distance')}</dt><dd>{preview.meters} m</dd>
-          <dt>{t('islandMap.duration')}</dt><dd>{preview.seconds} s</dd>
+          <dt>{t('islandMap.modelTime')}</dt><dd>{preview.seconds} s</dd>
+          {preview.checks != null && <><dt>{t('islandMap.checkTime', { count: preview.checks })}</dt><dd>≈ {preview.checkSeconds} s</dd></>}
           <dt>{t('islandMap.jumps')}</dt><dd>{preview.jumps}</dd>
         </dl>
         {adjusted && <p className="mt-2 text-xs">{t('islandMap.differentGoal')}</p>}
@@ -133,7 +135,7 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
         {(!editor.needsLocation || locate || !preview) && <button className={locate ? 'atlas-primary' : ''}
           disabled={editor.stale || !goals.length || pending || !island.has_grid || (active && !changing)}
           onClick={() => void rehearse()} title={t(locate ? 'islandMap.locateHelp' : 'islandMap.beforeMove')}>
-          <Route />{t(pending ? 'islandMap.planning' : locate && preview ? 'islandMap.locatePreview' : 'islandMap.preview')}
+          <Route />{t(pending ? 'islandMap.planning' : retry ? 'islandMap.retryFix' : locate && preview ? 'islandMap.locatePreview' : 'islandMap.preview')}
         </button>}
         {start && <button onClick={usePlayer}>{t('islandMap.usePlayer')}</button>}
         {island.has_scan && !start && !locate && <button className="atlas-primary" disabled={!canLaunch} onClick={() => void launch()}>

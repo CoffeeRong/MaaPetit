@@ -175,7 +175,21 @@ def preview_route(store: IslandCacheStore, command: dict[str, Any]) -> dict[str,
         end = segment.expected_end
         x, y = spec.cell_to_px(end.col, end.row)
         path.append({"x": x, "y": y, "jump": segment.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP)})
+    log = read_json(store.root.parent / "runtime" / "route-history.json", [])
+    times = []
+    for entry in log if isinstance(log, list) else []:
+        if not isinstance(entry, dict) or entry.get("map") != island.grid.metadata.map_revision:
+            continue
+        observations = entry.get("observations")
+        for item in observations if isinstance(observations, list) else []:
+            if not isinstance(item, dict) or item.get("reason") != "min_to_max":
+                continue
+            elapsed = item.get("elapsedMs")
+            if isinstance(elapsed, dict) and elapsed and all(type(t) is int and 0 <= t <= 49000 for t in elapsed.values()):
+                times.append(sum(elapsed.values()) / 1000)
+    count = len(plan.anchors)
     result.update(
+        checks=count, checkSeconds=round(count * (sum(times)/len(times) if times else 12.5), 1),
         start=island.point(start), path=path, seconds=round(plan.total_seconds, 1),
         meters=round(sum(seg.length_m for seg in plan.segments), 1),
         jumps=sum(1 for p in path if p["jump"]), count=len(plan.goal_end_indices),
@@ -191,6 +205,7 @@ class LiveRoute:
         self.runtime = store.root.parent / "runtime"
         self.session_id = session_id
         self._command = self._read()
+        self.observations: list[dict[str, Any]] = []
         if self._command.get("action") not in ("start", "locate") or self._command["seq"] != 1:
             raise NavPlanError("StaleRequest")
         prior = read_json(self.runtime / "island_route_status.json")
@@ -238,7 +253,7 @@ class LiveRoute:
         self.report("located", player={"x": x, "y": y})
 
     def report(self, state: str, reason: str = "", *, player: dict[str, float] | None = None) -> None:
-        write_json(self.runtime / "island_route_status.json", {
+        status = {
             "session_id": self.session_id, "seq": self._command["seq"],
             "island_id": self.island_id, "map_revision": self._command["map_revision"],
             "overrides_revision": self._command.get("overrides_revision"), "player": player,
@@ -246,7 +261,24 @@ class LiveRoute:
             "remaining": len(self._remaining),
             "observed_at_ms": time.time_ns() // 1_000_000 if player else None,
             "pending_goals": [self._island.point(g.cell) for g in self._remaining] if self._island else [],
-        })
+        }
+        current = read_json(self.runtime / "island_route.json")
+        if not isinstance(current, dict) or current.get("session_id") != self.session_id:
+            return
+        if current.get("seq") != self._command["seq"] and state not in ("stopped", "failed"):
+            return
+        write_json(self.runtime / "island_route_status.json", status)
+        if state in ("located", "failed", "completed", "stopped", "arrived", "locating"):
+            journal = self.runtime / "route-history.json"
+            try:
+                entries = read_json(journal, [])
+                record = dict(session=self.session_id, seq=self._command["seq"], time=time.time_ns() // 1_000_000,
+                              action=self._command["action"], state=state, reason=reason,
+                              map=self._command["map_revision"], player=player,
+                              observations=self.observations, goals=(self._command.get("goals") or [])[:16])
+                write_json(journal, [record, *(entries[:31] if isinstance(entries, list) else [])])
+            except OSError:
+                pass
 
     def bind(self, island: IslandRouteMap, overlay: SessionObstacleOverlay) -> tuple[NavGoal, ...]:
         if not island.grid.metadata.supports_map_ui:

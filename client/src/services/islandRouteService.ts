@@ -133,11 +133,11 @@ class Run {
               result.state = 'located';
             } else {
               result.state = 'failed';
-              reason ||= ack.reason || 'AnchorUnavailable';
+              reason = ack.reason || reason || 'AnchorUnavailable';
             }
           } else if (ack.state !== 'arrived' || ack.remaining !== 0 || !(ack.done > 0)) {
             result.state = 'failed';
-            reason ||= ack.reason || 'StaleRequest';
+            reason = ack.reason || reason || 'StaleRequest';
           }
         } else {
           result.state = 'failed';

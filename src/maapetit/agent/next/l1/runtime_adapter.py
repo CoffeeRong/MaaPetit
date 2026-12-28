@@ -538,6 +538,9 @@ class RuntimeNavInput:
     ) -> Any | None:
         from maapetit.agent.navigation.pose_fusion import reprobe_player_on_map
 
+        from maapetit.agent.navigation.v2_contracts import NavPlanError
+
+        misses: list[str] = []
         eff_r, eff_c, zoom_modes = pano_cache.reprobe_profile(4, 4)
         ctx = getattr(self._rt, "context", None) or getattr(self._rt, "_context", None)
         for zmode in zoom_modes:
@@ -556,9 +559,23 @@ class RuntimeNavInput:
                 zoom_mode=zmode,
                 coord_mapper=coord_mapper,
                 context=ctx,
+                on_miss=misses.append,
             )
             if anc is not None:
                 return anc
+        if self.stopped:
+            raise TaskStopped(STOPPED)
+        if misses and pano_cache.uses_max_zoom:
+            reason = misses[-1]
+            if reason.startswith("timeout_"):
+                raise NavPlanError("LocateTimeout" + reason.removeprefix("timeout_").title())
+            code = {
+                "player_changed": "PlayerChanged", "view_changed": "MapViewChanged",
+                "max_unconfirmed": "MapZoomFailed", "min_unconfirmed": "MapZoomFailed",
+                "zoom_changed": "MapZoomFailed", "map_closed": "MapViewChanged",
+                "input_rejected": "MapInputRejected",
+            }.get(reason, "PlayerNotFound")
+            raise NavPlanError(code)
         return None
 
 

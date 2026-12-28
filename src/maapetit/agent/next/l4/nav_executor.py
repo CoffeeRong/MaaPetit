@@ -1293,6 +1293,9 @@ def run_desktop_route(
         route = LiveRoute(store, session_id)
     except NavPlanError as exc:
         return NavV2RunResult(False, "live", reason=exc.code)
+    from maapetit.agent.navigation.nav_evidence import map_observations
+
+    token = map_observations.set(route.observations)
     try:
         if route.locate_only:
             return _locate_desktop_origin(driver, route, store)
@@ -1309,6 +1312,8 @@ def run_desktop_route(
     except Exception:
         route.report("failed", "ExecutionFailed")
         raise
+    finally:
+        map_observations.reset(token)
     route.report("arrived" if result.succeeded else "failed", result.reason)
     return result
 

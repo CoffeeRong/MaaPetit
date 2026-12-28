@@ -716,25 +716,29 @@ def build_nav_grid_from_weighted(
             coord_to_id[(col, row)] = cid
             layers_seen.add(layer)
 
+    def walkable_step(a: CellId, b: CellId) -> bool:
+        ha, hb = cells[a].elevation_m, cells[b].elevation_m
+        return ha is None or hb is None or -STEP_DOWN_FREE <= hb - ha <= WALK_STEP_TOL
+
     edges_by_src: dict[CellId, list[NavEdge]] = {cid: [] for cid in cells}
     for (col, row), src_id in coord_to_id.items():
-        src_cell = cells[src_id]
-        h0 = src_cell.elevation_m
         for dc, dr, dist_cells, is_diag in _DIR_8:
             nc, nr = col + dc, row + dr
             dst_id = coord_to_id.get((nc, nr))
             if dst_id is None:
                 continue
-            # 对角防切角：两侧正交邻格都必须可走
-            if is_diag and ((col + dc, row) not in coord_to_id or (col, row + dr) not in coord_to_id):
+            if not walkable_step(src_id, dst_id):
                 continue
             dst_cell = cells[dst_id]
-            h1 = dst_cell.elevation_m
-            if h0 is not None and h1 is not None:
-                dh = h1 - h0
-                if dh > WALK_STEP_TOL or dh < -STEP_DOWN_FREE:
-                    continue
             if is_diag:
+                # Both directed L-shaped alternatives must be ordinary ground.
+                # A stair or a jump on either shoulder cannot justify a shortcut.
+                side_a = coord_to_id.get((nc, row))
+                side_b = coord_to_id.get((col, nr))
+                if (not side_a or not side_b or not src_id.layer == side_a.layer == side_b.layer == dst_id.layer
+                        or not walkable_step(src_id, side_a) or not walkable_step(side_a, dst_id)
+                        or not walkable_step(src_id, side_b) or not walkable_step(side_b, dst_id)):
+                    continue
                 kind = SegmentKind.DIAGONAL45
             elif dst_id.layer != src_id.layer:
                 kind = SegmentKind.STAIR

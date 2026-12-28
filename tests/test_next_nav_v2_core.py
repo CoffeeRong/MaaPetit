@@ -260,3 +260,39 @@ def test_recovery_policy_escalates_to_unstuck_and_aborts() -> None:
     d5 = policy.decide(nav_grid, stuck_state, contact_cell=CellId(5, 5, 0), recent_verified=[], overlay=overlay, supports_rescue=True)
     assert d5.action is RecoveryAction.ABORT
     assert MotionModel.keys_for_world_bearing(45.0, 0.0) == (KeyMask.W | KeyMask.D)
+
+
+def test_diagonal_requires_both_level_shoulders_even_after_dynamic_closure():
+    from maapetit.agent.navigation.v2_contracts import RoutePolicy
+    from maapetit.agent.next.l4.nav_planner import TimeCostSearch
+
+    source, dest = CellId(4, 4), CellId(5, 5)
+    terrain = _make_sample_grid()
+    level = build_nav_grid_from_weighted(terrain, map_id="shore")
+    search = TimeCostSearch(MotionProfile())
+    overlay = SessionObstacleOverlay(level)
+    direct, _ = search.search(level, overlay.snapshot(), RoutePolicy(), source, dest)
+    assert len(direct) == 1 and direct[0].kind is SegmentKind.DIAGONAL45
+    shoulder = CellId(5, 4)
+    to_dest = next(e for e in level.edges_by_src[shoulder] if e.dst == dest)
+    overlay.block_step(to_dest)
+    detour, _ = search.search(level, overlay.snapshot(), RoutePolicy(), source, dest)
+    assert len(detour) == 2 and detour[0].dst == CellId(4, 5)
+    assert terrain.terrain is not None
+    terrain.terrain.height[4, 5] = 1.2
+    cliff = build_nav_grid_from_weighted(terrain, map_id="cliff")
+    assert all(e.dst != dest for e in cliff.edges_by_src[source])
+    assert all(e.dst != source for e in cliff.edges_by_src[dest])
+
+
+def test_equal_cost_walk_retains_incoming_direction():
+    from maapetit.agent.navigation.v2_contracts import RoutePolicy
+    from maapetit.agent.next.l4.nav_planner import TimeCostSearch
+
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="open")
+    overlay = SessionObstacleOverlay(grid)
+    edges, _ = TimeCostSearch(MotionProfile()).search(
+        grid, overlay.snapshot(), RoutePolicy(), CellId(2, 3), CellId(12, 7),
+    )
+    assert len(edges) == 10
+    assert sum(a.kind != b.kind for a, b in zip(edges, edges[1:])) == 1

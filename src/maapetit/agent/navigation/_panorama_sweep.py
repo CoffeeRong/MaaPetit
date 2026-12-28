@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from maapetit.agent.diagnostics import diagnostic_image
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_water import SeaModel, open_water
 from .bundle_stitcher import extract_features, match_overlap
@@ -223,6 +224,7 @@ def sweep_2d_grid_adaptive(
     land_thresh: float = 0.12,
     corner_retry_thresh: float = 0.14,
     keep_strips: bool = False,
+    settle_ms: int = 280,
     model: SeaModel | None = None,
     observe_tile: Callable[[int, int, Frame], None] | None = None,
     keep_return: Callable[[Frame, Frame, int], bool] | None = None,
@@ -241,6 +243,8 @@ def sweep_2d_grid_adaptive(
     min_c, max_c = 0, 0
     # 大倍率可采集数百块。只保留不含 HUD 的视口，当前帧和起点仍可做完整画面对比。
     def retain(view: Frame, index: int) -> Frame:
+        if keep_strips:
+            view, _ = diagnostic_image(view, full_frame=True)
         if observe_tile:
             observe_tile(index, cur_r, view)
         return crop_fn(view).copy() if keep_strips else view
@@ -276,7 +280,7 @@ def sweep_2d_grid_adaptive(
             aborted = True
             return (False, True)
         hv = half_v if hv_override is None else max(30, min(180, int(hv_override)))
-        dur, delay = (320, 0.28) if record else (280, 0.22)
+        dur, delay = (320, settle_ms / 1000) if record else (280, max(220, settle_ms - 60) / 1000)
         if runtime.swipe(*_swipe_coords(dr, dc, hv), duration_ms=dur, post_delay=delay) is False:
             aborted = True
             return False, True

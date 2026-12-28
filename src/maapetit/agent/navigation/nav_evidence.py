@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+from contextvars import ContextVar
 import json
 from pathlib import Path
 import time
@@ -14,6 +15,11 @@ from maapetit.agent.file_io import write_json
 from maapetit.agent.img_types import Frame
 from maapetit.agent.runtime_paths import data_directory
 from maapetit.paths import app_root
+
+
+# A route owns this list for the duration of its input lease. Tests and
+# legacy tasks may locate without an enclosing desktop session.
+map_observations: ContextVar[list[dict[str, Any]] | None] = ContextVar("map_observations", default=None)
 
 
 def _enabled() -> bool:
@@ -31,7 +37,7 @@ def _enabled() -> bool:
 
 
 class MarkerEvidence:
-    """Record the last visible label per zoom only if a search fails."""
+    """Record the last visible label per zoom for the latest searches."""
 
     def __init__(self) -> None:
         self._pending: dict[str, Frame] = {}
@@ -49,17 +55,23 @@ class MarkerEvidence:
         except (ValueError, KeyError, OSError, cv2.error):
             return
 
-    def save(self, reason: str) -> None:
-        if not self._pending or not _enabled():
+    def save(self, reason: str, durations: dict[str, int] | None = None) -> None:
+        current = map_observations.get()
+        stamp = time.time_ns()
+        record = dict(unixMs=stamp // 1_000_000, reason=reason, elapsedMs=durations)
+        if current is not None:
+            current.append(record)
+            del current[:-12]
+        if not self._active or not _enabled():
             return
         folder = data_directory(app_root()) / "debug" / "map-location"
         try:
             # Fixed slots cap recurring failures without deleting other files.
-            stamp = time.time_ns()
             slot = stamp // 1_000_000 % 24
+            record["slot"] = slot
             for stage, crop in self._pending.items():
                 save_image(folder / f"{slot:02d}-{stage}.png", crop, full_frame=False)
-            write_json(folder / f"{slot:02d}.json", dict(unixMs=stamp // 1_000_000, reason=reason, stages=list(self._pending)))
+            write_json(folder / f"{slot:02d}.json", {**record, 'stages': list(self._pending)})
         except (OSError, ValueError, cv2.error):
             return
 

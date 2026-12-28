@@ -158,6 +158,7 @@ class IslandPanoramaCache:
         self.last_stitch_rejections: list[tuple[int, str, float]] = []
         self._scan_failure = ""
         self.last_raw_tiles: list[Frame] = []
+        self._south_row: SouthEdge | None = None
         self.last_rigid_edges: list[tuple[int, int, float, float]] = []
 
     def _set_pano_images(self, img: Frame) -> None:
@@ -204,6 +205,17 @@ class IslandPanoramaCache:
             except (TypeError, ValueError):
                 h_rect = np.eye(3, dtype=np.float64)
         return pc, h_rect
+
+    def scan_manifest(self) -> dict[str, Any]:
+        return {key: self.meta[key] for key in (
+            "stitch_quality", "H_rect", "viewport_roi", "scale", "capture_horizontal_scale",
+        ) if key in self.meta}
+
+    def retained_strips(self, tiles: list[Frame]) -> dict[int, Frame] | None:
+        """Only crops made from masked full frames may skip full-frame redaction."""
+        if self._south_row is None or tiles is not self.last_raw_tiles:
+            return None
+        return self._south_row.strips()
 
     def stitched_panorama(self, previous: dict[str, Any] | None = None) -> StitchedPanorama:
         """Keep cache identity for updates without modifying the source scan."""
@@ -1147,7 +1159,7 @@ class IslandPanoramaCache:
         player_mask_fn: Callable[[Frame], Frame | None] | None = None,
         rigid_mode: bool = False, max_angle_deg: float = 10.5, min_overlap_ncc: float = 0.38,
         auto_expand: bool = False, max_expand_rows: int = 12, max_expand_cols: int = 8, spherical_unwarp: Any = None,
-        max_zoom: bool = False, plane_rect: Frame | None = None,
+        max_zoom: bool = False, plane_rect: Frame | None = None, settle_ms: int = 280,
     ) -> bool:
         """多行蛇形 2D 全岛全景拖扫拼接（居中保守步长 + 2D 多父节点图配准；`auto_expand=True` 扫至四边见海或尽头）。"""
         if not callable(getattr(runtime, "swipe", None)) or initial_frame is None or runtime.stopped or rows < 1 or cols < 1:
@@ -1158,6 +1170,7 @@ class IslandPanoramaCache:
         reader = ScanFrameReader(runtime, is_map_visible_fn or (lambda _: True), max_zoom_scale=hs if max_zoom else None)
         self._scan_failure = ""
         self.last_raw_tiles = []
+        self._south_row = None
 
         def interrupt(reason: str) -> bool:
             self._scan_failure = "任务已停止" if runtime.stopped else (reader.failure or reason)
@@ -1195,9 +1208,10 @@ class IslandPanoramaCache:
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
                 crop_fn=self.crop_map_strip, capture=reader.read, unchanged_fn=self.same_view, keep_strips=cropped,
-                observe_tile=south.observe if south else None,
+                observe_tile=south.observe if south else None, settle_ms=settle_ms,
                 keep_return=keep_return, model=sea,
             )
+            self._south_row = south
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
             cur_r, cur_c = 0, 0
@@ -1286,6 +1300,10 @@ class IslandPanoramaCache:
                 if sea is not None:
                     log_fn(f"已按本次海面学习 Lab 颜色 {sea.lab}，半径 {sea.radius:.1f}。")
                 log_fn(f"边缘陆地占比（采集严格海色→裁切后连通海面）{coverage}。")
+                if quality.get("before_south_xyxy"):
+                    log_fn(f"实测横纵重叠 {quality.get('horizontal_overlap', 0):.1%} / "
+                           f"{quality.get('vertical_overlap', 0):.1%}，南侧补图前后 "
+                           f"{quality['before_south_xyxy']} → {quality['crop_xyxy']}。")
                 for line in format_grid_fit(quality):
                     log_fn(line)
             if added := quality.get("south_extension_px"):

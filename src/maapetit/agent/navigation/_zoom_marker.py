@@ -26,6 +26,18 @@ class ZoomMarker:
         x, y, w, h = self.plate
         return x + w / 2, y + h / 2 + 45
 
+    def same_plate(self, current: Frame, reference: Frame) -> bool:
+        if reference.shape != current.shape:
+            return False
+        x, y, w, h = self.plate
+        if min(x, y) < 0 or min(w, h) < 1 or y + h > current.shape[0] or x + w > current.shape[1]:
+            return False
+        crop = current[y:y+h, x:x+w]
+        if float(crop.std()) < 5:
+            return np.array_equal(crop, reference[y:y+h, x:x+w])
+        score = cv2.matchTemplate(reference[y:y+h, x:x+w], crop, cv2.TM_CCOEFF_NORMED)
+        return float(score[0, 0]) >= .8
+
     def confirmed_by(self, frame: Frame, horizontal_scale: float) -> bool:
         other = read_zoom_marker(frame, self.plate, horizontal_scale)
         return (other is not None and math.dist(self.center, other.center) <= 4

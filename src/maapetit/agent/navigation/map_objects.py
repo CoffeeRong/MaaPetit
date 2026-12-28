@@ -850,6 +850,7 @@ def merge_objects_incremental(
     old_result: MapObjectResult, new_result: MapObjectResult,
     shift_xy: tuple[float, float] = (0.0, 0.0), match_radius_px: float = 18.0,
     *, keep_removed: bool = False, reserved_ids: frozenset[str] = frozenset(),
+    registered_cell_px: int = 0,
 ) -> MapObjectResult:
     """增量合并新旧岛屿物体清单（`old_xy + shift_xy` 对齐到 `new` 坐标系）。
 
@@ -873,6 +874,29 @@ def merge_objects_incremental(
         if oi not in matched_old and ni not in matched_new:
             matched_old.add(oi)
             matched_new[ni] = oi
+
+    # A shifted crown may straddle adjacent cells after relief correction.
+    # Only reuse an ID for an isolated, overlapping pair on registered grids.
+    if registered_cell_px:
+        limit = 1.6 * registered_cell_px
+        def near(a: TreeObject, b: TreeObject) -> bool:
+            return math.hypot(a.x + sx - b.x, a.y + sy - b.y) <= limit
+        for oi, ot in enumerate(old_active):
+            if oi in matched_old:
+                continue
+            choices = [(ni, nt) for ni, nt in enumerate(new_active) if near(ot, nt)]
+            if len(choices) != 1:
+                continue
+            ni, nt = choices[0]
+            if ni in matched_new or ot.species != nt.species or sum(near(t, nt) for t in old_active) != 1:
+                continue
+            if (abs(nt.x - ot.x - sx) >= (ot.bbox[2] + nt.bbox[2]) / 2 or
+                    abs(nt.y - ot.y - sy) >= (ot.bbox[3] + nt.bbox[3]) / 2):
+                continue
+            if ot.trunk and nt.trunk and math.dist(ot.trunk, nt.trunk) > registered_cell_px:
+                continue
+            matched_new[ni] = oi
+            matched_old.add(oi)
 
     used_ids = {t.id for t in old_result.trees} | reserved_ids
     merged: list[TreeObject] = []

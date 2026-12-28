@@ -197,3 +197,33 @@ def test_only_a_known_menu_gap_with_water_on_both_sides_can_be_filled():
     assert np.array_equal(image[~filled], before[~filled])
     assert np.all(image[filled].max(1) > 6)
     assert valid[filled].all()
+
+
+@pytest.mark.parametrize("width,horizontal,vertical", [(1120, 340, 160), (1400, 300, 140), (1120, 460, 220)])
+def test_scan_presets_keep_map_pixels_and_record_measured_overlap(width, horizontal, vertical):
+    camera = _Camera(0)
+    camera.width, camera.height = width, 398
+    camera.max_x = 3 * horizontal
+    camera.image = _texture(398 + 3 * vertical, width + camera.max_x)
+    camera.image[:36] = camera.image[-36:] = (30, 42, 12)
+    camera.image[:, :36] = camera.image[:, -36:] = (30, 42, 12)
+    def capture():
+        frame = np.full((720, width + 160, 3), 211, dtype=np.uint8)
+        frame[72:470, 80:-80] = camera.capture()
+        return frame
+
+    tiles, _, coords, rows, cols, _, _ = sweep_2d_grid_adaptive(
+        camera, capture(), rows=4, cols=4, anchor_nw=True, half_h=horizontal//2, half_v=vertical//2,
+        max_rows=4, max_cols=4, crop_fn=lambda f: f[72:470, 80:-80], capture=capture,
+        unchanged_fn=np.array_equal, keep_strips=True, settle_ms=350,
+    )
+    assert rows == cols == 4 and len(tiles) == 16
+    for tile, (x, y) in zip(tiles, camera.positions):
+        assert np.array_equal(tile, camera.image[y:y+398, x:x+width])
+    _, meta = stitch_zoom_grid(tiles, coords, np.eye(3), step=(horizontal, vertical),
+                               scale=1., canvas_limit=(4096, 2048))
+    q = meta["stitch_quality"]
+    assert q["horizontal_overlap"] == pytest.approx(1-horizontal/width, abs=.002)
+    assert q["vertical_overlap"] == pytest.approx(1-vertical/398, abs=.003)
+    assert q["before_south_xyxy"] == q["crop_xyxy"]
+    assert len(q["offsets_px"]) == len(tiles)

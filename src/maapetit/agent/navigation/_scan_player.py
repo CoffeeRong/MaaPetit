@@ -84,7 +84,11 @@ class ScanPlayer:
         self._scale = horizontal_scale
         self._templates: dict[bool, Frame] = {}
         self.status = "unobserved"
-        self.evidence = MarkerEvidence()
+        self._evidence = MarkerEvidence()
+
+    def finish(self, outcome: str, elapsed_ms: dict[str, int]) -> None:
+        """Associate the final decision with this player's own retained samples."""
+        self._evidence.save(outcome, elapsed_ms)
 
     def _from_template(
         self, frame: Frame, labels: list[tuple[str, Box]], detail: bool,
@@ -137,7 +141,7 @@ class ScanPlayer:
         phase = "detail" if detail else "overview"
         self.status = f"{phase}:plates={len(labels)},candidates={len(choices)},edges={len(guides)}"
         if len(eligible) == 1:
-            self.evidence.remember(frame, eligible[0], phase)
+            self._evidence.remember(frame, eligible[0], phase)
         if len(choices) == 1:
             picked = choices[0]
             box = picked.name_bbox

@@ -799,7 +799,7 @@ export const MinimapOverlay: React.FC = () => {
                 onClick={() => setTool(id)}
                 aria-label={t(label)}
                 aria-pressed={tool === id}
-                data-mp-tooltip={`${t(label)} · ${t(hint)}`}
+                data-mp-tooltip={`${t(label)} · ${t(id === 'navigate' && needsLocation ? 'islandMap.locateHelp' : hint)}`}
                 className={`flex h-6 min-w-0 grow items-center justify-center gap-1 whitespace-nowrap rounded px-1 font-medium ${
                   tool === id ? `${active} text-slate-950` : 'bg-slate-800 hover:bg-slate-700'
                 }`}

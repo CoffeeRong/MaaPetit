@@ -138,6 +138,43 @@ def _canopy(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | Non
     return best
 
 
+def _shaded_crown(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | None:
+    """Inspect a missed trunk at native scale. Test the core at two sizes."""
+    left, top = round(foot[0]) - 4 * unit, round(foot[1]) - 5 * unit
+    if left < 0 or top < 0:
+        return None
+    patch = image[top:top + 7 * unit, left:left + 8 * unit]
+    if patch.shape[:2] != (7 * unit, 8 * unit):
+        return None
+    hue, sat, value = cv2.split(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV))
+    colors: dict[TreeSpecies, MaskBool] = {
+        "plain": (hue >= 53) & (hue < 85) & (sat >= 108) & (value >= 112),
+        "fruit": (hue >= 29) & (hue <= 43) & (sat >= 160) & (value >= 120),
+    }
+    for species, mask in colors.items():
+        centers = []
+        for radius in (.38, .5):
+            size = 2 * round(unit * radius) + 1
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+            core = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, kernel)
+            _, _, stats, _ = cv2.connectedComponentsWithStats(core)
+            for x, y, w, h, area in stats[1:]:
+                if (not 1.4 * unit <= min(w, h) <= max(w, h) <= 3.2 * unit or not .67 <= w/h <= 1.32
+                        or area < .58*w*h or abs(x + w/2 - 4*unit) > unit
+                        or not 2*unit < y + h/2 < 4.65*unit or y+h+unit > patch.shape[0]):
+                    continue
+                face = value[y:y+h, x:x+w]
+                top_light = float(np.median(face[:h//2]))
+                shadow = np.median(value[y+h:y+h+unit, x+w//4:x+3*w//4])
+                if top_light < 150 or top_light - shadow < 48 or top_light - np.median(face[h//2:]) < 7:
+                    continue
+                centers.append(_Canopy((left+x, top+y, w, h), species, .84))
+                break
+        if len(centers) == 2 and math.dist(centers[0].center, centers[1].center) < .4 * unit:
+            return centers[0]
+    return None
+
+
 def _associate(
     trees: list[TreeObject], feet: list[tuple[float, float]], unit: int,
 ) -> dict[int, int]:
@@ -177,7 +214,7 @@ def confirm_scan_trees(
     feet = [(x * cell_px, y * cell_px) for x, y in trunk_candidates(world)]
     trees = list(result.trees)
     matches = _associate(trees, feet, cell_px)
-    added = 0
+    added = shaded = 0
     for j, point in enumerate(feet):
         if j in matches:
             i = matches[j]
@@ -187,7 +224,10 @@ def confirm_scan_trees(
         crown = _canopy(image, point, cell_px)
         if not crown or crown.confidence < .82:
             crown = _lit_crown(image, point, cell_px)
-        if not crown or crown.confidence < .82:
+        rechecked = not crown or crown.confidence < .82
+        if rechecked:
+            crown = _shaded_crown(image, point, cell_px)
+        if crown is None:
             continue
         x, y = crown.center
         if any(math.hypot(x-t.x, y-t.y) < 2 * cell_px or math.dist(point, t.trunk_xy) < 1.6 * cell_px
@@ -201,8 +241,10 @@ def confirm_scan_trees(
             bbox=crown.box, detector="nvdb_canopy", trunk=point,
         ))
         added += 1
+        shaded += int(rechecked)
     return replace(result, trees=trees, meta={
         **result.meta, "trunk_candidates": len(feet), "trunk_matches": len(matches), "trunk_recovered": added,
+        "shaded_recovered": shaded,
         "plain_count": sum(t.species == "plain" for t in trees),
         "fruit_count": sum(t.species == "fruit" for t in trees),
     })

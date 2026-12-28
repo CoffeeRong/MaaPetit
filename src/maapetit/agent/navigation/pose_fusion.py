@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import time
+from collections.abc import Callable
 from typing import Any
 
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, unsquash_x
@@ -704,6 +705,7 @@ def reprobe_player_on_map(
     calibration_mode: str | None = None,
     coord_mapper: CoordinateMapper | None = None,
     context: Any = None,
+    on_miss: Callable[[str], None] | None = None,
 ) -> PlayerMapAnchor | None:
     """安全开图闭环定位：「缩放到最大 → 中心帧 → 离屏小箭头顺向追 → 定向拖拽 → 螺旋兜底」。
 
@@ -772,8 +774,8 @@ def reprobe_player_on_map(
     last_state = f"ocr={'on' if callable(ocr_fn) else 'off'}:none"
 
     def _log_miss(reason: str) -> None:
-        if scan_player:
-            scan_player.evidence.save(reason)
+        if on_miss:
+            on_miss(reason)
         state = scan_player.status if scan_player and scan_player.status != "unobserved" else last_state
         if callable(log_fn := getattr(runtime, "log", None)):
             log_fn(f"重定位未命中（{reason}）：网格 {grid_rows}×{grid_cols}，已滑动 {swipes_used} 步，末次状态={state}。", detail=True)

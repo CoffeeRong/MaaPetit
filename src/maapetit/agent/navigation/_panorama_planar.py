@@ -362,6 +362,15 @@ def stitch_zoom_grid(
     image = np.ascontiguousarray(canvas[y1:y2, x1:x2])
     if np.mean(image.max(axis=2) <= 6) > .002:
         raise GridAlignmentError("拼接内部存在未覆盖的黑色区域")
+    quality["before_south_xyxy"] = [x1, y1, x2, y2]
+    quality["step_px"] = list(step)
+    quality["cells"] = [list(cell) for cell in cells]
+    offsets = [(0, 0)] + [(x - a, y - b) for (a, b), (x, y) in zip(origins, origins[1:])]
+    quality["offsets_px"] = offsets
+    for axis, length, label in ((0, w, "horizontal"), (1, h, "vertical")):
+        deltas = [abs(d[axis]) for d in offsets if abs(d[axis]) > abs(d[1-axis])]
+        if deltas:
+            quality[label + "_overlap"] = round(max(0., 1 - float(np.median(deltas)) / length), 4)
     if south is not None:
         image, inset, filled = south.extend(image, origins, rect, (x1, y1, x2, y2), model=model)
         added = image.shape[0] - (y2 - y1)

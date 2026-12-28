@@ -15,6 +15,7 @@ static PLANNER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 #[derive(Clone, Copy)]
 pub(super) enum Planner {
     Navigation,
+    Scan,
     Patrol,
 }
 
@@ -34,6 +35,7 @@ fn planner_command(app: &Path, islands: &Path, engine: Planner) -> Command {
         cmd.env("MAAFW_BINARY_PATH", binaries);
     }
     let module = match engine {
+        Planner::Scan => "maapetit.agent.action.island_workspace",
         Planner::Navigation => "maapetit.agent.next.l4.island_route",
         Planner::Patrol => "maapetit.agent.next.l4.patrol.plan",
     };
@@ -80,6 +82,16 @@ fn execute(request: Vec<u8>, engine: Planner) -> Result<Value, String> {
         return Err(error.to_owned());
     }
     Ok(response)
+}
+
+/// Settings and offline scan review share the planner semaphore. Python
+/// resolves opaque history and cache IDs. No filesystem path comes from the UI.
+#[tauri::command]
+pub async fn island_scan_workspace(request: Value) -> Result<Value, String> {
+    match request["action"].as_str() {
+        Some("list" | "save" | "register") => Planner::Scan.run(&request).await,
+        _ => Err("InvalidScan".into()),
+    }
 }
 
 impl Planner {

@@ -303,10 +303,14 @@ def _available_edges(
             if nxt in blocked or (edge.src, nxt) in overlay.blocked_steps:
                 continue
             if edge.kind is SegmentKind.DIAGONAL45:
-                if not policy.allow_diagonal:
+                if not policy.allow_diagonal or cur.layer != nxt.layer:
                     continue
                 if (cur.col, nxt.row) in blocked_xy or (nxt.col, cur.row) in blocked_xy:
                     continue
+                if overlay.blocked_steps:
+                    sides = (CellId(cur.col, nxt.row, cur.layer), CellId(nxt.col, cur.row, cur.layer))
+                    if any((cur, p) in overlay.blocked_steps or (p, nxt) in overlay.blocked_steps for p in sides):
+                        continue
             if blocked_xy and edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
                 span = max(abs(nxt.col - cur.col), abs(nxt.row - cur.row))
                 if any((round(cur.col + (nxt.col - cur.col) * i / span),
@@ -375,37 +379,51 @@ class TimeCostSearch:
 
         def heuristic(a: CellId) -> float:
             d = cell_distance(a.col - goal.col, a.row - goal.row) * meters_per_cell
-            dz = abs(a.layer - goal.layer)
-            return d * inv_speed + dz * 0.45
+            return d * inv_speed
 
-        open_heap: list[tuple[float, float, int, CellId]] = [(heuristic(start), 0.0, 0, start)]
-        g_score: dict[CellId, float] = {start: 0.0}
-        came_from: dict[CellId, NavEdge] = {}
+        # Arrival direction and a forced stop affect the next key transition.
+        # A cheaper arrival dominates all headings. At equal travel cost keep
+        # alternate headings until the continuation is known.
+        Heading = tuple[int, int, bool]
+        State = tuple[CellId, Heading | None]
+        origin: State = (start, None)
         seq = 0
+        queue: list[tuple[float, int, int, int, float, int, State]] = [(heuristic(start), 0, 0, 0, 0., seq, origin)]
+        best = {start: 0.}
+        scores: dict[State, tuple[float, int, int, int]] = {origin: (0., 0, 0, 0)}
+        previous: dict[State, tuple[State, NavEdge]] = {}
 
-        while open_heap:
-            _f, cur_g, _tie, cur = heapq.heappop(open_heap)
+        while queue:
+            _, caution, turns, breaks, cost, _, state = heapq.heappop(queue)
+            cur, incoming = state
+            if cost > best[cur] or scores[state] != (cost, caution, turns, breaks):
+                continue
             if cur == goal:
                 edges: list[NavEdge] = []
-                node = goal
-                while node != start:
-                    e = came_from[node]
-                    edges.append(e)
-                    node = e.src
+                while state != origin:
+                    state, edge = previous[state]
+                    edges.append(edge)
                 edges.reverse()
-                return (tuple(edges), cur_g)
-            if cur_g > g_score.get(cur, float("inf")) + 1e-9:
-                continue
+                return tuple(edges), sum(self._edge_seconds(e, inv_speed, overlay, policy) for e in edges)
 
             for edge in neighbors(cur):
                 nxt = edge.dst
-                step_s = self._edge_seconds(edge, inv_speed, overlay, policy)
-                ng = cur_g + step_s
-                if ng + 1e-9 < g_score.get(nxt, float("inf")):
-                    g_score[nxt] = ng
-                    came_from[nxt] = edge
-                    seq += 1
-                    heapq.heappush(open_heap, (ng + heuristic(nxt), ng, seq, nxt))
+                seconds = round(cost + self._edge_seconds(edge, inv_speed, overlay, policy), 9)
+                if seconds > best.get(nxt, math.inf):
+                    continue
+                stop = edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP, SegmentKind.STAIR)
+                heading = (nxt.col - cur.col, nxt.row - cur.row, stop)
+                changes = turns + int(incoming is not None and (incoming != heading or incoming[2]))
+                dest = (nxt, heading)
+                exposure = caution + int(grid.cells[nxt].passage.cautious)
+                splits = breaks + int(grid.cells[cur].passage != grid.cells[nxt].passage)
+                if dest in scores and (seconds, exposure, changes, splits) >= scores[dest]:
+                    continue
+                best[nxt] = seconds
+                scores[dest] = seconds, exposure, changes, splits
+                previous[dest] = state, edge
+                seq += 1
+                heapq.heappush(queue, (round(seconds + heuristic(nxt), 8), exposure, changes, splits, seconds, seq, dest))
 
         raise NavPlanError("NoPath", f"No path from {start} to {goal}")
 

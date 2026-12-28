@@ -38,6 +38,10 @@ class SouthEdge:
         if strip.shape[1] >= x + w:
             self._tails[index] = strip[:, x:x+w].copy()
 
+    def strips(self) -> dict[int, Frame]:
+        """Last row, including the 24 px overlap, for lossless debug replay."""
+        return dict(self._tails)
+
     def extend(self, image: Frame, origins: Sequence[tuple[int, int]], rect: Frame,
                crop: tuple[int, int, int, int], *, model: SeaModel | None = None) -> tuple[Frame, int, int]:
         x, y, width, h = self._viewport

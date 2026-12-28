@@ -20,6 +20,8 @@ export interface RoutePreview {
   goals: Coordinate[];
   path?: MinimapWaypoint[];
   seconds?: number;
+  checks?: number;
+  checkSeconds?: number;
   meters?: number;
   jumps?: number;
   count?: number;

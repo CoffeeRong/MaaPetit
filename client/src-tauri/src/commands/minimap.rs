@@ -27,7 +27,7 @@ const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 mod catalog;
 pub mod history;
 pub mod patrol;
-mod planner;
+pub(crate) mod planner;
 pub mod preview;
 pub mod route;
 pub use catalog::IslandSummary;

@@ -12,10 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import datetime as _dt
 import math
-import os
+import hashlib
 from pathlib import Path
 import shutil
-import tempfile
 from typing import Any
 
 import cv2
@@ -25,7 +24,9 @@ from maa.custom_action import CustomAction
 from maapetit.agent.img_types import Frame, MaskBool, U8Array
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.daily.runtime import Runtime
-from maapetit.agent.diagnostics import diagnostic_image
+from maapetit.agent.diagnostics import save_image
+from maapetit.agent.file_io import write_json
+from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings, candidates, fingerprint
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, ocr_roi
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
@@ -449,7 +450,8 @@ def _refresh_approach_points(obj_result: MapObjectResult, grid: WeightedTraversa
     return replace(obj_result, trees=trees)
 
 
-def _export_scan_tiles(runtime: Any, directory: Path, tiles: list[Frame], meta: dict[str, Any]) -> None:
+def _export_scan_tiles(runtime: Any, directory: Path, cache: IslandPanoramaCache, meta: dict[str, Any]) -> None:
+    tiles = cache.last_raw_tiles
     if not tiles:
         return
     rejected = int(meta.get("rejected_count") or 0)
@@ -459,45 +461,49 @@ def _export_scan_tiles(runtime: Any, directory: Path, tiles: list[Frame], meta: 
         why = "南侧补采"
     elif any(float(v or 0.) >= .20 for v in (meta.get("border_land_ratios") or {}).values()):
         why = "边沿仍有未见海陆地"
+    elif cache.retained_strips(tiles) is not None:
+        why = "高清扫图"
     else:
         return
-    dumped = _dump_debug_tiles(directory / "debug_tiles", tiles)
+    dumped = _dump_debug_tiles(directory / "debug_tiles", tiles, cache=cache)
     if dumped:
         runtime.log(f"自动导出原始瓦片供排查（{why}）：{dumped}", detail=True)
 
 
-def _dump_debug_tiles(target_dir: Path, tiles: list[Frame], *, max_tiles: int = 96) -> str:
-    """将调试瓦片经 `diagnostic_image(..., full_frame=True)` 右下角 UID 脱敏后原子写入 `debug_tiles/`（最多 96 块）。"""
+def _dump_debug_tiles(
+    target_dir: Path, tiles: list[Frame], *, max_tiles: int = 480, cache: IslandPanoramaCache | None = None,
+) -> str:
+    """Redact full frames once. The sweep owns the provenance of retained strips."""
     if not tiles:
         return ""
+    tails = cache.retained_strips(tiles) if cache else None
     try:
         if target_dir.exists():
             shutil.rmtree(target_dir, ignore_errors=True)
         target_dir.mkdir(parents=True, exist_ok=True)
-        for idx, tile in enumerate(tiles[: max(1, int(max_tiles))]):
+        hashes = {}
+        for idx, tile in enumerate(tiles[:max(1, max_tiles)]):
             if tile is None or not getattr(tile, "size", 0):
                 continue
-            sanitized, _ = diagnostic_image(tile, full_frame=True)
-            ok, enc = cv2.imencode(".png", sanitized)
-            if not ok or enc is None:
-                continue
-            dst = target_dir / f"tile_{idx:02d}.png"
-            fd, tmp_name = tempfile.mkstemp(prefix=".tile_", suffix=".tmp", dir=str(target_dir))
-            try:
-                with os.fdopen(fd, "wb") as fp:
-                    fp.write(enc.tobytes())
-                os.replace(tmp_name, dst)
-            except OSError:
-                if os.path.exists(tmp_name):
-                    os.unlink(tmp_name)
+            dst = save_image(target_dir / f"tile_{idx:02d}.png", tile, full_frame=tails is None)
+            hashes[dst.name] = hashlib.sha256(dst.read_bytes()).hexdigest()
+            if tails and idx in tails:
+                dst = save_image(target_dir / f"south_{idx:02d}.png", tails[idx], full_frame=False)
+                hashes[dst.name] = hashlib.sha256(dst.read_bytes()).hexdigest()
+        meta = cache.scan_manifest() if cache else {}
+        write_json(target_dir / "manifest.json", {
+            "sha256": hashes, "quality": meta.get("stitch_quality"), "rect": meta.get("H_rect"),
+            "viewport": meta.get("viewport_roi"), "scale": meta.get("scale"),
+            "horizontal_scale": meta.get("capture_horizontal_scale", 1.),
+        })
         return str(target_dir)
-    except OSError:
+    except (OSError, ValueError, cv2.error):
         return ""
 
 
 def _scan_rejected(
     runtime: Any, store: IslandCacheStore, island_id: str, planet_name: str, reason: str | ScanRegistrationError,
-    tiles: list[Frame] | None, preview: Frame,
+    cache: IslandPanoramaCache | None, preview: Frame,
 ) -> IslandMapTaskResult:
     review = reason if isinstance(reason, TreeReviewRequired) else None
     reason = str(reason)
@@ -522,8 +528,8 @@ def _scan_rejected(
         runtime.log("已保留待核对扫描，可从「岛屿地图」打开只读预览。该预览无法用于导航。")
     except (OSError, ValueError, cv2.error) as exc:
         runtime.log(f"未能写入扫描预览：{exc}")
-    if tiles:
-        dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", tiles)
+    if cache and cache.last_raw_tiles:
+        dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", cache.last_raw_tiles, cache=cache)
         if dumped:
             runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
     return IslandMapTaskResult(False, island_id, planet_name, reason=reason)
@@ -532,15 +538,18 @@ def _scan_rejected(
 def _sweep_2d_rectified(
     pano_cache: IslandPanoramaCache, runtime: Any, center_frame: Frame, session: MapViewSession,
     h_rect: Frame, rows: int, cols: int, *, rigid_mode: bool = True, auto_expand: bool = True,
+    settings: ScanSettings = ScanSettings(),
 ) -> bool:
     is_eye = bool(np.allclose(np.asarray(h_rect, dtype=np.float64), np.eye(3), atol=1e-5))
+    runtime.log(f"高清扫图 {settings.preset}，720p 拖动 {settings.horizontal} × {settings.vertical} px，"
+                f"停稳等待 {settings.settle} ms。")
     ok = pano_cache.build_2d_grid_from_open_map(
         runtime, center_frame, rows=rows, cols=cols, anchor_nw=True,
         is_map_visible_fn=lambda fr: session.is_visible(fr, runtime=runtime), normalize_zoom=False,
         tile_preprocessor=None if is_eye or rigid_mode else (lambda s: rectify_map_tile(s, h_rect)),
         player_mask_fn=_player_mask_for_strip, rigid_mode=bool(rigid_mode),
         auto_expand=bool(auto_expand), max_expand_rows=30, max_expand_cols=16, plane_rect=h_rect if rigid_mode else None,
-        max_zoom=True, h_swipe_px=440, v_swipe_px=215,
+        max_zoom=True, h_swipe_px=settings.horizontal, v_swipe_px=settings.vertical, settle_ms=settings.settle,
     )
     if ok and pano_cache.ready and not pano_cache.is_collapsed():
         return True
@@ -636,8 +645,15 @@ def _rectify_pano_by_chunk_grid(
     return rect, out_valid, grid.to_dict()
 
 
+def _scan_settings(store: IslandCacheStore, root: Path | str | None) -> ScanSettings:
+    settings = ScanHistory(store.root).settings()
+    if settings.snapshot and settings.snapshot not in candidates(root):
+        raise ValueError("SnapshotChanged")
+    return settings
+
+
 def _probe_game_cache_world(
-    runtime: Any, meta: dict[str, Any], root: Path | str | None,
+    runtime: Any, meta: dict[str, Any], root: Path | str | None, snapshot: str = "",
 ) -> tuple[Any, Any]:
     """探测并加载完整范围（含北部扩建区块）的本地 BTID/NVDB 游戏缓存，同时把元数据写入 `meta`。"""
     try:
@@ -645,7 +661,7 @@ def _probe_game_cache_world(
         from maapetit.agent.navigation.game_cache_map import select_cache_set, world_grid_meta
         info = meta["game_cache"] if isinstance(meta.get("game_cache"), dict) else {}
         eff_root = root if root is not None else info.get("root")
-        chosen = select_cache_set(
+        chosen = candidates(root).get(snapshot) if snapshot else select_cache_set(
             eff_root,
             uid=str(info.get("uid") or ""),
             scene=info.get("scene") if info.get("scene") is not None else 2,
@@ -655,6 +671,7 @@ def _probe_game_cache_world(
             runtime.log("[警告] 未找到可用的游戏缓存（navmesh 缺失），本次建图将没有高程数据。")
             return None, None
         # 始终重扫 BTID+NVDB 全量边界（修复旧缓存硬编码 height=144 丢失北部扩建区块的问题）。
+        stamp = fingerprint(chosen)
         inferred_wg = chosen.infer_world_grid()
         existing_wg = WorldGrid.from_meta(meta.get("world_grid")) if isinstance(meta.get("world_grid"), dict) else None
         if existing_wg is not None and existing_wg.width >= inferred_wg.width and existing_wg.height >= inferred_wg.height:
@@ -662,12 +679,14 @@ def _probe_game_cache_world(
         else:
             target_wg = inferred_wg
         world = chosen.to_world_grid(grid=target_wg, samples=4, include_clearance=True)
+        if stamp != fingerprint(chosen):
+            raise ValueError('SnapshotChanged')
         wg_dict = world_grid_meta(world.grid)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         runtime.log(f"[警告] 读取游戏缓存高程失败（{exc}），本次建图将没有高程数据。")
         return None, None
     meta["game_cache"] = {
-        "root": str(chosen.root), "uid": chosen.uid,
+        "root": str(chosen.root), "uid": chosen.uid, "snapshot": stamp,
         "scene": chosen.scene, "map_id": chosen.map_id,
         "layers": sorted(world.layers),
     }
@@ -807,6 +826,7 @@ def _assemble_island_scan(
                              for uid in overrides[key])
         objects = merge_objects_incremental(
             old_objects, objects, shift_xy=shift, match_radius_px=match_radius_px, reserved_ids=reserved,
+            registered_cell_px=resolution_px if registration else 0,
         )
         if registration:
             if not allow_tree_loss:
@@ -896,6 +916,12 @@ def run_island_map_init(
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
     flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=_save_island_artifacts, result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
     if flat_result is not None: return flat_result
+    history = ScanHistory(store.root)
+    try:
+        settings = _scan_settings(store, game_cache_root)
+    except (OSError, ValueError):
+        runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
+        return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
     session = map_session if map_session is not None else MapViewSession()
     tmp_dir = store.root / "_tmp_stitch"
     pano_cache = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=scale)
@@ -935,11 +961,11 @@ def run_island_map_init(
                 rows = capture_wasd(runtime, zoom_clicks=0)
                 ok_scan = bool(rows) and stitch_wasd(rows, pano_cache, runtime)
             else:
-                ok_scan = _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, rigid_mode=use_rigid)
+                ok_scan = _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, rigid_mode=use_rigid)
             if not ok_scan:
                 if export_diagnostic and pano_cache.last_raw_tiles:
                     fail_id = match_existing_island_id(store.root, planet_name, center_rect) or build_island_id(planet_name, center_rect)
-                    dumped = _dump_debug_tiles(store.root / f"_failed_{fail_id}" / "debug_tiles", pano_cache.last_raw_tiles)
+                    dumped = _dump_debug_tiles(store.root / f"_failed_{fail_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
                     if dumped:
                         runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
                 return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="stitch_failed")
@@ -971,7 +997,7 @@ def run_island_map_init(
     raw, used, _ = pano_cache.stitch_diagnostics()
     height, width = source.image.shape[:2]
     runtime.log(f"全景拼接完成（{used}/{raw} 块，{width}×{height}），正在识别树木/建筑与构建导航栅格…")
-    chosen_cache, cache_world = _probe_game_cache_world(runtime, source.metadata, game_cache_root)
+    chosen_cache, cache_world = _probe_game_cache_world(runtime, source.metadata, game_cache_root, settings.snapshot)
     existing_id = match_existing_island_id(store.root, planet_name, center_rect)
     # 双保险：匹配层已按星球名硬过滤，这里再校验目录前缀，防止历史脏目录被继续覆盖。
     if existing_id is not None and not _same_planet_dir(existing_id, planet_name):
@@ -982,14 +1008,23 @@ def run_island_map_init(
     )
     existing_id = island_id if store.load_meta(island_id) else None
     try:
+        ticket = history.remember(source, center_rect, island_id, planet_name)
+    except (OSError, ValueError, TypeError, cv2.error) as exc:
+        ticket = ""
+        runtime.log(f"无法保存本次扫描历史：{exc}")
+    try:
+        if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
+            raise ScanRegistrationError("TerrainUnavailable")
         scan = _assemble_island_scan(
             runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
             detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
             rect_cfg=rect_cfg, h_rect=h_rect, preserve=bool(existing_id and preserve_overrides),
         )
     except ScanRegistrationError as exc:
+        if ticket:
+            history.finish(ticket, str(exc))
         return _scan_rejected(
-            runtime, store, island_id, planet_name, exc, pano_cache.last_raw_tiles if export_diagnostic else None,
+            runtime, store, island_id, planet_name, exc, pano_cache if export_diagnostic else None,
             preview=source.image,
         )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
@@ -1042,8 +1077,10 @@ def run_island_map_init(
     )
     used_n, raw_n, rej_n = int(meta.get("tile_count", 0) or 0), int(meta.get("raw_tile_count", 0) or 0), int(meta.get("rejected_count", 0) or 0)
     raw_n = raw_n or used_n
+    if ticket:
+        history.finish(ticket, "ready")
     if export_diagnostic:
-        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache.last_raw_tiles, meta)
+        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
     active = [t for t in obj_result.trees if not t.removed]
     fruit_n = sum(1 for t in active if t.species == "fruit")
     plain_n = len(active) - fruit_n
@@ -1076,6 +1113,12 @@ def run_island_map_update(
 ) -> IslandMapTaskResult:
     """增量更新既有岛屿底图与树点：保留 overrides、calibration 与摇果后 `fruit` 树种。"""
     store = IslandCacheStore(cache_root)
+    history = ScanHistory(store.root)
+    try:
+        settings = _scan_settings(store, game_cache_root)
+    except (OSError, ValueError):
+        runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
+        return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
     det = detector if detector is not None else ClassicalVoxelObjectDetector()
     session = map_session if map_session is not None else MapViewSession()
     tmp_dir = store.root / "_tmp_stitch"
@@ -1108,9 +1151,9 @@ def run_island_map_update(
                 sh, sw = pano_cache.crop_map_strip(center_frame).shape[:2]
                 rect_cfg = RectifyConfig.from_dict((store.load_meta(island_id) or {}).get("rectify"))
                 h_rect = _build_homography(sw, sh, rect_cfg)
-            if not _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, rigid_mode=bool(rigid_mode)):
+            if not _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, rigid_mode=bool(rigid_mode)):
                 if export_diagnostic and pano_cache.last_raw_tiles:
-                    dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", pano_cache.last_raw_tiles)
+                    dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
                     if dumped:
                         runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
                 return IslandMapTaskResult(succeeded=False, island_id=island_id, planet_name=planet_name, reason="stitch_failed")
@@ -1120,19 +1163,28 @@ def run_island_map_update(
     assert island_id is not None and center_rect is not None and h_rect is not None
     existing = store.load_meta(island_id) or {}
     source = pano_cache.stitched_panorama(existing)
-    chosen_cache, cache_world = _probe_game_cache_world(runtime, source.metadata, game_cache_root)
+    chosen_cache, cache_world = _probe_game_cache_world(runtime, source.metadata, game_cache_root, settings.snapshot)
     if store.resolve_import_id(island_id, source.metadata) != island_id:
         runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
         return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
     try:
+        ticket = history.remember(source, center_rect, island_id, planet_name)
+    except (OSError, ValueError, TypeError, cv2.error) as exc:
+        ticket = ""
+        runtime.log(f"无法保存本次扫描历史：{exc}")
+    try:
+        if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
+            raise ScanRegistrationError("TerrainUnavailable")
         scan = _assemble_island_scan(
             runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
             detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
             rect_cfg=rect_cfg, h_rect=h_rect, preserve=True, match_radius_px=match_radius_px,
         )
     except ScanRegistrationError as exc:
+        if ticket:
+            history.finish(ticket, str(exc))
         return _scan_rejected(
-            runtime, store, island_id, planet_name, exc, pano_cache.last_raw_tiles if export_diagnostic else None,
+            runtime, store, island_id, planet_name, exc, pano_cache if export_diagnostic else None,
             preview=source.image,
         )
     clean_pano, grid, meta = scan.image, scan.grid, scan.meta
@@ -1150,8 +1202,10 @@ def run_island_map_update(
     )
     used_n = int(meta.get("tile_count", 0) or 0)
     raw_n = int(meta.get("raw_tile_count", used_n) or used_n)
+    if ticket:
+        history.finish(ticket, "ready")
     if export_diagnostic:
-        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache.last_raw_tiles, meta)
+        _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
     active = [t for t in merged.trees if not t.removed]
     fruit_n = sum(1 for t in active if t.species == "fruit")
     plain_n = len(active) - fruit_n
