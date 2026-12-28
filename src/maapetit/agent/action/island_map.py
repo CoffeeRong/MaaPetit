@@ -26,6 +26,7 @@ from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.file_io import write_json
+from maapetit.agent.navigation.tree_canopy import recheck_registered_trees
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings, candidates, fingerprint
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, ocr_roi
 from maapetit.agent.navigation.models import GameWindowClosed
@@ -541,15 +542,19 @@ def _sweep_2d_rectified(
     settings: ScanSettings = ScanSettings(),
 ) -> bool:
     is_eye = bool(np.allclose(np.asarray(h_rect, dtype=np.float64), np.eye(3), atol=1e-5))
-    runtime.log(f"高清扫图 {settings.preset}，720p 拖动 {settings.horizontal} × {settings.vertical} px，"
-                f"停稳等待 {settings.settle} ms。")
+    geometry = settings.capture_plan(runtime, horizontal_scale_of(runtime))
+    width, height = geometry["step"]
+    runtime.log(f"高清扫图 {settings.preset}，原始分辨率 {geometry['native'] or '未知'}，"
+                f"采集 {geometry['capture'] or '未知'}，720p 等效步长 {width} × {height} px，"
+                f"控制拖动 {geometry['gesture']}，设备等效 {geometry['native_step'] or '未知'}，"
+                f"停稳等待 {geometry['settle']} ms。")
     ok = pano_cache.build_2d_grid_from_open_map(
         runtime, center_frame, rows=rows, cols=cols, anchor_nw=True,
         is_map_visible_fn=lambda fr: session.is_visible(fr, runtime=runtime), normalize_zoom=False,
         tile_preprocessor=None if is_eye or rigid_mode else (lambda s: rectify_map_tile(s, h_rect)),
         player_mask_fn=_player_mask_for_strip, rigid_mode=bool(rigid_mode),
         auto_expand=bool(auto_expand), max_expand_rows=30, max_expand_cols=16, plane_rect=h_rect if rigid_mode else None,
-        max_zoom=True, h_swipe_px=settings.horizontal, v_swipe_px=settings.vertical, settle_ms=settings.settle,
+        max_zoom=True, h_swipe_px=width, v_swipe_px=height, settle_ms=geometry["settle"], capture_plan=geometry,
     )
     if ok and pano_cache.ready and not pano_cache.is_collapsed():
         return True
@@ -822,6 +827,8 @@ def _assemble_island_scan(
             objects, cache_world, resolution_px, registered_scan=registration is not None, image=image,
         )
     if old_objects is not None:
+        if registration and previous is not None and old_meta.get("scan_alignment"):
+            objects = recheck_registered_trees(old_objects, objects, previous, image, cache_world, resolution_px)
         reserved = frozenset(uid for key in ("excluded_ids", "forced_ids", "runtime_false_positives", "miss_counts")
                              for uid in overrides[key])
         objects = merge_objects_incremental(

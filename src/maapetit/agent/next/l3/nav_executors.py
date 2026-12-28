@@ -308,9 +308,9 @@ class GroundMotion:
         if segment.kind not in (SegmentKind.AXIS, SegmentKind.DIAGONAL45, SegmentKind.STAIR):
             raise ValueError(f"Unsupported ground segment kind: {segment.kind}")
 
-        # An anchor may have corrected the body heading since rehearsal, even
-        # when the player is still in the same cell. Keep the planned distance.
-        timing = self._twin.ground_timing(segment.keys, segment.length_m)
+        frame = self._twin.current
+        distance = segment.distance_from(frame.state, self._twin.grid.metadata.spec.meters_per_cell)
+        timing = self._twin.ground_timing(segment.keys, distance)
         pre_turned = False
         if timing.pre_turn_ms > 0.0:
             pre_turned = self._bus.tap_key_mask(segment.keys.direction_only, hold_ms=timing.pre_turn_ms)

@@ -43,6 +43,8 @@ def register_copy(store: IslandCacheStore, key: str, settings: ScanSettings) -> 
     scan = _assemble_island_scan(
         runtime, store=store, island_id=origin, source=source, detector=ClassicalVoxelObjectDetector(),
         resolution_px=6, cache_world=world, chosen_cache=cache, rect_cfg=cfg, h_rect=rect, preserve=bool(revision),
+        # A requested copy never replaces the original or its corrections.
+        allow_tree_loss=True,
     )
     if not scan.meta.get("scan_alignment") or scan.grid.terrain is None:
         raise ValueError("TerrainUnavailable")
@@ -62,11 +64,11 @@ def register_copy(store: IslandCacheStore, key: str, settings: ScanSettings) -> 
 def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
     history = ScanHistory(root)
     if request["action"] == "list":
-        return history.catalog()
+        return history.catalog(request.get("screen"))
     settings = ScanSettings.parse(request["settings"])
     if request["action"] == "save":
         history.save(settings)
-        return history.catalog()
+        return history.catalog(request.get("screen"))
     if request["action"] == "register":
         return register_copy(IslandCacheStore(root), request["id"], settings)
     raise ValueError("InvalidScan")

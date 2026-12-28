@@ -103,7 +103,8 @@ class AnchorPolicy:
         # Multipliers apply to the island's own calibrated distance, not to a
         # second, independent timer. Unsafe cells accumulate debt until dry land.
         if terrain is Passage.OPEN:
-            return self._threshold * 1.4
+            extended = self._threshold * (2.0 if self._threshold >= 5.0 else 1.4)
+            return min(extended, max(self._threshold, 25.0))
         return self._threshold * (0.45 if terrain.cautious else 1.0)
 
     def queue_layer_change(self) -> None:
@@ -499,15 +500,25 @@ class RoutePreRehearsalPlanner:
                     raise NavPlanError("ArrivalUnconfirmed")
                 goal_end_indices.append(len(segments) - 1)
                 continue
-            raw_edges, leg_cost = self._search.search(grid, overlay, request.policy, cur_cell, goal.cell)
+            check = request.recovery_exit if not segments else None
+            if check is not None:
+                # Subject the retreat to normal policy checks, then re-observe.
+                prefix, cost = self._search.search(grid, overlay, request.policy, cur_cell, check)
+                if len(prefix) != 1 or prefix[0].kind is not SegmentKind.AXIS:
+                    raise NavPlanError("UnsafeEndpoint")
+                tail, remainder = self._search.search(grid, overlay, request.policy, check, goal.cell)
+                raw_edges, leg_cost = prefix + tail, cost + remainder
+            else:
+                raw_edges, leg_cost = self._search.search(grid, overlay, request.policy, cur_cell, goal.cell)
+                if request.verify_heading and not segments:
+                    check = self._first_checkpoint(grid, raw_edges)
             total_cost_s += leg_cost
-            check = self._first_checkpoint(grid, raw_edges) if request.verify_heading and not segments else None
             grouped = self._group_edges(grid, raw_edges, pose.camera_yaw_deg, gait_mask, anchor_sim, check)
             # Request a fix on the last safe approach, never on the bridge or jump itself.
             approaches: set[int] = set()
             safe: int | None = None
             for i, (kind, _, group, terrain) in enumerate(grouped):
-                if kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP) or not terrain.can_stop:
+                if kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP, SegmentKind.STAIR) or not terrain.can_stop:
                     if safe is not None:
                         approaches.add(safe)
                     safe = None
@@ -584,7 +595,7 @@ class RoutePreRehearsalPlanner:
                         seg_dist_m,
                         safe_stop=can_anchor,
                         passage=passage,
-                        confirmed_fault=index in approaches or end_cell == check,
+                        confirmed_fault=index in approaches or end_cell == check or kind is SegmentKind.STAIR,
                         suppressed=Suppression.NONE if can_anchor else Suppression.NARROW_LANDING,
                         key_target=goal.cell if (goal.key_target and end_cell == goal.cell) else None,
                     )
@@ -653,7 +664,10 @@ class RoutePreRehearsalPlanner:
             if edge.kind is SegmentKind.SINGLE_STEP:
                 break
             walked += edge.length_m
-            if walked >= 1.8 - 1e-6 and cell.safe_anchor:
+            # Confirm lateral clearance before the next turn at a narrow
+            # approach. A slide here otherwise looks like a camera failure.
+            cleared = grid.cells[edge.src].passage is Passage.TIGHT and not cell.passage.cautious
+            if (cleared or walked >= 1.8 - 1e-6) and cell.safe_anchor:
                 return edge.dst
         return None
 
@@ -684,13 +698,14 @@ class RoutePreRehearsalPlanner:
                     out[-1] = (SegmentKind.DOUBLE_STEP, direction, previous, Passage.SEAM)
                     distance = 0.0
                     continue
-                if (not jump and not verify_landing and edge.src != checkpoint
+                if (not jump and edge.kind is not SegmentKind.STAIR and not verify_landing and edge.src != checkpoint
                         and prev_kind is edge.kind and prev_keys == keys and terrain is prev_terrain
                         and distance < anchor.interval(terrain)):
                     previous.append(edge)
                     distance += edge.length_m
                     continue
-            if out and (verify_landing or edge.src == checkpoint or distance >= anchor.interval(out[-1][3])) and grid.cells[edge.src].safe_anchor:
+            if out and (verify_landing or edge.src == checkpoint or edge.kind is SegmentKind.STAIR
+                        or out[-1][0] is SegmentKind.STAIR or distance >= anchor.interval(out[-1][3])) and grid.cells[edge.src].safe_anchor:
                 distance = 0.0
             out.append((edge.kind, keys, [edge], terrain))
             distance += edge.length_m
@@ -720,6 +735,33 @@ class RecoveryPolicy:
         if not allow_perimeter and nav.narrow:
             return False
         return True
+
+    @staticmethod
+    def retreat_options(
+        grid: NavGridSnapshot, current: CellId, contact: CellId | None, previous: CellId | None,
+        view: ObstacleView, forbidden: frozenset[CellId],
+    ) -> list[CellId]:
+        """Prefer a verified adjacent position or escape from the lip onto flat ground."""
+        def clearance(cell: CellId) -> int:
+            space = sum(e.kind is SegmentKind.AXIS and grid.cells[e.dst].safe_anchor
+                       and e.dst not in view.blocked and e.dst not in forbidden
+                       for e in grid.edges_by_src.get(cell, ()))
+            return space + (0 if grid.cells[cell].passage.cautious else 2)
+
+        options: list[CellId] = []
+        here = grid.cells[current].elevation_m
+        if here is None or not grid.cells[current].safe_anchor:
+            return options
+        for edge in grid.edges_by_src.get(current, ()):
+            dst = edge.dst
+            node = grid.cells[dst]
+            if (edge.kind is not SegmentKind.AXIS or dst == contact or dst.layer != current.layer
+                    or dst in view.blocked or dst in forbidden or (current, dst) in view.blocked_steps
+                    or not node.safe_anchor or node.elevation_m is None or abs(here - node.elevation_m) > .08):
+                continue
+            if dst == previous or clearance(dst) > clearance(current):
+                options.append(dst)
+        return sorted(options, key=lambda c: (c == previous, clearance(c)))
 
     def decide(
         self,

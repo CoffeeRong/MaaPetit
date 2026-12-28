@@ -87,9 +87,12 @@ fn execute(request: Vec<u8>, engine: Planner) -> Result<Value, String> {
 /// Settings and offline scan review share the planner semaphore. Python
 /// resolves opaque history and cache IDs. No filesystem path comes from the UI.
 #[tauri::command]
-pub async fn island_scan_workspace(request: Value) -> Result<Value, String> {
+pub async fn island_scan_workspace(mut request: Value) -> Result<Value, String> {
     match request["action"].as_str() {
-        Some("list" | "save" | "register") => Planner::Scan.run(&request).await,
+        Some("list" | "save" | "register") => {
+            request["screen"] = serde_json::json!(crate::commands::overlay::game_client_size());
+            Planner::Scan.run(&request).await
+        }
         _ => Err("InvalidScan".into()),
     }
 }

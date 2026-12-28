@@ -12,11 +12,22 @@ interface Settings {
   vertical: number;
   settle: number;
   snapshot: string;
+  adaptive: boolean;
+}
+interface Geometry {
+  native: number[] | null;
+  step: number[];
+  gesture: number[];
+  native_step: number[] | null;
+  squeeze: number;
+  settle: number;
+  preset: Settings['preset'];
 }
 interface Catalog {
+  preview?: Geometry | null;
   settings: Settings;
   snapshots: { id: string; time: number; map: number; layers: number }[];
-  scans: { id: string; time: number; island: string; tiles: number; status: string; overlap: (number | null)[] }[];
+  scans: { geometry?: Geometry | null; id: string; time: number; island: string; tiles: number; status: string; overlap: (number | null)[] }[];
   events: { time: number; state: string; action: string; reason: string; observations?: { elapsedMs?: Record<string, number> }[] }[];
 }
 const presets = { standard: [440, 215, 280], dense: [340, 160, 350] };
@@ -30,22 +41,42 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
   const [data, setData] = useState<Catalog>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
-  const settings = data?.settings;
+  const [draft, setDraft] = useState<Settings | null>(null);
+  const settings = draft ?? data?.settings;
+  const dirty = !!draft;
+  const geometry = (plan: Geometry) => [
+    t('islandMap.' + plan.preset), plan.native?.join(' × ') ?? '—', '×' + plan.squeeze,
+    t('islandMap.gesture') + ' ' + plan.gesture.join(' × '),
+    t('islandMap.device') + ' ' + (plan.native_step?.join(' × ') ?? '—'),
+    plan.settle + ' ms',
+  ].join(' · ');
+  function close() {
+    if (pending) return;
+    if (dirty) {
+      setMessage(t('islandMap.unsavedScan'));
+      return;
+    }
+    dialog.current?.close();
+  }
   const expired = settings?.snapshot && !data?.snapshots.some(c => c.id === settings.snapshot);
   const disabled = pending || !!expired || !settings || (Object.keys(bounds) as (keyof typeof bounds)[]).some(key =>
     !Number.isInteger(settings[key]) || settings[key] < bounds[key][0] || settings[key] > bounds[key][1]);
-  async function request(action: 'list' | 'save' | 'register', id?: string) {
+  async function request(action: 'list' | 'save' | 'register', id?: string, next = settings) {
     if (pending) return;
     setPending(true);
     setMessage('');
     try {
-      const args = { request: { action, settings, id } };
+      const args = { request: { action, settings: next, id } };
       if (action === 'register') {
         const copy = await invoke<{ island: string; trees: number }>('island_scan_workspace', args);
         setMessage(t('islandMap.copyReady', { name: copy.island.slice(-6), count: copy.trees }));
         refresh();
       } else {
-        setData(await invoke<Catalog>('island_scan_workspace', args));
+        const catalog = await invoke<Catalog>('island_scan_workspace', args);
+        if (action === 'save' && next && (Object.keys(next) as (keyof Settings)[]).some(key =>
+          next[key] !== catalog.settings[key])) throw new Error(t('islandMap.InvalidScan'));
+        setData(catalog);
+        setDraft(null);
         if (action === 'save') setMessage(t('islandMap.savedScan'));
       }
     } catch (err) {
@@ -54,33 +85,44 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
       setPending(false);
     }
   }
-  function change(patch: Partial<Settings>) {
-    if (data) setData({ ...data, settings: { ...data.settings, ...patch } });
-    setMessage('');
+  function change(patch: Partial<Settings>, save = false) {
+    if (!settings) return;
+    const next = { ...settings, ...patch };
+    setDraft(next);
+    setMessage(t('islandMap.unsavedScan'));
+    if (save && !expired) void request('save', undefined, next);
   }
   function preset(key: Settings['preset']) {
     if (key === 'custom') return change({ preset: key });
     const [horizontal, vertical, settle] = presets[key];
-    change({ preset: key, horizontal, vertical, settle });
+    change({ preset: key, horizontal, vertical, settle }, true);
   }
   return <>
     <button aria-haspopup="dialog" title={t('islandMap.scanOptions')} aria-label={t('islandMap.scanOptions')}
       onClick={() => { dialog.current?.showModal(); void request('list'); }}>
       <SlidersHorizontal /><span className="max-lg:hidden">{t('islandMap.scanOptions')}</span>
     </button>
-    <dialog ref={dialog} aria-labelledby="scan-options-title" className="atlas-scan-options">
+    <dialog ref={dialog} onCancel={e => { e.preventDefault(); close(); }} aria-labelledby="scan-options-title" className="atlas-scan-options">
       <header className="flex items-center gap-2">
         <h2 id="scan-options-title" className="mr-auto font-semibold">{t('islandMap.scanOptions')}</h2>
-        <button disabled={pending} onClick={() => void request('list')}>{t('islandMap.refresh')}</button>
-        <button aria-label={t('islandMap.closePreview')} onClick={() => dialog.current?.close()}><X /></button>
+        <button disabled={pending || dirty} onClick={() => void request('list')}>{t('islandMap.refresh')}</button>
+        <button aria-label={t('islandMap.closePreview')} disabled={pending} onClick={close}><X /></button>
       </header>
       <p role="status" className="text-accent">{pending ? t('islandMap.working') : message}</p>
       {data && settings && <>
+        {data.preview && <p>{t('islandMap.appliedScan')} · {geometry(data.preview)}</p>}
+        {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
         <fieldset disabled={pending} className="grid gap-2">
           <div className="flex flex-wrap gap-1">
             {(['standard', 'dense', 'custom'] as const).map(key =>
               <button key={key} aria-pressed={settings.preset === key} onClick={() => preset(key)}>{t('islandMap.' + key)}</button>)}
           </div>
+          <label className="flex gap-2 items-center">
+            <input type="checkbox" disabled={settings.preset === 'custom'}
+              checked={settings.preset !== 'custom' && settings.adaptive}
+              onChange={e => change({ adaptive: e.target.checked }, true)} />
+            {t('islandMap.adaptiveScan')}
+          </label>
           <div className="grid grid-cols-3 gap-2">
             {(Object.keys(bounds) as (keyof typeof bounds)[]).map(key => <label key={key} className="min-w-0">
               {t('islandMap.' + key)}
@@ -98,14 +140,16 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
               {data.snapshots.map(c => <option key={c.id} value={c.id}>{c.map} · {when(c.time)} · {c.layers} {t('islandMap.layers')} · {c.id.slice(-6)}</option>)}
             </select>
           </label>
+          {dirty && <button onClick={() => { setDraft(null); setMessage(''); }}>{t('islandMap.discardScan')}</button>}
           <button className="atlas-primary" disabled={disabled} onClick={() => void request('save')}>{t('islandMap.saveScan')}</button>
         </fieldset>
         <h3>{t('islandMap.scanHistory')}</h3>
         <p>{t('islandMap.copyHint')}</p>
         {data.scans.map(scan => <article className="flex flex-wrap items-center gap-2" key={scan.id}>
           <div className="flex-1">{scan.island.slice(-6)} · {when(scan.time)} · {t('islandMap.' + scan.status, scan.status)}
+            {scan.geometry && <p>{geometry(scan.geometry)}</p>}
             <p>{t('islandMap.actualOverlap', { count: scan.tiles })} {scan.overlap.map(percent).join(' × ')}</p></div>
-          <button disabled={disabled} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
+          <button disabled={disabled || dirty} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
         </article>)}
         {!!data.events.length && <h3>{t('islandMap.fixHistory')}</h3>}
         {data.events.slice(0, 12).map((ev, i) => <details key={ev.time + '-' + i}>

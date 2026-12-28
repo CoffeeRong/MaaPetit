@@ -36,6 +36,7 @@ from maapetit.agent.navigation.v2_contracts import (
     MotionEvent,
     MotionEventKind,
     MotionPhase,
+    NavEdge,
     NavGoal,
     NavGridSnapshot,
     NavPlanError,
@@ -221,11 +222,19 @@ class RouteExecutor:
         step_replans = 0
         missed_targets = 0
         landing_layer: int | None = None
+        departure: NavEdge | None = None
+        retreat: CellId | None = None
         drift_replans: dict[CellId, int] = {}
         replan_limit = 0
         self._recovery.begin_new_leg()
 
         def fail(code: str) -> RouteExecutionResult:
+            if last_fix is not None and goal_idx < len(request.goals):
+                target = request.goals[goal_idx].cell
+                point = last_fix.point
+                remaining_cells = math.hypot(point.col-target.col, point.row-target.row)
+                self._driver.log(f"[NavV2] {code}，最后定位 ({point.col:.2f}, {point.row:.2f}) "
+                                 f"层 {last_fix.layer}，距目标 {remaining_cells:.2f} 格，目标层 {target.layer}")
             return RouteExecutionResult(
                 False, code, goal_idx, self._anchor.map_opens, last_fix, last_err, tuple(arrivals),
             )
@@ -274,12 +283,19 @@ class RouteExecutor:
                     missed_targets = 0
                     continue
 
+                if retreat is not None and not any(
+                    e.dst == retreat and e.kind is SegmentKind.AXIS
+                    for e in self._grid.edges_by_src.get(self._current_cell(start_frame) or retreat, ())
+                ):
+                    # A forward heading probe may already have changed cells.
+                    retreat = None
                 sub_req = replace(
                     request,
                     start=start_frame,
                     goals=remaining,
                     distance_since_fix_m=self._anchor.distance_m,
                     verify_heading=self._heading.needs_check,
+                    recovery_exit=retreat,
                 )
                 try:
                     plan = self._planner.rehearse(self._grid, ov_snap, sub_req)
@@ -410,6 +426,8 @@ class RouteExecutor:
                         landing_layer = step_landing.layer
                         seg_dist_m = 0.0
                     else:
+                        if departure is None:
+                            departure = seg.entry_edge()
                         move_res = self._ground.execute_segment(seg)
                         overran = move_res.overran
                         if self._writer is not None:
@@ -422,7 +440,10 @@ class RouteExecutor:
                         if not move_res.completed:
                             if self._driver.stopped:
                                 raise TaskStopped("任务已停止")
-                            last_fix = self._recover_ground(seg, move_res.assessment, goal_idx, seg_idx)
+                            last_fix, retreat = self._recover_ground(
+                                seg, move_res.assessment, goal_idx, seg_idx, last_fix, request.policy.forbidden,
+                            )
+                            departure = None
                             measured = True
                             need_replan = True
                             break
@@ -475,9 +496,11 @@ class RouteExecutor:
                         fix = self._try_anchor(
                             seg_dist_m, safe_stop=True, suppressed=Suppression.NONE, key_target=key_target,
                             leg=goal_idx, seg=seg_idx, passage=seg.passage,
-                            confirmed_fault=overran or seg_idx in precision_stops or self._twin.current.state.estimated_drift_cells > 2.0,
+                            confirmed_fault=(overran or seg_idx in precision_stops or seg.kind is SegmentKind.STAIR
+                                             or landing_layer is not None or self._twin.current.state.estimated_drift_cells > 2.0),
                         )
                         if fix is not None:
+                            entry, departure, retreat = departure, None, None
                             prior_fix = last_fix
                             last_fix = arrival_fix = fix
                             measured = True
@@ -486,6 +509,31 @@ class RouteExecutor:
                             landing_layer = None
                             missed = reached_goal is not None and not self._within_tolerance(reached_goal, self._twin.current)
                             anchor_changed = self._current_cell(self._twin.current) != prev_cell
+                            landed = seg.landing_cell()
+                            stair_miss = seg.kind is SegmentKind.STAIR and landed is not None and fix.layer != landed.layer
+                            if stair_miss or ((reached_goal is None or missed) and self._stalled(prior_fix, fix, before, entry)):
+                                # A wall slide cannot be used to calibrate camera yaw.
+                                if entry is None or entry.src != self._current_cell(self._twin.current) or fix.score < .7:
+                                    return fail("StepUnconfirmed" if stair_miss else "HeadingMismatch")
+                                if step_replans >= 3:
+                                    return fail("RecoveryBudgetExhausted")
+                                step_replans += 1
+                                self._heading.invalidate()
+                                view = self._overlay.block_step(entry)
+                                exits = self._recovery.retreat_options(
+                                    self._grid, entry.src, entry.dst, None, view, request.policy.forbidden,
+                                )
+                                retreat = exits[-1] if exits else None
+                                if self._writer:
+                                    self._writer.write_recovery(
+                                        seq=self._twin.current.seq, mono_ms=self._driver.now_ms(),
+                                        flow_state="StairMiss" if stair_miss else "NoProgress",
+                                        action="RetreatAndReplan" if retreat else "BlockAndReplan",
+                                        reason="DirectedEdge", overlay_version=view.version,
+                                        retreat_cell=(retreat.col, retreat.row, retreat.layer) if retreat else None,
+                                    )
+                                need_replan = True
+                                break
                             if prior_fix is not None and (reached_goal is None or missed) and seg.kind in (
                                 SegmentKind.AXIS, SegmentKind.DIAGONAL45,
                             ):
@@ -493,6 +541,9 @@ class RouteExecutor:
                                     prior_fix, GridPoint(before.state.col, before.state.row),
                                     fix, before.state.camera_yaw_deg,
                                 )
+                                if (not trimmed and entry == seg.entry_edge() and not seg.passage.cautious
+                                        and not overran and not seg.keys.gait_only):
+                                    self._twin.observe_stride(prior_fix, fix, before)
                                 anchor_changed = anchor_changed or trimmed
                             if missed:
                                 missed_targets += 1
@@ -658,7 +709,15 @@ class RouteExecutor:
     def _write_plan(self, plan: RoutePlan) -> None:
         if self._writer is None:
             return
-        self._writer.write_plan(plan_summary(plan))
+        view = self._overlay.snapshot()
+        def xyz(c: CellId) -> tuple[int, int, int]:
+            return c.col, c.row, c.layer
+        self._writer.write_plan({
+            **plan_summary(plan), "monoMs": self._driver.now_ms(),
+            "blocked": sorted(xyz(c) for c in view.blocked),
+            "blockedSteps": sorted((xyz(a), xyz(b)) for a, b in view.blocked_steps),
+            "riskSeconds": sorted((xyz(c), seconds) for c, seconds in view.risk_seconds.items()),
+        })
 
     def _emit_progress(
         self, frame: TwinFrame, plan: RoutePlan | None, fix: PositionFix | None,
@@ -668,9 +727,22 @@ class RouteExecutor:
         if self._on_progress is not None:
             self._on_progress(frame, plan, fix, self._anchor.map_opens, status, seg_idx, seg_total, seg_kind, pred_before)
 
+    def _stalled(
+        self, start: PositionFix | None, fix: PositionFix, predicted: TwinFrame, edge: NavEdge | None,
+    ) -> bool:
+        if start is None or edge is None or start.layer is None or start.layer != fix.layer or min(start.score, fix.score) < .70:
+            return False
+        expected = math.hypot(predicted.state.col - start.point.col, predicted.state.row - start.point.row)
+        actual = math.hypot(fix.point.col - start.point.col, fix.point.row - start.point.row)
+        return (expected >= .85 and actual < .32
+                and edge.src == self._grid.metadata.spec.clamp_cell(start.point.col, start.point.row, start.layer)
+                and (self._grid.cells[edge.src].passage.cautious or self._grid.cells[edge.dst].passage.cautious
+                     or sum(e.kind is SegmentKind.AXIS for e in self._grid.edges_by_src[edge.src]) < 4))
+
     def _recover_ground(
         self, segment: RouteSegment, assessment: CollisionAssessment, leg: int, index: int,
-    ) -> PositionFix:
+        previous: PositionFix | None, forbidden: frozenset[CellId],
+    ) -> tuple[PositionFix, CellId | None]:
         """Stop first. Never learn a collision or backtrack from a dead-reckoned cell."""
         if self._camera.pending_depth:
             raise NavPlanError("CameraNotSettled")
@@ -696,22 +768,28 @@ class RouteExecutor:
         # An off-route fix cannot establish which planned edge was obstructed.
         # Give the planner the actual starting cell, including for a safe detour.
         contact = next((edge.dst for edge in segment.edges if edge.src == current), None)
+        prior = (self._grid.metadata.spec.clamp_cell(previous.point.col, previous.point.row, previous.layer)
+                 if previous is not None and previous.layer is not None and previous.score >= .7 else None)
+        options = self._recovery.retreat_options(
+            self._grid, current, contact, prior, self._overlay.snapshot(), forbidden,
+        ) if current is not None and fix.score >= .7 else []
         decision = self._recovery.decide(
             self._grid, assessment, contact_cell=contact if fix.score >= 0.7 else None,
-            recent_verified=[], overlay=self._overlay, supports_rescue=False,
+            recent_verified=options, overlay=self._overlay, supports_rescue=False,
         )
         if self._writer:
-            hit = decision.contact_cell
+            hit, back = decision.contact_cell, decision.retreat_cell
             self._writer.write_recovery(
                 seq=self._twin.current.seq, mono_ms=self._driver.now_ms(), flow_state=assessment.state.value,
                 action=decision.action.value, reason=decision.reason,
                 contact_cell=(hit.col, hit.row, hit.layer) if hit else None,
+                retreat_cell=(back.col, back.row, back.layer) if back else None,
                 overlay_version=decision.overlay_version,
             )
         if decision.action is RecoveryAction.ABORT:
             raise NavPlanError("RecoveryBudgetExhausted")
         self._heading.invalidate()
-        return fix
+        return fix, decision.retreat_cell
 
     def _current_cell(self, frame: TwinFrame) -> CellId | None:
         if not frame.position_valid:
@@ -1196,7 +1274,7 @@ def run_nav_v2_goto(
             owned_keys=owned_keys,
             owned_buttons=owned_buttons,
             in_flight=in_flight,
-            reason=failure_code or outcome,
+            reason=failure_code or outcome, task_outcome=outcome,
         )
         map_opens = anchor_policy.map_opens
         if route is not None:
@@ -1214,7 +1292,7 @@ def run_nav_v2_goto(
         writer.close()
         pub.close(
             phase="idle",
-            status_text=f"{planet_name} (NavV2 {outcome})",
+            status_text=f"{planet_name} (NavV2 {failure_code or outcome})",
             preserve_path=(eff_mode == "rehearse" and outcome == "Completed"),
             map_opens=map_opens, clear_pose=outcome != "Completed",
         )

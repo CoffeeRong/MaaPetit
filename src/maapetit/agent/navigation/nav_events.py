@@ -411,6 +411,7 @@ class NavEventWriter:
 
     def write_plan(self, plan_payload: dict[str, Any]) -> None:
         self._write_json("plan.json", plan_payload)
+        self._write_event({"run": self.run_id, "event": "Plan", "plan": plan_payload})
         self._replay.plan(plan_payload)
 
     def record_prediction(self, col: float, row: float) -> None:
@@ -639,10 +640,12 @@ class NavEventWriter:
         owned_buttons: int,
         in_flight: int,
         reason: str,
+        task_outcome: str | None = None,
     ) -> None:
         self._write_event({
             "run": self.run_id,
             "seq": int(seq),
+            "taskOutcome": task_outcome,
             "monoMs": int(release_at_ms),
             "event": "Stopped",
             "stopAt": int(stop_at_ms),

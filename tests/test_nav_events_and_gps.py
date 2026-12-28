@@ -108,9 +108,10 @@ def test_nav_event_writer_writes_all_files_and_prunes_old_runs(tmp_path: Path) -
     assert (run_dir / "plan.json").is_file()
     assert (run_dir / "summary.json").is_file()
     lines = (run_dir / "events.jsonl").read_text(encoding="utf-8").strip().splitlines()
-    assert len(lines) == 7
+    assert len(lines) == 8
+    assert json.loads(lines[0])["plan"] == {"segments": 3, "totalSeconds": 12.5}
     assert [json.loads(line)["event"] for line in lines] == [
-        "StateChanged", "FixApplied", "Turn", "Jump", "Recovery", "SegmentDone", "Stopped",
+        "Plan", "StateChanged", "FixApplied", "Turn", "Jump", "Recovery", "SegmentDone", "Stopped",
     ]
     # 轮转后目录总数不超过 3
     remaining_dirs = [d for d in runs_root.iterdir() if d.is_dir()]

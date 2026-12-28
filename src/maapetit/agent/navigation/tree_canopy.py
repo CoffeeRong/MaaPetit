@@ -139,7 +139,7 @@ def _canopy(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | Non
 
 
 def _shaded_crown(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy | None:
-    """Inspect a missed trunk at native scale. Test the core at two sizes."""
+    """Inspect a missed trunk at native scale. Test the core at several sizes."""
     left, top = round(foot[0]) - 4 * unit, round(foot[1]) - 5 * unit
     if left < 0 or top < 0:
         return None
@@ -153,7 +153,7 @@ def _shaded_crown(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy
     }
     for species, mask in colors.items():
         centers = []
-        for radius in (.38, .5):
+        for radius in (.38, .5, .57):
             size = 2 * round(unit * radius) + 1
             kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
             core = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, kernel)
@@ -168,10 +168,11 @@ def _shaded_crown(image: Frame, foot: tuple[float, float], unit: int) -> _Canopy
                 shadow = np.median(value[y+h:y+h+unit, x+w//4:x+3*w//4])
                 if top_light < 150 or top_light - shadow < 48 or top_light - np.median(face[h//2:]) < 7:
                     continue
-                centers.append(_Canopy((left+x, top+y, w, h), species, .84))
+                candidate = _Canopy((left+x, top+y, w, h), species, .84)
+                if any(math.dist(candidate.center, c.center) < .4 * unit for c in centers):
+                    return candidate
+                centers.append(candidate)
                 break
-        if len(centers) == 2 and math.dist(centers[0].center, centers[1].center) < .4 * unit:
-            return centers[0]
     return None
 
 
@@ -202,6 +203,128 @@ def _associate(
         if j is not None and nearest(by_trunk[j]) == i:
             matches[j] = i
     return matches
+
+
+def _same_scan_pines(
+    result: MapObjectResult, trees: list[TreeObject], feet: list[tuple[float, float]], image: Frame, unit: int,
+) -> int:
+    """Build a local lighting reference from independent, grounded pines."""
+    r = round(1.65 * unit)
+    mono = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    samples = []
+    for tree in trees:
+        if tree.species != "plain" or not tree.trunk or tree.confidence < .85 or tree.removed:
+            continue
+        x, y = round(tree.x), round(tree.y)
+        patch = mono[y-r:y+r, x-r:x+r]
+        if patch.shape == (2*r, 2*r) and patch.std() >= 20:
+            samples.append(patch)
+    if len(samples) < 8:
+        return 0
+    template = np.median(samples, axis=0).astype(np.uint8)
+    if template.std() < 20:
+        return 0
+    scores = cv2.matchTemplate(mono, template, cv2.TM_CCOEFF_NORMED)
+    ys, xs = np.nonzero((scores >= .955) & (scores == cv2.dilate(scores, np.ones((unit, unit), np.uint8))))
+    count = 0
+    for top, left in zip(ys, xs):
+        x, y = int(left)+r, int(top)+r
+        if any(math.hypot(x-t.x, y-t.y) < 2*unit for t in trees):
+            continue
+        if any(bx <= x < bx+w and by <= y < by+h for bx, by, w, h in (b.bbox for b in result.buildings)):
+            continue
+        roi = image[y-r:y+r, x-r:x+r]
+        hue, sat, value = cv2.split(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV))
+        if not _pine_tip(hue, sat, value, r):
+            continue
+        score = float(scores[top, left])
+        nearby = [p for p in feet if abs(p[0]-x) <= 2*unit and -.5*unit <= p[1]-y <= 3*unit]
+        if len(nearby) > 1 or (not nearby and score < .97):
+            continue
+        foot = nearby[0] if nearby else None
+        if foot and any(math.dist(foot, t.trunk_xy) < 1.6*unit for t in trees):
+            continue
+        trees.append(TreeObject(
+            id=f"local_pine_{count:04d}", x=x, y=y, approach_x=x, approach_y=y,
+            species="plain", has_fruit_now=False, confidence=min(.94, score), dot_score=0.,
+            bbox=(x-r, y-r, 2*r, 2*r), detector="local_pine", trunk=foot,
+        ))
+        count += 1
+    return count
+
+
+def _pine_tip(hue: Frame, sat: Frame, value: Frame, r: int) -> bool:
+    tip = float(np.median(hue[:r, r//2:r+r//2]))
+    return bool(46 <= tip <= 85 and np.median(sat) >= 80 and value.std() >= 20
+                and value[:r].mean() - value[r:].mean() >= 18)
+
+
+def _repeat_crown(tree: TreeObject, previous: Frame, current: Frame, unit: int) -> TreeObject | None:
+    """Local shape under changed lighting, with an independent colour test."""
+    x, y = round(tree.x), round(tree.y)
+    r = round(1.65 * unit)
+    search = round(1.25 * unit)
+    pad = r + search
+    if x < pad or y < pad or x + pad > current.shape[1] or y + pad > current.shape[0]:
+        return None
+    template = cv2.cvtColor(previous[y-r:y+r, x-r:x+r], cv2.COLOR_BGR2GRAY)
+    if template.std() < 16:
+        return None
+    patch = current[y-pad:y+pad, x-pad:x+pad]
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+    scores = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
+    _, confidence, _, (i, j) = cv2.minMaxLoc(scores)
+    dx, dy = i - search, j - search
+    if confidence < .90 or math.hypot(dx, dy) > search:
+        return None
+    hue, sat, value = cv2.split(cv2.cvtColor(patch[j:j+2*r, i:i+2*r], cv2.COLOR_BGR2HSV))
+    tip = float(np.median(hue[:r, r//2:r+r//2]))
+    if value.std() < 20 or np.median(sat) < 80:
+        return None
+    if tree.species == "plain":
+        if not _pine_tip(hue, sat, value, r):
+            return None
+    elif not 22 <= tip <= 44 or np.median(sat) < 135:
+        return None
+    left, top, width, height = tree.bbox
+    return replace(tree, x=tree.x+dx, y=tree.y+dy, bbox=(left+dx, top+dy, width, height),
+                   confidence=min(.94, confidence), detector="registered_crown", has_fruit_now=False,
+                   dot_score=0., trunk=None)
+
+
+def recheck_registered_trees(
+    old: MapObjectResult, result: MapObjectResult, previous: Frame, image: Frame,
+    world: GameCacheWorld, unit: int,
+) -> MapObjectResult:
+    """Only registered images of the same island and geometry supply templates."""
+    if previous.shape != image.shape or unit < 4:
+        return result
+    trees = list(result.trees)
+    feet = [(x * unit, y * unit) for x, y in trunk_candidates(world)]
+    for tree in old.trees:
+        if tree.removed or any(math.hypot(tree.x-t.x, tree.y-t.y) < 2*unit for t in trees):
+            continue
+        candidate = _repeat_crown(tree, previous, image, unit)
+        if candidate is None:
+            continue
+        x, y = candidate.x, candidate.y
+        if any(bx <= x < bx+w and by <= y < by+h for bx, by, w, h in (b.bbox for b in result.buildings)):
+            continue
+        trunk = None
+        if tree.trunk is not None:
+            nearby = [p for p in feet if math.dist(p, tree.trunk) < .8*unit]
+            if len(nearby) != 1:
+                continue
+            trunk = nearby[0]
+        if any(math.hypot(x-t.x, y-t.y) < 2*unit or
+               (trunk and math.dist(trunk, t.trunk_xy) < 1.6*unit) for t in trees):
+            continue
+        trees.append(replace(candidate, trunk=trunk))
+    return replace(result, trees=trees, meta={
+        **result.meta, "profile_recovered": len(trees) - len(result.trees),
+        "plain_count": sum(t.species == "plain" for t in trees),
+        "fruit_count": sum(t.species == "fruit" for t in trees),
+    })
 
 
 def confirm_scan_trees(
@@ -242,9 +365,10 @@ def confirm_scan_trees(
         ))
         added += 1
         shaded += int(rechecked)
+    local = _same_scan_pines(result, trees, feet, image, cell_px)
     return replace(result, trees=trees, meta={
         **result.meta, "trunk_candidates": len(feet), "trunk_matches": len(matches), "trunk_recovered": added,
-        "shaded_recovered": shaded,
+        "shaded_recovered": shaded, "local_pines": local,
         "plain_count": sum(t.species == "plain" for t in trees),
         "fruit_count": sum(t.species == "fruit" for t in trees),
     })

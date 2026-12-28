@@ -161,11 +161,12 @@ class MotionModel:
         if heading is None or distance_m <= 0:
             return GroundTiming(0.0, 0.0, 0.0)
         speed, _ = self.profile.gait(keys)
-        return GroundTiming(
-            self.profile.pre_turn_ms(state.body_yaw_deg, heading),
-            self.profile.turn_loss_seconds(state.body_yaw_deg, heading),
-            distance_m / max(0.1, speed),
-        )
+        pulse = self.profile.pre_turn_ms(state.body_yaw_deg, heading)
+        loss = self.profile.turn_loss_seconds(state.body_yaw_deg, heading)
+        if pulse and distance_m <= 2 * self.meters_per_cell and not keys.gait_only:
+            # The tap already paid part of the turn cost on short corrections.
+            loss = max(self.profile.turn_loss_seconds(heading, heading), loss - pulse / 1000)
+        return GroundTiming(pulse, loss, distance_m / max(0.1, speed))
 
     def advance_ground(
         self, state: TwinState, keys: KeyMask, dt_seconds: float, *, new_hold: bool = True,
@@ -237,6 +238,26 @@ class NavigationDigitalTwin:
     def ground_timing(self, keys: KeyMask, distance_m: float) -> GroundTiming:
         return self.model.ground_timing(self.current.state, keys, distance_m)
 
+    def observe_stride(self, start: PositionFix, end: PositionFix, predicted: TwinFrame) -> None:
+        """Learn only from one long, dry, straight walk between reliable fixes."""
+        if start.layer is None or start.layer != end.layer or min(start.score, end.score) < .8:
+            return
+        dx, dy = predicted.state.col - start.point.col, predicted.state.row - start.point.row
+        length = math.hypot(dx, dy)
+        if length < 6:
+            return
+        x, y = end.point.col - start.point.col, end.point.row - start.point.row
+        gain = (x * dx + y * dy) / (length * length)
+        if abs(x * dy - y * dx) > length * .65 or not .9 <= gain <= 1.1:
+            return
+        # Both prediction and the next hold must use the same speed. The
+        # session's baseline and the persisted calibration stay unchanged.
+        with self._lock:
+            baseline = self.profile.walk_mps
+            speed = self.model.profile.walk_mps * (1 + .35 * (gain - 1))
+            speed = min(baseline * 1.06, max(baseline * .94, speed))
+            self.model = MotionModel(replace(self.profile, walk_mps=speed), meters_per_cell=self.model.meters_per_cell)
+
     def subscribe(self, listener: Callable[[TwinFrame], None]) -> None:
         with self._lock:
             self._listeners.append(listener)
@@ -263,7 +284,7 @@ class NavigationDigitalTwin:
                 st = replace(st, active_keys=event.keys)
                 heading = self.model.heading_deg(event.keys, st.camera_yaw_deg)
                 if heading is not None:
-                    speed, _ = self.profile.gait(event.keys)
+                    speed, _ = self.model.profile.gait(event.keys)
                     st = replace(st, body_yaw_deg=heading, speed_mps=speed)
                     body_known = True
                     phase = MotionPhase.MOVING

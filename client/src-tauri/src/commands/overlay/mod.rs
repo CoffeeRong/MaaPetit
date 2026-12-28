@@ -48,6 +48,13 @@ const MIN_OVERLAY_FIT_SCALE: f64 = 0.35;
 const MIN_PIXEL_RATIO: f64 = 0.5;
 const MAX_PIXEL_RATIO: f64 = 8.0;
 
+/// Use the same DPI-aware client area for preflight as the game overlay.
+pub(crate) fn game_client_size() -> Option<[i32; 2]> {
+    let game = probe_game_window()?;
+    let rect = game.client_rect?;
+    (!game.minimized).then(|| [rect.width(), rect.height()])
+}
+
 fn default_anti_capture() -> bool {
     true
 }

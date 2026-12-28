@@ -16,7 +16,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from .jump_edges import LEVEL_M, STEP_DOWN_FREE, WALK_STEP_TOL
+from .jump_edges import LEVEL_M, WALK_STEP_TOL
+from .terrain_transitions import TerrainTransitions
 from .terrain_cost import (
     TERRAIN_BRIDGE,
     TERRAIN_FLAT,
@@ -449,6 +450,21 @@ class RouteSegment:
     def length_m(self) -> float:
         return sum(e.length_m for e in self.edges)
 
+    def distance_from(self, state: TwinState, meters_per_cell: float) -> float:
+        """Use the along-track component of a fresh fix, including fractional cells."""
+        if not self.edges or self.kind not in (SegmentKind.AXIS, SegmentKind.DIAGONAL45):
+            return self.length_m
+        first, last = self.edges[0].src, self.edges[-1].dst
+        if first.layer != state.layer or first.layer != last.layer:
+            return self.length_m
+        dx, dy = last.col - first.col, last.row - first.row
+        span = math.hypot(dx, dy)
+        if span == 0:
+            return self.length_m
+        offset = ((state.col - first.col) * dx + (state.row - first.row) * dy) / span
+        # A larger correction requires re-planning, never a longer blind stride.
+        return max(0., self.length_m - max(-.45, min(.55, offset)) * meters_per_cell)
+
     def traversed_cells(self) -> tuple[CellId, ...]:
         """按行进顺序返回本航段依次进入的全部目标格。"""
         return tuple(e.dst for e in self.edges)
@@ -512,6 +528,7 @@ class RouteRequest:
     profile_id: str = "16x9-default"
     distance_since_fix_m: float = 0.0
     verify_heading: bool = False
+    recovery_exit: CellId | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -716,9 +733,11 @@ def build_nav_grid_from_weighted(
             coord_to_id[(col, row)] = cid
             layers_seen.add(layer)
 
+    terrain = TerrainTransitions(height, walkable_mask & ~water & (grid.terrain_code != TERRAIN_BRIDGE))
+
     def walkable_step(a: CellId, b: CellId) -> bool:
         ha, hb = cells[a].elevation_m, cells[b].elevation_m
-        return ha is None or hb is None or -STEP_DOWN_FREE <= hb - ha <= WALK_STEP_TOL
+        return (height is None or (ha is not None and hb is not None and abs(hb - ha) <= WALK_STEP_TOL))
 
     edges_by_src: dict[CellId, list[NavEdge]] = {cid: [] for cid in cells}
     for (col, row), src_id in coord_to_id.items():
@@ -735,16 +754,22 @@ def build_nav_grid_from_weighted(
                 # A stair or a jump on either shoulder cannot justify a shortcut.
                 side_a = coord_to_id.get((nc, row))
                 side_b = coord_to_id.get((col, nr))
-                if (not side_a or not side_b or not src_id.layer == side_a.layer == side_b.layer == dst_id.layer
+                if (terrain.on_grade(col, row) or terrain.on_grade(nc, nr)
+                        or not side_a or not side_b or not src_id.layer == side_a.layer == side_b.layer == dst_id.layer
                         or not walkable_step(src_id, side_a) or not walkable_step(side_a, dst_id)
                         or not walkable_step(src_id, side_b) or not walkable_step(side_b, dst_id)):
                     continue
                 kind = SegmentKind.DIAGONAL45
             elif dst_id.layer != src_id.layer:
+                if (not cells[src_id].safe_anchor or not dst_cell.safe_anchor
+                        or not terrain.stair(col, row, dc, dr)):
+                    continue
                 kind = SegmentKind.STAIR
             else:
                 kind = SegmentKind.AXIS
             extra = max(0.0, (dst_cell.cost_weight - 1.0) * 0.12)
+            if kind is SegmentKind.STAIR:
+                extra += terrain.margin_cost(col, row, dc, dr)
             edges_by_src[src_id].append(
                 NavEdge(src=src_id, dst=dst_id, length_m=dist_cells * float(meters_per_cell), kind=kind, extra_cost_s=extra)
             )
@@ -760,6 +785,11 @@ def build_nav_grid_from_weighted(
                 vr, vc = divmod(int(v_idx), gw)
                 dst_id = coord_to_id.get((vc, vr))
                 if dst_id is None or dst_id == src_id:
+                    continue
+                source, landing = cells[src_id], cells[dst_id]
+                if (source.narrow or landing.narrow or abs(dst_id.layer - src_id.layer) != 1
+                        or not terrain.jump(uc, ur, vc - uc, vr - ur,
+                                            takeoff_seam=source.step_seam, landing_seam=landing.step_seam)):
                     continue
                 dist_m = math.hypot(vc - uc, vr - ur) * float(meters_per_cell)
                 edges_by_src[src_id].append(

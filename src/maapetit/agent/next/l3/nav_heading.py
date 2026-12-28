@@ -138,7 +138,7 @@ class HeadingGuard:
             raise NavPlanError("HeadingMismatch")
         # Avoid chasing sub-cell registration noise, especially on short moves.
         lateral = abs(math.sin(math.radians(delta))) * actual
-        if abs(delta) > 3.0 and lateral > 0.55:
+        if abs(delta) > 4.0 and lateral > 0.65:
             if self._corrections >= 2:
                 raise NavPlanError("HeadingMismatch")
             self._camera.align_grid(camera_yaw + delta)

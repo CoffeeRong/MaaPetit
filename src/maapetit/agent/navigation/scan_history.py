@@ -40,6 +40,43 @@ class ScanSettings:
     vertical: int = 215
     settle: int = 280
     snapshot: str = ""
+    adaptive: bool = True
+
+    def capture_plan(self, runtime: Any, squeeze: float) -> dict[str, Any]:
+        """Use device pixels for diagnostics, natural 720p units for matching.
+
+        Maa scales the input once. Account for horizontal squeeze only when
+        generating touch coordinates. Never send native pixels to Runtime.
+        """
+        try:
+            width, height = runtime.controller.resolution
+            native = int(width), int(height)
+            if min(native) <= 0:
+                native = None
+        except (AttributeError, TypeError, ValueError, RuntimeError, OSError):
+            native = None
+        frame = getattr(getattr(runtime, "viewport", None), "frame_size", None)
+        return self.geometry(native, frame, squeeze, getattr(getattr(runtime, "viewport", None), "vertical_scale", 1.))
+
+    def geometry(
+        self, native: tuple[int, int] | None, frame: tuple[int, int] | None, squeeze: float, vertical: float,
+    ) -> dict[str, Any]:
+        size = native or frame
+        h, v, delay = self.horizontal, self.vertical, self.settle
+        if self.adaptive and size and self.preset != "custom":
+            # Small inputs have less texture. Increase overlap. Large inputs
+            # take longer to capture, but do not enlarge the control gesture.
+            if size[1] <= 720:
+                h, v = max(300, round(h * .90)), max(140, round(v * .90))
+            if size[0] * size[1] > 1920 * 1080:
+                delay += 70
+        dx = 2 * max(20, round((h // 2) * squeeze))
+        dy = 2 * (round(v * vertical / 2) if self.adaptive and self.preset != "custom" and vertical < 1 else v // 2)
+        return dict(preset=self.preset, adaptive=self.adaptive and self.preset != "custom",
+                    native=native, capture=frame, squeeze=round(squeeze, 5), settle=delay,
+                    step=[round(dx / squeeze), dy], gesture=[dx, dy],
+                    native_step=([round(dx * native[0] / 1280), round(dy * native[1] / 720)]
+                                 if native else None))
 
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> ScanSettings:
@@ -49,10 +86,13 @@ class ScanSettings:
         snapshot = raw.get("snapshot", "")
         if not isinstance(snapshot, str) or len(snapshot) > 24:
             raise ValueError("InvalidScan")
+        adaptive = raw.get("adaptive", True)
+        if type(adaptive) is not bool:
+            raise ValueError("InvalidScan")
         if preset == "standard":
-            return cls(snapshot=snapshot)
+            return cls(snapshot=snapshot, adaptive=adaptive)
         if preset == "dense":
-            return cls("dense", 340, 160, 350, snapshot)
+            return cls("dense", 340, 160, 350, snapshot, adaptive)
         if preset != "custom":
             raise ValueError("InvalidScan")
         def value(key: str, low: int, high: int) -> int:
@@ -61,7 +101,7 @@ class ScanSettings:
                 raise ValueError("InvalidScan")
             return v
         return cls(preset, value("horizontal", 300, 460), value("vertical", 140, 220),
-                   value("settle", 250, 900), snapshot)
+                   value("settle", 250, 900), snapshot, adaptive)
 
 
 class ScanHistory:
@@ -78,6 +118,8 @@ class ScanHistory:
         if settings.snapshot and settings.snapshot not in candidates():
             raise ValueError("SnapshotChanged")
         write_json(self._config, asdict(settings))
+        if self.settings() != settings:
+            raise ValueError("InvalidScan")
 
     def _entries(self) -> list[tuple[int, dict[str, Any]]]:
         found = []
@@ -87,20 +129,24 @@ class ScanHistory:
                 found.append((slot, data))
         return sorted(found, key=lambda pair: pair[1]["time"], reverse=True)
 
-    def catalog(self) -> dict[str, Any]:
+    def catalog(self, screen: Any = None) -> dict[str, Any]:
         snapshots = []
         for key, cache in candidates().items():
             if cache.nav_path:
                 snapshots.append(dict(id=key, map=cache.map_id, layers=len(cache.btid_paths),
                                       time=cache.nav_path.stat().st_mtime_ns // 1_000_000))
-        scans = [{k: v for k, v in data.items() if k in ("id", "time", "island", "tiles", "overlap", "status")}
+        scans = [{k: v for k, v in data.items() if k in ("id", "time", "island", "tiles", "overlap", "status", "geometry")}
                  for _, data in self._entries()]
         events = read_json(self._config.with_name("route-history.json"), [])
         try:
             settings = self.settings()
         except ValueError:
             settings = ScanSettings()
-        return dict(settings=asdict(settings), snapshots=snapshots, scans=scans,
+        preview = None
+        if isinstance(screen, list) and len(screen) == 2 and all(type(v) is int and 0 < v <= 32768 for v in screen):
+            ratio = (screen[0] / screen[1]) / (16 / 9)
+            preview = settings.geometry((screen[0], screen[1]), None, min(1., 1/ratio), min(1., ratio))
+        return dict(settings=asdict(settings), preview=preview, snapshots=snapshots, scans=scans,
                     events=events if isinstance(events, list) else [])
 
     def remember(self, source: StitchedPanorama, center: Frame, island: str, planet: str) -> str:
@@ -118,7 +164,7 @@ class ScanHistory:
         quality = meta.get("stitch_quality") or {}
         write_json(self._root / f"{slot}.json", dict(
             id=key, time=time.time_ns() // 1_000_000, island=island, planet=planet, meta=meta,
-            tiles=meta.get("tile_count", 0), sha=digest.hexdigest(), status="pending",
+            geometry=meta.get("capture_plan"), tiles=meta.get("tile_count", 0), sha=digest.hexdigest(), status="pending",
             overlap=[quality.get(k + "_overlap") for k in ("horizontal", "vertical")],
         ))
         return key

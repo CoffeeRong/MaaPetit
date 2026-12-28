@@ -1160,6 +1160,7 @@ class IslandPanoramaCache:
         rigid_mode: bool = False, max_angle_deg: float = 10.5, min_overlap_ncc: float = 0.38,
         auto_expand: bool = False, max_expand_rows: int = 12, max_expand_cols: int = 8, spherical_unwarp: Any = None,
         max_zoom: bool = False, plane_rect: Frame | None = None, settle_ms: int = 280,
+        capture_plan: dict[str, Any] | None = None,
     ) -> bool:
         """多行蛇形 2D 全岛全景拖扫拼接（居中保守步长 + 2D 多父节点图配准；`auto_expand=True` 扫至四边见海或尽头）。"""
         if not callable(getattr(runtime, "swipe", None)) or initial_frame is None or runtime.stopped or rows < 1 or cols < 1:
@@ -1190,9 +1191,14 @@ class IslandPanoramaCache:
                     return interrupt("拖动未成功或未到达地图西北边缘")
 
         half_h, half_v = max(40, min(420, int(h_swipe_px) // 2)), max(30, min(180, int(v_swipe_px) // 2))
-        if hs < 0.999:
+        if capture_plan is not None:
+            half_h, half_v = (int(n) // 2 for n in capture_plan["gesture"])
+        elif hs < 0.999:
             # 归一化帧横向压缩 hs：参考像素位移不变需把水平拖拽步长同步乘 hs。
             half_h = max(20, int(round(half_h * hs)))
+        # Feed the realised (even, squeezed) drag back into registration.
+        h_swipe_px = round(2 * half_h / hs)
+        v_swipe_px = 2 * half_v
         map_aborted = False
         cropped = auto_expand and max_zoom
         south = None
@@ -1267,6 +1273,8 @@ class IslandPanoramaCache:
             "layout": "2d_grid", "grid_rows": eff_rows, "grid_cols": eff_cols,
             "expanded_tiles": expanded, "border_land_ratios": border_ratios, "south_stop_reason": south_reason,
         }
+        if capture_plan is not None:
+            extra["capture_plan"] = capture_plan
         if hs < 0.999:
             extra["capture_horizontal_scale"] = round(hs, 4)
         if callable(log_fn := getattr(runtime, "log", None)):

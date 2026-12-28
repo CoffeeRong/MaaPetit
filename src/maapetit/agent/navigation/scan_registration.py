@@ -32,12 +32,14 @@ class TreeReviewRequired(ScanRegistrationError):
 def check_tree_changes(old: MapObjectResult, merged: MapObjectResult, image: Frame, cell: int) -> None:
     previous = [t for t in old.trees if not t.removed]
     current = [t for t in merged.trees if not t.removed]
-    if len(previous) < 10 or len(current) > .65 * len(previous):
+    # Unrelated new detections must not mask disappearances.
+    survivors = {t.id for t in current}
+    lost = sum(t.id not in survivors for t in previous)
+    if len(previous) < 10 or lost < max(4, len(previous) * .10):
         return
     # Show only differences. Crosses remain distinguishable from circles
     # when the preview is downsampled or viewed without colour.
     preview = image.copy()
-    survivors = {t.id for t in current}
     known = {t.id for t in previous}
     for tree in previous:
         if tree.id not in survivors:

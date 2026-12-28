@@ -84,6 +84,7 @@ class ScanPlayer:
         self._scale = horizontal_scale
         self._templates: dict[bool, Frame] = {}
         self.status = "unobserved"
+        self.unverified_plate: Box | None = None
         self._evidence = MarkerEvidence()
 
     def finish(self, outcome: str, elapsed_ms: dict[str, int]) -> None:
@@ -114,6 +115,7 @@ class ScanPlayer:
             if score >= .65 and _outlined(frame, box, hs)
         ]
         choices: list[AdaptivePlayerCandidate] = []
+        self.unverified_plate = None
         eligible = []
         guides: list[tuple[str, Point]] = []
         for name, box in labels:
@@ -162,6 +164,8 @@ class ScanPlayer:
             self.status += ",reject=identity"
         elif not guides:
             self.status += ",reject=pointer"
+            if not detail and self.name and len(eligible) == len(labels) == 1:
+                self.unverified_plate = eligible[0]
         if not choices and len(guides) == 1:
             name, direction = guides[0]
             return AdaptivePlayerResult(

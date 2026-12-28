@@ -301,6 +301,7 @@ def search_scan(
     name = player.name
     center = _OverviewCenter(horizontal_scale)
     adjustment: Direction | None = None
+    pointer_rechecks = 0
     fine_adjusted = False
     used = 0
     while not runtime.stopped and clock() < budget.deadline:
@@ -316,6 +317,24 @@ def search_scan(
                 return finish(None, used, "stopped" if runtime.stopped else "timeout")
             if callable(log := getattr(runtime, "log", None)):
                 log(f"扫描地图粗定位（{used}/{MAX_PANS}）{player.status}", detail=True)
+            # A known name without its pointer is only a search hint. Recheck
+            # locally, never promote it to a fix or sweep past it repeatedly.
+            plate = getattr(player, "unverified_plate", None)
+            if marker is None and plate is not None:
+                if pointer_rechecks >= 2:
+                    return finish(None, used, "pointer_unconfirmed")
+                pointer_rechecks += 1
+                if pointer_rechecks == 1:
+                    again = _settled_view(runtime, session)
+                    if again is None:
+                        return finish(None, used, "map_closed")
+                    frame = again
+                    continue
+                x, y, w, h = plate
+                swipe = compute_offscreen_follow_swipe(
+                    (x + w / 2 - 640 or 1., y + h / 2 - 324 or 1.),
+                    h_swipe_px=100, v_swipe_px=72, horizontal_scale=horizontal_scale,
+                )
             arrow = marker.offscreen_dir_xy if marker and marker.offscreen else None
             if marker and marker.found and marker.foot_xy is not None and not marker.offscreen:
                 if budget.stage == "sweep":
@@ -436,6 +455,8 @@ def search_scan(
                 swipe = moves.pop(0)
                 max_directed_swipes -= 1
             elif wide and sweep is not None:
+                if pointer_rechecks >= 2:
+                    return finish(None, used, "pointer_unconfirmed")
                 swipe = sweep.next_swipe(stalled)
                 if swipe is None:
                     return finish(None, used, "no_marker")
