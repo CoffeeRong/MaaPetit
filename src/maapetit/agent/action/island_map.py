@@ -208,7 +208,8 @@ def _scan_views(
             runtime.log("已确认最大倍率，开始采集高清地图。")
             return thumbnail, detail
     if not runtime.stopped:
-        runtime.log("未能确认地图缩放条或画面未稳定，保留原地图。请确认左侧缩放条可见。")
+        target = "最小" if wide is None else "最大"
+        runtime.log(f"未能确认地图{target}倍率和稳定画面，停止建图并保留原地图。")
     return None
 
 
@@ -917,7 +918,7 @@ def run_island_map_init(
                 h_rect = _build_homography(strip.shape[1], strip.shape[0], rect_cfg)
             if is_flat_src:
                 from ._flat_wasd import capture_wasd, stitch_wasd
-                rows = capture_wasd(runtime)
+                rows = capture_wasd(runtime, zoom_clicks=0)
                 ok_scan = bool(rows) and stitch_wasd(rows, pano_cache, runtime)
             else:
                 ok_scan = _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, rigid_mode=use_rigid)

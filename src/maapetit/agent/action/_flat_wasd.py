@@ -18,7 +18,7 @@ import numpy as np
 from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import stitch_serpentine_rows
-from maapetit.agent.navigation.map_zoom import at_zoom, seek_zoom, zoom_fraction
+from maapetit.agent.navigation.map_zoom import ZOOM_CLICKS, at_zoom, seek_zoom, zoom_fraction
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
 LAST_STITCH_ERROR: list[str] = [""]
@@ -219,7 +219,7 @@ def _detect_scan_timing(runtime: Any, frame: Frame) -> tuple[float, float, float
     return (0.160, 0.140, 0.42, f"BPP标准(1080p及以下 {width}×{height})")
 
 
-def _prepare_map_frame(runtime: Any, *, zoom_clicks: int = 8) -> Frame | None:
+def _prepare_map_frame(runtime: Any, *, zoom_clicks: int = ZOOM_CLICKS) -> Frame | None:
     """对齐 BPP `EnsureMapAndGridOpenAsync`：开启区域负荷显示并点击放大至最大倍率。"""
     frame = _capture(runtime)
     if frame is None:
@@ -233,11 +233,12 @@ def _prepare_map_frame(runtime: Any, *, zoom_clicks: int = 8) -> Frame | None:
             _log(runtime, "平面扫描中止：未能开启右上角「区域负荷显示」开关。")
             return None
     if zoom_clicks <= 0:
-        return frame
-    return seek_zoom(runtime, frame, "max", lambda view: _region_grid_on(view, hs), max_clicks=zoom_clicks)
+        # The island scan has already confirmed max zoom before enabling the grid.
+        return frame if at_zoom(zoom_fraction(frame, hs), "max") else None
+    return seek_zoom(runtime, frame, "max", lambda view: _region_grid_on(view, hs), clicks=zoom_clicks)
 
 
-def prepare_map(runtime: Any, *, zoom_clicks: int = 8) -> bool:
+def prepare_map(runtime: Any, *, zoom_clicks: int = ZOOM_CLICKS) -> bool:
     """确认区域加载网格开启并放大到最大倍率。"""
     return _prepare_map_frame(runtime, zoom_clicks=zoom_clicks) is not None
 
@@ -314,6 +315,7 @@ def _advance(
 def capture_wasd(
     runtime: Any,
     *,
+    zoom_clicks: int = ZOOM_CLICKS,
     max_rows: int = 24,
     max_cols: int = 26,
     hold_x: float | None = None,
@@ -321,7 +323,7 @@ def capture_wasd(
     settle: float | None = None,
 ) -> list[list[Frame]]:
     """按住 S→A 归位左下角，再按 D/A/W 蛇形采集全岛瓦片（对齐 BPP `RunLiveScanAsync`）。"""
-    prepared = _prepare_map_frame(runtime)
+    prepared = _prepare_map_frame(runtime, zoom_clicks=zoom_clicks)
     if prepared is None:
         return []
 

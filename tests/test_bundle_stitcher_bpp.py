@@ -17,7 +17,9 @@ for _p in (str(ROOT), str(ROOT / "agent")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from maapetit.agent.action._flat_wasd import _detect_scan_timing, _seek, capture_wasd, dump_scan_tiles, stitch_wasd
+from maapetit.agent.action._flat_wasd import (
+    _detect_scan_timing, _seek, capture_wasd, dump_scan_tiles, prepare_map, stitch_wasd,
+)
 from maapetit.agent.navigation.bundle_stitcher import (
     estimate_grid_projection,
     largest_valid_rect,
@@ -240,6 +242,16 @@ class TestFlatWasdScanner(unittest.TestCase):
         # 步数上限设很小，无法到达底边，必须返回 None 而不是静默停在半路漏掉下方地图
         res = _seek(rt, "down", rt.capture(), max_steps=2, hold_sec=0.10, settle=0.0)
         self.assertIsNone(res)
+
+    def test_prezoomed_grid_checks_endpoint_without_a_second_burst(self):
+        rt = _FakeScrollMapRuntime(_make_textured_island(1900, 1260))
+        rt.zoom_clicks = 8
+        self.assertTrue(prepare_map(rt, zoom_clicks=0))
+        self.assertTrue(rt.region_on)
+        self.assertEqual(rt.zoom_clicks, 8)
+        rt.zoom_clicks = 6
+        self.assertFalse(prepare_map(rt, zoom_clicks=0))
+        self.assertEqual(rt.zoom_clicks, 6)
 
     def test_capture_and_stitch_wasd_end_to_end(self):
         world = _make_textured_island(1900, 1260, seed=55)

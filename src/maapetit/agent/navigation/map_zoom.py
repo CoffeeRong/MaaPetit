@@ -14,6 +14,10 @@ from maapetit.agent.img_types import Frame, I16Array, MaskBool
 
 MAP_ZOOM_OUT_PT = (47, 439)
 MAP_ZOOM_IN_PT = (46, 225)
+# Seven intervals between the end stops, plus one tap for a missed input.
+ZOOM_CLICKS = 8
+_ZOOM_ATTEMPTS = 3
+_SETTLE_SAMPLES = 6
 Endpoint = Literal["min", "max"]
 
 
@@ -35,6 +39,30 @@ def _filled_track(core: Frame, center: I16Array, foot: int, span: int) -> MaskBo
     return filled
 
 
+def _slider_center(frame: Frame, cx: int, radius: int) -> int:
+    """Correct small horizontal shifts only when the + and - glyphs agree."""
+    height = frame.shape[0] / 720
+    centers = []
+    for (_, y), min_h, max_h in ((MAP_ZOOM_IN_PT, 14, 27), (MAP_ZOOM_OUT_PT, 4, 10)):
+        roi = frame[round((y - 14) * height):round((y + 14) * height), cx - radius:cx + radius, :3]
+        mask = cv2.inRange(roi, np.array([190, 215, 215]), np.array([255, 255, 255]))
+        # Snow and sand can leave isolated bright pixels beside a button.
+        count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        if count < 2:
+            return cx
+        glyph = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        x, top, w, h = map(int, stats[glyph, :4])
+        if not (.5 * radius <= w <= 1.15 * radius and min_h * height <= h <= max_h * height):
+            return cx
+        if abs(top + h / 2 - roi.shape[0] / 2) > 4 * height:
+            return cx
+        centers.append(x + (w - 1) / 2 - radius)
+    if abs(centers[0] - centers[1]) > .10 * radius:
+        return cx
+    offset = round(sum(centers) / 2)
+    return cx + offset if 1 < abs(offset) <= .45 * radius else cx
+
+
 def zoom_fraction(frame: Frame, horizontal_scale: float = 1.0) -> float | None:
     """Read the cap of the filled track, excluding disconnected scenery and +/- buttons.
 
@@ -48,6 +76,9 @@ def zoom_fraction(frame: Frame, horizontal_scale: float = 1.0) -> float | None:
         return None
     cx = round(hud_x(46, horizontal_scale) * w / 1280)
     radius = max(6, round(hud_x(23, horizontal_scale) * w / 1280))
+    if cx < radius or cx + radius > w:
+        return None
+    cx = _slider_center(frame, cx, radius)
     if cx < radius or cx + radius > w:
         return None
     y0 = round(0.335 * h)
@@ -106,58 +137,60 @@ def _stable(before: Frame, after: Frame) -> bool:
 
 def seek_zoom(
     runtime: Any, initial: Frame, target: Endpoint, visible: Callable[[Frame], bool], *,
-    deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, max_clicks: int = 10,
+    deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, clicks: int = ZOOM_CLICKS,
 ) -> Frame | None:
     """Return the latest stable view when the caller only needs one frame."""
-    pair = seek_zoom_pair(runtime, initial, target, visible, deadline=deadline, clock=clock, max_clicks=max_clicks)
+    pair = seek_zoom_pair(runtime, initial, target, visible, deadline=deadline, clock=clock, clicks=clicks)
     return pair[1] if pair is not None else None
 
 
 def seek_zoom_pair(
     runtime: Any, initial: Frame, target: Endpoint, visible: Callable[[Frame], bool], *,
-    deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, max_clicks: int = 10,
+    deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, clicks: int = ZOOM_CLICKS,
 ) -> tuple[Frame, Frame] | None:
-    """Confirm two consecutive endpoint readings and scene stability before using a frame.
+    """Drive the control a fixed number of times, then measure the endpoint.
 
-    A missing slider, rejected input or a lost map never counts as a zoom
-    transition. The caller owns the map session, including its close action.
+    During a burst only check that it is still safe to click. Intermediate
+    slider caps can be unreadable against the map or while animating.
     """
-    hs = horizontal_scale_of(runtime)
-    frame, previous = initial, None
-    clicks = missing = stalled = 0
-    last: float | None = None
     button = MAP_ZOOM_IN_PT if target == "max" else MAP_ZOOM_OUT_PT
-    for _ in range(20):
-        if runtime.stopped or clock() >= deadline or frame is None or not visible(frame):
-            return None
-        fraction = zoom_fraction(frame, hs)
-        # A single +/- step moves about 1/7 of the track. Re-read an
-        # impossible jump without clicking or accepting it as an endpoint.
-        if last is not None and fraction is not None and abs(fraction - last) > .25:
-            fraction = None
-        if at_zoom(fraction, target):
-            missing = 0
-            if previous is not None and _stable(previous, frame):
-                return previous, frame
-            previous = frame.copy()
-        else:
-            previous = None
-        if fraction is None:
-            missing += 1
-            if missing >= 3:
+    label = "最大" if target == "max" else "最小"
+
+    def active() -> bool:
+        return not runtime.stopped and clock() < deadline
+
+    def on_map(view: Frame | None) -> bool:
+        return view is not None and active() and visible(view) and active()
+
+    if not on_map(initial):
+        return None
+    for attempt in range(1, _ZOOM_ATTEMPTS + 1):
+        for step in range(clicks):
+            if not active() or not click_hud(runtime, *button, post_delay=0.19):
                 return None
-        elif previous is None:
-            missing = 0
-            stalled = stalled + 1 if last is not None and abs(fraction - last) < 0.015 else 0
-            last = fraction
-            if stalled >= 4 or clicks >= max_clicks or runtime.stopped or clock() >= deadline:
+            if step + 1 < clicks and (not active() or not on_map(runtime.capture())):
                 return None
-            if not click_hud(runtime, *button, post_delay=0.19):
+
+        previous = None
+        for sample in range(_SETTLE_SAMPLES):
+            if sample and callable(getattr(runtime, "sleep", None)):
+                runtime.sleep(0.10)
+            if not active():
                 return None
-            clicks += 1
-        if (previous is not None or fraction is None) and callable(getattr(runtime, "sleep", None)):
-            runtime.sleep(0.10)
-        if runtime.stopped or clock() >= deadline:
-            return None
-        frame = runtime.capture()
+            frame = runtime.capture()
+            if not on_map(frame):
+                return None
+            fraction = zoom_fraction(frame, horizontal_scale_of(runtime))
+            if not at_zoom(fraction, target):
+                previous = None
+            elif previous is not None and _stable(previous, frame):
+                return (previous, frame) if active() else None
+            else:
+                previous = frame.copy()
+
+        if callable(log := getattr(runtime, "log", None)):
+            state = "缩放条不可读" if fraction is None else f"滑块位置 {fraction:.0%}"
+            if previous is not None:
+                state += "，未取得连续稳定画面"
+            log(f"地图{label}倍率未确认（第 {attempt}/{_ZOOM_ATTEMPTS} 轮，点击 {clicks} 次），{state}。")
     return None

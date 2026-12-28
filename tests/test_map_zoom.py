@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import numpy as np
 import pytest
 
-from maapetit.agent.navigation import _scan_search as search, pose_fusion
+from maapetit.agent.navigation import _scan_search as search, map_zoom, pose_fusion
 from maapetit.agent.navigation._player_adaptive import AdaptivePlayerResult
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.map_session import MapViewSession
@@ -52,8 +52,8 @@ class Map:
         assert (x, y) in (MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT)
         self.events.append((x, y))
         if self.responsive:
-            self.level += 1 if (x, y) == MAP_ZOOM_IN_PT else -1
-        assert 0 <= self.level <= 7
+            delta = 1 if (x, y) == MAP_ZOOM_IN_PT else -1
+            self.level = min(7, max(0, self.level + delta))
         return True
 
     def capture(self):
@@ -81,6 +81,22 @@ def test_read_left_hud_slider_instead_of_yellow_scenery(scale):
     assert zoom_fraction(noise) is None
 
 
+@pytest.mark.parametrize("level", [0, 2, 7])
+@pytest.mark.parametrize("shift", [-8, 7])
+def test_zoom_axis_tracks_both_button_glyphs_when_side_margins_change(level, shift):
+    frame = np.roll(view(level), shift, axis=1)
+    x = 46 + shift
+    frame[222:228, x-10:x+11] = 245
+    frame[215:236, x-3:x+4] = 245
+    assert zoom_fraction(frame) is None  # One glyph alone must not move the reader.
+    frame[434:440, x-8:x+9] = 245
+    frame[448:451, 36:38] = 245  # Bright flecks beside the minus sign.
+    assert zoom_fraction(frame) == pytest.approx(level / 7, abs=.01)
+    frame[245:405, x-25:x+25] = 80
+    frame[253:403, x-11:x+12] = (93, 199, 244)
+    assert zoom_fraction(frame) is None  # A bare track still lacks the knob shoulders.
+
+
 @pytest.mark.parametrize("color", [(17, 83, 76), (93, 199, 244)])
 def test_isolated_patch_above_the_track_cannot_turn_step_three_into_maximum(color):
     # A dim strip above the dark track appeared in both failed three-click captures.
@@ -91,33 +107,70 @@ def test_isolated_patch_above_the_track_cannot_turn_step_three_into_maximum(colo
     assert zoom_fraction(frame) is None
 
 
-@pytest.mark.parametrize("target,initial,wrong", [("max", 2, 7), ("min", 5, 0)])
-def test_impossible_zoom_jump_rechecks_without_clicking_again(target, initial, wrong):
+@pytest.mark.parametrize("target,button,end", [("max", MAP_ZOOM_IN_PT, 7), ("min", MAP_ZOOM_OUT_PT, 0)])
+@pytest.mark.parametrize("initial", [0, 3, 7])
+def test_fixed_taps_before_any_slider_read_even_at_endpoint(monkeypatch, target, button, end, initial):
     runtime = Map(initial)
-    readings = iter([view(wrong) for _ in range(3)])
-    runtime.capture = lambda: next(readings)
-    assert seek_zoom(runtime, view(initial), target, lambda _: True) is None
-    assert len(runtime.events) == 1 and next(readings, None) is None
+    reads = []
+
+    def measure(frame, hs):
+        reads.append(len(runtime.events))
+        return zoom_fraction(frame, hs)
+
+    monkeypatch.setattr(map_zoom, "zoom_fraction", measure)
+    frame = seek_zoom(runtime, view(None), target, lambda _: True)
+    assert runtime.events == [button] * 8 and reads == [8, 8]
+    assert frame is not None and zoom_fraction(frame) == pytest.approx(end / 7, abs=.01)
 
 
-def test_valid_endpoint_resets_missing_count_but_still_needs_two_consecutive_frames():
-    runtime = Map(6)
-    frames = iter([view(None), view(None), view(7), view(None), view(7), view(7)])
-    runtime.capture = lambda: next(frames)
-    confirmed = seek_zoom(runtime, view(6), "max", lambda _: True)
-    assert confirmed is not None and next(frames, None) is None
-    assert runtime.events == [MAP_ZOOM_IN_PT]
-
-
-def test_third_step_false_maximum_recovers_then_walks_the_remaining_steps():
+def test_unreadable_middle_and_transient_final_frames_do_not_break_burst():
     runtime = Map(0)
-    third = view(3)
-    third[247:256, 30:64] = (17, 83, 76)
-    frames = iter([view(1), view(2), view(7), view(7), third, view(4), view(5), view(6), view(7), view(7)])
+    frames = iter([view(0), view(1), *[view(None)] * 5,
+                   view(None), view(7), view(None), view(6), view(7), view(7)])
     runtime.capture = lambda: next(frames)
     confirmed = seek_zoom(runtime, view(0), "max", lambda _: True)
     assert confirmed is not None and next(frames, None) is None
-    assert runtime.events == [MAP_ZOOM_IN_PT] * 7
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 8
+
+
+@pytest.mark.parametrize("target,button,initial", [("max", MAP_ZOOM_IN_PT, 0), ("min", MAP_ZOOM_OUT_PT, 7)])
+@pytest.mark.parametrize("missed,rounds", [(1, 1), (3, 2), (12, 3)])
+def test_missed_inputs_retry_whole_rounds_and_stop_on_success(target, button, initial, missed, rounds):
+    runtime = Map(initial)
+    click = runtime.click
+
+    def drop_first_taps(*args, **kwargs):
+        runtime.responsive = len(runtime.events) >= missed
+        return click(*args, **kwargs)
+
+    runtime.click = drop_first_taps
+    confirmed = seek_zoom(runtime, view(initial), target, lambda _: True)
+    assert confirmed is not None and runtime.events == [button] * (8 * rounds)
+    assert len(runtime.messages) == rounds - 1
+
+
+@pytest.mark.parametrize("cause", ["stopped", "closed", "rejected", "deadline"])
+def test_safety_checks_interrupt_fixed_taps_without_retry(cause):
+    runtime = Map(0)
+    click = runtime.click
+    now = [0.]
+
+    def input_click(*args, **kwargs):
+        click(*args, **kwargs)
+        if len(runtime.events) == 3:
+            runtime.stopped = cause == "stopped"
+            return cause != "rejected"
+        return True
+
+    def visible(_):
+        if len(runtime.events) == 3:
+            now[0] = 1. if cause == "deadline" else 0.
+            return cause != "closed"
+        return True
+
+    runtime.click = input_click
+    assert seek_zoom(runtime, view(0), "max", visible, deadline=1., clock=lambda: now[0]) is None
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 3
 
 
 def test_scan_beach_above_track_cannot_hide_a_valid_thumb():
@@ -188,10 +241,10 @@ def test_stop_during_zoom_recheck_never_captures_or_pans_again(tmp_path):
 
 def test_only_two_stable_frames_confirm_endpoint():
     runtime = Map(6)
-    frames = iter([view(6), view(7), view(7, background=120), view(7, background=120)])
+    frames = iter([*[view(6)] * 8, view(7), view(7, background=120), view(7, background=120)])
     runtime.capture = lambda: next(frames)
     result = seek_zoom(runtime, view(7), "max", lambda _: True)
-    assert result is not None and result[300, 640, 0] == 120 and runtime.events == [MAP_ZOOM_IN_PT]
+    assert result is not None and result[300, 640, 0] == 120 and runtime.events == [MAP_ZOOM_IN_PT] * 8
     assert next(frames, None) is None
 
 
@@ -199,14 +252,31 @@ def test_unreadable_stalled_closed_and_stopped_views_do_not_advance():
     runtime = Map()
     runtime.responsive = False
     assert seek_zoom(runtime, view(3), "max", lambda _: True) is None
-    assert len(runtime.events) <= 4
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 24
     runtime.events.clear()
     runtime.capture = lambda: view(None)
     assert seek_zoom(runtime, view(None), "min", lambda _: True) is None
+    assert runtime.events == [MAP_ZOOM_OUT_PT] * 24
+    runtime.events.clear()
     assert seek_zoom(runtime, view(6), "max", lambda _: False) is None
     runtime.stopped = True
     assert seek_zoom(runtime, view(2), "max", lambda _: True) is None
     assert not runtime.events
+
+
+def test_retries_never_use_frames_from_an_earlier_round():
+    runtime = Map(0)
+
+    def moving_scene():
+        nonlocal bright
+        bright = not bright
+        return view(7, background=150 if bright else 80)
+
+    bright = False
+    runtime.capture = moving_scene
+    assert seek_zoom(runtime, view(0), "max", lambda _: True) is None
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 24
+    assert len(runtime.messages) == 3 and "未取得连续稳定画面" in runtime.messages[-1]
 
 
 def reference(tmp_path):
@@ -252,7 +322,7 @@ def test_one_session_wide_center_then_full_zoom_projection_only(tmp_path, monkey
         assert anchor and (anchor.x, anchor.y, anchor.swipes_used) == (105., 204., 1)
     assert observed == ["wide", "wide", "detail"]
     assert session.opened == session.closed == 1
-    assert runtime.events == [MAP_ZOOM_OUT_PT] * 3 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 7
+    assert runtime.events == [MAP_ZOOM_OUT_PT] * 8 + [(772, 236, 508, 345)] + [MAP_ZOOM_IN_PT] * 8
 
 
 @pytest.mark.parametrize("edge", [False, True])
@@ -290,7 +360,8 @@ def test_frozen_overview_stops_after_two_different_pans(tmp_path, monkeypatch):
     runtime, session = Map(0), Session()
     monkeypatch.setattr(search, "observe_marker", lambda *args, **kwargs: None)
     assert reprobe_player_on_map(runtime, cache, rect, map_session=session) is None
-    assert len(runtime.events) == 2 and runtime.events[0] != runtime.events[1]
+    assert runtime.events[:8] == [MAP_ZOOM_OUT_PT] * 8
+    assert len(runtime.events) == 10 and runtime.events[8] != runtime.events[9]
     assert session.opened == session.closed == 1
     assert "repeated_view" in runtime.messages[-1]
 
@@ -309,7 +380,8 @@ def test_direction_uses_only_the_settled_pair_from_the_current_view(tmp_path, mo
 
         def capture(self):
             frame = super().capture()
-            if self.level == 7:
+            # An early end stop seen during the burst is not a heading sample.
+            if self.level == 7 and self.events.count(MAP_ZOOM_IN_PT) == 8:
                 self.details += 1
                 if self.details == 4 and case == "closed_after_pan":
                     return view(None)
@@ -361,7 +433,7 @@ def test_magnification_can_push_marker_to_edge_but_only_one_fine_correction_is_a
     anchor = reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session)
     assert anchor and anchor.swipes_used == 1 and next(points, None) is None
     assert session.opened == session.closed == 1
-    assert runtime.events[:-1] == [MAP_ZOOM_IN_PT] * 7 and len(runtime.events[-1]) == 4
+    assert runtime.events[:-1] == [MAP_ZOOM_OUT_PT] * 8 + [MAP_ZOOM_IN_PT] * 8 and len(runtime.events[-1]) == 4
 
 
 @pytest.mark.parametrize("x", [440., 840.])
@@ -395,8 +467,8 @@ def test_no_coarse_player_no_zoom_in_or_full_scan(tmp_path, monkeypatch):
     monkeypatch.setattr(pose_fusion, "locate_player_on_pano_detailed", lambda *a, **k: pytest.fail("wrong scale"))
     assert reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session) is None
     assert session.closed == session.opened == 1
-    assert runtime.events[:7] == [MAP_ZOOM_OUT_PT] * 7
-    assert runtime.level == 0 and len(runtime.events) == 9
+    assert runtime.events[:8] == [MAP_ZOOM_OUT_PT] * 8
+    assert runtime.level == 0 and len(runtime.events) == 10
 
 
 def test_fine_matching_and_inputs_stop_after_slow_marker_read(tmp_path, monkeypatch):
@@ -414,7 +486,7 @@ def test_fine_matching_and_inputs_stop_after_slow_marker_read(tmp_path, monkeypa
         predicted_xy=None, horizontal_scale=1., h_swipe_px=340, v_swipe_px=160,
         max_directed_swipes=3, max_arrow_swipes=16, clock=lambda: now[0],
     )
-    assert hit is None and count == 0 and not runtime.events
+    assert hit is None and count == 0 and runtime.events == [MAP_ZOOM_OUT_PT] * 8
 
 
 def test_changed_zoom_during_sweep_cannot_publish_partial_scan(tmp_path):
