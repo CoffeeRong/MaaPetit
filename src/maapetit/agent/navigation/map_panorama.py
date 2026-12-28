@@ -1223,12 +1223,13 @@ class IslandPanoramaCache:
         south = None
         keep_return = None
         sea = None
+        review = None
         if cropped and plane_rect is not None:
             if anchor_nw:
                 sea = SeaModel.northwest(self.crop_map_strip(cur))
             south = SouthEdge(self.viewport_roi, hs)
             keep_return = partial(displaced_return, rect=plane_rect, sx=h_swipe_px)
-        review = TileReview(runtime, self.crop_map_strip, reader.read) if cropped and plane_rect is not None else None
+            review = TileReview(runtime, self.crop_map_strip, reader.read, horizontal_scale=hs)
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,

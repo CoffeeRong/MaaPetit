@@ -74,6 +74,16 @@ def test_even_a_strong_match_needs_edges(monkeypatch):
     assert review.summary()["replaced"] == 1
 
 
+def test_wide_hud_gesture_is_converted_once_to_crop_pixels(monkeypatch):
+    from maapetit.agent.navigation import _panorama_sweep as sweep
+    match = Mock(return_value=(120, 0, .95))
+    monkeypatch.setattr(sweep, "match_overlap", match)
+    a, b = scene()
+    review = TileReview(runtime(), lambda frame: frame, lambda: None, horizontal_scale=.75)
+    assert review.select(b, a, (-90, 0), (3, 2)) is a
+    assert match.call_args.args[2] == (6, 150, -18, 18)
+
+
 @pytest.mark.parametrize("case,expected", [
     ("stationary", 3), ("moved", 1), ("drifting", 1), ("lost", 1), ("blank", 1), ("cancel", 0),
 ])

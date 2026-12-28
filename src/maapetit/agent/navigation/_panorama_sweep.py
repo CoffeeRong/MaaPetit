@@ -220,10 +220,14 @@ def _stationary(a: Frame, b: Frame) -> bool:
 class TileReview:
     """Check adjacent raw views before leaving the current grid coordinate."""
 
-    def __init__(self, runtime: Any, crop: Callable[[Frame], Frame], capture: Callable[[], Frame | None]):
+    def __init__(
+        self, runtime: Any, crop: Callable[[Frame], Frame], capture: Callable[[], Frame | None],
+        *, horizontal_scale: float = 1.,
+    ):
         self._runtime = runtime
         self._crop = crop
         self._capture = capture
+        self._horizontal_scale = horizontal_scale
         self._retries = 0
         self._accepted = 0
 
@@ -270,6 +274,9 @@ class TileReview:
         if view.shape != base.shape:
             return None
         dx, dy = step
+        # The gesture is in normalized HUD pixels. Both cropped tiles are
+        # already in the natural aspect ratio used by the grid solver.
+        dx = round(dx / self._horizontal_scale)
         # Use the overlap direction, including westbound rows. A short last
         # step against an edge is valid. Do not chase textureless ocean.
         if min(view.shape[:2]) < 120:
