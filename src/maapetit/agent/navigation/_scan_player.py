@@ -84,7 +84,7 @@ class ScanPlayer:
         self._scale = horizontal_scale
         self._templates: dict[bool, Frame] = {}
         self.status = "unobserved"
-        self.unverified_plate: Box | None = None
+        self.unverified_plate: tuple[str, Box] | None = None
         self._evidence = MarkerEvidence()
 
     def finish(self, outcome: str, elapsed_ms: dict[str, int]) -> None:
@@ -164,8 +164,10 @@ class ScanPlayer:
             self.status += ",reject=identity"
         elif not guides:
             self.status += ",reject=pointer"
-            if not detail and self.name and len(eligible) == len(labels) == 1:
-                self.unverified_plate = eligible[0]
+            # A fresh install can have no name yet. A complete, unique
+            # plate may guide a recheck, but never seeds the identity cache.
+            if not detail and len(eligible) == len(labels) == 1 and len(labels[0][0]) >= 2:
+                self.unverified_plate = labels[0]
         if not choices and len(guides) == 1:
             name, direction = guides[0]
             return AdaptivePlayerResult(

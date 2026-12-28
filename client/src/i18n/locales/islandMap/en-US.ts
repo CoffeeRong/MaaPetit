@@ -1,4 +1,13 @@
 export default {
+  nameplate: "Player nameplate",
+  plateHelp: "Enter the name above your character on the game map (2–16 characters). It stays on this device and applies to the next scan or location check. Spaces and symbols are ignored. The pointer is still checked.",
+  plateNickname: "Player nickname (optional)",
+  plateSaved: "Saved. The next location check will use this name.",
+  plateAutomatic: "Automatic detection restored.",
+  plateInvalid: "Use 2–16 characters with at least two readable characters. Numbers alone and UI labels are invalid.",
+  plateFailed: "Could not access the nameplate. Please retry.",
+  plateClear: "Clear and auto-detect",
+  plateClose: "Close",
   scanOptions: "Scan settings",
   standard: "Standard",
   dense: "Dense scan",

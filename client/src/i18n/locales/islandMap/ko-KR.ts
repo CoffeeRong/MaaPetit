@@ -1,4 +1,13 @@
 export default {
+  nameplate: "플레이어 이름표",
+  plateHelp: "게임 지도에서 본인 위에 보이는 이름을 2~16자로 입력하세요. 이 기기에만 저장되며 다음 스캔이나 위치 확인부터 적용됩니다. 공백과 기호는 제외하고 화살표도 확인합니다.",
+  plateNickname: "플레이어 닉네임(선택)",
+  plateSaved: "저장했습니다. 다음 위치 확인부터 이 이름을 우선 사용합니다.",
+  plateAutomatic: "자동 인식을 복원했습니다.",
+  plateInvalid: "유효한 문자가 둘 이상인 16자 이내의 이름을 입력하세요. 숫자만 입력하거나 UI 문구를 사용할 수 없습니다.",
+  plateFailed: "이름표를 읽거나 쓸 수 없습니다. 다시 시도하세요.",
+  plateClear: "지우고 자동 인식",
+  plateClose: "닫기",
   scanOptions: "스캔 설정",
   standard: "표준",
   dense: "정밀 스캔",

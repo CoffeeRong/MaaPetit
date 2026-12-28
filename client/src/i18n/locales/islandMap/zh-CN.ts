@@ -1,4 +1,13 @@
 export default {
+  nameplate: "玩家名牌",
+  plateHelp: "填写游戏地图上本人头顶的昵称，限 2–16 个字符。仅在本机使用，下一次建图或定位时生效。会过滤空格和符号，仍需核对角色指针。",
+  plateNickname: "玩家昵称（选填）",
+  plateSaved: "已保存，下次定位优先匹配此名牌。",
+  plateAutomatic: "已恢复自动识别。",
+  plateInvalid: "请输入可识别的昵称，至少两个有效字符，不能为纯数字、界面文字或超过 16 个字符。",
+  plateFailed: "无法读写名牌，请稍后重试。",
+  plateClear: "清除并自动识别",
+  plateClose: "关闭",
   scanOptions: "建图设置",
   standard: "标准",
   dense: "小步精扫",

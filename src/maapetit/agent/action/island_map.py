@@ -36,6 +36,7 @@ from maapetit.agent.navigation.island_cache import (
     save_player_name, shift_overrides_rects,
 )
 
+from maapetit.agent.navigation.map_nameplate import excluded_planet, nameplate
 from maapetit.agent.navigation.map_objects import (
     ClassicalVoxelObjectDetector, MapObjectDetector, MapObjectResult,
     merge_objects_incremental, render_diagnostic_overlay,
@@ -939,7 +940,8 @@ def run_island_map_init(
         else RectifyConfig()
     )
     planet_name = "home"
-    self_name = load_player_name(store.root)
+    manual = nameplate(store.root)
+    self_name = manual or load_player_name(store.root)
     center_rect: Frame | None = None
     h_rect: Frame | None = None
     start_pose_pano: tuple[tuple[float, float], float, bool] | None = None
@@ -979,9 +981,10 @@ def run_island_map_init(
             # 拉正统一走下面 _rectify_pano_by_chunk_grid（它自带裁黑边/限边/合理性校验）。
             # 旧路径先跑一次 rectify_flat_pano 会把 pano 换成拉正图，
             # 后续再检测必然「未检测到网格」，等于把拉正成果又丢掉。
+            exclude_planet = excluded_planet(manual, planet_name)
             det_pose = locate_player_on_pano_detailed(
                 pano_cache, center_frame, h_rect, ocr_fn=getattr(runtime, "ocr", None),
-                self_name=self_name or None, planet_name=planet_name, min_conf=0.38,
+                self_name=self_name or None, planet_name=exclude_planet, min_conf=0.38,
             )
             if (det_pose is not None and det_pose.discovered_name and not self_name
                     and not det_pose.ambiguous and centered(det_pose.frame_xy, horizontal_scale_of(runtime))):
@@ -1055,7 +1058,7 @@ def run_island_map_init(
         active_driver = _try_build_motion_driver(runtime) if motion_driver is None else motion_driver
         if start_pose_pano is None and active_driver is not None:
             anc = reprobe_player_on_map(
-                runtime, calibration_cache, h_rect, self_name=self_name or None, planet_name=planet_name,
+                runtime, calibration_cache, h_rect, self_name=self_name or None, planet_name=exclude_planet,
                 grid_rows=eff_r, grid_cols=eff_c, map_session=session,
             )
             if anc is not None:
@@ -1065,11 +1068,13 @@ def run_island_map_init(
         avoid_pts = [(t.x, t.y) for t in obj_result.trees if not t.removed]
         calibration = run_safe_auto_calibration(
             runtime, calibration_cache, grid, start_pose_pano, h_rect, map_session=session, motion_driver=active_driver,
-            self_name=self_name, planet_name=planet_name, grid_rows=eff_r, grid_cols=eff_c,
+            self_name=self_name, planet_name=exclude_planet, grid_rows=eff_r, grid_cols=eff_c,
             base_calibration=calibration, avoid_points=avoid_pts,
         )
     calibration = preserve_calibration_if_fallback(prev_cal, calibration, runtime.log)
-    if self_name:
+    if manual:
+        calibration["self_player_name"] = cal_name
+    elif self_name:
         calibration["self_player_name"] = self_name
         save_player_name(self_name, store.root)
 

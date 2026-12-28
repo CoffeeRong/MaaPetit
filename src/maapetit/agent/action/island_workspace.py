@@ -11,6 +11,7 @@ from uuid import uuid4
 import cv2
 
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
+from maapetit.agent.navigation.map_nameplate import nameplate, save_nameplate
 from maapetit.agent.navigation.map_objects import ClassicalVoxelObjectDetector
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings
@@ -62,6 +63,9 @@ def register_copy(store: IslandCacheStore, key: str, settings: ScanSettings) -> 
 
 
 def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
+    if request["action"] == "nameplate":
+        name = save_nameplate(root, request["name"]) if "name" in request else nameplate(root)
+        return {"name": name}
     history = ScanHistory(root)
     if request["action"] == "list":
         return history.catalog(request.get("screen"))

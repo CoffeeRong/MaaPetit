@@ -6,6 +6,9 @@ import cv2
 import numpy as np
 import pytest
 
+from maapetit.agent.action.island_workspace import handle
+from maapetit.agent.navigation.island_cache import load_player_name, save_player_name
+from maapetit.agent.navigation.map_nameplate import map_identity
 from maapetit.agent.navigation._scan_player import ScanPlayer
 from maapetit.agent.navigation._scan_search import _OverviewCenter
 
@@ -30,6 +33,29 @@ def _read(player, frame, *hits, detail=False):
     return player.observe(frame, lambda **_: hits, detail=detail)
 
 
+def test_manual_nameplate_wins_without_teaching_ocr_or_accepting_a_bystander(tmp_path):
+    root = tmp_path / "islands"
+    save_player_name("Oak", root)
+    cal = {"self_player_name": "Mabel"}
+    read = {"action": "nameplate"}
+    assert handle(root, read) == {"name": ""}
+    assert handle(root, dict(read, name=" Map_le ")) == {"name": "Maple"}
+    for bad in (None, 12, "123", "x", "雪", "_?", "a" * 17):
+        with pytest.raises(ValueError, match="InvalidNameplate"):
+            handle(root, dict(read, name=bad))
+    assert handle(root, read) == {"name": "Maple"}
+    for planet in ("Forest", "MapleIsland"):
+        player = ScanPlayer(*map_identity(root, cal, planet), 1.)
+        frame = _snow()
+        other = _badge(frame, 640, "Mabel")
+        assert _read(player, frame, other) is None
+        hit = _read(player, frame, other, _badge(frame, 720))
+        assert hit and hit.discovered_name == "Maple"
+    assert handle(root, dict(read, name="")) == {"name": ""}
+    assert map_identity(root, cal, "Forest") == ("Mabel", "Forest")
+    assert load_player_name(root) == "Oak"
+
+
 @pytest.mark.parametrize("hs", [1., .76])
 def test_plate_on_snow_beats_nearby_label_and_cannot_switch_players(hs):
     player = ScanPlayer(None, "Forest", hs)
@@ -46,6 +72,21 @@ def test_plate_on_snow_beats_nearby_label_and_cannot_switch_players(hs):
     assert _read(player, after, stranger) is None
     assert _read(player, after, stranger, detail=True) is None
     assert player.name == "Maple"
+
+
+def test_uncached_plate_only_guides_a_local_recheck_without_locking_identity():
+    player = ScanPlayer(None, None, 1.)
+    image = _snow()
+    who = _badge(image, 380, pointer=False)
+    assert _read(player, image, who) is None
+    assert player.unverified_plate == ("Maple", who.box) and player.name is None
+    other = _badge(image, 620, "Mabel", pointer=False)
+    assert _read(player, image, who, other) is None
+    assert player.unverified_plate is None and player.name is None
+    assert _read(player, image, who, detail=True) is None
+    assert player.unverified_plate is None and player.name is None
+    known = ScanPlayer("Mabel", None, 1.)
+    assert _read(known, image, who) is None and known.unverified_plate is None
 
 
 def test_edge_name_only_guides_and_two_pointers_cannot_establish_identity():

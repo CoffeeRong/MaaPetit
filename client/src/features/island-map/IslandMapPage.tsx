@@ -9,6 +9,7 @@ import { useIslandCatalog } from './catalog/useIslandCatalog';
 import { useIslandLayers } from './catalog/useIslandLayers';
 import { cellLabel, mapState, type MapLayer, type MapTool, type Point } from './geometry';
 import MapSurface from './MapSurface';
+import PlayerNameplate from './catalog/PlayerNameplate';
 import ScanActions from './catalog/ScanActions';
 import RoutePanel from './RoutePanel';
 import RouteBook from './RouteBook';
@@ -201,6 +202,7 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
           <button aria-label={t('islandMap.refresh')} title={t('islandMap.refresh')} onClick={refresh}><RefreshCw /></button>
         </>}
         actions={<>
+          <PlayerNameplate />
           <ScanActions refresh={refresh} preview={preview} />
           <button onClick={onTasks}><ScanLine />{t('islandMap.tasks')}</button>
           <button disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })

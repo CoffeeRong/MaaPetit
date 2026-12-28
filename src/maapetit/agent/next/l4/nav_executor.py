@@ -16,7 +16,8 @@ from typing import Any
 
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.game_cache import WorldGrid
-from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name
+from maapetit.agent.navigation.island_cache import IslandCacheStore
+from maapetit.agent.navigation.map_nameplate import map_identity
 from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher, read_minimap_nav_target
 from maapetit.agent.navigation.nav_events import (
     GpsTrailTracker,
@@ -847,10 +848,10 @@ def _bind_locator(driver: NavLiveDriver, island: IslandRouteMap, store: IslandCa
     if driver.has_localizer:
         return
     identity, terrain = island.grid.metadata, island.terrain
+    name, exclude_planet = map_identity(store.root, island.calibration, identity.planet_name)
     driver.bind_map_context(NavLiveDriver.make_map_context(
         pano_bgr=pano, meta=island.metadata, tmp_dir=store.root / "_tmp_nav_v2",
-        island_id=identity.map_id, planet_name=identity.planet_name,
-        self_name=str(island.calibration.get("self_player_name") or load_player_name(store.root) or ""),
+        island_id=identity.map_id, planet_name=exclude_planet, self_name=name,
         terrain_height=terrain.terrain.height if terrain.terrain is not None else None,
         terrain_code=terrain.terrain_code, resolution_px=identity.spec.resolution_px,
         world_grid=WorldGrid.from_meta(island.metadata.get("world_grid")),

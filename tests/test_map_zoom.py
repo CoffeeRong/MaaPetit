@@ -585,6 +585,26 @@ def test_clamp_transfers_only_to_same_identity_and_side(side, row):
     assert center.detail_drag(replace(hit, discovered_name="other"), "player")
 
 
+def test_pointer_recheck_cannot_follow_a_different_name(tmp_path, monkeypatch):
+    runtime = Map(0)
+    cache, rect = reference(tmp_path)
+    player = search.ScanPlayer(None, "Forest", 1.)
+    observations = iter((None, AdaptivePlayerResult(True, foot_xy=(640., 324.), discovered_name="Other")))
+
+    def marker(*args, **kwargs):
+        result = next(observations)
+        player.unverified_plate = None if result else ("Maple", (620, 240, 40, 20))
+        return result
+
+    monkeypatch.setattr(search, "observe_marker", marker)
+    fix, pans, state = search.search_scan(
+        runtime, Session(), cache, view(0), rect, lambda f: (None, None), predicted_xy=None, horizontal_scale=1.,
+        h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3, max_arrow_swipes=16, player=player, clock=lambda: 0.,
+    )
+    assert fix is None and not pans and state == "player_changed"
+    assert runtime.events == [MAP_ZOOM_OUT_PT] * 8
+
+
 @pytest.mark.parametrize("elapsed,expected", [(0., "min_to_max"), (4., "timeout_verify")])
 def test_late_projection_has_bounded_final_verification(tmp_path, monkeypatch, elapsed, expected):
     from maapetit.agent.navigation._zoom_marker import ZoomMarker

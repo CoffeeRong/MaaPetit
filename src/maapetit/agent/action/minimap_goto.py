@@ -25,7 +25,8 @@ from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.jump_vision import has_jump_prompt
 from maapetit.agent.navigation.coordinates import IslandCoordinateMapper, IslandElevationProvider
 from maapetit.agent.navigation.game_cache import WorldGrid
-from maapetit.agent.navigation.island_cache import IslandCacheStore, load_player_name, map_revision
+from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
+from maapetit.agent.navigation.map_nameplate import map_identity
 from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache
 from maapetit.agent.navigation.map_session import MapViewSession
 from maapetit.agent.navigation.metric_field import MetricField
@@ -303,7 +304,7 @@ def run_minimap_goto(
     px_per_m = float(res_px) / max(0.1, cell_m)
     active_trees = [t for t in (obj.trees if obj is not None else ()) if not t.removed]
     ov_rev = int(overrides.get("revision", 0) or 0)
-    self_name = str(cal.get("self_player_name") or load_player_name(store.root) or "")
+    self_name, exclude_planet = map_identity(store.root, cal, planet_name)
 
     session = map_session if map_session is not None else MapViewSession()
     driver = _try_build_motion_driver(runtime) if motion_driver is None else motion_driver
@@ -377,7 +378,7 @@ def run_minimap_goto(
         try:
             anchor = _locate_player_anchor(
                 runtime, pano_cache, h_rect, session=session, self_name=self_name,
-                planet_name=planet_name, predicted_xy=predicted_xy, coord_mapper=coord_mapper,
+                planet_name=exclude_planet, predicted_xy=predicted_xy, coord_mapper=coord_mapper,
             )
             if anchor is not None and not (
                 0 <= anchor.x < pw and 0 <= anchor.y < ph and .5 <= anchor.confidence <= 1

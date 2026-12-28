@@ -1,4 +1,13 @@
 export default {
+  nameplate: "ネームプレート",
+  plateHelp: "ゲームマップで自分の頭上に表示される名前を 2～16 文字で入力してください。この端末のみに保存し、次回のスキャンや測位から使います。空白や記号は除去し、矢印も確認します。",
+  plateNickname: "プレイヤー名（任意）",
+  plateSaved: "保存しました。次の測位からこの名前を優先します。",
+  plateAutomatic: "自動認識に戻しました。",
+  plateInvalid: "有効な文字を 2 文字以上含む 16 文字以内の名前を入力してください。数字のみや画面の項目名は使えません。",
+  plateFailed: "名前を読み書きできません。もう一度お試しください。",
+  plateClear: "消去して自動認識",
+  plateClose: "閉じる",
   scanOptions: "スキャン設定",
   standard: "標準",
   dense: "細かくスキャン",
