@@ -38,6 +38,15 @@ class SouthEdge:
         if strip.shape[1] >= x + w:
             self._tails[index] = strip[:, x:x+w].copy()
 
+    def with_originals(self, frames: dict[int, Frame]) -> SouthEdge:
+        """Keep the south extension paired with the exact winning exposures."""
+        original = SouthEdge(self._viewport, self._scale)
+        original._row = self._row
+        original._tails = self._tails.copy()
+        for i in self._tails.keys() & frames.keys():
+            original.observe(i, self._row, frames[i])
+        return original
+
     def strips(self) -> dict[int, Frame]:
         """Last row, including the 24 px overlap, for lossless debug replay."""
         return dict(self._tails)

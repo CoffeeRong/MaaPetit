@@ -382,6 +382,15 @@ class RouteExecutor:
                     elif seg.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
                         if self._step is None:
                             return fail("StepExecutorUnavailable")
+                        entry_edge = seg.entry_edge()
+                        if entry_edge is None or self._current_cell(self._twin.current) != entry_edge.src:
+                            return fail("StepUnconfirmed")
+                        # A prompt identifies an interaction, not which ledge
+                        # we reached. Require a reliable approach on this layer.
+                        if self._driver.has_localizer and (
+                            last_fix is None or last_fix.layer != entry_edge.src.layer or last_fix.score < .7
+                        ):
+                            return fail("StepUnconfirmed")
                         clean_walk = False
                         self._anchor.reset_motion()
                         step_res = self._step.execute_segment(seg)
@@ -405,8 +414,7 @@ class RouteExecutor:
                         self._anchor.evaluate(seg_dist_m, safe_stop=False, suppressed=suppression)
                         if not step_res.succeeded:
                             code = step_res.failure_code or "StepUnconfirmed"
-                            entry_edge = seg.entry_edge()
-                            if code == "PromptNotAppeared" and step_res.executed_steps == 0 and entry_edge is not None and step_replans < 5:
+                            if code == "PromptNotAppeared" and step_res.executed_steps == 0 and step_replans < 5:
                                 if not self._ground.settle():
                                     return fail("RouteNotStationary")
                                 # A missing prompt can also mean that the approach
@@ -417,6 +425,8 @@ class RouteExecutor:
                                 )
                                 if fix is None:
                                     return fail("AnchorUnavailable")
+                                if fix.score < .7 or fix.layer != entry_edge.src.layer:
+                                    return fail("StepUnconfirmed")
                                 if self._current_cell(self._twin.current) == entry_edge.src:
                                     self._overlay.block_step(entry_edge)
                                 step_replans += 1
@@ -556,6 +566,10 @@ class RouteExecutor:
                             if prior_fix is not None and (reached_goal is None or missed) and seg.kind in (
                                 SegmentKind.AXIS, SegmentKind.DIAGONAL45,
                             ):
+                                # A stopped or sliding avatar has no reliable
+                                # displacement bearing. Never trim from noise.
+                                if self._short_progress(prior_fix, fix, before):
+                                    return fail("AnchorUnavailable")
                                 trimmed = self._heading.check(
                                     prior_fix, GridPoint(before.state.col, before.state.row),
                                     fix, before.state.camera_yaw_deg,
@@ -746,6 +760,12 @@ class RouteExecutor:
         if self._on_progress is not None:
             self._on_progress(frame, plan, fix, self._anchor.map_opens, status, seg_idx, seg_total, seg_kind, pred_before)
 
+    @staticmethod
+    def _short_progress(start: PositionFix, fix: PositionFix, predicted: TwinFrame) -> bool:
+        expected = math.hypot(predicted.state.col - start.point.col, predicted.state.row - start.point.row)
+        actual = math.hypot(fix.point.col - start.point.col, fix.point.row - start.point.row)
+        return start.layer == fix.layer and expected >= 2 and actual < .45 * expected
+
     def _stalled(
         self, start: PositionFix | None, fix: PositionFix, predicted: TwinFrame, edge: NavEdge | None,
     ) -> bool:
@@ -771,11 +791,26 @@ class RouteExecutor:
                 0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=leg, seg=index,
                 check_prediction=False,
             )
-            if fix is None:
+            if fix is None or fix.score < .62:
                 raise NavPlanError("AnchorUnavailable")
+            uncertain = fix.score < .7
+            first = self._current_cell(self._twin.current)
+            if first is None or not (origin := self._grid.get(first)) or not origin.safe_anchor:
+                raise NavPlanError("UnsafeEndpoint")
+            if uncertain:
+                # Reuse the mandatory post-contact facing check. In a weak
+                # fix the short pulse may verify a pointer, never start a walk.
+                if (not previous or previous.layer != fix.layer
+                        or segment.kind not in (SegmentKind.AXIS, SegmentKind.DIAGONAL45)):
+                    raise NavPlanError("AnchorUnavailable")
+                self._anchor.reset_motion()
+                fix = self._heading.reference(
+                    fix, self._observe_heading, self._overlay.snapshot().blocked | forbidden,
+                    verify_contact=True,
+                )
             current = self._current_cell(self._twin.current)
             node = self._grid.get(current) if current is not None else None
-            if node is None or not node.safe_anchor:
+            if current is None or node is None or not node.safe_anchor:
                 raise NavPlanError("UnsafeEndpoint")
         except NavPlanError as exc:
             if self._writer:
@@ -790,12 +825,29 @@ class RouteExecutor:
         contact = next((edge.dst for edge in segment.edges if edge.src == current), None)
         prior = (self._grid.metadata.spec.clamp_cell(previous.point.col, previous.point.row, previous.layer)
                  if previous is not None and previous.layer is not None and previous.score >= .7 else None)
+        direction = contact
+        if uncertain and (direction is None or first != current):
+            # A fractional correction may cross a raster boundary. Use the
+            # attempted bearing for a temporary detour only.
+            contact = direction = None
+            edge = segment.entry_edge()
+            if edge and edge.src.layer == current.layer:
+                direction = CellId(current.col + edge.dst.col - edge.src.col,
+                                   current.row + edge.dst.row - edge.src.row, current.layer)
         options = self._recovery.retreat_options(
-            self._grid, current, contact, prior, self._overlay.snapshot(), forbidden,
-        ) if current is not None and fix.score >= .7 else []
+            self._grid, current, direction, prior, self._overlay.snapshot(), forbidden,
+        ) if direction is not None else []
+        if uncertain and not any(self._recovery.is_safe_dry_standing_cell(self._grid, c) for c in options):
+            if self._writer:
+                self._writer.write_recovery(
+                    seq=self._twin.current.seq, mono_ms=self._driver.now_ms(), flow_state=assessment.state.value,
+                    action="Stop", reason="NoVerifiedExit", overlay_version=self._overlay.version,
+                )
+            raise NavPlanError("AnchorUnavailable")
         decision = self._recovery.decide(
-            self._grid, assessment, contact_cell=contact if fix.score >= 0.7 else None,
+            self._grid, assessment, contact_cell=contact,
             recent_verified=options, overlay=self._overlay, supports_rescue=False,
+            detour_only=direction if uncertain else None,
         )
         if self._writer:
             hit, back = decision.contact_cell, decision.retreat_cell
@@ -808,7 +860,8 @@ class RouteExecutor:
             )
         if decision.action is RecoveryAction.ABORT:
             raise NavPlanError("RecoveryBudgetExhausted")
-        self._heading.invalidate()
+        if not uncertain:
+            self._heading.invalidate()
         return fix, decision.retreat_cell
 
     def _current_cell(self, frame: TwinFrame) -> CellId | None:

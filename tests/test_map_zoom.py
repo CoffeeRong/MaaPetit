@@ -648,8 +648,11 @@ def test_clamp_transfers_only_to_same_identity_and_side(side, row):
     assert center.detail_drag(replace(hit, discovered_name="other"), "player")
 
 
-@pytest.mark.parametrize("x,original,accepted", [(300., True, True), (600., True, False), (300., False, False)])
-def test_two_matching_overview_labels_only_guide_verified_detail(tmp_path, monkeypatch, x, original, accepted):
+@pytest.mark.parametrize("x,original,predicted,accepted", [
+    (300., True, True, True), (600., True, True, False), (300., False, True, False),
+    (300., True, False, True), (300., False, False, False),
+])
+def test_two_matching_overview_labels_only_guide_verified_detail(tmp_path, monkeypatch, x, original, predicted, accepted):
     from maapetit.agent.navigation._zoom_marker import ZoomMarker
 
     cache, rect = reference(tmp_path)
@@ -669,7 +672,7 @@ def test_two_matching_overview_labels_only_guide_verified_detail(tmp_path, monke
     hit = DetailedPanoLocate((x, 240.), 0., True, .95, pointer.feet, "arrow", name,
                              zoom_marker=pointer, candidates_pano=((name, x, 240.),))
     fix, pans, state = search.search_scan(
-        runtime, Session(), cache, view(0), rect, lambda f: (hit, None), predicted_xy=(300., 240.),
+        runtime, Session(), cache, view(0), rect, lambda f: (hit, None), predicted_xy=(300., 240.) if predicted else None,
         horizontal_scale=1., h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3, max_arrow_swipes=16,
         player=player, clock=lambda: 0.,
     )
@@ -762,3 +765,43 @@ def test_edge_hint_has_one_use_and_requires_nearby_prediction(tmp_path):
         edge = cache.take_edge(name, scale, (100. + dx, 140.))
         assert bool(edge[0]) == (name == "Maple" and scale == 1. and dx == 5.)
         assert not any(cache.take_edge("Maple", 1., (100., 140.)))
+
+def test_full_zoom_compensates_one_lost_tick_only_after_measured_progress():
+    runtime = WheelMap(0)
+    send = runtime.scroll
+    calls = []
+
+    def lose_tick(x, y, *, dy, steps, **kwargs):
+        calls.append(steps)
+        return send(x, y, dy=dy, steps=steps - 1, **kwargs)
+
+    runtime.scroll = lose_tick
+    assert seek_zoom(runtime, runtime.capture(), "max", lambda _: True) is not None
+    assert calls == [4, 5]
+    assert len(runtime.events) == 2 and runtime.level == 7
+
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_last_frame_occlusion_needs_another_arrow_on_same_plate(tmp_path, monkeypatch, confirmed):
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+
+    cache, rect = reference(tmp_path)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
+    }
+    marker = AdaptivePlayerResult(True, foot_xy=(640., 324.), discovered_name="Maple")
+    monkeypatch.setattr(search, "observe_marker", lambda *a, **kw: marker)
+    monkeypatch.setattr(ZoomMarker, "confirmed_by", lambda *a: confirmed)
+    arrow = ZoomMarker((620, 282, 40, 20), (650., 324.), 19.)
+    hits = iter([
+        DetailedPanoLocate((300., 240.), 0., False, .8, arrow.feet, "name_only", "Maple"),
+        DetailedPanoLocate((301., 240.), 19., True, .81, arrow.feet, "arrow", "Maple", zoom_marker=arrow),
+    ])
+    fix, pans, state = search.search_scan(
+        Map(0), Session(), cache, view(0), rect, lambda f: (next(hits), None), predicted_xy=None,
+        horizontal_scale=1., h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3, max_arrow_swipes=16,
+        player=search.ScanPlayer("Maple", "Forest", 1.), clock=lambda: 0.,
+    )
+    assert state == "min_to_max" and not pans and fix
+    assert fix.yaw_known == confirmed
+    assert fix.source == ("arrow" if confirmed else "name_only")

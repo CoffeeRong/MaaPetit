@@ -9,8 +9,11 @@ import numpy as np
 
 from maapetit.agent.diagnostics import diagnostic_image
 from maapetit.agent.img_types import Frame, MaskBool
+from ._panorama_planar import GridAlignmentError
+from ._panorama_south import SouthEdge
 from ._panorama_water import SeaModel, open_water
 from .bundle_stitcher import extract_features, match_overlap
+from .map_rectify import build_rectify_valid_mask, rectify_map_tile
 from .map_zoom import at_zoom, zoom_fraction
 
 _STOP_REASON_ZH: dict[str, str] = {
@@ -229,14 +232,58 @@ class TileReview:
     def __init__(
         self, runtime: Any, crop: Callable[[Frame], Frame], capture: Callable[[], Frame | None],
         *, horizontal_scale: float = 1., observer: ScanObserver | None = None,
+        rect: Frame | None = None, row_step: int = 160,
     ):
         self._runtime = runtime
         self._observer = observer
         self._crop = crop
         self._capture = capture
         self._horizontal_scale = horizontal_scale
+        self._rect = rect
+        self._row_step = row_step
         self._retries = 0
         self._accepted = 0
+        self._originals: dict[int, Frame] = {}
+
+    def remember_original(self, index: int, frame: Frame) -> None:
+        # The final column numbers may change when a return view is added.
+        self._originals[index] = frame
+
+    def stitch(
+        self, strips: list[Frame], south: SouthEdge | None,
+        render: Callable[[list[Frame], SouthEdge | None], tuple[Frame, dict[str, Any]]],
+    ) -> tuple[Frame, dict[str, Any], SouthEdge | None]:
+        """Compare complete solutions only when a local replacement was proposed."""
+        if not self._originals:
+            return (*render(strips, south), south)
+        originals = strips.copy()
+        for i, frame in self._originals.items():
+            originals[i] = self._crop(frame).copy()
+        tails = south.with_originals(self._originals) if south else None
+        try:
+            base, meta = render(originals, tails)
+        except GridAlignmentError:
+            # A failed original still requires a complete passing solution.
+            return (*render(strips, south), south)
+        if not self._active():
+            raise GridAlignmentError("补扫全局复核已中止")
+        try:
+            image, candidate = render(strips, south)
+            old, new = meta["stitch_quality"], candidate["stitch_quality"]
+            if (candidate["valid_edge_count"] >= meta["valid_edge_count"]
+                    and all(a >= b for a, b in zip(new["row_support"], old["row_support"], strict=True))
+                    and new["residual_median_px"] <= old["residual_median_px"]
+                    and new["residual_max_px"] <= old["residual_max_px"]
+                    and new["retained"] >= old["retained"]
+                    and image.shape[0] >= base.shape[0] and image.shape[1] >= base.shape[1]):
+                self._runtime.log(f"补扫全局复核通过，采用 {len(self._originals)} 张候选。")
+                return image, candidate, south
+        except GridAlignmentError as exc:
+            self._runtime.log(f"补扫候选未通过配准：{exc}")
+        self._runtime.log(f"补扫全局质量未通过，恢复 {len(self._originals)} 张原帧。")
+        strips[:] = originals
+        self._accepted = 0
+        return base, meta, tails
 
     def summary(self) -> dict[str, int]:
         return {"recaptures": self._retries, "replaced": self._accepted}
@@ -273,7 +320,7 @@ class TileReview:
         return None
 
     def select(
-        self, before: Frame, current: Frame, step: tuple[int, int], cell: tuple[int, int],
+        self, before: Frame, current: Frame, step: tuple[int, int], cell: tuple[int, int], above: Frame | None = None,
     ) -> Frame | None:
         if self._retries >= 24:
             return current
@@ -306,6 +353,29 @@ class TileReview:
         score, sharpness = assess(view)
         if score >= .60 and sharpness >= .45:
             return current
+
+        def vertical(strip: Frame) -> float:
+            if above is None or above.shape != strip.shape:
+                return 0.
+            h, w = strip.shape[:2]
+            valid = None
+            upper = above
+            if self._rect is not None:
+                upper = rectify_map_tile(above, self._rect)
+                strip = rectify_map_tile(strip, self._rect)
+                valid = build_rectify_valid_mask(w, h, self._rect)
+            side = min(round(.35 * abs(dx)), w // 4)
+            _, shift, support = match_overlap(
+                extract_features(upper), extract_features(strip),
+                (-side, side, 6, min(round(1.25 * self._row_step), h - 88)),
+                prefer_consistent_patches=True, valid_mask=valid,
+            )
+            return support if shift >= .7 * self._row_step else 0.
+
+        support = vertical(view)
+        if sharpness >= .45 and score >= .45 and support >= .6:
+            self._runtime.log(f"瓦片 {cell} 双边复核，横向 {score:.3f}，上邻 {support:.3f}，保留原帧交全局核验。")
+            return current
         best, initial = current, score
         settled = False
         candidate = view
@@ -330,7 +400,8 @@ class TileReview:
                 continue
             quality, contrast = assess(candidate)
             clearer = sharpness < .45 and contrast >= sharpness*1.5 and quality >= score-.06
-            if quality >= .60 and contrast >= .45 and (quality > score + .025 or clearer):
+            if (quality >= .60 and contrast >= .45 and (quality > score + .025 or clearer)
+                    and (not support or vertical(candidate) >= support - .01)):
                 best, score = fresh, quality
                 self._accepted += 1
                 break
@@ -340,7 +411,7 @@ class TileReview:
             self._runtime.log(f"瓦片 {cell} 补扫未能确认稳定视口，停止扫图。")
             return None
         self._runtime.log(f"低置信瓦片 {cell} 原位补扫，原始清晰度 {sharpness:.2f}，重叠分 {initial:.3f} → {score:.3f}，"
-                          + ("已替换。" if best is not current else "保留原帧，交由全局拼接核验。"))
+                          + ("已保留候选，待全局复核。" if best is not current else "保留原帧，交由全局拼接核验。"))
         return best
 
 
@@ -423,10 +494,14 @@ def sweep_2d_grid_adaptive(
         hv = half_v if hv_override is None else max(30, min(180, int(hv_override)))
         dur, delay = (320, settle_ms / 1000) if record else (280, max(220, settle_ms - 60) / 1000)
         gesture = _swipe_coords(dr, dc, hv)
+        original = None
         if review is not None:
             nxt = review.drag(cur, gesture, dur, delay)
             if nxt is not None and record and not unchanged_fn(cur, nxt):
-                nxt = review.select(cur, nxt, (dc * 2 * half_h, dr * 2 * hv), (cur_r + dr, cur_c + dc))
+                original = nxt
+                above = captured.get((cur_r - 1, cur_c + dc)) if dc else None
+                nxt = review.select(cur, nxt, (dc * 2 * half_h, dr * 2 * hv), (cur_r + dr, cur_c + dc),
+                                    strip(above) if above is not None else None)
         else:
             nxt = None if runtime.swipe(*gesture, duration_ms=dur, post_delay=delay) is False else capture()
         if nxt is None:
@@ -438,6 +513,8 @@ def sweep_2d_grid_adaptive(
         cur_r += dr
         cur_c += dc
         if record and (cur_r, cur_c) not in captured:
+            if review is not None and original is not None and original is not nxt:
+                review.remember_original(len(tiles), original)
             captured[(cur_r, cur_c)] = len(tiles)
             tiles.append(retain(nxt, len(tiles)))
             signs.append((dc, dr) if sign_override == (0, 0) else sign_override)

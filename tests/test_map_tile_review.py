@@ -142,3 +142,36 @@ def test_navigation_escape_only_on_a_confirmed_phone(secondary, focus, count):
     rt.capture.return_value = scene()[0]
     assert _recover_map_entry(rt, rt.capture(), lambda *_: False, 3, phone_only=True) == (None, False)
     assert rt.press_key.call_count == count
+
+def test_cross_row_support_avoids_static_recapture(monkeypatch):
+    a, b = scene()
+    rt = runtime()
+    match = Mock(side_effect=[(120., 0., .51), (1., 85., .84)])
+    monkeypatch.setattr("maapetit.agent.navigation._panorama_sweep.match_overlap", match)
+    review = TileReview(rt, lambda f: f, rt.capture, row_step=90)
+    assert review.select(a, b, (120, 0), (2, 3), a) is b
+    rt.capture.assert_not_called()
+    assert match.call_count == 2
+
+@pytest.mark.parametrize("outcome", ["stronger", "conflict", "drift", "coverage", "lost_link"])
+def test_replacement_must_preserve_whole_grid_and_debug_tiles(outcome):
+    from maapetit.agent.navigation._panorama_planar import GridAlignmentError
+
+    original, fresh = scene()
+    review = TileReview(runtime(), lambda frame: frame, lambda: None)
+    review.remember_original(0, original)
+    strips = [fresh]
+
+    def render(views, tails):
+        candidate = views[0] is fresh
+        if candidate and outcome == "conflict":
+            raise GridAlignmentError("row conflict")
+        quality = dict(row_support=[7 if candidate and outcome == "lost_link" else 8],
+                       residual_median_px=.8 if candidate else 1.,
+                       residual_max_px=9 if candidate and outcome == "drift" else 7.,
+                       retained=.90 if candidate and outcome == "coverage" else .95)
+        return views[0], {"valid_edge_count": 215, "stitch_quality": quality}
+
+    image, _, _ = review.stitch(strips, None, render)
+    assert image is strips[0]
+    assert np.array_equal(image, fresh if outcome == "stronger" else original)

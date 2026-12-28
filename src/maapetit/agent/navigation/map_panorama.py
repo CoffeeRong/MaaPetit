@@ -1230,7 +1230,8 @@ class IslandPanoramaCache:
                 sea = SeaModel.northwest(self.crop_map_strip(cur))
             south = SouthEdge(self.viewport_roi, hs)
             keep_return = partial(displaced_return, rect=plane_rect, sx=h_swipe_px)
-            review = TileReview(runtime, self.crop_map_strip, reader.read, horizontal_scale=hs, observer=observer)
+            review = TileReview(runtime, self.crop_map_strip, reader.read, horizontal_scale=hs, observer=observer,
+                                rect=plane_rect, row_step=v_swipe_px)
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
@@ -1307,12 +1308,24 @@ class IslandPanoramaCache:
             strips = tiles if cropped else [self.crop_map_strip(frame) for frame in tiles]
             self.last_raw_tiles = strips
             self.last_stitch_rejections, self.last_rigid_edges = [], []
-            try:
-                pano, geometry = stitch_zoom_grid(
-                    strips, grid_coords, plane_rect, step=(h_swipe_px, v_swipe_px), scale=self.scale,
-                    south=south if south_reason == "physical_edge" else None, model=sea,
+
+            def render(views: list[Frame], tails: SouthEdge | None) -> tuple[Frame, dict[str, Any]]:
+                if runtime.stopped:
+                    raise GridAlignmentError("拼接已中止")
+                assert plane_rect is not None
+                return stitch_zoom_grid(
+                    views, grid_coords, plane_rect, step=(h_swipe_px, v_swipe_px), scale=self.scale,
+                    south=tails if south_reason == "physical_edge" else None, model=sea,
                     canvas_limit=(2 * self.config.max_canvas_w, 2 * self.config.max_canvas_h),
                 )
+
+            try:
+                if review is None:
+                    pano, geometry = render(strips, south)
+                else:
+                    pano, geometry, self._south_row = review.stitch(strips, south, render)
+                if runtime.stopped:
+                    return interrupt("拼接已中止")
             except GridAlignmentError as exc:
                 return interrupt(str(exc))
             th, tw = strips[0].shape[:2]

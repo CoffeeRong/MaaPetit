@@ -121,7 +121,7 @@ class AnchorPolicy:
         # Multipliers apply to the island's own calibrated distance, not to a
         # second, independent timer. Unsafe cells accumulate debt until dry land.
         if self._steady_heading and self._threshold >= 5.0 and terrain in (Passage.OPEN, Passage.ROAD):
-            factor = 3.0 if terrain is Passage.OPEN else 1.5
+            factor = 3.5 if terrain is Passage.OPEN else 1.5
             return min(self._threshold * factor, max(self._threshold, 25.0))
         if terrain is Passage.OPEN:
             extended = self._threshold * (2.0 if self._threshold >= 5.0 else 1.4)
@@ -212,6 +212,7 @@ class SessionObstacleOverlay:
         self._version: int = 1
         self._blocked: set[CellId] = set()
         self._risk: dict[CellId, float] = {}
+        self._detours: dict[CellId, float] = {}
         self._hit_counts: dict[CellId, int] = {}
         self._blocked_steps: set[tuple[CellId, CellId]] = set()
         self._load_persisted()
@@ -228,12 +229,26 @@ class SessionObstacleOverlay:
                 self._blocked.discard(cell)
                 self._hit_counts.pop(cell, None)
                 self._version += 1
+        # A weak observation may raise the cost for the next few
+        # manoeuvres. It never contributes a hit to persistent obstacles.
+        risk = self._risk.copy()
+        for cell, until in list(self._detours.items()):
+            if until <= now:
+                del self._detours[cell]
+                self._version += 1
+            else:
+                risk[cell] = max(risk.get(cell, 0.), self.soft_penalty_s)
         return ObstacleView(
             version=self._version,
             blocked=frozenset(self._blocked),
-            risk_seconds=dict(self._risk),
+            risk_seconds=risk,
             blocked_steps=frozenset(self._blocked_steps),
         )
+
+    def avoid_temporarily(self, cell: CellId) -> None:
+        if self.grid.has_walkable(cell) and cell not in self._blocked:
+            self._detours[cell] = self._now() + 45.
+            self._version += 1
 
     def report_contact(self, cell: CellId, *, confirmed: bool = True) -> ObstacleView:
         """首次碰撞记为软障碍（高代价绕行），累计达到 ``confirmation_count`` 升格硬障碍并落盘。"""
@@ -783,6 +798,12 @@ class RecoveryPolicy:
                        for e in grid.edges_by_src.get(cell, ()))
             return space + (0 if grid.cells[cell].passage.cautious else 2)
 
+        def projection(dst: CellId, target: CellId | None) -> int:
+            if target is None or target.layer != current.layer:
+                return 0
+            return ((dst.col - current.col) * (target.col - current.col)
+                    + (dst.row - current.row) * (target.row - current.row))
+
         options: list[CellId] = []
         here = grid.cells[current].elevation_m
         if here is None or not grid.cells[current].safe_anchor:
@@ -799,13 +820,15 @@ class RecoveryPolicy:
             flat_exit = not node.passage.cautious or (
                 node.passage is Passage.TIGHT and node.surface is Surface.CLEAR and clearance(dst) == 4
             )
-            back = (contact is not None and flat_exit
-                    and ((dst.col - current.col) * (contact.col - current.col)
-                         + (dst.row - current.row) * (contact.row - current.row)) < 0
-                    and clearance(dst) >= clearance(current))
-            if dst == previous or back or clearance(dst) > clearance(current):
+            forward = projection(dst, contact)
+            if forward > 0:
+                continue
+            back = flat_exit and forward < 0 and clearance(dst) >= clearance(current)
+            # Project a distant verified approach onto an adjacent legal exit.
+            toward = flat_exit and projection(dst, previous) > 0
+            if dst == previous or toward or back or clearance(dst) > clearance(current):
                 options.append(dst)
-        return sorted(options, key=lambda c: (c == previous, clearance(c)))
+        return sorted(options, key=lambda c: (c == previous, projection(c, previous), clearance(c)))
 
     def decide(
         self,
@@ -816,6 +839,7 @@ class RecoveryPolicy:
         recent_verified: list[CellId],
         overlay: SessionObstacleOverlay,
         supports_rescue: bool,
+        detour_only: CellId | None = None,
     ) -> RecoveryDecision:
         self._leg_recoveries += 1
         if self._leg_recoveries > self.max_leg_recoveries:
@@ -826,7 +850,9 @@ class RecoveryPolicy:
                 overlay_version=overlay.version,
             )
 
-        if contact_cell is not None:
+        if detour_only is not None:
+            overlay.avoid_temporarily(detour_only)
+        elif contact_cell is not None:
             overlay.report_contact(
                 contact_cell,
                 confirmed=assessment.state in (CollisionState.WALL_STOP, CollisionState.STUCK)
@@ -851,7 +877,7 @@ class RecoveryPolicy:
         if retreat is not None:
             return RecoveryDecision(
                 action=RecoveryAction.RETREAT_AND_REPLAN,
-                reason=f"{assessment.state.value}:{assessment.evidence}",
+                reason=f"{assessment.state.value}:TemporaryDetour" if detour_only else f"{assessment.state.value}:{assessment.evidence}",
                 contact_cell=contact_cell,
                 retreat_cell=retreat,
                 overlay_version=overlay.version,

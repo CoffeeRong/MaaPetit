@@ -184,6 +184,10 @@ def seek_zoom_pair(
                 return None
             remaining = 1. - fraction if target == "max" else fraction
             steps = min(4, max(1, round(remaining * 7)))
+            # A full burst that advanced only three detents lost a tick.
+            # Compensate only at the hard stop, still verify both frames.
+            if ticks == 4 and steps == 4 and target == "max" and .36 <= fraction <= .48:
+                steps += 1
             sent = scroll(640, 324, dy=120 * direction, steps=steps, step_interval=.06, post_delay=.22)
             current = capture()
             if current is None:

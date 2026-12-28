@@ -181,3 +181,17 @@ def test_snapping_to_target_needs_a_real_fix_before_arrival(tmp_path: Path, reco
     if not recover:
         assert result.reason == "ArrivalUnconfirmed" and not result.completed_goals
     assert not lease.held and not lease.tapped_keys
+
+def test_uncertain_detour_is_local_and_cannot_confirm_a_contact(tmp_path):
+    now = 0.
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="a", map_revision="v")
+    file = tmp_path / "confirmed.json"
+    overlay = SessionObstacleOverlay(grid, persistence_path=file, clock=lambda: now)
+    cell = CellId(2, 5)
+    for _ in range(3):
+        overlay.avoid_temporarily(cell)
+    assert cell in overlay.snapshot().risk_seconds
+    assert not overlay.snapshot().blocked and not file.exists()
+    now += 46.
+    assert cell not in overlay.snapshot().risk_seconds
+    assert not overlay.report_contact(cell).blocked and not file.exists()

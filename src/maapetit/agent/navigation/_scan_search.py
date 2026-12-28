@@ -338,9 +338,9 @@ def search_scan(
             plate = getattr(player, "unverified_plate", None)
             if last_hint and marker and (marker.discovered_name or "").casefold() != last_hint:
                 return finish(None, used, "player_changed")
-            if marker is None and plate is not None and predicted_xy and name and player.name:
+            if marker is None and plate is not None and name and player.name:
                 alignment = cache.scan_alignment
-                if alignment and alignment.includes(*predicted_xy):
+                if alignment and (not predicted_xy or alignment.includes(*predicted_xy)):
                     point = player.paired_hint()
                     if point and not hint_pan and not centered(point, horizontal_scale):
                         swipe = _center_drag(point, horizontal_scale)
@@ -419,9 +419,11 @@ def search_scan(
                     return finish(None, used, "player_changed")
                 if hint_zoom:
                     alignment = cache.scan_alignment
-                    if (not alignment or not predicted_xy or not hit.pano_xy
+                    if (not alignment or not hit.pano_xy
                             or not alignment.includes(*hit.pano_xy)
-                            or math.dist(hit.pano_xy, predicted_xy) > 12 * alignment.cell_px
+                            or (predicted_xy and math.dist(hit.pano_xy, predicted_xy) > 12 * alignment.cell_px)
+                            or (not predicted_xy and (hit.confidence < .8 or hit.is_blurred
+                                                     or not centered(hit.frame_xy, horizontal_scale, detail=True)))
                             or hit.source != "arrow" or hit.zoom_marker is None
                             or hit.confidence < .7 or not hit.yaw_known or len(hit.candidates_pano) != 1
                             or hit.discovered_name.casefold() != last_hint):
@@ -452,6 +454,7 @@ def search_scan(
                             and not centered(hit.frame_xy, horizontal_scale, detail=True)):
                         return finish(None, used, "player_changed")
                     budget.enter("verify")
+                    position_only = None
                     if hit.source == "name_only":
                         # Occlusion can place a valid name over another tree or
                         # player. Re-project the other stable frame independently.
@@ -470,6 +473,14 @@ def search_scan(
                                 or math.dist(hit.pano_xy, second.pano_xy) > .65 * alignment.cell_px):
                             return finish(None, used, "player_changed")
                         hit = replace(hit, yaw_known=False, confidence=min(hit.confidence, second.confidence))
+                        # The final settled frame can lose just the cone. A
+                        # named projection in the other frame still needs a
+                        # second matching arrow, never a cached heading.
+                        if (second.source == "arrow" and second.zoom_marker and second.yaw_known
+                                and not second.is_blurred and second.zoom_marker.same_plate(check, frame)):
+                            position_only = hit
+                            hit = replace(second, confidence=hit.confidence)
+                            frame, zoom_reference = check, None
                     if hit.zoom_marker is not None:
                         # The two settled endpoint frames already share a view.
                         # After a pan the earlier pointer belongs to another ROI.
@@ -487,7 +498,7 @@ def search_scan(
                                 return finish(None, used, "player_changed")
                             if callable(log := getattr(runtime, "log", None)):
                                 log("扫描地图朝向未通过双帧复核，保留位置并拒绝本次朝向。", detail=True)
-                            hit = replace(hit, yaw_known=False)
+                            hit = position_only or replace(hit, yaw_known=False)
                     if (any(center.boundary()) and hit.pano_xy and hit.yaw_known and hit.source == "arrow"
                             and name and hit.discovered_name.casefold() == name.casefold() and hit.confidence >= .8
                             and not runtime.stopped and clock() < budget.deadline):

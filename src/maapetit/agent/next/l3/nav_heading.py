@@ -85,6 +85,7 @@ class HeadingGuard:
 
     def reference(
         self, start: PositionFix, observe: Callable[[], PositionFix], blocked: frozenset[CellId],
+        *, verify_contact: bool = False,
     ) -> PositionFix:
         if not _can_face(self._grid, start, blocked):
             raise NavPlanError("UnsafeEndpoint")
@@ -92,6 +93,10 @@ class HeadingGuard:
         # map observation alone cannot tell which way a strafe will move.
         self._camera.face_forward()
         aligned = observe()
+        if verify_contact and (aligned.layer != start.layer or aligned.score < .62
+                               or _distance(start.point, aligned.point) > .25
+                               or aligned.body_yaw_deg is None or not math.isfinite(aligned.body_yaw_deg)):
+            raise NavPlanError("AnchorUnavailable")
         if (aligned.layer != start.layer or _distance(start.point, aligned.point) > 1.5
                 or aligned.score < 0.60 or not _can_face(self._grid, aligned, blocked)):
             raise NavPlanError("HeadingUnconfirmed")

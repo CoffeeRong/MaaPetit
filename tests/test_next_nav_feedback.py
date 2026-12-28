@@ -316,7 +316,7 @@ def test_jump_does_not_press_on_stale_prompt_or_invent_a_landing(fault):
     assert lease.tapped_keys == [KeyMask.SPACE] * expected and not lease.held
 
 
-@pytest.mark.parametrize("landing", [0, 1, 2])
+@pytest.mark.parametrize("landing", [0, 1, 2, "weak_approach"])
 def test_double_step_checks_actual_layer_before_arrival(tmp_path, landing):
     cache, cid = _setup_island_cache(tmp_path)
     store = IslandCacheStore(cache / "islands")
@@ -334,11 +334,16 @@ def test_double_step_checks_actual_layer_before_arrival(tmp_path, landing):
             fix = super().locate(*args, **kwargs)
             taps = lease.tapped_keys.count(KeyMask.SPACE)
             observations.append((taps, fix.point.col))
+            if landing == "weak_approach":
+                return replace(fix, score=.64)
             return replace(fix, layer=landing, elevation_m=landing * .6) if taps else fix
 
     driver = NavLiveDriver(bus, localizer=StepLocalizer(bus, GridPoint(2., 5.)))
     result = run_nav_v2_goto(driver, island_id=cid, target_x=168, target_y=88, cache_root=store.root)
     assert not lease.held and not result.owned_keys
+    if landing == "weak_approach":
+        assert result.reason == "StepUnconfirmed" and KeyMask.SPACE not in lease.tapped_keys
+        return
     assert lease.tapped_keys.count(KeyMask.SPACE) == 2
     assert all(taps != 1 for taps, _ in observations)
     assert any(taps == 2 for taps, _ in observations)
@@ -392,3 +397,21 @@ def test_navigation_evidence_requires_opt_in_masks_uid_and_flushes_after_release
     saved = cv2.imdecode(np.fromfile(dest / index[0]["file"], np.uint8), cv2.IMREAD_COLOR)
     assert saved[-5:, -40:].max() == 0 and saved[:10, :10].min() > 180
     assert image.min() == 202
+
+@pytest.mark.parametrize("shift", [0.08, 0.7])
+def test_weak_wall_fix_requires_agreement_after_facing_before_retreat(tmp_path, shift):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        if i in (4, 5):
+            return replace(fix, point=GridPoint(7. + (shift if i == 5 else 0.), 5.), score=.64)
+        return fix
+
+    result, events = _live(tmp_path, lease, observe, wall=2, goal=14)
+    recovery, = [e for e in events if e["event"] == "Recovery"]
+    if shift < .25:
+        assert recovery["action"] == "RetreatAndReplan" and recovery["retreat"] == [6, 5, 0]
+        assert result.succeeded
+    else:
+        assert result.reason == "AnchorUnavailable" and recovery["action"] == "Stop"
+        assert len(lease.presses) == 2
