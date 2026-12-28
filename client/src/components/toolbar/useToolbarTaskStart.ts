@@ -53,6 +53,7 @@ import { resolveI18nText } from '@/services/contentResolver';
 import { getInterfaceLangKey } from '@/i18n';
 import { startGlobalCallbackListener, waitForResResult } from '@/components/connection/callbackCache';
 import type { TaskStartOptions, TaskStartOutcome } from '@/services/taskStartService';
+import { prepareTerrainAccess } from '@/services/islandCacheAccess';
 import { reserveDailyWindow } from '@/services/explorationService';
 import { starVisitBusy } from '@/services/starVisitService';
 import { filterTasksForRun } from '@/utils/taskRunFilter';
@@ -421,6 +422,19 @@ export function useToolbarTaskStart(
           addLog(targetId, { type: 'error', message });
         }
         return 'failed';
+      }
+
+      if (isTauri()) {
+        try {
+          const result = await prepareTerrainAccess(compatibleTasks, t);
+          if (result === 'cancelled') {
+            onPhaseChange?.('idle');
+            return 'cancelled';
+          }
+          if (result === 'blocked') return failStart(t('islandMap.CacheAccessRequired'));
+        } catch {
+          return failStart(t('islandMap.CacheAccessChanged'));
+        }
       }
 
       const controller = projectInterface?.controller.find((c) => c.name === controllerName);

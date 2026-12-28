@@ -144,6 +144,22 @@ def test_stops_and_low_confidence_labels_do_not_seed_a_template(name, score):
     assert not player.name
 
 
+@pytest.mark.parametrize("name,score,extra,accepted", [
+    ("Maple", .97, False, True), ("Maple", .80, False, False),
+    (None, .98, False, False), ("Maple", .98, True, False),
+])
+def test_only_repeated_unique_saved_name_can_guide_magnification(name, score, extra, accepted):
+    player = ScanPlayer(name, None, 1.)
+    frame = _snow()
+    labels = [_badge(frame, 214, pointer=False, score=score)]
+    if extra:
+        labels.append(_badge(frame, 720, "Other", pointer=False))
+    assert not _read(player, frame, *labels) and not player.paired_hint()
+    assert not _read(player, frame, *labels)
+    assert bool(player.paired_hint()) == accepted
+    assert not _read(player, frame) and not player.paired_hint()
+
+
 def test_sand_requires_a_pointer_and_repeated_full_identity_to_zoom_at_the_western_stop():
     # The usual orange mask merges with the sand. Only the pointer stands
     # out from its local background, and it is too dim for the red core.

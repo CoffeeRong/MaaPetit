@@ -192,17 +192,32 @@ def _live(tmp_path, lease, observe, *, start=GridPoint(2., 5.), wall=0, goal=13)
     return result, events
 
 
-@pytest.mark.parametrize("yaw,keys", [(0., KeyMask.D), (90., KeyMask.W), (180., KeyMask.A), (269., KeyMask.S)])
-def test_forward_pulse_and_short_checkpoint_precede_long_hold(tmp_path, yaw, keys):
+@pytest.mark.parametrize("yaw", [0., 90., 180., 269.])
+def test_north_alignment_and_short_checkpoint_precede_long_hold(tmp_path, yaw):
     lease = TimedInputs()
     result, events = _live(tmp_path, lease, lambda i, fix: replace(fix, body_yaw_deg=yaw) if i == 2 else fix)
     assert result.succeeded and lease.alignments[0] == (KeyMask.W, 60.)
-    assert lease.presses[0] == keys
+    assert lease.presses[0] == KeyMask.D
     checks = [e for e in events if e["event"] == "CameraCheck"]
     assert checks[0]["source"] == "ForwardArrow" and checks[0]["cameraDeg"] == yaw
     assert checks[1]["source"] == "Displacement"
     assert 3. <= checks[1]["observedCells"] <= 4.1
     assert result.map_opens == 4
+
+
+@pytest.mark.parametrize("arrow,ok", [(131., True), (90., False)])
+def test_first_heading_correction_requires_arrow_matching_displacement(tmp_path, arrow, ok):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        return replace(fix, point=GridPoint(4.4, 7.1), body_yaw_deg=arrow) if i == 3 else fix
+
+    result, events = _live(tmp_path, lease, observe)
+    retries = [e for e in events if e["event"] == "CameraCheck" and e["source"] == "NorthRetry"]
+    assert len(retries) == int(ok)
+    assert result.succeeded == ok
+    if not ok:
+        assert result.reason == "HeadingMismatch" and len(lease.presses) == 1
 
 
 @pytest.mark.parametrize("variant", ["no_identity", "wrong_direction", "stationary", "off_layer", "stale"])
@@ -260,7 +275,8 @@ def test_contact_needs_position_before_obstacle_or_replan(tmp_path, kind):
         assert recovery["action"] == "Stop" and len(lease.presses) == 2
     else:
         assert result.succeeded
-        assert recovery["action"] == ("BlockAndReplan" if kind == "on_path" else "ReplanFromFix")
+        assert recovery["action"] == ("RetreatAndReplan" if kind == "on_path" else "ReplanFromFix")
+        assert recovery["retreat"] == ([6, 5, 0] if kind == "on_path" else None)
         assert lease.alignments.count((KeyMask.W, 60.)) == 2
     assert recovery["contact"] == ([8, 5, 0] if kind == "on_path" else None)
 

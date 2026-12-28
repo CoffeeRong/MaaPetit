@@ -263,7 +263,8 @@ def _repeat_crown(tree: TreeObject, previous: Frame, current: Frame, unit: int) 
     """Local shape under changed lighting, with an independent colour test."""
     x, y = round(tree.x), round(tree.y)
     r = round(1.65 * unit)
-    search = round(1.25 * unit)
+    grounded = tree.trunk is not None and tree.species == "plain"
+    search = round((1.65 if grounded else 1.25) * unit)
     pad = r + search
     if x < pad or y < pad or x + pad > current.shape[1] or y + pad > current.shape[0]:
         return None
@@ -275,9 +276,24 @@ def _repeat_crown(tree: TreeObject, previous: Frame, current: Frame, unit: int) 
     scores = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
     _, confidence, _, (i, j) = cv2.minMaxLoc(scores)
     dx, dy = i - search, j - search
-    if confidence < .90 or math.hypot(dx, dy) > search:
+    if math.hypot(dx, dy) > search:
         return None
-    hue, sat, value = cv2.split(cv2.cvtColor(patch[j:j+2*r, i:i+2*r], cv2.COLOR_BGR2HSV))
+    match = patch[j:j+2*r, i:i+2*r]
+    if confidence < .90:
+        # At dusk the cast shadow can dominate the outer ring. Require an
+        # independent trunk, colour agreement and a strong inner crown.
+        if not grounded or confidence < .72:
+            return None
+        margin = r // 2
+        core = np.s_[margin:, margin:-margin]
+        center = cv2.matchTemplate(gray[j:j+2*r, i:i+2*r][core], template[core], cv2.TM_CCOEFF_NORMED)
+        if template[core].std() < 15 or float(center[0, 0]) < .89:
+            return None
+        color = cv2.matchTemplate(match, previous[y-r:y+r, x-r:x+r], cv2.TM_CCOEFF_NORMED)
+        if float(color[0, 0]) < .76:
+            return None
+        confidence = min(.89, float(center[0, 0]))
+    hue, sat, value = cv2.split(cv2.cvtColor(match, cv2.COLOR_BGR2HSV))
     tip = float(np.median(hue[:r, r//2:r+r//2]))
     if value.std() < 20 or np.median(sat) < 80:
         return None

@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import cv2
 
+from maapetit.agent.navigation.cache_access import CacheAccess
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
 from maapetit.agent.navigation.map_nameplate import nameplate, save_nameplate
 from maapetit.agent.navigation.map_objects import ClassicalVoxelObjectDetector
@@ -27,13 +28,15 @@ class _Diagnostics:
 def register_copy(store: IslandCacheStore, key: str, settings: ScanSettings) -> dict[str, Any]:
     from .island_map import _assemble_island_scan, _probe_game_cache_world, compute_center_dhash
 
-    history = ScanHistory(store.root)
-    source, center, origin, planet = history.restore(key)
+    access = CacheAccess(store.root)
+    if access.status() != "allowed":
+        raise ValueError("CacheAccessRequired")
+    source, center, origin, planet = ScanHistory(store.root).restore(key)
     before = store.load_meta(origin) or {}
     revision = map_revision(before)
     edits = store.load_overrides(origin)["revision"]
     runtime = _Diagnostics()
-    cache, world = _probe_game_cache_world(runtime, source.metadata, None, settings.snapshot)
+    cache, world = _probe_game_cache_world(runtime, access, source.metadata, None, settings.snapshot)
     if not cache or not world:
         raise ValueError("SnapshotChanged" if settings.snapshot else "TerrainUnavailable")
     if store.resolve_import_id(origin, source.metadata) != origin:
@@ -66,6 +69,11 @@ def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
     if request["action"] == "nameplate":
         name = save_nameplate(root, request["name"]) if "name" in request else nameplate(root)
         return {"name": name}
+    if request["action"] == "cacheAccess":
+        access = CacheAccess(root)
+        if "decision" in request:
+            access.decide(request["decision"])
+        return {"cacheAccess": access.status()}
     history = ScanHistory(root)
     if request["action"] == "list":
         return history.catalog(request.get("screen"))

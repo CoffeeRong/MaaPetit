@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { SlidersHorizontal, X } from 'lucide-react';
+import { terrainAccess, type CacheAccess, type CacheDecision } from '@/services/islandCacheAccess';
 
 import type { ScanPreview } from './useIslandCatalog';
 import ScanPreviewButton from './ScanPreviewButton';
@@ -24,6 +25,7 @@ interface Geometry {
   preset: Settings['preset'];
 }
 interface Catalog {
+  cacheAccess: CacheAccess;
   preview?: Geometry | null;
   settings: Settings;
   snapshots: { id: string; time: number; map: number; layers: number }[];
@@ -58,15 +60,21 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
     }
     dialog.current?.close();
   }
-  const expired = settings?.snapshot && !data?.snapshots.some(c => c.id === settings.snapshot);
+  const allowed = data?.cacheAccess === 'allowed';
+  const expired = allowed && settings?.snapshot && !data?.snapshots.some(c => c.id === settings.snapshot);
   const disabled = pending || !!expired || !settings || (Object.keys(bounds) as (keyof typeof bounds)[]).some(key =>
     !Number.isInteger(settings[key]) || settings[key] < bounds[key][0] || settings[key] > bounds[key][1]);
-  async function request(action: 'list' | 'save' | 'register', id?: string, next = settings) {
+  async function request(action: 'list' | 'save' | 'register' | CacheDecision, id?: string, next = settings) {
     if (pending) return;
     setPending(true);
     setMessage('');
     try {
-      const args = { request: { action, settings: next, id } };
+      const changingAccess = action === 'allowed' || action === 'denied';
+      if (changingAccess) {
+        await terrainAccess(action);
+        setData(current => current && { ...current, cacheAccess: action, snapshots: [] });
+      }
+      const args = { request: { action: changingAccess ? 'list' : action, settings: next, id } };
       if (action === 'register') {
         const copy = await invoke<{ island: string; trees: number }>('island_scan_workspace', args);
         setMessage(t('islandMap.copyReady', { name: copy.island.slice(-6), count: copy.trees }));
@@ -76,7 +84,7 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
         if (action === 'save' && next && (Object.keys(next) as (keyof Settings)[]).some(key =>
           next[key] !== catalog.settings[key])) throw new Error(t('islandMap.InvalidScan'));
         setData(catalog);
-        setDraft(null);
+        if (!changingAccess) setDraft(null);
         if (action === 'save') setMessage(t('islandMap.savedScan'));
       }
     } catch (err) {
@@ -110,6 +118,17 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
       </header>
       <p role="status" className="text-accent">{pending ? t('islandMap.working') : message}</p>
       {data && settings && <>
+        <section className="grid gap-2 rounded-lg border border-border p-3" aria-labelledby="cache-access-title">
+          <h3 id="cache-access-title">{t('islandMap.cacheQuestion')}</h3>
+          <p>{t('islandMap.cacheNotice')}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-auto font-medium" role="status">{t('islandMap.cache_' + data.cacheAccess)}</span>
+            {data.cacheAccess !== 'denied' && <button disabled={pending} onClick={() => void request('denied')}>
+              {t(allowed ? 'islandMap.cacheRevoke' : 'islandMap.cacheDeny')}
+            </button>}
+            {!allowed && <button disabled={pending} onClick={() => void request('allowed')}>{t('islandMap.cacheAllow')}</button>}
+          </div>
+        </section>
         {data.preview && <p>{t('islandMap.appliedScan')} · {geometry(data.preview)}</p>}
         {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
         <fieldset disabled={pending} className="grid gap-2">
@@ -133,23 +152,23 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
             </label>)}
           </div>
           <p>{t('islandMap.stepHint')} {percent(1 - settings.horizontal / 1120)} × {percent(1 - settings.vertical / 398)}</p>
-          <label>{t('islandMap.snapshot')}
+          {allowed && <label>{t('islandMap.snapshot')}
             <select className="w-full" value={settings.snapshot} onChange={e => change({ snapshot: e.target.value })}>
               <option value="">{t('islandMap.autoCache')}</option>
               {expired && <option value={settings.snapshot} disabled>{t('islandMap.SnapshotChanged')}</option>}
               {data.snapshots.map(c => <option key={c.id} value={c.id}>{c.map} · {when(c.time)} · {c.layers} {t('islandMap.layers')} · {c.id.slice(-6)}</option>)}
             </select>
-          </label>
+          </label>}
           {dirty && <button onClick={() => { setDraft(null); setMessage(''); }}>{t('islandMap.discardScan')}</button>}
           <button className="atlas-primary" disabled={disabled} onClick={() => void request('save')}>{t('islandMap.saveScan')}</button>
         </fieldset>
         <h3>{t('islandMap.scanHistory')}</h3>
-        <p>{t('islandMap.copyHint')}</p>
+        <p>{t(allowed ? 'islandMap.copyHint' : 'islandMap.CacheAccessRequired')}</p>
         {data.scans.map(scan => <article className="flex flex-wrap items-center gap-2" key={scan.id}>
           <div className="flex-1">{scan.island.slice(-6)} · {when(scan.time)} · {t('islandMap.' + scan.status, scan.status)}
             {scan.geometry && <p>{geometry(scan.geometry)}</p>}
             <p>{t('islandMap.actualOverlap', { count: scan.tiles })} {scan.overlap.map(percent).join(' × ')}</p></div>
-          <button disabled={disabled || dirty} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
+          <button disabled={!allowed || disabled || dirty} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
         </article>)}
         {!!data.events.length && <h3>{t('islandMap.fixHistory')}</h3>}
         {data.events.slice(0, 12).map((ev, i) => <details key={ev.time + '-' + i}>

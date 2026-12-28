@@ -163,8 +163,8 @@ class MotionModel:
         speed, _ = self.profile.gait(keys)
         pulse = self.profile.pre_turn_ms(state.body_yaw_deg, heading)
         loss = self.profile.turn_loss_seconds(state.body_yaw_deg, heading)
-        if pulse and distance_m <= 2 * self.meters_per_cell and not keys.gait_only:
-            # The tap already paid part of the turn cost on short corrections.
+        if pulse and not keys.gait_only:
+            # The turn pulse consumes the same startup budget on short and long legs.
             loss = max(self.profile.turn_loss_seconds(heading, heading), loss - pulse / 1000)
         return GroundTiming(pulse, loss, distance_m / max(0.1, speed))
 
@@ -239,7 +239,7 @@ class NavigationDigitalTwin:
         return self.model.ground_timing(self.current.state, keys, distance_m)
 
     def observe_stride(self, start: PositionFix, end: PositionFix, predicted: TwinFrame) -> None:
-        """Learn only from one long, dry, straight walk between reliable fixes."""
+        """Estimate along-track gain between trusted fixes on unobstructed walks."""
         if start.layer is None or start.layer != end.layer or min(start.score, end.score) < .8:
             return
         dx, dy = predicted.state.col - start.point.col, predicted.state.row - start.point.row
@@ -248,7 +248,7 @@ class NavigationDigitalTwin:
             return
         x, y = end.point.col - start.point.col, end.point.row - start.point.row
         gain = (x * dx + y * dy) / (length * length)
-        if abs(x * dy - y * dx) > length * .65 or not .9 <= gain <= 1.1:
+        if abs(x * dy - y * dx) > length * max(.65, .07 * length) or not .88 <= gain <= 1.14:
             return
         # Both prediction and the next hold must use the same speed. The
         # session's baseline and the persisted calibration stay unchanged.

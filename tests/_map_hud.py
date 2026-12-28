@@ -14,10 +14,11 @@ def draw_zoom(frame: np.ndarray, level: int, scale: float = 1., steps: int = 7) 
 
 
 def zoom_sequence(scene: np.ndarray) -> list[np.ndarray]:
-    # Open at minimum, then eight taps and a second settled frame per end.
+    # The session supplies the first minimum view. Confirm it once, then
+    # simulate eight zoom-in taps and the second settled maximum view.
     frames = []
     for level in range(8):
         frame = scene.copy()
         draw_zoom(frame, level)
         frames.append(frame)
-    return [frames[0]] * 10 + frames[1:] + [frames[-1]] * 2
+    return frames + [frames[-1]] * 2

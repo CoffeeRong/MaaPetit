@@ -85,7 +85,13 @@ class ScanPlayer:
         self._templates: dict[bool, Frame] = {}
         self.status = "unobserved"
         self.unverified_plate: tuple[str, Box] | None = None
+        self._hint_center: Point | None = None
+        self._paired_hint = False
         self._evidence = MarkerEvidence()
+
+    def paired_hint(self) -> Point | None:
+        """A unique, trusted full label may guide the lens, never the keyboard."""
+        return self._hint_center if self._paired_hint else None
 
     def finish(self, outcome: str, elapsed_ms: dict[str, int]) -> None:
         """Associate the final decision with this player's own retained samples."""
@@ -110,10 +116,10 @@ class ScanPlayer:
 
     def observe(self, frame: Frame, ocr_fn: Any, *, detail: bool) -> AdaptivePlayerResult | None:
         hs = self._scale
-        labels = [
-            (name, box) for name, box, score in map_name_boxes(frame, ocr_fn, self._planet, hs)
-            if score >= .65 and _outlined(frame, box, hs)
-        ]
+        readings = [(name, box, score) for name, box, score in map_name_boxes(frame, ocr_fn, self._planet, hs)
+                    if score >= .65 and _outlined(frame, box, hs)]
+        labels = [(name, box) for name, box, _ in readings]
+        prior, self._hint_center, self._paired_hint = self._hint_center, None, False
         choices: list[AdaptivePlayerCandidate] = []
         self.unverified_plate = None
         eligible = []
@@ -168,6 +174,12 @@ class ScanPlayer:
             # plate may guide a recheck, but never seeds the identity cache.
             if not detail and len(eligible) == len(labels) == 1 and len(labels[0][0]) >= 2:
                 self.unverified_plate = labels[0]
+                if self.name and readings[0][2] >= .9:
+                    x, y, w, h = eligible[0]
+                    point = (x + w / 2, y + h / 2 + 32)
+                    self._hint_center = point
+                    self._paired_hint = bool(prior and abs(prior[0] - point[0]) <= 6 * hs
+                                             and abs(prior[1] - point[1]) <= 5)
         if not choices and len(guides) == 1:
             name, direction = guides[0]
             return AdaptivePlayerResult(

@@ -294,7 +294,7 @@ def run_minimap_goto(
         return MinimapGotoResult(False, island_id=cid, reason="incomplete_cache")
 
     if grid.terrain is None:
-        attach_terrain_from_meta(runtime, grid, meta)
+        attach_terrain_from_meta(runtime, grid, meta, islands=store.root)
 
     planet_name = str(meta.get("planet_name") or cid)
     ph, pw = pano.shape[:2]

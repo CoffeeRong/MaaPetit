@@ -4,12 +4,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from maapetit.agent.navigation.cache_access import CacheAccess
 from maapetit.agent.navigation.map_panorama import StitchedPanorama
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings
 
 
-def test_profiles_and_expired_snapshot_leave_previous_choice(tmp_path: Path):
+def test_profiles_and_expired_snapshot_leave_previous_choice(tmp_path: Path, monkeypatch):
     catalog = ScanHistory(tmp_path / "islands")
+    monkeypatch.setattr("maapetit.agent.navigation.cache_access.discover_game_cache", lambda root: [])
+    CacheAccess(tmp_path / "islands").decide("allowed")
     assert catalog.settings() == ScanSettings()
     profile = ScanSettings.parse({"preset": "dense"})
     assert (profile.horizontal, profile.vertical, profile.settle) == (340, 160, 350)
@@ -17,6 +20,7 @@ def test_profiles_and_expired_snapshot_leave_previous_choice(tmp_path: Path):
     with pytest.raises(ValueError, match="SnapshotChanged"):
         catalog.save(ScanSettings(snapshot="expired"))
     assert catalog.settings() == profile
+    assert [profile.coverage_columns(step) for step in (440, 340, 300)] == [6, 8, 9]
     with pytest.raises(ValueError, match="InvalidScan"):
         ScanSettings.parse({"preset": "custom", "horizontal": -1})
 

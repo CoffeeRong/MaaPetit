@@ -175,6 +175,7 @@
 .atlas-scan-options [role=status]:not(:empty) { color: var(--color-accent); padding: 8px; background: var(--map-tint); }
 .atlas-scan-options summary { cursor: pointer; }
 .atlas-scan-options > article, .atlas-scan-options details { margin-top: 6px; border-top: 1px solid var(--color-border); padding: 7px 0; }
-.atlas-scan-options label { display: grid; gap: 4px; min-width: 0; }
+.atlas-scan-options label:not(.flex) { display: grid; gap: 4px; min-width: 0; }
+.atlas-scan-options input[type="checkbox"] { width: 16px; min-height: 16px; height: 16px; }
 .atlas-scan-options select, .atlas-scan-options input { width: 100%; min-width: 0; max-width: 100%; }
 .atlas-scan-options fieldset { min-width: 0; }

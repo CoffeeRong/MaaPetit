@@ -12,6 +12,7 @@ for _p in (str(ROOT), str(ROOT / "agent")):
         sys.path.insert(0, _p)
 
 from maapetit.agent.navigation.flat_map import ChunkGrid, FlatMapBundle
+from maapetit.agent.navigation.cache_access import CacheAccess
 from maapetit.agent.navigation.game_cache import (
     BtidLayerMask, NavGrid, WorldGrid,
 )
@@ -56,7 +57,7 @@ class TestGameCacheMap(unittest.TestCase):
         )
         with patch("maapetit.agent.navigation.game_cache_map.select_cache_set", return_value=fake_set):
             with self.assertRaises(ValueError):
-                attach_game_cache(bundle, "unused")
+                attach_game_cache(bundle, "unused", access=CacheAccess(Path("offline")))
 
     def test_attach_writes_world_meta_and_mpp(self):
         bundle = _bundle()
@@ -68,7 +69,7 @@ class TestGameCacheMap(unittest.TestCase):
             to_world_grid=lambda **_: world,
         )
         with patch("maapetit.agent.navigation.game_cache_map.select_cache_set", return_value=fake_set):
-            out, got_world, chosen = attach_game_cache(bundle, "unused")
+            out, got_world, chosen = attach_game_cache(bundle, "unused", access=CacheAccess(Path("offline")))
         self.assertIs(out, bundle)
         self.assertIs(got_world, world)
         self.assertEqual(chosen.prefix, "2_10000040")
@@ -95,7 +96,7 @@ class TestGameCacheMap(unittest.TestCase):
             to_world_grid=lambda **_: world,
         )
         with patch("maapetit.agent.navigation.game_cache_map.select_cache_set", return_value=fake_set):
-            bundle, got_world, chosen = build_cache_bundle("unused", cell_px=16)
+            bundle, got_world, chosen = build_cache_bundle("unused", access=CacheAccess(Path("offline")), cell_px=16)
         self.assertIs(got_world, world)
         self.assertEqual(chosen.prefix, "2_10000040")
         self.assertEqual(bundle.image.shape[:2], (256, 512))

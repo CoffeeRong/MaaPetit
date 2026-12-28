@@ -148,49 +148,90 @@ def seek_zoom_pair(
     runtime: Any, initial: Frame, target: Endpoint, visible: Callable[[Frame], bool], *,
     deadline: float = math.inf, clock: Callable[[], float] = time.monotonic, clicks: int = ZOOM_CLICKS,
 ) -> tuple[Frame, Frame] | None:
-    """Drive the control a fixed number of times, then measure the endpoint.
-
-    During a burst only check that it is still safe to click. Intermediate
-    slider caps can be unreadable against the map or while animating.
-    """
+    """Verify the current view, try measured wheel steps, then fall back to button bursts."""
     button = MAP_ZOOM_IN_PT if target == "max" else MAP_ZOOM_OUT_PT
     label = "最大" if target == "max" else "最小"
+    scale = horizontal_scale_of(runtime)
 
     def active() -> bool:
-        return not runtime.stopped and clock() < deadline
+        return not runtime.stopped and getattr(runtime, "focus_lost", False) is not True and clock() < deadline
 
     def on_map(view: Frame | None) -> bool:
         return view is not None and active() and visible(view) and active()
 
+    def capture(*, settle: bool = False) -> Frame | None:
+        if settle and active() and callable(getattr(runtime, "sleep", None)):
+            runtime.sleep(0.10)
+        frame = runtime.capture() if active() else None
+        return frame if on_map(frame) else None
+
+    def log_state(message: str) -> None:
+        if callable(log := getattr(runtime, "log", None)):
+            log(f"地图{label}倍率{message}")
+
     if not on_map(initial):
         return None
-    for attempt in range(1, _ZOOM_ATTEMPTS + 1):
-        for step in range(clicks):
-            if not active() or not click_hud(runtime, *button, post_delay=0.19):
-                return None
-            if step + 1 < clicks and (not active() or not on_map(runtime.capture())):
-                return None
-
-        previous = None
-        for sample in range(_SETTLE_SAMPLES):
-            if sample and callable(getattr(runtime, "sleep", None)):
-                runtime.sleep(0.10)
+    frame = initial
+    fraction = zoom_fraction(frame, scale)
+    # Keep the cursor over the map center, away from the toolbar. Check
+    # both visibility and actual slider travel between short wheel bursts.
+    scroll = getattr(runtime, "scroll", None)
+    direction = 1 if target == "max" else -1
+    ticks = 0
+    if callable(scroll) and fraction is not None and not at_zoom(fraction, target):
+        for _ in range(2):
             if not active():
                 return None
-            frame = runtime.capture()
-            if not on_map(frame):
+            remaining = 1. - fraction if target == "max" else fraction
+            steps = min(4, max(1, round(remaining * 7)))
+            sent = scroll(640, 324, dy=120 * direction, steps=steps, step_interval=.06, post_delay=.22)
+            current = capture()
+            if current is None:
                 return None
-            fraction = zoom_fraction(frame, horizontal_scale_of(runtime))
+            ticks += steps
+            frame = current
+            before, fraction = fraction, zoom_fraction(frame, scale)
+            if (not sent or fraction is None or at_zoom(fraction, target)
+                    or direction * (fraction - before) < .05):
+                break
+        if not at_zoom(fraction, target):
+            log_state(f"滚轮 {ticks} 格后未到位，改用按钮。")
+
+    for attempt in range(1, _ZOOM_ATTEMPTS + 1):
+        # Never accept the input receipt or one frame as proof of zoom.
+        # A noisy or moving scene at an end stop only needs re-observation.
+        tapped = not at_zoom(fraction, target)
+        if tapped:
+            for _ in range(clicks):
+                if not active() or not click_hud(runtime, *button, post_delay=0.19):
+                    return None
+                current = capture()
+                if current is None:
+                    return None
+                frame = current
+            fraction = zoom_fraction(frame, scale)
+        previous = None
+        for sample in range(_SETTLE_SAMPLES):
+            if sample:
+                current = capture(settle=True)
+                if current is None:
+                    return None
+                frame = current
+                fraction = zoom_fraction(frame, scale)
             if not at_zoom(fraction, target):
+                if not tapped:
+                    break
                 previous = None
             elif previous is not None and _stable(previous, frame):
-                return (previous, frame) if active() else None
+                if not active():
+                    return None
+                if not tapped:
+                    log_state(f"已确认，滚轮 {ticks} 格。" if ticks else "已到位，跳过切换。")
+                return previous, frame
             else:
                 previous = frame.copy()
-
-        if callable(log := getattr(runtime, "log", None)):
-            state = "缩放条不可读" if fraction is None else f"滑块位置 {fraction:.0%}"
-            if previous is not None:
-                state += "，未取得连续稳定画面"
-            log(f"地图{label}倍率未确认（第 {attempt}/{_ZOOM_ATTEMPTS} 轮，点击 {clicks} 次），{state}。")
+        state = "缩放条不可读" if fraction is None else f"滑块位置 {fraction:.0%}"
+        if at_zoom(fraction, target):
+            state += "，未取得连续稳定画面"
+        log_state(f"未确认（第 {attempt}/{_ZOOM_ATTEMPTS} 轮，点击 {clicks if tapped else 0} 次），{state}。")
     return None

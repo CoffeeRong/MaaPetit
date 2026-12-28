@@ -165,19 +165,18 @@ class ReversibleCamera:
         if self._bus.focus_lost:
             raise NavPlanError("FocusLost")
 
-    def align_grid(self, measured_yaw: float) -> None:
-        """Remove at most half a key sector. Preserve the measured world-to-key basis."""
+    def align_north(self, measured_yaw: float) -> None:
+        """Turn along the shortest arc. The first safe displacement verifies the result."""
         if self._stack or self._twin is None or not math.isfinite(measured_yaw):
             raise NavPlanError("HeadingUnconfirmed")
-        nearest = round(measured_yaw / 45.0) * 45.0
-        steps = self.plan_steps(nearest - measured_yaw, self._bus.profile)
+        steps = self.plan_steps((180.0 - measured_yaw) % 360.0 - 180.0, self._bus.profile)
         sent, completed = self._execute_steps(steps) if steps else ((), True)
         if self._bus.stopped:
             raise TaskStopped("任务已停止")
         if not completed or self._bus.focus_lost:
             self.north_trusted = False
             raise NavPlanError("HeadingUnconfirmed")
-        actual = measured_yaw + sum(sent) * self._bus.profile.deg_per_mouse_px * self._bus.profile.yaw_sign
+        actual = (measured_yaw + sum(sent) * self._bus.profile.deg_per_mouse_px * self._bus.profile.yaw_sign) % 360.0
         self._twin.apply(MotionEvent(
             self._twin.current.seq + 1, self._bus.now_ms(), MotionEventKind.CAMERA_REFERENCE,
             camera_yaw_deg=actual,

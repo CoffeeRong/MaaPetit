@@ -351,7 +351,7 @@ class IslandCoordinateMapper:
         if grid is not None and grid.terrain is None and runtime is not None and isinstance(meta.get("game_cache"), dict):
             try:
                 from maapetit.agent.action._island_flat import attach_terrain_from_meta
-                attach_terrain_from_meta(runtime, grid, meta)
+                attach_terrain_from_meta(runtime, grid, meta, islands=store.root)
             except (TaskStopped, GameWindowClosed):
                 raise
             except Exception:

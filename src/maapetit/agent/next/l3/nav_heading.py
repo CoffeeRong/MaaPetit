@@ -61,7 +61,7 @@ def _can_probe(grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellI
 
 
 class HeadingGuard:
-    """Align a key sector, then check both direction and progress on a short first leg."""
+    """Face north, then check both direction and progress on a short first leg."""
 
     def __init__(self, grid: NavGridSnapshot, camera: ReversibleCamera, writer: NavEventWriter | None):
         self._grid = grid
@@ -109,13 +109,26 @@ class HeadingGuard:
             yaw = bearing_deg(aligned.point.col, aligned.point.row, after.point.col, after.point.row)
             aligned = after
             source = "ForwardMotion"
-        self._camera.align_grid(yaw)
+        self._camera.align_north(yaw)
         if self._writer:
             self._writer.write_heading(source, yaw)
         self._needs_check = True
         self._corrections = 0
         self._lost = False
         return aligned
+
+    def _clear_trace(self, start: PositionFix, end: PositionFix) -> bool:
+        samples = math.ceil(_distance(start.point, end.point) * 2)
+        for i in range(samples + 1):
+            t = i / samples
+            cell = self._grid.get(CellId(
+                round(start.point.col * (1 - t) + end.point.col * t),
+                round(start.point.row * (1 - t) + end.point.row * t),
+                start.layer or 0,
+            ))
+            if not cell or not cell.safe_anchor or cell.passage.cautious or cell.surface is not Surface.CLEAR:
+                return False
+        return True
 
     def check(
         self, start: PositionFix, predicted: GridPoint, observed: PositionFix, camera_yaw: float,
@@ -134,14 +147,30 @@ class HeadingGuard:
         delta = wrap_180(measured - planned)
         if self._writer:
             self._writer.write_heading("Displacement", camera_yaw, delta=delta, expected=span, actual=actual)
-        if observed.score < 0.60 or not 0.45 * span <= actual <= 1.65 * span or abs(delta) > 25.0:
+        if abs(delta) > 25.0:
+            # A short tap can leave the old body arrow in place. Only a
+            # clean first displacement corroborated by a new arrow may
+            # replace that estimate. Never infer yaw from sliding contact.
+            arrow = observed.body_yaw_deg
+            if (not self._needs_check or self._corrections or span > 4.75
+                    or abs(delta) > 60 or min(start.score, observed.score) < .8
+                    or not .75 * span <= actual <= 1.6 * span or arrow is None or not math.isfinite(arrow)
+                    or abs(wrap_180(arrow - measured)) > 12
+                    or not self._clear_trace(start, observed)):
+                raise NavPlanError("HeadingMismatch")
+            self._camera.align_north(camera_yaw + delta)
+            self._corrections = 1
+            if self._writer:
+                self._writer.write_heading("NorthRetry", camera_yaw + delta)
+            return True
+        if observed.score < 0.60 or not 0.45 * span <= actual <= 1.65 * span:
             raise NavPlanError("HeadingMismatch")
         # Avoid chasing sub-cell registration noise, especially on short moves.
         lateral = abs(math.sin(math.radians(delta))) * actual
         if abs(delta) > 4.0 and lateral > 0.65:
             if self._corrections >= 2:
                 raise NavPlanError("HeadingMismatch")
-            self._camera.align_grid(camera_yaw + delta)
+            self._camera.align_north(camera_yaw + delta)
             self._corrections += 1
             self._needs_check = True
             return True

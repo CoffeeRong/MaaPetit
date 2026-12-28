@@ -27,6 +27,7 @@ from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.file_io import write_json
 from maapetit.agent.navigation.tree_canopy import recheck_registered_trees
+from maapetit.agent.navigation.cache_access import CacheAccess
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings, candidates, fingerprint
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, ocr_roi
 from maapetit.agent.navigation.models import GameWindowClosed
@@ -516,6 +517,7 @@ def _scan_rejected(
         "CoastClipped": "裁切后海滩或赶海区域超出显示范围",
         "ScanAlignmentLost": "新图未能匹配原地图的地形",
         "TerrainUnavailable": "未能加载地形高程",
+        "CacheAccessRequired": "未获准读取游戏地形缓存，可在「岛屿地图 → 建图设置」中选择",
         "PreviousAlignmentUnavailable": "旧图含有个人标记，无法可靠换算其位置",
         "MarkerOutsideMap": "个人标记超出新地图范围",
     }.get(reason, "无法确认新旧地图的坐标关系")
@@ -545,6 +547,9 @@ def _sweep_2d_rectified(
     is_eye = bool(np.allclose(np.asarray(h_rect, dtype=np.float64), np.eye(3), atol=1e-5))
     geometry = settings.capture_plan(runtime, horizontal_scale_of(runtime))
     width, height = geometry["step"]
+    if rigid_mode and auto_expand:
+        cols = max(cols, settings.coverage_columns(width))
+        runtime.log(f"按实际步长校验东岸覆盖，每行计划至少 {cols} 列，触及物理边界提前折返。")
     runtime.log(f"高清扫图 {settings.preset}，原始分辨率 {geometry['native'] or '未知'}，"
                 f"采集 {geometry['capture'] or '未知'}，720p 等效步长 {width} × {height} px，"
                 f"控制拖动 {geometry['gesture']}，设备等效 {geometry['native_step'] or '未知'}，"
@@ -651,24 +656,20 @@ def _rectify_pano_by_chunk_grid(
     return rect, out_valid, grid.to_dict()
 
 
-def _scan_settings(store: IslandCacheStore, root: Path | str | None) -> ScanSettings:
-    settings = ScanHistory(store.root).settings()
-    if settings.snapshot and settings.snapshot not in candidates(root):
-        raise ValueError("SnapshotChanged")
-    return settings
-
-
 def _probe_game_cache_world(
-    runtime: Any, meta: dict[str, Any], root: Path | str | None, snapshot: str = "",
+    runtime: Any, access: CacheAccess, meta: dict[str, Any], root: Path | str | None, snapshot: str = "",
 ) -> tuple[Any, Any]:
     """探测并加载完整范围（含北部扩建区块）的本地 BTID/NVDB 游戏缓存，同时把元数据写入 `meta`。"""
+    if access.status() != "allowed":
+        runtime.log("未获准读取游戏地形缓存。可在「岛屿地图 → 建图设置」中更改。")
+        return None, None
     try:
         from maapetit.agent.navigation.game_cache import WorldGrid
         from maapetit.agent.navigation.game_cache_map import select_cache_set, world_grid_meta
         info = meta["game_cache"] if isinstance(meta.get("game_cache"), dict) else {}
         eff_root = root if root is not None else info.get("root")
-        chosen = candidates(root).get(snapshot) if snapshot else select_cache_set(
-            eff_root,
+        chosen = candidates(access, root).get(snapshot) if snapshot else select_cache_set(
+            eff_root, access=access,
             uid=str(info.get("uid") or ""),
             scene=info.get("scene") if info.get("scene") is not None else 2,
             map_id=info.get("map_id"),
@@ -763,7 +764,8 @@ def _assemble_island_scan(
     })
     previous = store.load_pano(island_id) if preserve else None
     old_meta = (store.load_meta(island_id) or {}) if preserve else {}
-    old_objects = store.load_objects(island_id) if preserve else None
+    original_objects = store.load_objects(island_id) if preserve else None
+    old_objects = original_objects
     overrides = store.load_overrides(island_id) if preserve else default_overrides()
     shift, confidence = (0.0, 0.0), 0.0
     beach = getattr(cache_world, "layers", {}).get("Beach")
@@ -828,8 +830,10 @@ def _assemble_island_scan(
             objects, cache_world, resolution_px, registered_scan=registration is not None, image=image,
         )
     if old_objects is not None:
-        if registration and previous is not None and old_meta.get("scan_alignment"):
-            objects = recheck_registered_trees(old_objects, objects, previous, image, cache_world, resolution_px)
+        if registration and original_objects and previous is not None and old_meta.get("scan_alignment"):
+            # Templates belong to the original pixels. Only the merge uses
+            # the reprojected positions on the new relief surface.
+            objects = recheck_registered_trees(original_objects, objects, previous, image, cache_world, resolution_px)
         reserved = frozenset(uid for key in ("excluded_ids", "forced_ids", "runtime_false_positives", "miss_counts")
                              for uid in overrides[key])
         objects = merge_objects_incremental(
@@ -856,7 +860,7 @@ def _assemble_island_scan(
             if camera_scan and not attached:
                 raise ScanRegistrationError("TerrainUnavailable")
         else:
-            attach_terrain_from_meta(runtime, grid, meta)
+            attach_terrain_from_meta(runtime, grid, meta, islands=store.root)
     ph, pw = image.shape[:2]
     meta.update({
         "rectify": rect_cfg.to_dict(), "H_rect": [[round(float(v), 8) for v in row] for row in h_rect.tolist()],
@@ -925,8 +929,9 @@ def run_island_map_init(
     flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=_save_island_artifacts, result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
     if flat_result is not None: return flat_result
     history = ScanHistory(store.root)
+    access = CacheAccess(store.root)
     try:
-        settings = _scan_settings(store, game_cache_root)
+        settings = history.settings_for_scan(game_cache_root)
     except (OSError, ValueError):
         runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
         return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
@@ -1007,7 +1012,9 @@ def run_island_map_init(
     raw, used, _ = pano_cache.stitch_diagnostics()
     height, width = source.image.shape[:2]
     runtime.log(f"全景拼接完成（{used}/{raw} 块，{width}×{height}），正在识别树木/建筑与构建导航栅格…")
-    chosen_cache, cache_world = _probe_game_cache_world(runtime, source.metadata, game_cache_root, settings.snapshot)
+    chosen_cache, cache_world = _probe_game_cache_world(
+        runtime, access, source.metadata, game_cache_root, settings.snapshot,
+    )
     existing_id = match_existing_island_id(store.root, planet_name, center_rect)
     # 双保险：匹配层已按星球名硬过滤，这里再校验目录前缀，防止历史脏目录被继续覆盖。
     if existing_id is not None and not _same_planet_dir(existing_id, planet_name):
@@ -1024,7 +1031,8 @@ def run_island_map_init(
         runtime.log(f"无法保存本次扫描历史：{exc}")
     try:
         if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
-            raise ScanRegistrationError("TerrainUnavailable")
+            reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
+            raise ScanRegistrationError(reason)
         scan = _assemble_island_scan(
             runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
             detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
@@ -1126,8 +1134,9 @@ def run_island_map_update(
     """增量更新既有岛屿底图与树点：保留 overrides、calibration 与摇果后 `fruit` 树种。"""
     store = IslandCacheStore(cache_root)
     history = ScanHistory(store.root)
+    access = CacheAccess(store.root)
     try:
-        settings = _scan_settings(store, game_cache_root)
+        settings = history.settings_for_scan(game_cache_root)
     except (OSError, ValueError):
         runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
         return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
@@ -1175,7 +1184,9 @@ def run_island_map_update(
     assert island_id is not None and center_rect is not None and h_rect is not None
     existing = store.load_meta(island_id) or {}
     source = pano_cache.stitched_panorama(existing)
-    chosen_cache, cache_world = _probe_game_cache_world(runtime, source.metadata, game_cache_root, settings.snapshot)
+    chosen_cache, cache_world = _probe_game_cache_world(
+        runtime, access, source.metadata, game_cache_root, settings.snapshot,
+    )
     if store.resolve_import_id(island_id, source.metadata) != island_id:
         runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
         return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
@@ -1186,7 +1197,8 @@ def run_island_map_update(
         runtime.log(f"无法保存本次扫描历史：{exc}")
     try:
         if cache_world is None and (settings.snapshot or source.metadata.get("stitch_mode") == "planar_grid"):
-            raise ScanRegistrationError("TerrainUnavailable")
+            reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
+            raise ScanRegistrationError(reason)
         scan = _assemble_island_scan(
             runtime, store=store, island_id=island_id, source=source, allow_tree_loss=allow_tree_loss,
             detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,

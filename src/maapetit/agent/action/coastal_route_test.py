@@ -477,7 +477,7 @@ def run_coastal_route_test(
         return CoastalRouteTestResult(False, island_id=cid, reason="incomplete_cache")
 
     if grid.terrain is None or "coastal_dock_runs" not in (grid.meta or {}):
-        attach_terrain_from_meta(runtime, grid, meta)
+        attach_terrain_from_meta(runtime, grid, meta, islands=store.root)
 
     planet_name = str(meta.get("planet_name") or cid)
     ph, pw = pano.shape[:2]

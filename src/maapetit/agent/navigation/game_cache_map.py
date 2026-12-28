@@ -13,13 +13,13 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from .cache_access import CacheAccess
 from .flat_map import (
     ChunkGrid, FlatMapBundle, _MAX_CHUNK_PERIOD_PX, _fit_axis_lattice,
     materialize_lattice_lines, rectify_to_square_chunks,
 )
 from .game_cache import (
     GameCacheSet, GameCacheWorld, WorldGrid, default_game_cache_root,
-    discover_game_cache,
 )
 
 _WORLD_CHUNK_SIZE = 16
@@ -38,12 +38,13 @@ def _nav_mtime_ns(cache_set: GameCacheSet) -> int:
 def select_cache_set(
     root: Path | str | None = None,
     *,
+    access: CacheAccess,
     uid: str = "",
     scene: int | None = _DEFAULT_SCENE,
     map_id: int | None = None,
 ) -> GameCacheSet | None:
     """按显式 uid/scene/map 或“图层完整度 + 最新 navmesh 修改时间 + 文件体积”选一个缓存集。"""
-    sets = discover_game_cache(default_game_cache_root() if root is None else root)
+    sets = access.discover(root)
     candidates = [s for s in sets if s.nav_path is not None and s.btid_paths]
     if uid:
         candidates = [s for s in candidates if s.uid == str(uid)]
@@ -232,13 +233,14 @@ def attach_game_cache(
     bundle: FlatMapBundle,
     root: Path | str | None = None,
     *,
+    access: CacheAccess,
     uid: str = "",
     scene: int | None = _DEFAULT_SCENE,
     map_id: int | None = None,
     grid: WorldGrid | None = None,
 ) -> tuple[FlatMapBundle, GameCacheWorld, GameCacheSet]:
     """读取缓存并附加到 bundle；网格 chunk 数不匹配时拒绝，避免错位。"""
-    chosen = select_cache_set(root, uid=uid, scene=scene, map_id=map_id)
+    chosen = select_cache_set(root, access=access, uid=uid, scene=scene, map_id=map_id)
     if chosen is None:
         raise FileNotFoundError(f"未找到可用的 BTID/NVDB 缓存：{root or default_game_cache_root()}")
     world = chosen.to_world_grid(grid=grid, samples=1)
@@ -294,6 +296,7 @@ def flat_cell_to_world(
 def build_cache_bundle(
     root: Path | str | None = None,
     *,
+    access: CacheAccess,
     uid: str = "",
     scene: int | None = _DEFAULT_SCENE,
     map_id: int | None = None,
@@ -305,7 +308,7 @@ def build_cache_bundle(
     缓存没有树木/地标，所以这张图只承担地形、不可通行区与米制坐标；树木识别
     仍由 A（截图平面图）负责。网格线按 16 cell 画，保持与 A 的 ChunkGrid 同构。
     """
-    chosen = select_cache_set(root, uid=uid, scene=scene, map_id=map_id)
+    chosen = select_cache_set(root, access=access, uid=uid, scene=scene, map_id=map_id)
     if chosen is None:
         raise FileNotFoundError(f"未找到可用的 BTID/NVDB 缓存：{root or default_game_cache_root()}")
     world = chosen.to_world_grid(grid=grid, samples=1)

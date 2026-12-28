@@ -529,6 +529,7 @@ class RouteRequest:
     distance_since_fix_m: float = 0.0
     verify_heading: bool = False
     recovery_exit: CellId | None = None
+    steady_heading: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -679,6 +680,17 @@ def build_nav_grid_from_weighted(
     bank = neighbourhood(water, 3).any(axis=(-2, -1))
     open_area = neighbourhood(clear, 5).all(axis=(-2, -1))
     close_obstacle = ~neighbourhood(walkable_mask, 3).all(axis=(-2, -1))
+    # A flat centre line can still graze a ledge under sub-cell yaw drift.
+    # Include height samples on both sides, even outside the walkable graph.
+    relief = np.zeros((gh, gw), dtype=bool)
+    if height is not None:
+        levels = np.where(np.isfinite(height), height, np.nan)
+        areas = np.lib.stride_tricks.sliding_window_view(
+            np.pad(levels, 2, constant_values=np.nan), (5, 5),
+        )
+        high = np.fmax.reduce(areas, axis=(-2, -1))
+        low = np.fmin.reduce(areas, axis=(-2, -1))
+        relief = (high - low) > WALK_STEP_TOL
     for row in range(gh):
         for col in range(gw):
             if not walkable_mask[row, col]:
@@ -713,7 +725,7 @@ def build_nav_grid_from_weighted(
                 passage = Passage.SEAM
             elif bank[row, col]:
                 passage = Passage.BANK
-            elif close_obstacle[row, col] or cost_w > 1.25:
+            elif relief[row, col] or close_obstacle[row, col] or cost_w > 1.25:
                 passage = Passage.TIGHT
             elif open_area[row, col]:
                 passage = Passage.OPEN
@@ -768,6 +780,9 @@ def build_nav_grid_from_weighted(
             else:
                 kind = SegmentKind.AXIS
             extra = max(0.0, (dst_cell.cost_weight - 1.0) * 0.12)
+            if relief[nr, nc] and kind is not SegmentKind.STAIR:
+                # Prefer one more clear row, without disconnecting tight approaches.
+                extra += .09 * dist_cells
             if kind is SegmentKind.STAIR:
                 extra += terrain.margin_cost(col, row, dc, dr)
             edges_by_src[src_id].append(

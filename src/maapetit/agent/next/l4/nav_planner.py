@@ -27,6 +27,7 @@ from maapetit.agent.navigation.v2_contracts import (
     ObstacleView,
     Passage,
     PlannedFix,
+    PositionFix,
     RecoveryAction,
     RecoveryDecision,
     Region,
@@ -67,12 +68,14 @@ class AnchorPolicy:
         threshold_meters: float = 25.0,
         anchored: bool = False,
         initial_distance_m: float = 0.0,
+        steady_heading: bool = False,
     ) -> None:
         if not math.isfinite(threshold_meters) or threshold_meters <= 0.0:
             raise ValueError("threshold_meters must be positive finite")
         if not math.isfinite(initial_distance_m) or initial_distance_m < 0.0:
             raise ValueError("initial_distance_m must be non-negative finite")
         self._threshold = float(threshold_meters)
+        self._steady_heading = steady_heading
         self._uses_map = bool(uses_map)
         self.anchored = bool(anchored)
         self._distance_m: float = float(initial_distance_m)
@@ -99,9 +102,27 @@ class AnchorPolicy:
             return self._pending.name
         return f"LongDistance({self._distance_m:.1f}/{self._threshold:.0f}m)"
 
+    @property
+    def steady_heading(self) -> bool:
+        return self._steady_heading
+
+    def reset_motion(self) -> None:
+        self._steady_heading = False
+
+    def observe_walk(self, start: PositionFix, end: PositionFix, prediction: TwinState) -> None:
+        """Only an uninterrupted, verified walk can extend the next periodic interval."""
+        self._steady_heading = (
+            min(start.score, end.score) >= .8 and start.layer is not None and start.layer == end.layer
+            and max(start.error_cells, end.error_cells) <= .85
+            and math.hypot(end.point.col - prediction.col, end.point.row - prediction.row) <= .85
+        )
+
     def interval(self, terrain: Passage) -> float:
         # Multipliers apply to the island's own calibrated distance, not to a
         # second, independent timer. Unsafe cells accumulate debt until dry land.
+        if self._steady_heading and self._threshold >= 5.0 and terrain in (Passage.OPEN, Passage.ROAD):
+            factor = 3.0 if terrain is Passage.OPEN else 1.5
+            return min(self._threshold * factor, max(self._threshold, 25.0))
         if terrain is Passage.OPEN:
             extended = self._threshold * (2.0 if self._threshold >= 5.0 else 1.4)
             return min(extended, max(self._threshold, 25.0))
@@ -473,6 +494,7 @@ class RoutePreRehearsalPlanner:
             threshold_meters=self.profile.anchor_meters,
             anchored=True,
             initial_distance_m=max(0.0, float(request.distance_since_fix_m)),
+            steady_heading=request.steady_heading,
         )
 
         pose = request.start.state
@@ -659,7 +681,7 @@ class RoutePreRehearsalPlanner:
     def _first_checkpoint(grid: NavGridSnapshot, edges: tuple[NavEdge, ...]) -> CellId | None:
         """Check a short displacement on dry ground before committing to a long run."""
         walked = 0.0
-        for edge in edges:
+        for index, edge in enumerate(edges):
             cell = grid.cells[edge.dst]
             if edge.kind is SegmentKind.SINGLE_STEP:
                 break
@@ -667,7 +689,12 @@ class RoutePreRehearsalPlanner:
             # Confirm lateral clearance before the next turn at a narrow
             # approach. A slide here otherwise looks like a camera failure.
             cleared = grid.cells[edge.src].passage is Passage.TIGHT and not cell.passage.cautious
-            if (cleared or walked >= 1.8 - 1e-6) and cell.safe_anchor:
+            # Never pool two different key directions into a heading sample.
+            nxt = edges[index + 1] if index + 1 < len(edges) else None
+            bend = nxt and (edge.dst.col - edge.src.col, edge.dst.row - edge.src.row) != (
+                nxt.dst.col - nxt.src.col, nxt.dst.row - nxt.src.row,
+            )
+            if (cleared or bend or walked >= 1.8 - 1e-6) and cell.safe_anchor:
                 return edge.dst
         return None
 
@@ -759,7 +786,16 @@ class RecoveryPolicy:
                     or dst in view.blocked or dst in forbidden or (current, dst) in view.blocked_steps
                     or not node.safe_anchor or node.elevation_m is None or abs(here - node.elevation_m) > .08):
                 continue
-            if dst == previous or clearance(dst) > clearance(current):
+            # For a diagonal contact either reverse axis leads away. Require
+            # a level, open retreat or all four exits on a tight approach.
+            flat_exit = not node.passage.cautious or (
+                node.passage is Passage.TIGHT and node.surface is Surface.CLEAR and clearance(dst) == 4
+            )
+            back = (contact is not None and flat_exit
+                    and ((dst.col - current.col) * (contact.col - current.col)
+                         + (dst.row - current.row) * (contact.row - current.row)) < 0
+                    and clearance(dst) >= clearance(current))
+            if dst == previous or back or clearance(dst) > clearance(current):
                 options.append(dst)
         return sorted(options, key=lambda c: (c == previous, clearance(c)))
 

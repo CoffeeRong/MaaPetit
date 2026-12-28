@@ -556,7 +556,8 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(direct.uid, "42")
 
 
-@unittest.skipUnless(REAL_ROOT.is_dir(), f"本机真实缓存不存在: {REAL_ROOT}")
+@unittest.skipUnless(os.environ.get("MAAPETIT_TEST_GAME_CACHE") == "1" and REAL_ROOT.is_dir(),
+                     "读取真实游戏缓存的集成测试需本机显式选择 MAAPETIT_TEST_GAME_CACHE=1")
 class RealGameCacheTests(unittest.TestCase):
     def test_scene2_cache_is_parsed_read_only(self) -> None:
         sets = discover_game_cache(REAL_ROOT)

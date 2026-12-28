@@ -109,7 +109,7 @@ def test_isolated_patch_above_the_track_cannot_turn_step_three_into_maximum(colo
 
 @pytest.mark.parametrize("target,button,end", [("max", MAP_ZOOM_IN_PT, 7), ("min", MAP_ZOOM_OUT_PT, 0)])
 @pytest.mark.parametrize("initial", [0, 3, 7])
-def test_fixed_taps_before_any_slider_read_even_at_endpoint(monkeypatch, target, button, end, initial):
+def test_measure_before_input_and_skip_verified_endpoints(monkeypatch, target, button, end, initial):
     runtime = Map(initial)
     reads = []
 
@@ -118,9 +118,72 @@ def test_fixed_taps_before_any_slider_read_even_at_endpoint(monkeypatch, target,
         return zoom_fraction(frame, hs)
 
     monkeypatch.setattr(map_zoom, "zoom_fraction", measure)
-    frame = seek_zoom(runtime, view(None), target, lambda _: True)
-    assert runtime.events == [button] * 8 and reads == [8, 8]
+    frame = seek_zoom(runtime, runtime.capture(), target, lambda _: True)
+    if initial == end:
+        assert not runtime.events and reads == [0, 0]
+    else:
+        assert runtime.events == [button] * 8 and reads == [0, 8, 8]
     assert frame is not None and zoom_fraction(frame) == pytest.approx(end / 7, abs=.01)
+
+
+class WheelMap(Map):
+    def scroll(self, x, y, *, dy, steps, **kwargs):
+        assert (x, y) == (640, 324)
+        self.events.append(("scroll", dy, steps))
+        if self.responsive:
+            self.level = min(7, max(0, self.level + steps * (1 if dy > 0 else -1)))
+        return self.responsive
+
+
+@pytest.mark.parametrize("target,initial,dy,steps", [
+    ("max", 0, 120, [4, 3]), ("min", 7, -120, [4, 3]),
+    ("max", 5, 120, [2]), ("min", 1, -120, [1]), ("max", 7, 120, []), ("min", 0, -120, []),
+])
+def test_wheel_measures_before_each_burst_and_stops_at_target(target, initial, dy, steps):
+    runtime = WheelMap(initial)
+    frame = seek_zoom(runtime, runtime.capture(), target, lambda _: True)
+    assert frame is not None and map_zoom.at_zoom(zoom_fraction(frame), target)
+    assert runtime.events == [("scroll", dy, n) for n in steps]
+
+
+@pytest.mark.parametrize("case", ["ignored", "rejected", "reversed", "unreadable", "partial"])
+def test_failed_wheel_falls_back_to_verified_fixed_taps(case):
+    runtime = WheelMap(3)
+    calls = []
+
+    def scroll(x, y, *, dy, steps, **kwargs):
+        calls.append(steps)
+        runtime.level = {"partial": 4, "reversed": 2}.get(case, 3)
+        return case != "rejected"
+
+    def capture():
+        return view(None) if case == "unreadable" and not runtime.events else view(runtime.level)
+
+    runtime.scroll = scroll
+    runtime.capture = capture
+    frame = seek_zoom(runtime, view(3), "max", lambda _: True)
+    assert frame is not None and map_zoom.at_zoom(zoom_fraction(frame), "max")
+    assert calls == ([4, 3] if case == "partial" else [4])
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 8
+
+
+@pytest.mark.parametrize("cause", ["focus", "stop", "deadline", "closed"])
+def test_no_more_input_when_wheel_loses_map_or_budget(cause):
+    runtime = WheelMap(0)
+    runtime.focus_lost = False
+    now = [0.]
+
+    def scroll(x, y, **kwargs):
+        runtime.events.append("scroll")
+        runtime.focus_lost = cause == "focus"
+        runtime.stopped = cause == "stop"
+        now[0] = 1. if cause == "deadline" else 0.
+        return False
+
+    runtime.scroll = scroll
+    frame = seek_zoom(runtime, view(0), "max", lambda _: not runtime.events or cause != "closed",
+                      deadline=1., clock=lambda: now[0])
+    assert frame is None and runtime.events == ["scroll"]
 
 
 def test_unreadable_middle_and_transient_final_frames_do_not_break_burst():
@@ -275,7 +338,7 @@ def test_retries_never_use_frames_from_an_earlier_round():
     bright = False
     runtime.capture = moving_scene
     assert seek_zoom(runtime, view(0), "max", lambda _: True) is None
-    assert runtime.events == [MAP_ZOOM_IN_PT] * 24
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 8
     assert len(runtime.messages) == 3 and "未取得连续稳定画面" in runtime.messages[-1]
 
 
@@ -360,8 +423,8 @@ def test_frozen_overview_stops_after_two_different_pans(tmp_path, monkeypatch):
     runtime, session = Map(0), Session()
     monkeypatch.setattr(search, "observe_marker", lambda *args, **kwargs: None)
     assert reprobe_player_on_map(runtime, cache, rect, map_session=session) is None
-    assert runtime.events[:8] == [MAP_ZOOM_OUT_PT] * 8
-    assert len(runtime.events) == 10 and runtime.events[8] != runtime.events[9]
+    assert len(runtime.events) == 2 and runtime.events[0] != runtime.events[1]
+    assert all(len(pan) == 4 for pan in runtime.events)
     assert session.opened == session.closed == 1
     assert "repeated_view" in runtime.messages[-1]
 
@@ -433,7 +496,7 @@ def test_magnification_can_push_marker_to_edge_but_only_one_fine_correction_is_a
     anchor = reprobe_player_on_map(runtime, *reference(tmp_path), map_session=session)
     assert anchor and anchor.swipes_used == 1 and next(points, None) is None
     assert session.opened == session.closed == 1
-    assert runtime.events[:-1] == [MAP_ZOOM_OUT_PT] * 8 + [MAP_ZOOM_IN_PT] * 8 and len(runtime.events[-1]) == 4
+    assert runtime.events[:-1] == [MAP_ZOOM_IN_PT] * 8 and len(runtime.events[-1]) == 4
 
 
 @pytest.mark.parametrize("x", [440., 840.])
@@ -486,7 +549,7 @@ def test_fine_matching_and_inputs_stop_after_slow_marker_read(tmp_path, monkeypa
         predicted_xy=None, horizontal_scale=1., h_swipe_px=340, v_swipe_px=160,
         max_directed_swipes=3, max_arrow_swipes=16, clock=lambda: now[0],
     )
-    assert hit is None and count == 0 and runtime.events == [MAP_ZOOM_OUT_PT] * 8
+    assert hit is None and count == 0 and not runtime.events
 
 
 def test_changed_zoom_during_sweep_cannot_publish_partial_scan(tmp_path):
@@ -585,6 +648,35 @@ def test_clamp_transfers_only_to_same_identity_and_side(side, row):
     assert center.detail_drag(replace(hit, discovered_name="other"), "player")
 
 
+@pytest.mark.parametrize("x,original,accepted", [(300., True, True), (600., True, False), (300., False, False)])
+def test_two_matching_overview_labels_only_guide_verified_detail(tmp_path, monkeypatch, x, original, accepted):
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+
+    cache, rect = reference(tmp_path)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
+    }
+    runtime = Map(0)
+    player = search.ScanPlayer("Maple", "Forest", 1.)
+    player.unverified_plate = ("Maple", (620, 282, 40, 20))
+    centers = iter((None, (640., 324.)))
+    monkeypatch.setattr(player, "paired_hint", lambda: next(centers))
+    monkeypatch.setattr(search, "observe_marker", lambda *a, **kw: None)
+    monkeypatch.setattr(ZoomMarker, "confirmed_by", lambda *a: True)
+    pointer = ZoomMarker((620, 282, 40, 20), (650., 324.), 0.)
+    name = "Maple" if original else "Other"
+    hit = DetailedPanoLocate((x, 240.), 0., True, .95, pointer.feet, "arrow", name,
+                             zoom_marker=pointer, candidates_pano=((name, x, 240.),))
+    fix, pans, state = search.search_scan(
+        runtime, Session(), cache, view(0), rect, lambda f: (hit, None), predicted_xy=(300., 240.),
+        horizontal_scale=1., h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3, max_arrow_swipes=16,
+        player=player, clock=lambda: 0.,
+    )
+    assert not pans and bool(fix) == accepted
+    assert state == ("min_to_max" if accepted else "pointer_unconfirmed")
+
+
 def test_pointer_recheck_cannot_follow_a_different_name(tmp_path, monkeypatch):
     runtime = Map(0)
     cache, rect = reference(tmp_path)
@@ -602,7 +694,7 @@ def test_pointer_recheck_cannot_follow_a_different_name(tmp_path, monkeypatch):
         h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3, max_arrow_swipes=16, player=player, clock=lambda: 0.,
     )
     assert fix is None and not pans and state == "player_changed"
-    assert runtime.events == [MAP_ZOOM_OUT_PT] * 8
+    assert not runtime.events
 
 
 @pytest.mark.parametrize("elapsed,expected", [(0., "min_to_max"), (4., "timeout_verify")])
@@ -631,4 +723,4 @@ def test_late_projection_has_bounded_final_verification(tmp_path, monkeypatch, e
     )
     assert state == expected and not pans
     assert bool(fix) == (elapsed == 0.)
-    assert runtime.events == [MAP_ZOOM_OUT_PT] * 8 + [MAP_ZOOM_IN_PT] * 8
+    assert runtime.events == [MAP_ZOOM_IN_PT] * 8

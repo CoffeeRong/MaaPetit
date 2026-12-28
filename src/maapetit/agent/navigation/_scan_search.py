@@ -302,6 +302,10 @@ def search_scan(
     center = _OverviewCenter(horizontal_scale)
     adjustment: Direction | None = None
     pointer_rechecks = 0
+    arrow_used = 0
+    directed_used = 0
+    hint_zoom = False
+    hint_pan = False
     last_hint = ""
     fine_adjusted = False
     used = 0
@@ -323,9 +327,23 @@ def search_scan(
             plate = getattr(player, "unverified_plate", None)
             if last_hint and marker and (marker.discovered_name or "").casefold() != last_hint:
                 return finish(None, used, "player_changed")
-            if pointer_rechecks >= 2 and (not marker or not marker.found):
+            if marker is None and plate is not None and predicted_xy and name and player.name:
+                alignment = cache.scan_alignment
+                if alignment and alignment.includes(*predicted_xy):
+                    point = player.paired_hint()
+                    if point and not hint_pan and not centered(point, horizontal_scale):
+                        swipe = _center_drag(point, horizontal_scale)
+                        hint_pan = True
+                        pointer_rechecks = 0
+                    elif point and not centered(point, horizontal_scale):
+                        return finish(None, used, "pointer_unconfirmed")
+                    elif point:
+                        hint_zoom = True
+                        if callable(log := getattr(runtime, "log", None)):
+                            log("同名双帧稳定，仅放大复核指针和预测位置。", detail=True)
+            if pointer_rechecks >= 2 and not hint_zoom and swipe is None and (not marker or not marker.found):
                 return finish(None, used, "pointer_unconfirmed")
-            if marker is None and plate is not None:
+            if marker is None and plate is not None and swipe is None and not hint_zoom:
                 hint, (x, y, w, h) = plate
                 if last_hint and hint.casefold() != last_hint:
                     return finish(None, used, "player_changed")
@@ -346,35 +364,36 @@ def search_scan(
                 if budget.stage == "sweep":
                     budget.enter("center")
                 swipe = center.drag(marker.foot_xy, marker)
-                if swipe is None:
+            else:
+                center = _OverviewCenter(horizontal_scale)
+            if hint_zoom or (marker and marker.found and marker.foot_xy is not None and not marker.offscreen and swipe is None):
+                if marker and marker.foot_xy is not None:
                     if not centered(marker.foot_xy, horizontal_scale) and callable(log := getattr(runtime, "log", None)):
                         log("扫描地图已到拖动边界，保留当前玩家并放大复核。", detail=True)
                     name = player.name or marker.discovered_name
-                    budget.enter("magnify")
-                    detail = seek_zoom_pair(runtime, frame, "max", visible, deadline=budget.deadline, clock=clock)
-                    if detail is None:
-                        return finish(None, used, "max_unconfirmed")
-                    if clock() >= budget.deadline or runtime.stopped:
-                        return finish(None, used, "timeout")
-                    budget.enter("project")
-                    zoom_reference, frame = detail
-                    # The player may disappear behind the HUD when zooming
-                    # at a map boundary. First look along the clamped axis.
-                    if not centered(marker.foot_xy, horizontal_scale):
-                        x, y = marker.foot_xy
-                        dx = 0. if centered((x, 324.), horizontal_scale) else (x - 640) / max(.4, horizontal_scale)
-                        dy = 0. if centered((640., y), horizontal_scale) else y - 324
-                        recovery = compute_offscreen_follow_swipe(
-                            (dx, dy), h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
-                            horizontal_scale=horizontal_scale,
-                        )
-                        a, b, c, d = recovery
-                        moves = [recovery, (a, b, (a + c) // 2, (b + d) // 2)][:max(0, max_directed_swipes)]
-                    wide = False
-                    previous = older = last_arrow = None
-                    continue
-            else:
-                center = _OverviewCenter(horizontal_scale)
+                budget.enter("magnify")
+                detail = seek_zoom_pair(runtime, frame, "max", visible, deadline=budget.deadline, clock=clock)
+                if detail is None:
+                    return finish(None, used, "max_unconfirmed")
+                if clock() >= budget.deadline or runtime.stopped:
+                    return finish(None, used, "timeout")
+                budget.enter("project")
+                zoom_reference, frame = detail
+                # The player may disappear behind the HUD when zooming
+                # at a map boundary. First look along the clamped axis.
+                if marker and marker.foot_xy is not None and not centered(marker.foot_xy, horizontal_scale):
+                    x, y = marker.foot_xy
+                    dx = 0. if centered((x, 324.), horizontal_scale) else (x - 640) / max(.4, horizontal_scale)
+                    dy = 0. if centered((640., y), horizontal_scale) else y - 324
+                    recovery = compute_offscreen_follow_swipe(
+                        (dx, dy), h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
+                        horizontal_scale=horizontal_scale,
+                    )
+                    a, b, c, d = recovery
+                    moves = [recovery, (a, b, (a + c) // 2, (b + d) // 2)][:max(0, max_directed_swipes - directed_used)]
+                wide = False
+                previous = older = last_arrow = None
+                continue
         else:
             hit, arrow = probe(frame)
             if callable(log := getattr(runtime, "log", None)):
@@ -387,6 +406,15 @@ def search_scan(
                     return finish(hit, used, "pan" if used else "scan_zoom")
                 if hit.ambiguous or hit.offscreen:
                     return finish(None, used, "player_changed")
+                if hint_zoom:
+                    alignment = cache.scan_alignment
+                    if (not alignment or not predicted_xy or not hit.pano_xy
+                            or not alignment.includes(*hit.pano_xy)
+                            or math.dist(hit.pano_xy, predicted_xy) > 12 * alignment.cell_px
+                            or hit.source != "arrow" or hit.zoom_marker is None
+                            or hit.confidence < .7 or not hit.yaw_known or len(hit.candidates_pano) != 1
+                            or hit.discovered_name.casefold() != last_hint):
+                        return finish(None, used, "pointer_unconfirmed")
                 partial = (hit.zoom_marker is not None and len(hit.candidates_pano) == 1
                            and len(hit.discovered_name) == 1 and hit.discovered_name in (name or ""))
                 if name and not partial and (len(hit.discovered_name) == 1
@@ -426,7 +454,7 @@ def search_scan(
                         if not hit.zoom_marker.same_plate(frame, check):
                             return finish(None, used, "view_changed")
                         if not hit.zoom_marker.confirmed_by(check, horizontal_scale):
-                            if partial:
+                            if partial or hint_zoom:
                                 return finish(None, used, "player_changed")
                             if callable(log := getattr(runtime, "log", None)):
                                 log("扫描地图朝向未通过双帧复核，保留位置并拒绝本次朝向。", detail=True)
@@ -441,7 +469,7 @@ def search_scan(
         ):
             return finish(None, used, "repeated_view")
         if arrow is not None:
-            if max_arrow_swipes <= 0:
+            if arrow_used >= max_arrow_swipes:
                 return finish(None, used, "arrow_limit")
             if last_arrow is not None and last_arrow[0] * arrow[0] + last_arrow[1] * arrow[1] < -0.5:
                 return finish(None, used, "arrow_reversal")
@@ -450,16 +478,16 @@ def search_scan(
             )
             if swipe[:2] == swipe[2:]:
                 return finish(None, used, "invalid_direction")
-            max_arrow_swipes -= 1
+            arrow_used += 1
             moves.clear()
         last_arrow = arrow
         if swipe is None:
-            if not wide and not moves and predicted_xy is not None and max_directed_swipes > 0:
-                moves = _towards_prediction(cache, frame, h_rect, predicted_xy, max_directed_swipes, horizontal_scale)
+            if not wide and not moves and predicted_xy is not None and directed_used < max_directed_swipes:
+                moves = _towards_prediction(cache, frame, h_rect, predicted_xy, max_directed_swipes - directed_used, horizontal_scale)
                 predicted_xy = None
             if moves:
                 swipe = moves.pop(0)
-                max_directed_swipes -= 1
+                directed_used += 1
             elif wide and sweep is not None:
                 swipe = sweep.next_swipe(stalled)
                 if swipe is None:

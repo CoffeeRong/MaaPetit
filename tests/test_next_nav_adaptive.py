@@ -30,6 +30,10 @@ def _plan(terrain, *, distance=2.0):
 def test_open_roads_use_longer_intervals_but_split_even_unbroken_lines() -> None:
     policy = AnchorPolicy(uses_map=True, anchored=True, threshold_meters=10)
     assert policy.interval(Passage.OPEN) > policy.interval(Passage.ROAD) > policy.interval(Passage.TIGHT)
+    before = [policy.interval(p) for p in (Passage.TIGHT, Passage.BANK, Passage.BRIDGE)]
+    policy = AnchorPolicy(uses_map=True, anchored=True, threshold_meters=10, steady_heading=True)
+    assert policy.interval(Passage.OPEN) == 25 and policy.interval(Passage.ROAD) == 15
+    assert before == [policy.interval(p) for p in (Passage.TIGHT, Passage.BANK, Passage.BRIDGE)]
     plan = _plan(_make_sample_grid())
     assert len(plan.anchors) >= 2 and plan.anchors[-1].reason is FixReason.KEY_TARGET
     assert all(segment.length_m <= 3.4 for segment in plan.segments)

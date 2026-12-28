@@ -16,6 +16,7 @@ import numpy as np
 
 from maapetit.agent.img_types import F32Array, Frame, MaskBool
 from maapetit.agent.navigation.bundle_stitcher import largest_valid_rect
+from maapetit.agent.navigation.cache_access import CacheAccess
 from maapetit.agent.navigation.flat_map import FlatMapBundle
 from maapetit.agent.navigation.scan_registration import adjust_scan_geometry
 from maapetit.agent.navigation.island_cache import (
@@ -396,8 +397,12 @@ def attach_terrain(
     return True
 
 
-def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | None) -> bool:
+def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | None, *, islands: Path) -> bool:
     """pano 建图/增量更新：按 meta 里的 `game_cache` + `world_grid` 回挂高程（失败只告警不改图）。"""
+    access = CacheAccess(islands)
+    if access.status() != "allowed":
+        runtime.log("未获准读取游戏地形缓存，跳过补读。可在「岛屿地图 → 建图设置」中更改。")
+        return False
     info = (meta or {}).get("game_cache")
     wg = (meta or {}).get("world_grid")
     if not isinstance(info, dict) or not isinstance(wg, dict):
@@ -417,7 +422,7 @@ def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | Non
                 f"本次不挂接高程；请在 M 图里关闭「区域加载网格」后重新建图。{DEGRADE_NOTE}"
             )
             return False
-        chosen = select_cache_set(info.get("root"), uid=str(info.get("uid") or ""),
+        chosen = select_cache_set(info.get("root"), access=access, uid=str(info.get("uid") or ""),
                                   scene=info.get("scene"), map_id=info.get("map_id"))
         if chosen is None:
             raise FileNotFoundError("缓存集不存在或已被清理")
@@ -528,10 +533,14 @@ def try_flat_map_source[T](
     source = str(map_source or "pano").strip().lower()
     if source not in ("flat", "flat_scan", "flat_map", "game_cache", "flat_cache"):
         return None
+    access = CacheAccess(store.root)
+    if source in ("game_cache", "flat_cache") and access.status() != "allowed":
+        runtime.log("未获准读取游戏地形缓存，请先在「岛屿地图 → 建图设置」中选择。")
+        return result_cls(succeeded=False, reason="CacheAccessRequired")
     if source == "game_cache":
         try:
             from maapetit.agent.navigation.game_cache_map import build_cache_bundle
-            bundle, world, chosen = build_cache_bundle(game_cache_root)
+            bundle, world, chosen = build_cache_bundle(game_cache_root, access=access)
         except (OSError, ValueError) as exc:
             runtime.log(f"游戏缓存 B 读取失败：{game_cache_root or '自动探测'}（{exc}）。")
             return result_cls(succeeded=False, reason="game_cache_read_failed")
@@ -555,7 +564,7 @@ def try_flat_map_source[T](
     if source == "flat_cache":
         try:
             from maapetit.agent.navigation.game_cache_map import attach_game_cache
-            bundle, nav_world, chosen = attach_game_cache(bundle, game_cache_root)
+            bundle, nav_world, chosen = attach_game_cache(bundle, game_cache_root, access=access)
             nav_path = chosen.nav_path
             bundle.registration["map_source"] = "flat_cache"
             runtime.log(

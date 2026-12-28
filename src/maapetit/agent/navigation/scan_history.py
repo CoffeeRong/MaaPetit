@@ -14,7 +14,8 @@ import numpy as np
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.file_io import read_json, write_json
 from maapetit.agent.img_types import Frame
-from .game_cache import GameCacheSet, discover_game_cache
+from .cache_access import CacheAccess
+from .game_cache import GameCacheSet
 from .map_panorama import StitchedPanorama
 
 
@@ -28,8 +29,8 @@ def fingerprint(cache: GameCacheSet) -> str:
     return digest.hexdigest()[:24]
 
 
-def candidates(root: Path | str | None = None) -> dict[str, GameCacheSet]:
-    return {fingerprint(c): c for c in discover_game_cache(root)
+def candidates(access: CacheAccess, root: Path | str | None = None) -> dict[str, GameCacheSet]:
+    return {fingerprint(c): c for c in access.discover(root)
             if c.scene == 2 and c.nav_path and c.btid_paths}
 
 
@@ -41,6 +42,12 @@ class ScanSettings:
     settle: int = 280
     snapshot: str = ""
     adaptive: bool = True
+
+    @staticmethod
+    def coverage_columns(width: int) -> int:
+        # From the NW stop, the standard sweep traverses five 440 px
+        # intervals. A sea-only margin can still contain tidal cells.
+        return 1 + (5 * 440 + width - 1) // width
 
     def capture_plan(self, runtime: Any, squeeze: float) -> dict[str, Any]:
         """Use device pixels for diagnostics, natural 720p units for matching.
@@ -108,15 +115,27 @@ class ScanHistory:
     """Four rotating slots for lossless, unregistered maximum-zoom scans."""
 
     def __init__(self, islands: Path):
+        self._access = CacheAccess(islands)
         self._root = islands.parent / "scan-history"
         self._config = islands.parent / "runtime" / "scan-settings.json"
 
     def settings(self) -> ScanSettings:
         return ScanSettings.parse(read_json(self._config, {}))
 
-    def save(self, settings: ScanSettings) -> None:
-        if settings.snapshot and settings.snapshot not in candidates():
+    def settings_for_scan(self, root: Path | str | None) -> ScanSettings:
+        settings = self.settings()
+        if (settings.snapshot and self._access.status() == "allowed"
+                and settings.snapshot not in candidates(self._access, root)):
             raise ValueError("SnapshotChanged")
+        return settings
+
+    def save(self, settings: ScanSettings) -> None:
+        if settings.snapshot:
+            if self._access.status() == "allowed":
+                if settings.snapshot not in candidates(self._access):
+                    raise ValueError("SnapshotChanged")
+            elif settings.snapshot != self.settings().snapshot:
+                raise ValueError("CacheAccessRequired")
         write_json(self._config, asdict(settings))
         if self.settings() != settings:
             raise ValueError("InvalidScan")
@@ -131,7 +150,7 @@ class ScanHistory:
 
     def catalog(self, screen: Any = None) -> dict[str, Any]:
         snapshots = []
-        for key, cache in candidates().items():
+        for key, cache in candidates(self._access).items():
             if cache.nav_path:
                 snapshots.append(dict(id=key, map=cache.map_id, layers=len(cache.btid_paths),
                                       time=cache.nav_path.stat().st_mtime_ns // 1_000_000))
@@ -147,6 +166,7 @@ class ScanHistory:
             ratio = (screen[0] / screen[1]) / (16 / 9)
             preview = settings.geometry((screen[0], screen[1]), None, min(1., 1/ratio), min(1., ratio))
         return dict(settings=asdict(settings), preview=preview, snapshots=snapshots, scans=scans,
+                    cacheAccess=self._access.status(),
                     events=events if isinstance(events, list) else [])
 
     def remember(self, source: StitchedPanorama, center: Frame, island: str, planet: str) -> str:

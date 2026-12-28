@@ -315,7 +315,8 @@ def sweep_2d_grid_adaptive(
             if not moved:
                 # 尚未到达目标列且外侧仍见陆地时安全重试 1 次，防止单次吞拖导致整行漏拍东/西端。
                 side = "right" if sc > 0 else "left"
-                if border_land_ratio(crop_fn(cur), side, band_px=band_px, model=model) >= land_thresh:
+                if (keep_return is not None and sc > 0 and cur_c < base_cols - 1
+                        or border_land_ratio(crop_fn(cur), side, band_px=band_px, model=model) >= land_thresh):
                     moved, is_ab = _move(0, sc, record=rec, sign_override=(sc, 0) if rec else None)
                     if is_ab:
                         return (False, True)

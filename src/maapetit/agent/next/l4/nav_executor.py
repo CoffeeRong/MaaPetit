@@ -224,6 +224,7 @@ class RouteExecutor:
         missed_targets = 0
         landing_layer: int | None = None
         departure: NavEdge | None = None
+        clean_walk = False
         retreat: CellId | None = None
         drift_replans: dict[CellId, int] = {}
         replan_limit = 0
@@ -297,6 +298,7 @@ class RouteExecutor:
                     distance_since_fix_m=self._anchor.distance_m,
                     verify_heading=self._heading.needs_check,
                     recovery_exit=retreat,
+                    steady_heading=self._anchor.steady_heading and not self._heading.needs_check,
                 )
                 try:
                     plan = self._planner.rehearse(self._grid, ov_snap, sub_req)
@@ -319,6 +321,7 @@ class RouteExecutor:
                 if self._heading.needs_reference(start_frame.north_trusted):
                     if not measured or last_fix is None:
                         return fail("HeadingUnconfirmed")
+                    self._anchor.reset_motion()
                     last_fix = self._heading.reference(
                         last_fix, self._observe_heading, ov_snap.blocked | request.policy.forbidden,
                     )
@@ -379,6 +382,8 @@ class RouteExecutor:
                     elif seg.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
                         if self._step is None:
                             return fail("StepExecutorUnavailable")
+                        clean_walk = False
+                        self._anchor.reset_motion()
                         step_res = self._step.execute_segment(seg)
                         step_landing = seg.landing_cell()
                         for trig in step_res.triggers:
@@ -429,8 +434,11 @@ class RouteExecutor:
                     else:
                         if departure is None:
                             departure = seg.entry_edge()
+                            clean_walk = landing_layer is None
                         move_res = self._ground.execute_segment(seg)
                         overran = move_res.overran
+                        clean_walk = (clean_walk and not overran and not seg.passage.cautious
+                                      and not seg.keys.gait_only and seg.kind is not SegmentKind.STAIR)
                         if self._writer is not None:
                             self._writer.write_hold(
                                 seg_idx, seg.keys.name or str(seg.keys), move_res.target_ms,
@@ -501,11 +509,21 @@ class RouteExecutor:
                                              or landing_layer is not None or self._twin.current.state.estimated_drift_cells > 2.0),
                         )
                         if fix is not None:
-                            entry, departure, retreat = departure, None, None
+                            entry, departure = departure, None
+                            if (retreat is not None and entry is not None and entry.dst == retreat
+                                    and self._current_cell(self._twin.current) == entry.src):
+                                # A verified backstep failed at the same cell. Another
+                                # facing pulse cannot make this exit traversable.
+                                return fail("RecoveryBudgetExhausted")
+                            retreat = None
+                            self._anchor.reset_motion()
                             prior_fix = last_fix
                             last_fix = arrival_fix = fix
                             measured = True
-                            if landing_layer is not None and fix.layer != landing_layer:
+                            if landing_layer is not None and (
+                                fix.layer != landing_layer or fix.score < .7
+                                or math.hypot(fix.point.col - before.state.col, fix.point.row - before.state.row) > 1.5
+                            ):
                                 return fail("StepUnconfirmed")
                             landing_layer = None
                             missed = reached_goal is not None and not self._within_tolerance(reached_goal, self._twin.current)
@@ -542,8 +560,8 @@ class RouteExecutor:
                                     prior_fix, GridPoint(before.state.col, before.state.row),
                                     fix, before.state.camera_yaw_deg,
                                 )
-                                if (not trimmed and entry == seg.entry_edge() and not seg.passage.cautious
-                                        and not overran and not seg.keys.gait_only):
+                                if not trimmed and clean_walk and not self._heading.needs_check:
+                                    self._anchor.observe_walk(prior_fix, fix, before.state)
                                     self._twin.observe_stride(prior_fix, fix, before)
                                 anchor_changed = anchor_changed or trimmed
                             if missed:
@@ -737,7 +755,8 @@ class RouteExecutor:
         actual = math.hypot(fix.point.col - start.point.col, fix.point.row - start.point.row)
         return (expected >= .85 and actual < .32
                 and edge.src == self._grid.metadata.spec.clamp_cell(start.point.col, start.point.row, start.layer)
-                and (self._grid.cells[edge.src].passage.cautious or self._grid.cells[edge.dst].passage.cautious
+                and ((expected < 2 and min(start.score, fix.score) >= .8 and max(start.error_cells, fix.error_cells) <= .5)
+                     or self._grid.cells[edge.src].passage.cautious or self._grid.cells[edge.dst].passage.cautious
                      or sum(e.kind is SegmentKind.AXIS for e in self._grid.edges_by_src[edge.src]) < 4))
 
     def _recover_ground(
