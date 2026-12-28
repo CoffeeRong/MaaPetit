@@ -7,6 +7,9 @@ import { emptyDraft, MAX_POINTS, type Draft } from './routeDraft';
 
 export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: boolean, snapshot: MinimapSnapshot | null, devMode = false) {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  // A search hint belongs to this map session. Never export it with a route
+  // or let the preview use it as an observed player position.
+  const [hint, setHint] = useState<{ point: Point; since: number }>();
   const [history, setHistory] = useState<Draft[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -19,7 +22,12 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
   const following = useRef<{ original: Draft; session: string; seq: number; cursor: number; dirty: boolean } | undefined>(undefined);
   const [stale, setStale] = useState(false);
   const [dismissed, setDismissed] = useState('');
-  const review = useRouteReview(island, edits, snapshot, status, stale ? null : draft);
+  const currentHint = !active && !legacy && !draft.start ? hint : undefined;
+  const searchHint = currentHint?.point;
+  const review = useRouteReview(island, edits,
+    currentHint && snapshot && snapshot.updated_at_ms <= currentHint.since ? null : snapshot,
+    currentHint && status?.state === 'located' && (status.observed_at_ms ?? 0) <= currentHint.since ? undefined : status,
+    stale ? null : draft);
   const { plan, player: liveStart, needsLocation } = review;
   const pending = saving || review.pending;
   const legacyAllowed = devMode && !active && !hasBlocks && draft.goals.length === 1 && draft.passes === 1
@@ -86,7 +94,13 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
     if (!active && status) setDismissed(status.session_id);
     if (following.current) following.current.dirty = true;
     setHistory((previous) => [...previous.slice(-39), draft]);
+    if (next.start) setHint(undefined);
     setDraft(next);
+  }
+  function setSearchHint(point: Point | null) {
+    if (active) return;
+    invalidate();
+    setHint(point ? { point: { x: point.x, y: point.y }, since: Date.now() } : undefined);
   }
   function undo() {
     if (!history.length) return;
@@ -113,7 +127,7 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
       return;
     }
     try {
-      await route.locate(plan.goals);
+      await route.locate(plan.goals, searchHint);
     } catch (err) {
       setError(String(err));
     }
@@ -139,13 +153,14 @@ export function useRouteEditor(island: IslandSummary, edits: number, hasBlocks: 
     if (!plan || !canLaunch) return;
     setError('');
     try {
-      await route.launch(plan.goals, draft, legacy);
+      await route.launch(plan.goals, draft, legacy, searchHint);
+      setHint(undefined);
     } catch (err) {
       setError(String(err));
     }
   }
   return {
-    draft, edit, undo, hasHistory: history.length > 0, add, replaceAt, setReplaceAt,
+    draft, edit, undo, searchHint, setSearchHint, hasHistory: history.length > 0, add, replaceAt, setReplaceAt,
     pending, plan, changes, rehearse, launch, markTarget, canLaunch, passesAllowed, needsLocation,
     legacy, setLegacy, legacyAllowed, status: !active && status?.session_id === dismissed ? undefined : status,
     sameMap, active, changing, control, stale, syncRemaining, liveStart,

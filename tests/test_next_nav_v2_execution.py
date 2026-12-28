@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from maapetit.agent.navigation.jump_edges import HeightTerrain, JumpTable
 from maapetit.agent.navigation.map_objects import MapObjectResult
@@ -18,6 +19,7 @@ from maapetit.agent.navigation.v2_contracts import (
     KeyMask,
     MotionPhase,
     NavEdge,
+    NavPlanError,
     PositionFix,
     RescueIntent,
     RescueText,
@@ -430,6 +432,25 @@ def test_locate_for_preview_observes_without_movement_or_target_file(tmp_path: P
     assert not (root / "navigation" / "runs").exists()
     again = run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
     assert not again.succeeded and again.reason == "StaleRequest"
+
+
+def test_origin_search_hint_must_belong_to_the_current_map(tmp_path: Path) -> None:
+    root, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(root / "islands")
+    island = IslandRouteMap.load(store, cid)
+    command = {**_desktop_command(cid), "start": None, "search_hint": {"x": 17, "y": 21}}
+    _publish_route(root, command)
+    assert LiveRoute(store, "demo-1").search_hint(island) == (17., 21.)
+    for changes, reason in [
+        ({"start": {"x": 12, "y": 12}}, "InvalidRoute"),
+        ({"search_hint": {"x": True, "y": 21}}, "InvalidPoint"),
+        ({"search_hint": {"x": island.terrain.pano_w, "y": 0}}, "InvalidPoint"),
+        ({"map_revision": "old"}, "MapChanged"),
+    ]:
+        _publish_route(root, {**command, **changes})
+        with pytest.raises(NavPlanError) as error:
+            LiveRoute(store, "demo-1").search_hint(island)
+        assert error.value.code == reason
 
 
 def test_desktop_route_does_not_confirm_predicted_arrival(tmp_path: Path) -> None:

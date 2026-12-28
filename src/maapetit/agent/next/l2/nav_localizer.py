@@ -52,6 +52,7 @@ class MapLocalizationContext:
     terrain_code: Any = None
     resolution_px: float = 16.0
     world_grid: WorldGrid | None = None
+    search_hint: tuple[float, float] | None = None
 
 
 class NavPerceptionBus:
@@ -174,6 +175,7 @@ class NavPerceptionBus:
         self_name: str,
         planet_name: str,
         predicted_xy: tuple[float, float] | None,
+        search_hint: tuple[float, float] | None,
         coord_mapper: Any,
     ) -> Any | None:
         return self._lease.locate_on_map(
@@ -182,6 +184,7 @@ class NavPerceptionBus:
             self_name=self_name,
             planet_name=planet_name,
             predicted_xy=predicted_xy,
+            search_hint=search_hint,
             coord_mapper=coord_mapper,
         )
 
@@ -249,6 +252,7 @@ class TwoStageMapLocalizer:
             self_name=self._player_name,
             planet_name=self._ctx.planet_name,
             predicted_xy=pred_xy,
+            search_hint=self._ctx.search_hint if reason is FixReason.START and self.map_open_count == 1 else None,
             coord_mapper=self._coord_mapper,
         )
         if anc is None or getattr(anc, "ambiguous", False):

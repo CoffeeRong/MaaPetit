@@ -534,6 +534,7 @@ class RuntimeNavInput:
         self_name: str = "",
         planet_name: str = "",
         predicted_xy: tuple[float, float] | None = None,
+        search_hint: tuple[float, float] | None = None,
         coord_mapper: Any = None,
     ) -> Any | None:
         from maapetit.agent.navigation.pose_fusion import reprobe_player_on_map
@@ -551,6 +552,7 @@ class RuntimeNavInput:
                 pano_cache,
                 h_rect,
                 predicted_xy=predicted_xy,
+                search_hint=search_hint,
                 self_name=self_name or None,
                 planet_name=planet_name or None,
                 grid_rows=eff_r,

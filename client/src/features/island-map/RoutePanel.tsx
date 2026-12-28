@@ -73,6 +73,22 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
               : t('islandMap.autoOrigin')}
         </span>
       </div>
+      {island.has_scan && !start && !active && !legacy && <div className="mb-2 text-xs">
+        <div className="flex items-center gap-1">
+          <button className="flex-1" aria-pressed={tool === 'searchHint'} onClick={() => {
+            setReplaceAt(null);
+            setTool(tool === 'searchHint' ? 'point' : 'searchHint');
+          }}>
+            <Crosshair />{t('islandMap.searchHint')}
+            {editor.searchHint && <span> · {cellLabel(editor.searchHint, island)}</span>}
+          </button>
+          {editor.searchHint && <button aria-label={t('islandMap.clearSearch')} title={t('islandMap.clearSearch')}
+            onClick={() => { editor.setSearchHint(null); setTool('point'); }}><X /></button>}
+        </div>
+        {(editor.searchHint || tool === 'searchHint') && <p className="my-1 text-text-muted">
+          {t('islandMap.searchHelp')}
+        </p>}
+      </div>}
       <details className="my-2 text-xs text-text-secondary" onToggle={(e) => {
         if (!e.currentTarget.open && tool === 'origin') setTool('point');
       }}>
@@ -105,7 +121,7 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
           onClick={() => edit(optimizeOrder(draft))}><Shuffle />{t('islandMap.optimize')}</button>
         <button title={t('islandMap.undo')} disabled={!hasHistory} onClick={undo}><Undo2 /></button>
         <button title={t('islandMap.clear')} disabled={!goals.length && !start}
-          onClick={() => edit({ ...emptyDraft(), preferStairs: draft.preferStairs })}><Trash2 /></button>
+          onClick={() => { editor.setSearchHint(null); setTool('point'); edit({ ...emptyDraft(), preferStairs: draft.preferStairs }); }}><Trash2 /></button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
         <label className="flex items-center gap-1">{t('islandMap.passes')}

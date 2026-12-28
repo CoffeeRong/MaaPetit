@@ -719,6 +719,7 @@ class NavLiveDriver:
         terrain_code: Any = None,
         resolution_px: float = 16.0,
         world_grid: Any = None,
+        search_hint: tuple[float, float] | None = None,
     ) -> MapLocalizationContext:
         return MapLocalizationContext(
             pano_bgr=pano_bgr,
@@ -731,6 +732,7 @@ class NavLiveDriver:
             terrain_code=terrain_code,
             resolution_px=resolution_px,
             world_grid=world_grid,
+            search_hint=search_hint,
         )
 
 

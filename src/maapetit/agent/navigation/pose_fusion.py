@@ -697,6 +697,7 @@ def _step_grid_swipe(
 def reprobe_player_on_map(
     runtime: Any, pano_cache: IslandPanoramaCache, h_rect: Frame,
     *, predicted_xy: tuple[float, float] | None = None, self_name: str | None = None,
+    search_hint: tuple[float, float] | None = None,
     planet_name: str | None = None, viewport_step_xy: tuple[float, float] | None = None,
     grid_rows: int = 3, grid_cols: int = 3, max_directed_swipes: int = 3,
     map_session: MapViewSession | None = None, min_conf: float = 0.38,
@@ -929,7 +930,8 @@ def reprobe_player_on_map(
             det, swipes_used, state = search_scan(
                 runtime, session, pano_cache, open_frame, h_rect,
                 lambda fr: _inspect(fr, use_hint=True, threshold=max(min_conf, 0.50)),
-                predicted_xy=predicted_xy, horizontal_scale=hs, h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
+                predicted_xy=predicted_xy, search_hint=search_hint, horizontal_scale=hs,
+                h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
                 max_directed_swipes=max_directed_swipes, max_arrow_swipes=max_arrow_swipes,
                 self_name=self_name, planet_name=planet_name, player=scan_player,
             )

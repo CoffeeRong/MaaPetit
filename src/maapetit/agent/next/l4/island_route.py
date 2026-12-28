@@ -239,6 +239,16 @@ class LiveRoute:
     def locate_only(self) -> bool:
         return str(self._command["action"]) == "locate"
 
+    def search_hint(self, island: IslandRouteMap) -> tuple[float, float] | None:
+        """Only a map-scoped first command may guide the initial visual search."""
+        point = self._command.get("search_hint")
+        if point is None:
+            return None
+        island.check(self._command)
+        if self._command.get("start") is not None or self._command.get("action") not in ("start", "locate"):
+            raise NavPlanError("InvalidRoute")
+        return _checked_point(point, island.terrain.pano_w, island.terrain.pano_h)
+
     def claim_location(self) -> IslandRouteMap:
         island = IslandRouteMap.load(self._store, self.island_id)
         island.check(self._command)

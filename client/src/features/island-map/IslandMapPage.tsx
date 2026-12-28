@@ -69,6 +69,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
     if (mode === 'block') { setTool(mode); return; }
     if (mode === 'marker') { setName(''); setMarker(point); }
     if (mode === 'origin') editor.edit({ ...draft, start: point });
+    if (mode === 'searchHint') editor.setSearchHint(point);
     if (mode === 'point') editor.add(point);
     setTool('point');
   };
@@ -112,11 +113,13 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
           snapshot={activeMode === 'replay' ? null : snapshot} replay={activeMode === 'replay' ? replay : undefined} readOnly={activeMode === 'replay'}
           player={activeMode === 'replay' ? null : editor.liveStart}
           patrol={patrolling ? patrol.layer : undefined} onSite={patrol.focus}
+          searchHint={planning ? editor.searchHint : null}
           selection={planning ? marker : null} origin={planning ? plan?.start ?? draft.start : null} goals={planning ? draft.goals : []}
           actualGoals={planning ? plan?.goals : undefined} path={planning ? plan?.path : undefined} onPick={pick} onBlock={block} />
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-text-muted">
           <span>{t(activeMode === 'replay' ? 'islandMap.replayHint' :
-            patrolling ? tool === 'area' ? 'islandMap.areaHint' : 'islandMap.patrolHint' : tool === 'block' ? 'islandMap.blockHint' : 'islandMap.legend')}</span>
+            patrolling ? tool === 'area' ? 'islandMap.areaHint' : 'islandMap.patrolHint' : tool === 'block' ? 'islandMap.blockHint' :
+              tool === 'searchHint' ? 'islandMap.searchHelp' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
             {player?.source === 'nav_v2_estimate' && <span>{t('islandMap.predictedPosition')}</span>}
             {snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :

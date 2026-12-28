@@ -916,7 +916,10 @@ def _overlay_obstacles_px(overlay: SessionObstacleOverlay, grid: NavGridSnapshot
     return (hard, soft)
 
 
-def _bind_locator(driver: NavLiveDriver, island: IslandRouteMap, store: IslandCacheStore, pano: Frame) -> None:
+def _bind_locator(
+    driver: NavLiveDriver, island: IslandRouteMap, store: IslandCacheStore, pano: Frame,
+    route: LiveRoute | PatrolRoute | None = None,
+) -> None:
     if driver.has_localizer:
         return
     identity, terrain = island.grid.metadata, island.terrain
@@ -927,6 +930,7 @@ def _bind_locator(driver: NavLiveDriver, island: IslandRouteMap, store: IslandCa
         terrain_height=terrain.terrain.height if terrain.terrain is not None else None,
         terrain_code=terrain.terrain_code, resolution_px=identity.spec.resolution_px,
         world_grid=WorldGrid.from_meta(island.metadata.get("world_grid")),
+        search_hint=route.search_hint(island) if isinstance(route, LiveRoute) else None,
     ))
 
 
@@ -1185,7 +1189,7 @@ def run_nav_v2_goto(
 
         # ── Live 实机执行 ─────────────────────────────────────────────
         if pano is not None:
-            _bind_locator(driver, island, store, pano)
+            _bind_locator(driver, island, store, pano, route)
         driver.record_frames(writer.evidence_dir)
 
         unanchored = TwinFrame(
@@ -1219,6 +1223,9 @@ def run_nav_v2_goto(
             driver.log(f"[NavV2] 俯仰锁顶失败: {failure_code}")
             return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
 
+        # Publish the search itself, including attempts that never get a fix.
+        # The unanchored frame has no pose and is never added to the trail.
+        _publish_state(twin.current, None, None, 0, "正在定位起点", 0, 0, "Start", coord_state="Locating", force=True)
         # 初始 M 图定位锚点
         permit = anchor_policy.evaluate(0.0, safe_stop=True, north_and_pitch_ready=True)
         if permit is None:
@@ -1421,7 +1428,7 @@ def _locate_desktop_origin(driver: NavLiveDriver, route: LiveRoute, store: Islan
     pano = store.load_pano(route.island_id)
     if pano is None:
         raise NavPlanError("ScanRequired")
-    _bind_locator(driver, island, store, pano)
+    _bind_locator(driver, island, store, pano, route)
     policy = AnchorPolicy(uses_map=True, threshold_meters=island.profile.anchor_meters)
     permit = policy.evaluate(0.0, safe_stop=True)
     if permit is None:

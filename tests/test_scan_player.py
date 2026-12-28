@@ -33,6 +33,27 @@ def _read(player, frame, *hits, detail=False):
     return player.observe(frame, lambda **_: hits, detail=detail)
 
 
+@pytest.mark.parametrize("hs", [1., .76])
+def test_covered_body_needs_repeated_full_name_and_cannot_learn_a_heading(hs):
+    player = ScanPlayer("Maple", "Forest", hs)
+    frame = _snow()
+    plate = _badge(frame, 640, pointer=False, hs=hs)
+    gold = (100, 170, 218)
+    half = round(10 * hs)
+    frame[302:322, 640-half:640+half] = gold
+    assert not _read(player, frame, plate, detail=True)
+    assert not _read(player, frame, plate)
+    assert not _read(player, frame, plate)
+    for _ in range(2):
+        hit = _read(player, frame, plate, detail=True)
+        assert hit and hit.source == "covered" and not hit.arrow_xy and hit.yaw_deg is None
+    other = _badge(frame, 840, "Other", pointer=False, hs=hs)
+    assert not _read(player, frame, plate, other, detail=True)
+    assert not _read(player, frame, other, detail=True)
+    frame[289:335, 600:680] = gold
+    assert not _read(player, frame, plate, detail=True)
+
+
 def test_manual_nameplate_wins_without_teaching_ocr_or_accepting_a_bystander(tmp_path):
     root = tmp_path / "islands"
     save_player_name("Oak", root)

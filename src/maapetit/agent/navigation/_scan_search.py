@@ -210,10 +210,23 @@ class _OverviewSweep:
 
     def __init__(
         self, cache: IslandPanoramaCache, predicted: Direction | None, hs: float, dx: int, dy: int,
+        *, search_hint: Direction | None = None,
     ) -> None:
-        # The overview and the scan have different scales. Only use the
-        # predicted quadrant to order checks, never as a player observation.
-        x, y = cache.reprobe_geometry(predicted, None)[0] if predicted is not None else (-1., 1.)
+        # Aim the first drag at the chosen area only if the initial view
+        # has no player. The overview scale is approximate, so keep the
+        # full sweep as fallback and never use this point for registration.
+        target = predicted if predicted is not None else search_hint
+        x, y = cache.reprobe_geometry(target, None)[0] if target is not None else (-1., 1.)
+        self._first: Swipe | None = None
+        if search_hint is not None and predicted is None:
+            # Limit the first move to two normal pans on each axis. Small
+            # hints near the map centre should not send the view to an edge.
+            cap_x, cap_y = min(840, 2 * dx), min(360, 2 * dy)
+            sx = round(max(-cap_x, min(cap_x, x * .5)) * hs)
+            sy = round(max(-cap_y, min(cap_y, y * .5)))
+            if abs(sx) >= 50 * hs or abs(sy) >= 40:
+                cx, cy = 640 + sx // 2, 290 + sy // 2
+                self._first = (cx, cy, cx - sx, cy - sy)
         side = -1 if x <= 0 else 1
         row = 1 if y >= 0 else -1
         self._steps = iter((
@@ -230,6 +243,9 @@ class _OverviewSweep:
         self._last = (0, 0)
 
     def next_swipe(self, stalled: bool) -> Swipe | None:
+        if self._first is not None:
+            drag, self._first = self._first, None
+            return drag
         for x, y, width, height in self._steps:
             if stalled:
                 # At an edge move along it instead of repeating a clamped drag.
@@ -246,12 +262,35 @@ class _OverviewSweep:
         return None
 
 
+def _covered_position(
+    hit: DetailedPanoLocate, reference: DetailedPanoLocate | None, name: str,
+    prediction: Direction | None, cache: IslandPanoramaCache, hs: float,
+) -> DetailedPanoLocate | None:
+    """A covered arrow can confirm a position, never a heading or an initial identity."""
+    alignment = cache.scan_alignment
+    if not prediction or not alignment or not reference or not name:
+        return None
+    for sample in (hit, reference):
+        if (sample.source != "covered" or sample.ambiguous or sample.offscreen or sample.is_blurred
+                or sample.discovered_name.casefold() != name or len(sample.candidates_pano) != 1
+                or not sample.pano_xy or not alignment.includes(*sample.pano_xy) or sample.confidence < .70
+                or not centered(sample.frame_xy, hs, detail=True)
+                or math.dist(sample.pano_xy, prediction) > 6 * alignment.cell_px):
+            return None
+    if (not hit.pano_xy or not reference.pano_xy or not hit.frame_xy or not reference.frame_xy
+            or math.dist(hit.frame_xy, reference.frame_xy) > 4
+            or math.dist(hit.pano_xy, reference.pano_xy) > .35 * alignment.cell_px):
+        return None
+    return replace(hit, source="name_only", yaw_known=False, zoom_marker=None,
+                   confidence=min(hit.confidence, reference.confidence))
+
+
 def search_scan(
     runtime: Any, session: MapViewSession, cache: IslandPanoramaCache, frame: Frame, h_rect: Frame,
     probe: Probe, *, predicted_xy: Direction | None, horizontal_scale: float,
     h_swipe_px: int, v_swipe_px: int, max_directed_swipes: int, max_arrow_swipes: int,
     self_name: str | None = None, planet_name: str | None = None, player: ScanPlayer | None = None,
-    clock: Callable[[], float] = time.monotonic,
+    search_hint: Direction | None = None, clock: Callable[[], float] = time.monotonic,
 ) -> tuple[DetailedPanoLocate | None, int, str]:
     """Acquire and verify one identity within a single map session."""
     budget = _SearchBudget(clock, "shrink" if cache.uses_max_zoom else "project")
@@ -304,7 +343,11 @@ def search_scan(
     last_arrow: Direction | None = None
     previous: Frame | None = None
     zoom_reference: Frame | None = None
-    sweep = _OverviewSweep(cache, predicted_xy, horizontal_scale, h_swipe_px, v_swipe_px) if wide else None
+    sweep = _OverviewSweep(
+        cache, predicted_xy, horizontal_scale, h_swipe_px, v_swipe_px, search_hint=search_hint,
+    ) if wide else None
+    if wide and search_hint is not None and callable(log := getattr(runtime, "log", None)):
+        log("已设置大致起点，优先搜索附近区域，仍需确认本人位置。", detail=True)
     # Only the overview warrants an extended search. Keep detail retries local.
     checks = iter((v_swipe_px, -2 * v_swipe_px))
     older: Frame | None = None
@@ -417,6 +460,17 @@ def search_scan(
                     return finish(hit, used, "pan" if used else "scan_zoom")
                 if hit.ambiguous or hit.offscreen:
                     return finish(None, used, "player_changed")
+                if hit.source == "covered":
+                    if not hint_zoom or not predicted_xy or zoom_reference is None or zoom_reference is frame:
+                        return finish(None, used, "pointer_unconfirmed")
+                    budget.enter("verify")
+                    second, _ = probe(zoom_reference)
+                    position = _covered_position(hit, second, last_hint, predicted_xy, cache, horizontal_scale)
+                    if position is None:
+                        return finish(None, used, "pointer_unconfirmed")
+                    if callable(log := getattr(runtime, "log", None)):
+                        log("指针被遮挡，双帧名牌、角色图标和地图配准一致，仅确认位置。", detail=True)
+                    return finish(position, used, "covered_position")
                 if hint_zoom:
                     alignment = cache.scan_alignment
                     if (not alignment or not hit.pano_xy

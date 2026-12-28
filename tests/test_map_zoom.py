@@ -680,6 +680,44 @@ def test_two_matching_overview_labels_only_guide_verified_detail(tmp_path, monke
     assert state == ("min_to_max" if accepted else "pointer_unconfirmed")
 
 
+def test_covered_projection_needs_a_real_prior_and_two_independent_positions(tmp_path):
+    from dataclasses import replace
+
+    cache, _ = reference(tmp_path)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
+    }
+    hit = DetailedPanoLocate((300., 240.), 180., False, .85, (640., 300.), "covered", "Maple",
+                             candidates_pano=(("Maple", 300., 240.),))
+    earlier = replace(hit, pano_xy=(301., 237.), confidence=.72)
+    check = search._covered_position
+    pos = check(hit, earlier, "maple", (290., 245.), cache, 1.)
+    assert pos and pos.confidence == .72 and pos.source == "name_only" and not pos.yaw_known
+    for sample in (None, replace(earlier, confidence=.69), replace(earlier, pano_xy=(306., 240.)),
+                   replace(earlier, frame_xy=(645., 300.)), replace(earlier, discovered_name="Other"),
+                   replace(earlier, ambiguous=True), replace(earlier, offscreen=True),
+                   replace(earlier, is_blurred=True), replace(earlier, candidates_pano=())):
+        assert not check(hit, sample, "maple", (290., 245.), cache, 1.)
+    assert not check(hit, earlier, "maple", None, cache, 1.)
+    assert not check(hit, earlier, "maple", (500., 245.), cache, 1.)
+
+
+def test_hint_directs_first_pan_then_keeps_bounded_fallback(tmp_path):
+    cache, _ = reference(tmp_path)
+    swipes = []
+    for offset in ((220., 160.), (-220., -160.), (12., 5.)):
+        y, x = cache.pano_gray.shape
+        hint = (x / 2 + offset[0], y / 2 + offset[1])
+        sweep = search._OverviewSweep(cache, None, 1., 340, 160, search_hint=hint)
+        swipes.append(sweep.next_swipe(False))
+        assert sweep.next_swipe(False)
+    east, west, local = swipes
+    assert east[0] > east[2] and east[1] > east[3]
+    assert west[0] < west[2] and west[1] < west[3]
+    assert local == search._OverviewSweep(cache, None, 1., 340, 160).next_swipe(False)
+
+
 def test_pointer_recheck_cannot_follow_a_different_name(tmp_path, monkeypatch):
     runtime = Map(0)
     cache, rect = reference(tmp_path)

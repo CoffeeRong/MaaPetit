@@ -17,6 +17,7 @@ export interface Itinerary {
   overrides_revision: number;
   goals: Coordinate[];
   start: Coordinate | null;
+  search_hint?: Coordinate;
   passes: number;
   return_to_start: boolean;
   prefer_stairs: boolean;
@@ -105,16 +106,19 @@ export function useIslandRoute(island: IslandSummary | null, revision: number) {
   const sameMap = !!island && status?.island_id === island.island_id && status.map_revision === island.map_revision;
   const changing = sameMap && status?.state === 'running' && !status.legacy;
 
-  async function locate(goals: Coordinate[]) {
+  async function locate(goals: Coordinate[], hint?: Coordinate) {
     if (!island?.has_scan) throw 'ScanRequired';
     if (active) throw 'busy';
-    await sendRoute({ action: 'locate', route: makeItinerary(island, revision, goals) });
+    const route = makeItinerary(island, revision, goals);
+    if (hint) route.search_hint = { x: hint.x, y: hint.y };
+    await sendRoute({ action: 'locate', route });
   }
 
-  async function launch(goals: Coordinate[], options: RouteOptions = {}, legacy = false) {
+  async function launch(goals: Coordinate[], options: RouteOptions = {}, legacy = false, hint?: Coordinate) {
     if (!island?.has_scan) throw 'ScanRequired';
     if (active && (!changing || legacy)) throw 'busy';
     const route = makeItinerary(island, revision, goals, null, options);
+    if (hint && !legacy && !changing) route.search_hint = { x: hint.x, y: hint.y };
     if (changing && status) await sendRoute({ action: 'replace', session: status.session_id, cursor: status.done + status.skipped, route });
     else await sendRoute({ action: 'start', route, legacy });
   }

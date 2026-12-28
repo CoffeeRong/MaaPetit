@@ -59,23 +59,26 @@ def test_motion_wait_releases_before_task_clock_can_pause(monkeypatch):
 
 def test_only_valid_arrow_can_bind_identity_and_recovery_origin(tmp_path):
     hints = []
+    search = []
     samples = iter([("路人", -90.), ("本人", 56.), ("路人", 72.), ("本人", 88.)])
 
     class Input(FakeNavLease):
         def locate_on_map(self, *args, **kwargs):
             hints.append((kwargs["self_name"], kwargs["predicted_xy"]))
+            search.append(kwargs["search_hint"])
             name, x = next(samples)
             return SimpleNamespace(discovered_name=name, x=x, y=88., z=0., confidence=.9, source="arrow")
 
     bus = NavPerceptionBus(Input())
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="identity")
     context = MapLocalizationContext(np.zeros((192, 256, 3), np.uint8), {}, tmp_path, "map", "星球")
-    locator = TwoStageMapLocalizer(bus, context)
+    locator = TwoStageMapLocalizer(bus, replace(context, search_hint=(32., 70.)))
     assert locator.locate(grid, FixReason.START) is None
     assert locator.locate(grid, FixReason.START) is not None
     assert locator.locate(grid, FixReason.RECOVERY, predicted=GridPoint(11., 6.)) is None
     assert locator.locate(grid, FixReason.RECOVERY, predicted=GridPoint(12., 6.)) is not None
     assert hints == [("", None), ("", None), ("本人", (56., 88.)), ("本人", (56., 88.))]
+    assert search == [(32., 70.), None, None, None]
 
 
 class TimedInputs(FakeNavLease):

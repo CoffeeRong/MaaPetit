@@ -282,6 +282,35 @@ fn scan_deadline(snapshot: &mut Value, now: SystemTime) -> Option<SystemTime> {
     None
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum AutoWindow {
+    Keep,
+    Show,
+    Hide,
+    Release,
+}
+
+fn auto_window(
+    settings: &MinimapInner, active: bool, visible: bool, already_shown: bool,
+) -> AutoWindow {
+    if active {
+        if settings.auto_show && !visible && !already_shown {
+            return AutoWindow::Show;
+        }
+    } else if !settings.pinned_open && !settings.edit_mode {
+        // A hidden transparent WebView2 may not resume compositing even
+        // when its native window reports visible. Give each automatic
+        // session its own surface. Rust retains geometry and capture policy.
+        if settings.window_mode == "overlay" && (visible || already_shown) {
+            return AutoWindow::Release;
+        }
+        if visible {
+            return AutoWindow::Hide;
+        }
+    }
+    AutoWindow::Keep
+}
+
 /// 启动全局唯一的轻量状态文件轮询协程（~100ms 仅检查 `modified + len`，空闲关闭零读盘）。
 pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
     if state.app_exiting.load(Ordering::SeqCst) {
@@ -295,7 +324,7 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
     tauri::async_runtime::spawn(async move {
         let mut last_sig: Option<(Option<SystemTime>, u64)> = None;
         let mut scan_until: Option<SystemTime> = None;
-        let mut shown_scan: Option<String> = None;
+        let mut shown_task: Option<String> = None;
         let mut last_err_log: Option<Instant> = None;
         let warn_throttled = |slot: &mut Option<Instant>, msg: String| {
             let now = Instant::now();
@@ -309,12 +338,8 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
             if st.app_exiting.load(Ordering::SeqCst) {
                 break;
             }
-            let (auto_show, pinned, edit_mode, window_mode, allow_capture) = {
-                let g = lock_inner(&st);
-                (g.auto_show, g.pinned_open, g.edit_mode, g.window_mode.clone(), g.allow_capture)
-            };
             let visible = app_h.get_webview_window(MINIMAP_WINDOW_LABEL).and_then(|w| w.is_visible().ok()).unwrap_or(false);
-            if !visible && !auto_show {
+            if !visible && shown_task.is_none() && !lock_inner(&st).auto_show {
                 continue;
             }
             let Ok(path) = state_json_path() else { continue };
@@ -329,22 +354,29 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
             }
             let Ok(Some(mut val)) = read_json_limited(&path) else { continue };
             scan_until = scan_deadline(&mut val, now);
-            let scan_id = scan_until.and_then(|_| val["scan"]["id"].as_str());
-
             let active = val.get("active").and_then(Value::as_bool).unwrap_or(false);
+            let task_id = scan_until.and_then(|_| val["scan"]["id"].as_str())
+                .or_else(|| val["gps"]["run_id"].as_str()).filter(|id| !id.is_empty());
+            let already_shown = shown_task.is_some() && (!active || task_id == shown_task.as_deref());
+            let action = auto_window(&lock_inner(&st), active, visible, already_shown);
             let mut commit_sig = true;
-            // Respect manual dismissal across all later tiles of this scan.
-            if active && auto_show && !visible && (scan_id.is_none() || scan_id != shown_scan.as_deref()) {
+            if action == AutoWindow::Show {
                 match ensure_minimap_window(&app_h, &st, None) {
                     Ok(win) => {
-                        apply_window_appearance(&win, &window_mode, edit_mode, allow_capture);
+                        let (window_mode, edit_mode, allow_capture) = {
+                            let g = lock_inner(&st);
+                            (g.window_mode.clone(), g.edit_mode, g.allow_capture)
+                        };
                         if let Err(err) = win.show() {
                             commit_sig = false;
                             warn_throttled(&mut last_err_log, format!("自动弹出悬浮小地图 show 失败: {err}"));
                         } else {
                             apply_window_appearance(&win, &window_mode, edit_mode, allow_capture);
                             let _ = app_h.emit_to("main", "minimap:visibility", true);
-                            log::info!("检测到小地图任务激活，autoShow 自动弹出悬浮小地图");
+                            log::info!(
+                                "自动显示小地图 mode={window_mode} allow_capture={allow_capture} visible={:?} size={:?}",
+                                win.is_visible().ok(), win.inner_size().ok(),
+                            );
                         }
                     }
                     Err(err) => {
@@ -352,15 +384,24 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
                         warn_throttled(&mut last_err_log, format!("自动弹出悬浮小地图建窗失败: {err}"));
                     }
                 }
-            } else if !active && visible && !pinned && !edit_mode {
+            } else if matches!(action, AutoWindow::Hide | AutoWindow::Release) {
                 if let Some(win) = app_h.get_webview_window(MINIMAP_WINDOW_LABEL) {
-                    log::info!("小地图任务已结束且窗口未固定，autoShow 自动隐藏悬浮小地图");
-                    let _ = win.hide();
-                    let _ = app_h.emit_to("main", "minimap:visibility", false);
+                    let result = if action == AutoWindow::Release { win.destroy() } else { win.hide() };
+                    if let Err(err) = result {
+                        commit_sig = false;
+                        warn_throttled(&mut last_err_log, format!("小地图结束处理 {action:?} 失败: {err}"));
+                    } else {
+                        log::info!("小地图任务结束，自动处理 {action:?}");
+                        let _ = app_h.emit_to("main", "minimap:visibility", false);
+                    }
                 }
             }
             if commit_sig {
-                shown_scan = scan_id.map(str::to_owned);
+                shown_task = if active && (visible || action == AutoWindow::Show || already_shown) {
+                    task_id.map(str::to_owned)
+                } else {
+                    None
+                };
                 last_sig = Some(sig);
             }
             let _ = app_h.emit_to(MINIMAP_WINDOW_LABEL, "minimap:state", &val);
@@ -814,6 +855,30 @@ mod tests {
         let inner = MinimapInner::default();
         assert_eq!(inner.window_mode, "overlay");
         assert!(!inner.allow_capture);
+    }
+
+    #[test]
+    fn automatic_overlay_releases_between_navigation_and_scan_but_keeps_user_windows() {
+        for allow_capture in [true, false] {
+            let mut g = MinimapInner { auto_show: true, allow_capture, ..Default::default() };
+            for _ in ["first route", "second route", "scan"] {
+                assert_eq!(auto_window(&g, true, false, false), AutoWindow::Show);
+                assert_eq!(auto_window(&g, true, true, true), AutoWindow::Keep);
+                assert_eq!(auto_window(&g, true, false, true), AutoWindow::Keep);
+                assert_eq!(auto_window(&g, false, true, true), AutoWindow::Release);
+                assert_eq!(auto_window(&g, false, false, true), AutoWindow::Release);
+            }
+            g.pinned_open = true;
+            assert_eq!(auto_window(&g, false, true, true), AutoWindow::Keep);
+            g.pinned_open = false;
+            g.edit_mode = true;
+            assert_eq!(auto_window(&g, false, true, true), AutoWindow::Keep);
+            g.edit_mode = false;
+            g.window_mode = "windowed".into();
+            assert_eq!(auto_window(&g, false, true, true), AutoWindow::Hide);
+            g.auto_show = false;
+            assert_eq!(auto_window(&g, true, false, false), AutoWindow::Keep);
+        }
     }
 
     #[test]

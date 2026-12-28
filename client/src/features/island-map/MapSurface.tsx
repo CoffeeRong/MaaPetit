@@ -32,6 +32,7 @@ interface SurfaceProps {
   onPick: (point: Point, tool: MapTool) => void;
   onBlock: (rect: RectTuple) => void;
   origin?: Point | null;
+  searchHint?: Point | null;
   player?: Point | null;
   goals?: Point[];
   path?: MinimapWaypoint[];
@@ -68,6 +69,7 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
   if (!live?.pose && props.showPlayer && props.player && (!origin || pointShifted(props.player, origin, island.tile_px))) {
     drawPin(ctx, vp, props.player, '●', '#0f766e');
   }
+  if (props.searchHint) drawPin(ctx, vp, props.searchHint, '?', '#7c3aed');
   if (origin) drawPin(ctx, vp, origin, 'S', '#0f766e');
   goals?.forEach((goal, i) => {
     const landing = actualGoals?.[i];

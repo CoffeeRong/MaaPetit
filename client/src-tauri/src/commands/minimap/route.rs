@@ -19,6 +19,8 @@ pub struct Itinerary {
     map_revision: String,
     overrides_revision: u64,
     start: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    search_hint: Option<Point>,
     goals: Vec<Point>,
     passes: u8,
     return_to_start: bool,
@@ -43,13 +45,30 @@ impl Itinerary {
         if !(1..=64).contains(&self.goals.len())
             || !(1..=20).contains(&self.passes)
             || self.goals.len() * usize::from(self.passes) > 256
-            || self.goals.iter().chain(self.start.iter()).any(|p| {
+            || (self.start.is_some() && self.search_hint.is_some())
+            || self.goals.iter().chain(self.start.iter()).chain(self.search_hint.iter()).any(|p| {
                 !(0.0..map.pano_w as f64).contains(&p.x) || !(0.0..map.pano_h as f64).contains(&p.y)
             })
         {
             return Err("InvalidRoute".into());
         }
         Ok(())
+    }
+
+    /// Developer tasks receive one permanent destination. Search hints
+    /// belong only to a desktop session and must never be written here.
+    fn standalone_target(&self, seq: u64) -> Result<Value, String> {
+        let [goal] = self.goals.as_slice() else {
+            return Err("InvalidRoute".into());
+        };
+        if self.start.is_some() || self.search_hint.is_some() || self.passes != 1 || self.return_to_start {
+            return Err("InvalidRoute".into());
+        }
+        Ok(serde_json::json!({
+            "seq": seq, "island_id": self.island_id, "map_revision": self.map_revision,
+            "overrides_revision": self.overrides_revision, "x": goal.x, "y": goal.y,
+            "prefer_stairs": self.prefer_stairs,
+        }))
     }
 
     fn check(&self, live: bool) -> Result<(), String> {
@@ -61,6 +80,11 @@ impl Itinerary {
         self.validate(&map, edits)?;
         if live && !map.has_scan {
             return Err("ScanRequired".into());
+        }
+        // All live commands, including route replacements, must start
+        // from a measured position. A simulated origin is preview-only.
+        if live && self.start.is_some() {
+            return Err("InvalidRoute".into());
         }
         Ok(())
     }
@@ -89,20 +113,12 @@ pub fn get_island_route_status(session_id: String) -> Result<Option<Value>, Stri
 #[tauri::command]
 pub fn save_minimap_target(route: Itinerary) -> Result<(), String> {
     route.check(true)?;
-    if route.goals.len() != 1 || route.start.is_some() || route.passes != 1 || route.return_to_start
-    {
-        return Err("InvalidRoute".into());
-    }
     let path = runtime_path("minimap_nav_target.json")?;
     let _lock = OWNER.lock().map_err(|_| "StaleRequest")?;
     let seq = read_json_limited(&path)?
         .and_then(|v| v["seq"].as_u64())
         .unwrap_or_default();
-    let body = serde_json::json!({
-        "seq": seq.wrapping_add(1), "island_id": route.island_id, "map_revision": route.map_revision,
-        "overrides_revision": route.overrides_revision, "x": route.goals[0].x, "y": route.goals[0].y,
-        "prefer_stairs": route.prefer_stairs,
-    });
+    let body = route.standalone_target(seq.wrapping_add(1))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -131,7 +147,7 @@ pub fn publish_island_route(
     }
     let mut owner = OWNER.lock().map_err(|_| "StaleRequest")?;
     let seq = match (action.as_str(), owner.as_ref()) {
-        ("start" | "locate", _) if route.start.is_none() && cursor == 0 => 1,
+        ("start" | "locate", _) if cursor == 0 => 1,
         ("skip" | "replace", Some((id, last))) if *id == session_id => {
             let ack = get_island_route_status(session_id.clone())?.ok_or("StaleRequest")?;
             if ack["seq"] != *last
@@ -213,6 +229,22 @@ mod tests {
         .unwrap();
         assert!(route.validate(&map, 2).is_ok());
         assert_eq!(route.validate(&map, 3).unwrap_err(), "MapChanged");
+        route.search_hint = Some(Point { x: 24.5, y: 39.0 });
+        assert!(route.validate(&map, 2).is_ok());
+        assert_eq!(route.standalone_target(1).unwrap_err(), "InvalidRoute");
+        let saved = serde_json::to_value(&route).unwrap();
+        assert_eq!(saved["search_hint"]["x"], 24.5);
+        assert!(saved["start"].is_null());
+        route.start = Some(Point { x: 1.0, y: 2.0 });
+        assert_eq!(route.validate(&map, 2).unwrap_err(), "InvalidRoute");
+        route.start = None;
+        route.search_hint = Some(Point { x: 80.0, y: 10.0 });
+        assert_eq!(route.validate(&map, 2).unwrap_err(), "InvalidRoute");
+        route.search_hint = None;
+        let target = route.standalone_target(9).unwrap();
+        assert_eq!(target["seq"], 9);
+        assert_eq!(target["x"], 40.0);
+        assert!(target.get("search_hint").is_none());
         route.goals[0].y = 40.0;
         assert_eq!(route.validate(&map, 2).unwrap_err(), "InvalidRoute");
         route.goals[0].y = 20.0;

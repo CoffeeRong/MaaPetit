@@ -38,6 +38,37 @@ def _outlined(frame: Frame, box: Box, hs: float) -> bool:
                 strokes.any(axis=0).sum() >= .4 * w and strokes.any(axis=1).sum() >= .4 * h)
 
 
+def _avatar_below(frame: Frame, box: Box, hs: float) -> bool:
+    """Check the compact gold body under a max-zoom label, even if its cone is hidden."""
+    x, y, w, h = box
+    cx, cy = round(x + w / 2), round(y + h / 2) + 32
+    half = round(24 * hs)
+    if cx < half or cy < 24:
+        return False
+    crop = frame[cy-24:cy+24, cx-half:cx+half]
+    if crop.shape[:2] != (48, 2 * half) or half < 6:
+        return False
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    seed = np.median(hsv[19:30, half-5:half+6], axis=(0, 1))
+    hue, saturation, value = seed
+    if not (13 <= hue <= 25 and 105 <= saturation <= 195 and 170 <= value <= 255):
+        return False
+    # Bound the connected body itself. A similarly coloured field extending
+    # beyond the crop, a stair rail and a small arrow are all insufficient.
+    tolerance = (5, 30, 35)
+    mask = cv2.inRange(hsv, np.maximum(seed - tolerance, 0).astype(np.uint8),
+                       np.minimum(seed + tolerance, 255).astype(np.uint8))
+    _, labels, stats, centers = cv2.connectedComponentsWithStats(mask)
+    index = labels[24, half]
+    if not index:
+        return False
+    left, top, width, height, area = stats[index]
+    dx, dy = centers[index] - (half, 24)
+    return bool(left > 0 and top > 0 and left + width < 2 * half and top + height < 48
+                and 16 <= width / hs <= 29 and 16 <= height <= 29 and 270 <= area / hs <= 460
+                and (dx / hs) ** 2 + dy ** 2 <= 25)
+
+
 def _edge(box: Box, hs: float) -> Point | None:
     # An edge badge is only a pan hint. Its white arrow can blend into snow.
     x, y, w, h = box
@@ -119,7 +150,9 @@ class ScanPlayer:
         readings = [(name, box, score) for name, box, score in map_name_boxes(frame, ocr_fn, self._planet, hs)
                     if score >= .65 and _outlined(frame, box, hs)]
         labels = [(name, box) for name, box, _ in readings]
-        prior, self._hint_center, self._paired_hint = self._hint_center, None, False
+        prior = self._hint_center
+        if not detail:
+            self._hint_center, self._paired_hint = None, False
         choices: list[AdaptivePlayerCandidate] = []
         self.unverified_plate = None
         eligible = []
@@ -139,6 +172,11 @@ class ScanPlayer:
             elif direction := _edge(box, hs):
                 if len(name) >= 2:
                     guides.append((name, direction))
+            elif (same and detail and self._paired_hint and len(labels) == 1
+                  and readings[0][2] >= .9 and _avatar_below(frame, box, hs)):
+                # Only a candidate. The search still needs a prior real fix
+                # and two independently registered views of the same body.
+                choices.append(_candidate(name, box, None, detail, "covered", .8))
             elif same and self._templates and len(labels) == 1:
                 # Recover position only after a pointer has verified the
                 # player in this session. A cached name alone is insufficient.
