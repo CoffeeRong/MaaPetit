@@ -43,7 +43,7 @@ def horizontal_shift(a: Frame, b: Frame, *, reverse: bool, valid: Frame | None =
 def calibrated_pulses(
     shifts: Sequence[float | None], size: tuple[int, int], pulses: tuple[float, float],
 ) -> tuple[float, float] | None:
-    """Only shorten two demonstrably excessive, consistent steps. Retest after homing."""
+    """Shorten only when *both* observed steps fall inside the corrected window."""
     width, height = size
     hx, hy = pulses
     if len(shifts) != 2 or not all(math.isfinite(t) and t > .04 for t in pulses):
@@ -51,15 +51,18 @@ def calibrated_pulses(
     a, b = shifts
     if a is None or b is None or not all(math.isfinite(t) for t in (a, b, width, height)):
         return None
-    if not (width > 0 and height > 0 and
-            .42*width < min(a, b) <= max(a, b) <= .75*width and abs(a-b) <= .04*width):
+    if not (width > 0 and height > 0 and .42*width < min(a, b) <= max(a, b) <= .75*width):
         return None
     rate = max(a, b) / hx
     dx = max(.04, .34*width/rate)
     dy = max(.04, .45*height/rate)
-    if dx >= hx or rate*dx >= .42*width or rate*dy >= .57*height:
+    # The last step may be clipped by the east stop. Bound the slower
+    # step as well, so shortening cannot collapse the baseline.
+    dx, dy = round(dx, 3), round(min(hy, dy), 3)
+    if (dx >= hx or min(a, b)*dx/hx <= .18*width or rate*dx >= .42*width
+            or dy > hy or rate*dy >= .57*height):
         return None
-    return round(dx, 3), round(min(hy, dy), 3)
+    return dx, dy
 
 
 def probe_steps(
@@ -78,3 +81,37 @@ def probe_steps(
     features = [extract_features(im) for im in images]
     shifts = [horizontal_shift(a, b, reverse=False, valid=valid) for a, b in zip(features, features[1:])]
     return calibrated_pulses(shifts, (w, h), pulses)
+
+
+def vertical_correction(before: Frame, after: Frame, mask: Frame | None, pulse: float) -> float | None:
+    """Independently bound the first northward step with two disjoint unobstructed strips."""
+    if (not math.isfinite(pulse) or pulse <= .04 or before.shape != after.shape or before.ndim != 3
+            or min(before.shape[:2]) < 96 or (mask is not None and mask.shape != before.shape[:2])):
+        return None
+    h, w = before.shape[:2]
+    # The first tile overlaps the bottom of the new tile. Search on the
+    # right of the fixed map tabs and reject periodic or conflicting peaks.
+    shifts = []
+    y, end, margin = round(.03*h), round(.15*h), max(3, round(.008*w))
+    for fraction in (.44, .76):
+        left, right = round(fraction*w), round((fraction+.16)*w)
+        patch = cv2.cvtColor(before[y:end, left:right], cv2.COLOR_BGR2GRAY)
+        if patch.std() < 3.:
+            return None
+        region = cv2.cvtColor(after[y:, left-margin:right+margin], cv2.COLOR_BGR2GRAY)
+        scores = cv2.matchTemplate(region, patch, cv2.TM_CCOEFF_NORMED)
+        _, best, _, (x, dy) = cv2.minMaxLoc(scores)
+        if best < .7 or not .57*h < dy <= .84*h or abs(x-margin) > margin//2:
+            return None
+        scores[dy-6:dy+7] = -1
+        if best - float(scores.max()) < .1:
+            return None
+        dx = x-margin
+        if mask is not None and (not mask[y:end, left:right].all()
+                                 or not mask[y+dy:end+dy, left+dx:right+dx].all()):
+            return None
+        shifts.append(dy)
+    if max(shifts)-min(shifts) > max(2, h*.01):
+        return None
+    shorter = round(.45*h*pulse/max(shifts), 3)
+    return shorter if .04 <= shorter < pulse else None

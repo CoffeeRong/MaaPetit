@@ -18,7 +18,7 @@ import numpy as np
 from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import check_first_turn, stitch_serpentine_rows
-from maapetit.agent.navigation.flat_step import probe_steps
+from maapetit.agent.navigation.flat_step import probe_steps, vertical_correction
 from maapetit.agent.navigation.map_zoom import ZOOM_CLICKS, at_zoom, seek_zoom, zoom_fraction
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
@@ -446,6 +446,23 @@ def _scan_rows(
             reached_top = True
             _log(runtime, f"平面扫描：已到地图顶部边界（共 {len(rows)} 行 / {sum(len(x) for x in rows)} 张）。")
             break
+        if r == 0 and not manual:
+            # A horizontal sweep can fit perfectly while the vertical
+            # camera is faster. Only the first turn has a known south stop.
+            shorter = vertical_correction(current, up_tile, _scan_mask(current, hs), hy)
+            if shorter is not None:
+                if on_stage:
+                    on_stage("reanchoring")
+                _log(runtime, f"平面扫描：两处独立纹理确认纵向步长过大，返回南边界，改用 V={shorter*1000:.0f}ms。")
+                south = _seek(runtime, "down", settle=st)
+                if south is None or not _unchanged(current, _crop(south, hs)):
+                    _log(runtime, "平面扫描中止：校准后无法重新确认南边界。")
+                    return []
+                hy = shorter
+                up_tile = _advance(runtime, "up", hy, st, current)
+                if up_tile is None or vertical_correction(current, up_tile, _scan_mask(current, hs), hy) is not None:
+                    _log(runtime, "平面扫描中止：校准后纵向位移仍不可靠。")
+                    return []
         current = up_tile
 
     if not reached_top:
