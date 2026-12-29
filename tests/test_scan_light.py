@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from maapetit.agent.navigation._panorama_south import SouthEdge, _bridge_water
-from maapetit.agent.navigation._panorama_sweep import border_land_ratio
+from maapetit.agent.navigation._panorama_sweep import border_land_ratio, cropped_border_ratios
 from maapetit.agent.navigation._panorama_water import SeaModel, _quiet_rim, open_water
 from maapetit.agent.navigation._scan_exposure import tile_balance
 from maapetit.agent.navigation.seam_compositor import _apply_gain, _canopy_mask
@@ -11,6 +11,39 @@ from maapetit.agent.navigation.seam_compositor import _apply_gain, _canopy_mask
 
 def tile(bgr):
     return np.full((108, 192, 3), bgr, np.uint8)
+
+
+def test_shelf_can_extend_measured_sea_only_on_the_finished_scan():
+    deep = (154, 159, 61)
+    model = SeaModel.northwest(tile(deep))
+    assert model is not None
+    coast = tile((65, 149, 65))
+    coast[:, :80] = np.linspace(deep, coast[0, -1], 80)
+    assert not open_water(coast, model=model, continuous_shore=True)[:, -60:].any()
+    assert cropped_border_ratios(coast, 2, 4, 1.)["bottom"] == 1.
+    assert border_land_ratio(coast, "right", model=model) == 1.
+    assert cropped_border_ratios(coast, 2, 4, 1., model=model)["bottom"] == 0.
+    assert model.connected_shallows(coast).all()
+
+
+@pytest.mark.parametrize("barrier", ["bank", "step", "bridge", "padding", "inland"])
+def test_green_patch_needs_a_smooth_broad_path_to_the_outer_sea(barrier):
+    deep = (154, 159, 61)
+    model = SeaModel.northwest(tile(deep))
+    assert model is not None
+    patch = tile((65, 149, 65))
+    patch[:, :80] = np.linspace(deep, patch[0, -1], 80)
+    if barrier == "inland":
+        # A blue pond with a shallow margin is cut off from the frame.
+        patch[:12] = patch[-12:] = patch[:, :12] = (57, 167, 214)
+    elif barrier == "step":
+        patch[:, :80] = deep
+    else:
+        strip = patch[:, 48:60]
+        strip[:51] = strip[56:] = (0, 0, 0) if barrier == "padding" else (42, 143, 72)
+        if barrier != "bridge":
+            strip[51:56] = strip[0]
+    assert not model.connected_shallows(patch)[:, -60:].any()
 
 
 @pytest.mark.parametrize("bgr", [(46, 81, 57), (104, 118, 45), (99, 60, 16)])

@@ -5,6 +5,7 @@ different island must leave the source image and its coordinate system intact.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from typing import Any
@@ -32,6 +33,7 @@ class ScanAlignment:
     @classmethod
     def fit(
         cls, image: Frame, beach: MaskBool, *, cell_px: int | None = None, terrain: Frame | None = None,
+        log_fn: Callable[[str], None] | None = None,
     ) -> ScanAlignment | None:
         if image.ndim != 3 or beach.ndim != 2 or min(beach.shape) < 32 or max(beach.shape) > 512:
             return None
@@ -39,7 +41,7 @@ class ScanAlignment:
         gh, gw = beach.shape
         if min(w, h) < 320 or not 0.04 < float(np.mean(beach > 0)) < 0.48:
             return None
-        coast = fit_coast(image, beach, terrain)
+        coast = fit_coast(image, beach, terrain, log_fn=log_fn)
         if coast is None:
             return None
         matrix = coast.matrix.copy()

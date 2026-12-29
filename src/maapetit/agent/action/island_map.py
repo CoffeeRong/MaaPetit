@@ -792,7 +792,7 @@ def _assemble_island_scan(
         registration = register_scan(
             image, objects, beach.mask, previous=previous, previous_meta=old_meta,
             old_objects=old_objects, overrides=overrides,
-            terrain=height_map if planar else None,
+            terrain=height_map if planar else None, log_fn=runtime.log,
         )
         if registration is None:
             raise ScanRegistrationError("ShorelineMismatch")

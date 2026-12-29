@@ -1,6 +1,7 @@
 """Recover the scan-to-world correspondence before any navigation data is published."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import cv2
@@ -29,7 +30,7 @@ def _island(mask: U8Array) -> U8Array:
     return result
 
 
-def _silhouette(image: Frame) -> tuple[U8Array, U8Array, tuple[int, int]]:
+def _silhouette(image: Frame, *, verify_dock: bool) -> tuple[U8Array, U8Array, tuple[int, int]]:
     # Sample sand just inside the outer contour. Inland snow changes colour at
     # sunset, so estimating a threshold from the whole island is biased.
     model = SeaModel.perimeter([image], [(0, 0)])
@@ -38,6 +39,9 @@ def _silhouette(image: Frame) -> tuple[U8Array, U8Array, tuple[int, int]]:
     shallows = (hue >= 38) & (hue <= 126) & (sat >= 48) & (value >= 10)
     land = (~(water | shallows)).astype(np.uint8)
     land = _island(cv2.morphologyEx(land, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)).astype(np.uint8, copy=False))
+    # Supplemental water may confirm the pier, never reshape the fitted island.
+    if verify_dock and model is not None:
+        water |= model.connected_shallows(image) & (land == 0)
     width = max(5, 2 * (min(land.shape)//50) + 1)
     rim = land > cv2.erode(land, np.ones((width, width), np.uint8))
     support = rim & (hue >= 15) & (hue <= 29) & (value >= 120) & (sat >= 50) & (sat < 225)
@@ -164,6 +168,7 @@ def _coast_score(scan: U8Array, reference: U8Array, matrix: Frame) -> float | No
 
 def _verify_geometry(
     matrix: Frame, land: U8Array, water: U8Array, reference: U8Array, dock: U8Array,
+    log_fn: Callable[[str], None] | None,
 ) -> dict[str, float | str] | None:
     height, width = land.shape
     def align(mask: U8Array) -> U8Array:
@@ -175,12 +180,17 @@ def _verify_geometry(
     overlap = _overlap(land, reference, matrix)
     core, flanks, beyond = _dock_support(align(land), align(water), dock)
     if overlap < .90 or core < .80 or flanks < .70 or beyond < .35:
+        if log_fn:
+            log_fn(f"配准候选未通过复核，陆地重合 {overlap:.1%}、码头覆盖 {core:.1%}、"
+                   f"较弱一侧海水 {flanks:.1%}、末端外侧海水 {beyond:.1%}。")
         return None
     return {"land_iou": round(overlap, 4), "dock_cover": round(core, 4),
             "dock_flanks": round(flanks, 4), "dock_beyond": round(beyond, 4)}
 
 
-def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit | None:
+def fit_coast(
+    image: Frame, beach: MaskBool, terrain: Frame | None, *, log_fn: Callable[[str], None] | None = None,
+) -> CoastFit | None:
     """Estimate camera geometry at three samples per terrain cell. Never use pose priors as observations."""
     size = (beach.shape[1] * 3, beach.shape[0] * 3)
     def as_grid(mask: Frame) -> U8Array:
@@ -188,8 +198,8 @@ def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit 
 
     ref = as_grid(beach.astype(np.uint8))
     small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
-    land, water, saturation = _silhouette(small)
     pier = _dock(beach, terrain)
+    land, water, saturation = _silhouette(small, verify_dock=pier is not None)
     dock = as_grid(pier) if pier is not None else None
     reference = _island(ref)
     if dock is not None:
@@ -208,7 +218,7 @@ def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit 
         # silhouette is informative only where the camera observes open water.
         if dock is None and water.mean() >= .05 and _overlap(land, reference, matrix) < .90:
             continue
-        checks = _verify_geometry(matrix, land, water, reference, dock) if dock is not None else {}
+        checks = _verify_geometry(matrix, land, water, reference, dock, log_fn) if dock is not None else {}
         if checks is not None:
             return CoastFit(matrix, score, dict(checks, anchor="beach", sand_min=limits[0], sand_max=limits[1]))
 
@@ -221,7 +231,7 @@ def fit_coast(image: Frame, beach: MaskBool, terrain: Frame | None) -> CoastFit 
     if shape is None:
         return None
     matrix, _ = shape
-    geometry = _verify_geometry(matrix, land, water, reference, dock)
+    geometry = _verify_geometry(matrix, land, water, reference, dock, log_fn)
     if geometry is None:
         return None
     # A good fit on the silhouette does not exempt the sand from the same

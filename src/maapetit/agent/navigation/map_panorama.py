@@ -1363,7 +1363,7 @@ class IslandPanoramaCache:
                 )
                 if sea is not None:
                     log_fn(f"已按本次海面学习 Lab 颜色 {sea.lab}，半径 {sea.radius:.1f}。")
-                log_fn(f"边缘陆地占比（采集严格海色→裁切后连通海面）{coverage}。")
+                log_fn(f"边缘分段最高陆地占比（采集严格海色→裁切后连通海面）{coverage}。")
                 if quality.get("before_south_xyxy"):
                     log_fn(f"实测横纵重叠 {quality.get('horizontal_overlap', 0):.1%} / "
                            f"{quality.get('vertical_overlap', 0):.1%}，南侧补图前后 "

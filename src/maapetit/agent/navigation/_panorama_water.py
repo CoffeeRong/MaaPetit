@@ -93,14 +93,32 @@ class SeaModel:
         water &= (bgr[:, :, 0] > bgr[:, :, 2].astype(np.int16)-29) & (lab[:, :, 2] < 156)
         return water & (dist <= self.radius**2)
 
+    def connected_shallows(self, bgr: Frame) -> MaskBool:
+        """Additional water evidence for a finished coast, never for swipe stops or gap filling."""
+        # Only measured sea at the outer rim can seed a shelf. An inland
+        # pond or a patch with a similar colour cannot confirm its neighbours.
+        seeds = self.matches(bgr)
+        seeds[3:-3, 3:-3] = False
+        if not seeds.any():
+            return seeds
 
-def _connected(sea: MaskBool, candidates: MaskBool, seeds: MaskBool, minimum: int) -> MaskBool:
+        # Sunlit water can grade from blue to green. Break the path wherever
+        # the local Lab step crosses a bank, pier, UI element or black edge.
+        blue, green, red = cv2.split(bgr)
+        shelf = (cv2.subtract(green, red) >= 24) & (cv2.subtract(red, blue) <= 12)
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+        cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+        step = cv2.max(cv2.dilate(lab, cross) - lab, lab - cv2.erode(lab, cross))
+        return _supported(shelf & (step.max(axis=2) <= 12), seeds, 64)
+
+
+def _supported(candidates: MaskBool, seeds: MaskBool, minimum: int) -> MaskBool:
     # 断开窄桥，避免噪点把树冠或孤立的绿地连到海面。
-    band = cv2.morphologyEx((sea | candidates).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    band = cv2.morphologyEx(candidates.astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
     count, labels = cv2.connectedComponents(band)
     support = np.bincount(labels[seeds], minlength=count)
     support[0] = 0
-    return sea | (support[labels] >= minimum)
+    return support[labels] >= minimum
 
 
 def open_water(bgr: Frame, *, model: SeaModel | None = None, continuous_shore: bool = False, shadow: bool = False) -> MaskBool:
@@ -116,10 +134,10 @@ def open_water(bgr: Frame, *, model: SeaModel | None = None, continuous_shore: b
         return sea
     dark = (hue >= 70) & (hue < 80) & (saturation >= 150) & (value <= 52) & (contrast >= 8)
     if shadow:
-        return _connected(sea, dark, sea & (value >= 48), 64)
+        return sea | _supported(sea | dark, sea & (value >= 48), 64)
     shallows = teal & (hue >= 66)
     if model is not None and model.lab[2] >= 134:
         # At sunset the blue channel clips to zero in cast shadows. These
         # pixels cannot seed water, end a swipe or fill a missing menu.
         shallows |= (hue >= 37) & (hue < 66) & (saturation >= 115) & (value >= 26) & (value <= 128)
-    return _connected(sea, dark | shallows, sea, 8)
+    return sea | _supported(sea | dark | shallows, sea, 8)

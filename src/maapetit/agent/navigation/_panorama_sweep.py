@@ -97,6 +97,8 @@ def cropped_border_ratios(
             ratios[side] = 0.
             continue
         water = open_water(band, model=model, continuous_shore=True)
+        if model is not None:
+            water |= model.connected_shallows(band)
         parts = cols if side in ("top", "bottom") else rows
         ratios[side] = round(max(
             _land_share(region, sea) for region, sea in zip(np.array_split(band, parts), np.array_split(water, parts))

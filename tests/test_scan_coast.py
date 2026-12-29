@@ -36,6 +36,28 @@ def test_adaptive_sand_separates_snow_and_verifies_the_whole_dock():
         assert result.diagnostics[key] >= .95
 
 
+@pytest.mark.parametrize("mirror", [False, True])
+def test_sunlit_water_beside_the_dock_still_requires_a_visible_end_and_both_flanks(mirror):
+    image, beach, terrain = _island()
+    deep = (154, 159, 61)
+    image[image[:, :, 0] == 46] = deep
+    # A shelf off one side of the pier changes gradually from green to blue.
+    image[75*8:, 36*8:56*8] = np.linspace((65, 149, 65), deep, 20*8)
+    if mirror:
+        image, beach, terrain = (np.fliplr(x).copy() for x in (image, beach, terrain))
+    fit = fit_coast(image, beach, terrain)
+    assert fit and fit.diagnostics["dock_flanks"] > .8
+    assert fit_coast(image[:85*8], beach, terrain) is None
+    blocked = image.copy()
+    side = slice(-44*8, -36*8) if mirror else slice(36*8, 44*8)
+    blocked[75*8:, side] = (42, 143, 72)
+    messages = []
+    scan = register_scan(blocked, MapObjectResult(), beach, overrides=default_overrides(),
+                         terrain=terrain, log_fn=messages.append)
+    assert scan is None
+    assert any("较弱一侧海水" in message for message in messages)
+
+
 def test_pale_sand_and_yellow_deck_are_separate_observations():
     _, beach, terrain = _island()
     hsv = np.full((*beach.shape, 3), (108, 200, 132), np.uint8)

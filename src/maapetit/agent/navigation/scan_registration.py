@@ -1,7 +1,7 @@
 """Apply the same world-grid registration to a scan and its saved annotations."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 import math
 from typing import Any
@@ -191,6 +191,7 @@ def register_scan(
     image: Frame, objects: MapObjectResult, beach: MaskBool, *,
     previous: Frame | None = None, previous_meta: dict[str, Any] | None = None,
     old_objects: MapObjectResult | None = None, overrides: dict[str, Any], terrain: Frame | None = None,
+    log_fn: Callable[[str], None] | None = None,
 ) -> RegisteredScan | None:
     """Migrate from the old geometry using its own shoreline, not the new one.
 
@@ -206,7 +207,7 @@ def register_scan(
         old = ScanAlignment.restore(old_meta, previous.shape[1], previous.shape[0])
         if old is None:
             raise ScanRegistrationError("InvalidScanAlignment")
-    alignment = ScanAlignment.fit(image, beach, cell_px=old.cell_px if old else None, terrain=terrain)
+    alignment = ScanAlignment.fit(image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn)
     if not alignment:
         if existing:
             raise ScanRegistrationError("ScanAlignmentLost")
