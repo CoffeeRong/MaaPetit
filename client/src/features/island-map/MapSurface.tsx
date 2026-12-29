@@ -9,6 +9,7 @@ import { scanBounds } from './scanBounds';
 import { pointShifted } from '@/island/islandRoute';
 import { paintReplay, type ReplayFrame } from './replay';
 import { paintPatrol } from './patrolLayer';
+import { paintReview, pickTree } from '@/island/treeReview';
 import { nearestSite, type PatrolLayer } from './patrol';
 import type { Atlas } from '@/island/useIslandAtlas';
 
@@ -21,6 +22,7 @@ interface SurfaceProps {
   replay?: ReplayFrame;
   patrol?: PatrolLayer;
   onSite?: (id?: string) => void;
+  review?: { selected?: string; select: (id?: string) => void };
   readOnly?: boolean;
   selection: Point | null;
   showTrees: boolean;
@@ -55,7 +57,7 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
     ctx, cssW, cssH, dpr, viewport: vp, imageBounds, panoImg: atlas.scan, cacheImg: atlas.cache,
     baseLayer: layer === 'cache' ? 'cache' : 'scan', terrainOpacity: layer === 'blend' ? 0.52 : 0,
     worldW: island.pano_w, worldH: island.pano_h, tilePx: island.tile_px, viewMode: 'overview', zoom: 1,
-    displayPose: props.showPlayer ? live?.pose ?? null : null, trees: showTrees ? live?.trees?.length ? live.trees : atlas.trees : [],
+    displayPose: props.showPlayer ? live?.pose ?? null : null, trees: showTrees && !props.review ? live?.trees?.length ? live.trees : atlas.trees : [],
     overrides: atlas.overrides, currentPath: props.showPath ? path?.length ? path : live?.current_path ?? [] : [],
     layerFilter: props.layerFilter, showObstacles: props.showObstacles,
     remainingRouteIds: [], currentTargetId: live?.current_target_id ?? null, gps: snapshot?.gps, showTrail,
@@ -64,6 +66,7 @@ function paint(canvas: HTMLCanvasElement, vp: ViewportTransform, props: SurfaceP
   });
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (props.review) paintReview(ctx, vp, atlas.trees, atlas.overrides.tree_marks ?? {}, props.review.selected);
   if (props.patrol) paintPatrol(ctx, vp, { ...props.patrol, path: props.showPath ? props.patrol.path : undefined }, island.tile_px);
   if (props.replay) paintReplay(ctx, vp, island.tile_px, props.replay);
   if (!live?.pose && props.showPlayer && props.player && (!origin || pointShifted(props.player, origin, island.tile_px))) {
@@ -106,9 +109,11 @@ export default function MapSurface(props: SurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<Drag | null>(null);
   const pick = useRef(onPick);
-  pick.current = props.patrol
-    ? point => props.onSite?.(nearestSite(props.patrol!.sites, point, 14 / vp.scale))
-    : onPick;
+  pick.current = (point, action) => {
+    if (props.review) props.review.select(pickTree(props.atlas.trees, point, vp.scale));
+    else if (props.patrol) props.onSite?.(nearestSite(props.patrol.sites, point, 14 / vp.scale));
+    else onPick(point, action);
+  };
   const pendingPick = useRef<{ timer: number; point: Point; screen: Point } | null>(null);
   useEffect(() => () => {
     if (pendingPick.current) window.clearTimeout(pendingPick.current.timer);
@@ -116,6 +121,11 @@ export default function MapSurface(props: SurfaceProps) {
   }, [tool]);
   const initial = { x: island.pano_w / 2, y: island.pano_h / 2, zoom: 1 };
   const [camera, setCamera] = useState<Camera>(initial);
+  const selected = props.review?.selected;
+  useEffect(() => {
+    const tree = selected && props.atlas.trees.find(t => t.id === selected);
+    if (tree) setCamera(last => ({ x: tree.x, y: tree.y, zoom: Math.max(4, last.zoom) }));
+  }, [selected, props.atlas.trees]);
   const [frame, setFrame] = useState({ width: 1, height: 1 });
   const [draft, setDraft] = useState<RectTuple | null>(null);
   const [menu, setMenu] = useState<{ screen: Point; point: Point }>();
@@ -218,7 +228,7 @@ export default function MapSurface(props: SurfaceProps) {
           event.preventDefault();
           const screen = localPoint(event);
           const point = unproject(screen, vp);
-          if (!props.patrol && !props.readOnly && inView(point)) setMenu({ screen, point });
+          if (!props.review && !props.patrol && !props.readOnly && inView(point)) setMenu({ screen, point });
         }} />
       {menu && <div role="group" className="absolute z-10 grid gap-1 rounded-lg border border-border bg-bg-primary p-1 shadow-lg"
         style={{ left: Math.max(0, Math.min(menu.screen.x, frame.width - 155)), top: Math.max(0, Math.min(menu.screen.y, frame.height - 155)) }}

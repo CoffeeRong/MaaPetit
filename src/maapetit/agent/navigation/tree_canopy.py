@@ -263,6 +263,7 @@ def _pine_tip(hue: Frame, sat: Frame, value: Frame, r: int) -> bool:
 
 def _repeat_crown(
     tree: TreeObject, previous: Frame, current: Frame, unit: int, *, independent: bool = False,
+    expected: tuple[int, int] | None = None, confirmed: bool = False,
 ) -> TreeObject | None:
     """Local shape under changed lighting, with an independent colour test."""
     x, y = round(tree.x), round(tree.y)
@@ -270,12 +271,14 @@ def _repeat_crown(
     grounded = tree.trunk is not None and tree.species == "plain"
     search = round((1.65 if grounded else 1.25) * unit)
     pad = r + search
-    if x < pad or y < pad or x + pad > current.shape[1] or y + pad > current.shape[0]:
+    cx, cy = expected or (x, y)
+    if (x < r or y < r or x + r > previous.shape[1] or y + r > previous.shape[0]
+            or cx < pad or cy < pad or cx + pad > current.shape[1] or cy + pad > current.shape[0]):
         return None
     template = cv2.cvtColor(previous[y-r:y+r, x-r:x+r], cv2.COLOR_BGR2GRAY)
     if template.std() < 16:
         return None
-    patch = current[y-pad:y+pad, x-pad:x+pad]
+    patch = current[cy-pad:cy+pad, cx-pad:cx+pad]
     gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
     scores = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
     _, confidence, _, (i, j) = cv2.minMaxLoc(scores)
@@ -301,14 +304,18 @@ def _repeat_crown(
     tip = float(np.median(hue[:r, r//2:r+r//2]))
     if value.std() < 20 or np.median(sat) < 80:
         return None
-    if tree.species == "plain":
+    # A human confirmed the tree on the old map, not its continued existence.
+    # Keep it only if texture and colour still agree at the projected location.
+    repeat = (confirmed and confidence >= .94 and math.hypot(dx, dy) <= unit
+              and cv2.matchTemplate(match, previous[y-r:y+r, x-r:x+r], cv2.TM_CCOEFF_NORMED)[0, 0] >= .90)
+    if not repeat and tree.species == "plain":
         # A cliff cuts off the lower shadow. The weaker light gradient is
         # usable only when two different views agree on the crown.
         edge_pine = (independent and confidence >= .91 and 50 <= tip <= 85 and np.median(sat) >= 120
                      and value[:r].mean() - value[r:].mean() >= 14)
         if not edge_pine and not _pine_tip(hue, sat, value, r):
             return None
-    elif not 22 <= tip <= 44 or np.median(sat) < 135:
+    elif not repeat and (not 22 <= tip <= 44 or np.median(sat) < 135):
         # A pale pink fruit crown stays bright and warm under blue light.
         # Retain a known fruit ID only with a matching prior and a shaded rim.
         warm = (hue <= 21) & (sat >= 48) & (value >= 158)
@@ -317,6 +324,7 @@ def _repeat_crown(
                 and cv2.matchTemplate(match, previous[y-r:y+r, x-r:x+r], cv2.TM_CCOEFF_NORMED)[0, 0] >= .84):
             return None
     left, top, width, height = tree.bbox
+    dx, dy = dx + cx - x, dy + cy - y
     return replace(tree, x=tree.x+dx, y=tree.y+dy, bbox=(left+dx, top+dy, width, height),
                    confidence=min(.94, confidence), detector="registered_crown", has_fruit_now=False,
                    dot_score=0., trunk=None)
@@ -324,6 +332,7 @@ def _repeat_crown(
 
 def _overlap_crown(
     tree: TreeObject, previous: Frame, views: ScanViews, alignment: ScanAlignment, unit: int,
+    expected: tuple[int, int], confirmed: bool,
 ) -> TreeObject | None:
     x, y = round(tree.x), round(tree.y)
     pad = round(1.65 * unit) * 2
@@ -332,13 +341,14 @@ def _overlap_crown(
     ref = previous[y-pad:y+pad, x-pad:x+pad]
     center = replace(tree, x=float(pad), y=float(pad))
     hits: list[TreeObject] = []
-    for patch in views.patches(alignment, x, y, pad):
-        hit = _repeat_crown(center, ref, patch, unit, independent=True)
+    cx, cy = expected
+    for patch in views.patches(alignment, cx, cy, pad):
+        hit = _repeat_crown(center, ref, patch, unit, independent=True, confirmed=confirmed)
         if hit is None:
             continue
         for prior in hits:
             if math.hypot(prior.x-hit.x, prior.y-hit.y) <= .65 * unit:
-                dx, dy = (hit.x+prior.x)/2-pad, (hit.y+prior.y)/2-pad
+                dx, dy = (hit.x+prior.x)/2-pad+cx-x, (hit.y+prior.y)/2-pad+cy-y
                 left, top, width, height = tree.bbox
                 return replace(hit, x=tree.x+dx, y=tree.y+dy, bbox=(round(left+dx), round(top+dy), width, height),
                                confidence=min(hit.confidence, prior.confidence), detector="overlap_crown")
@@ -349,18 +359,26 @@ def _overlap_crown(
 def recheck_registered_trees(
     old: MapObjectResult, result: MapObjectResult, previous: Frame, image: Frame,
     world: GameCacheWorld, unit: int, *, views: ScanViews | None = None, alignment: ScanAlignment | None = None,
+    projected: MapObjectResult | None = None, marks: dict[str, str] | None = None,
 ) -> MapObjectResult:
     """Only registered images of the same island and geometry supply templates."""
     if previous.shape != image.shape or unit < 4:
         return result
     trees = list(result.trees)
     feet = [(x * unit, y * unit) for x, y in trunk_candidates(world)]
+    positions = {t.id: t for t in (projected or old).trees}
     for tree in old.trees:
-        if tree.removed or any(math.hypot(tree.x-t.x, tree.y-t.y) < 2*unit for t in trees):
+        target = positions.get(tree.id)
+        label = (marks or {}).get(tree.id)
+        if tree.removed or target is None or label == "ignore":
             continue
-        candidate = _repeat_crown(tree, previous, image, unit)
+        if any(math.hypot(target.x-t.x, target.y-t.y) < 2*unit for t in trees):
+            continue
+        expected = round(target.x), round(target.y)
+        confirmed = label in ("plain", "fruit")
+        candidate = _repeat_crown(tree, previous, image, unit, expected=expected, confirmed=confirmed)
         if candidate is None and views is not None and alignment is not None:
-            candidate = _overlap_crown(tree, previous, views, alignment, unit)
+            candidate = _overlap_crown(tree, previous, views, alignment, unit, expected, confirmed)
         if candidate is None:
             continue
         x, y = candidate.x, candidate.y

@@ -11,12 +11,13 @@ from uuid import uuid4
 import cv2
 
 from maapetit.agent.navigation.cache_access import CacheAccess
-from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
+from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision, reviewed_trees
 from maapetit.agent.navigation.map_nameplate import nameplate, save_nameplate
 from maapetit.agent.navigation.map_objects import ClassicalVoxelObjectDetector
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings
 from maapetit.agent.navigation.scan_registration import ScanRegistrationError
+from maapetit.agent.navigation.tree_review import redetect_saved_trees
 
 
 class _Diagnostics:
@@ -25,7 +26,9 @@ class _Diagnostics:
         print(message, file=sys.stderr)
 
 
-def register_copy(store: IslandCacheStore, key: str, settings: ScanSettings) -> dict[str, Any]:
+def register_copy(
+    store: IslandCacheStore, key: str, settings: ScanSettings, *, review: tuple[str, str, int] | None = None,
+) -> dict[str, Any]:
     from .island_map import _assemble_island_scan, _probe_game_cache_world, compute_center_dhash
 
     access = CacheAccess(store.root)
@@ -34,7 +37,20 @@ def register_copy(store: IslandCacheStore, key: str, settings: ScanSettings) -> 
     source, center, origin, planet = ScanHistory(store.root).restore(key)
     before = store.load_meta(origin) or {}
     revision = map_revision(before)
-    edits = store.load_overrides(origin)["revision"]
+    overrides = store.load_overrides(origin)
+    edits = overrides["revision"]
+    previous_ids: set[str] = set()
+    if review is not None:
+        if (origin, revision, edits) != review:
+            raise ValueError("MapChanged")
+        stamp = (source.metadata.get("game_cache") or {}).get("snapshot")
+        if not isinstance(stamp, str) or not stamp:
+            raise ValueError("SnapshotChanged")
+        old = store.load_objects(origin)
+        if old is None:
+            raise ValueError("MapChanged")
+        previous_ids = {t.id for t in reviewed_trees(old.trees, overrides)}
+        settings = ScanSettings(snapshot=stamp)
     runtime = _Diagnostics()
     cache, world = _probe_game_cache_world(runtime, access, source.metadata, None, settings.snapshot)
     if not cache or not world:
@@ -48,21 +64,21 @@ def register_copy(store: IslandCacheStore, key: str, settings: ScanSettings) -> 
         runtime, store=store, island_id=origin, source=source, detector=ClassicalVoxelObjectDetector(),
         resolution_px=6, cache_world=world, chosen_cache=cache, rect_cfg=cfg, h_rect=rect, preserve=bool(revision),
         # A requested copy never replaces the original or its corrections.
-        allow_tree_loss=True,
+        allow_tree_loss=True, cache_jumps=False,
     )
     if not scan.meta.get("scan_alignment") or scan.grid.terrain is None:
         raise ValueError("TerrainUnavailable")
-    if (map_revision(store.load_meta(origin) or {}) != revision or
-            store.load_overrides(origin)["revision"] != edits):
-        raise ValueError("MapChanged")
     target = f"{planet}_{uuid4().hex[:12]}"
-    store.island_dir(target).mkdir(parents=True, exist_ok=False)
     scan.meta.update(island_id=target, planet_name=planet, center_dhash=compute_center_dhash(center),
                      updated_at=dt.datetime.now().isoformat(timespec="seconds"))
-    store.publish_map(target, scan.image, center, scan.meta, scan.grid, scan.objects,
-                      scan.overrides, store.load_calibration(origin))
-    return dict(island=target, trees=sum(not t.removed for t in scan.objects.trees),
-                coverage=scan.meta["scan_alignment"]["beach_coverage"])
+    with store.stage_copy(origin, target, revision, edits) as staging:
+        staging.publish_map(target, scan.image, center, scan.meta, scan.grid, scan.objects,
+                            scan.overrides, store.load_calibration(origin))
+    current = {t.id for t in reviewed_trees(scan.objects.trees, scan.overrides)}
+    result = dict(island=target, trees=len(current), coverage=scan.meta["scan_alignment"]["beach_coverage"])
+    if review is not None:
+        result.update(added=len(current - previous_ids), lost=len(previous_ids - current))
+    return result
 
 
 def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
@@ -75,6 +91,23 @@ def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
             access.decide(request["decision"])
         return {"cacheAccess": access.status()}
     history = ScanHistory(root)
+    if request["action"] in ("treeHistory", "redetectTrees"):
+        island = request["island"]
+        if not isinstance(island, str) or not island:
+            raise ValueError("InvalidScan")
+        entries = history.tree_reviews(island)
+        if request["action"] == "treeHistory":
+            return dict(scans=entries, access=CacheAccess(root).status())
+        revision, edits = request["revision"], request["edits"]
+        if not isinstance(revision, str) or not revision or type(edits) is not int:
+            raise ValueError("MapChanged")
+        store = IslandCacheStore(root)
+        key = request.get("id")
+        if key is None:
+            return redetect_saved_trees(store, island, revision, edits)
+        if not any(d["id"] == key for d in entries):
+            raise ValueError("InvalidScan")
+        return register_copy(store, key, ScanSettings(), review=(island, revision, edits))
     if request["action"] == "list":
         return history.catalog(request.get("screen"))
     settings = ScanSettings.parse(request["settings"])

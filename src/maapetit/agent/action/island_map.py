@@ -28,6 +28,7 @@ from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.file_io import write_json
 from maapetit.agent.navigation.tree_canopy import recheck_registered_trees
+from maapetit.agent.navigation.tree_review import merge_scan_trees, refresh_approach_points as _refresh_approach_points
 from maapetit.agent.navigation.cache_access import CacheAccess
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings, candidates, fingerprint
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, ocr_roi
@@ -35,13 +36,13 @@ from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.navigation.island_cache import (
     IslandCacheStore, default_calibration, default_overrides, load_player_name,
-    save_player_name, shift_overrides_rects,
+    reviewed_trees, save_player_name, shift_overrides_rects,
 )
 
 from maapetit.agent.navigation.map_nameplate import excluded_planet, nameplate
 from maapetit.agent.navigation.map_objects import (
     ClassicalVoxelObjectDetector, MapObjectDetector, MapObjectResult,
-    merge_objects_incremental, render_diagnostic_overlay,
+    render_diagnostic_overlay,
 )
 from maapetit.agent.navigation.minimap_bridge import MapBuildProgress
 from maapetit.agent.navigation.pose_fusion import (
@@ -72,7 +73,7 @@ from maapetit.agent.navigation.player_locator import (
     PlayerArrowPose, clean_player_name_token, detect_map_player_pose, is_star_sea_island,
 )
 from maapetit.agent.navigation.weighted_grid import (
-    WeightedTraversableGrid, build_weighted_grid_from_panorama, choose_tree_approach_point,
+    WeightedTraversableGrid, build_weighted_grid_from_panorama,
 )
 from maapetit.agent.registration import agent_action
 from ._island_calibration import ZOOM_CLICK_POST_DELAY, preserve_calibration_if_fallback, wait_zoom_settle
@@ -446,14 +447,6 @@ def _align_panorama_shift(old_pano: Frame, new_pano: Frame) -> tuple[bool, float
     return (True, float(ml[0] - ox0), float(ml[1] - oy0), float(mv))
 
 
-def _refresh_approach_points(obj_result: MapObjectResult, grid: WeightedTraversableGrid) -> MapObjectResult:
-    trees = [
-        t if t.removed else replace(t, **dict(zip(("approach_x", "approach_y"), choose_tree_approach_point(grid, *t.trunk_xy))))
-        for t in obj_result.trees
-    ]
-    return replace(obj_result, trees=trees)
-
-
 def _export_scan_tiles(runtime: Any, directory: Path, cache: IslandPanoramaCache, meta: dict[str, Any]) -> None:
     tiles = cache.last_raw_tiles
     if not tiles:
@@ -530,7 +523,7 @@ def _scan_rejected(
     if review:
         preview = review.preview
         runtime.log(f"树标从 {review.before} 棵减少到 {review.after} 棵，已保留原地图与标记。"
-                    "预览中红叉表示消失，蓝圈表示新增。确认变化后可开启「允许树标大幅减少」重新扫图。")
+                    "预览中红叉表示消失，蓝圈表示新增。可在「岛屿地图 → 树木复核」标记后用本次扫描重新识别为副本。")
     else:
         runtime.log(f"{detail}（{reason}），已取消保存并保留原地图与标记。请检查游戏缓存和扫描范围。")
     try:
@@ -726,7 +719,7 @@ def _assemble_island_scan(
     runtime: Any, *, store: IslandCacheStore, island_id: str, source: StitchedPanorama,
     detector: MapObjectDetector, resolution_px: int, cache_world: Any, chosen_cache: Any,
     rect_cfg: RectifyConfig, h_rect: Frame, preserve: bool, match_radius_px: float = 18.0,
-    allow_tree_loss: bool = False, progress: MapBuildProgress | None = None,
+    allow_tree_loss: bool = False, progress: MapBuildProgress | None = None, cache_jumps: bool = True,
 ) -> _IslandScan:
     """检测在原生扫描分辨率进行。树木、标记、导航栅格和定位统一在最终底图坐标系发布。"""
     meta = source.metadata
@@ -841,29 +834,29 @@ def _assemble_island_scan(
         )
     if old_objects is not None:
         if registration and original_objects and previous is not None and old_meta.get("scan_alignment"):
-            # Templates belong to the original pixels. Only the merge uses
-            # the reprojected positions on the new relief surface.
+            # Read templates at the old pixels, search on the new relief surface.
             objects = recheck_registered_trees(
                 original_objects, objects, previous, image, cache_world, resolution_px,
                 views=source.views, alignment=registration.alignment,
+                projected=old_objects, marks=overrides.get("tree_marks"),
             )
             if count := objects.meta.get("multi_view_recovered"):
                 runtime.log(f"已用重叠原图交叉复核，补回 {count} 个树标。")
-        reserved = frozenset(uid for key in ("excluded_ids", "forced_ids", "runtime_false_positives", "miss_counts")
-                             for uid in overrides[key])
-        objects = merge_objects_incremental(
-            old_objects, objects, shift_xy=shift, match_radius_px=match_radius_px, reserved_ids=reserved,
-            registered_cell_px=resolution_px if registration else 0,
+        objects = merge_scan_trees(
+            old_objects, objects, overrides, shift=shift, radius=match_radius_px, cell=resolution_px if registration else 0,
         )
         if registration:
             if not allow_tree_loss:
-                check_tree_changes(old_objects, objects, image, resolution_px)
+                check_tree_changes(
+                    replace(old_objects, trees=reviewed_trees(old_objects.trees, overrides)),
+                    replace(objects, trees=reviewed_trees(objects.trees, overrides)), image, resolution_px,
+                )
             overrides = remap_tree_marks(old_objects, objects, overrides, resolution_px)
     px_mult = max(1.0, resolution_px / 10.0)
     if progress:
         progress.stage("terrain")
     grid = build_weighted_grid_from_panorama(
-        image, buildings=objects.buildings, trees=objects.trees,
+        image, buildings=objects.buildings, trees=reviewed_trees(objects.trees, overrides),
         resolution_px=resolution_px, valid_mask=valid,
         single_tier_px=9.0 * px_mult, max_jump_river_px=26.0 * px_mult,
     )
@@ -871,7 +864,7 @@ def _assemble_island_scan(
         if exact and chosen_cache is not None:
             attached = attach_terrain(
                 runtime, grid, cache_world, float(cache_world.grid.meters_per_cell),
-                store.island_dir(island_id), nav_path=chosen_cache.nav_path, fuse_exact_cells=True,
+                store.island_dir(island_id) if cache_jumps else None, nav_path=chosen_cache.nav_path, fuse_exact_cells=True,
                 scan_valid=valid if registration else None,
             )
             if camera_scan and not attached:
@@ -897,7 +890,7 @@ def _save_island_artifacts(
 ) -> str:
     progress.stage("saving")
     store.publish_map(island_id, clean_pano, center_rect, meta, grid, obj_result, overrides, calibration)
-    active = [t for t in obj_result.trees if not t.removed]
+    active = reviewed_trees(obj_result.trees, overrides)
     progress.ready(island_id, meta, clean_pano.shape[1], clean_pano.shape[0], active, int(overrides.get("revision", 0) or 0))
     if not export_diagnostic:
         return ""

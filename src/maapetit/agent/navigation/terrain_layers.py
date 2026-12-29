@@ -315,6 +315,41 @@ def _downsample_ratio(mask: MaskBool, gh: int, gw: int, res: int) -> Frame:
 
 
 
+def _tree_mask(
+    trees: Sequence[Any], h: int, w: int, res: int, obj_exclude: MaskBool | None = None,
+) -> MaskBool:
+    trunk_mask = np.zeros((h, w), dtype=bool)
+    for t in trees:
+        if (isinstance(t, dict) and t.get("removed")) or getattr(t, "removed", False):
+            continue
+        bb = _iter_bbox(t)
+        tx = float(t["x"]) if isinstance(t, dict) and "x" in t else float(getattr(t, "x", 0.0))
+        ty = float(t["y"]) if isinstance(t, dict) and "y" in t else float(getattr(t, "y", 0.0))
+        if bb is not None and bb[2] > 0 and bb[3] > 0:
+            bx, by, bw, bh = bb
+            if obj_exclude is not None:
+                obj_exclude[max(0, by - 2) : min(h, by + bh + max(8, bh // 2)), max(0, bx - 3) : min(w, bx + bw + 3)] = True
+            rad = max(3, min(int(round(res * 1.8)), int(round(min(bw, bh) * 0.28))))
+        else:
+            rad = max(2, res // 2)
+        tx, ty = getattr(t, "trunk_xy", (tx, ty))
+        ix, iy = int(round(tx)), int(round(ty))
+        trunk_mask[max(0, iy - rad) : min(h, iy + rad + 1), max(0, ix - rad) : min(w, ix + rad + 1)] = True
+    return trunk_mask
+
+
+def add_tree_obstacles(grid: WeightedTraversableGrid, trees: Sequence[Any]) -> None:
+    """On a freshly loaded grid, a tree-only review can close cells but cannot prove a new walkway."""
+    mask = _tree_mask(trees, grid.pano_h, grid.pano_w, grid.resolution_px)
+    trunks = _downsample_ratio(mask, *grid.shape, grid.resolution_px) >= .22
+    hit = trunks & np.isfinite(grid.cost)
+    grid.cost[hit] = np.inf
+    grid.jump_mask[hit] = 0
+    grid.terrain_code[hit] = TERRAIN_TREE_TRUNK
+    if grid.terrain is not None and grid.terrain.jumps is not None:
+        grid.terrain.jumps = grid.terrain.jumps.avoiding(trunks)
+
+
 def build_weighted_grid_from_panorama(
     pano_rect_bgr: Frame, *, buildings: Sequence[Any] = (), trees: Sequence[Any] = (),
     resolution_px: int = 6, max_jump_river_px: float = 26.0, single_tier_px: float = 9.0,
@@ -334,7 +369,6 @@ def build_weighted_grid_from_panorama(
     lab_u8 = cv2.cvtColor(pano_rect_bgr, cv2.COLOR_BGR2LAB)
 
     bldg_mask = np.zeros((h, w), dtype=bool)
-    trunk_mask = np.zeros((h, w), dtype=bool)
     obj_exclude = np.zeros((h, w), dtype=bool)
     for b in buildings:
         bb = _iter_bbox(b)
@@ -356,21 +390,7 @@ def build_weighted_grid_from_panorama(
             bldg_mask[y0:y1, x0:x1] = True
         obj_exclude[max(0, y0 - 4) : min(h, y1 + 10), max(0, x0 - 3) : min(w, x1 + 3)] = True
 
-    for t in trees:
-        if (isinstance(t, dict) and t.get("removed")) or getattr(t, "removed", False):
-            continue
-        bb = _iter_bbox(t)
-        tx = float(t["x"]) if isinstance(t, dict) and "x" in t else float(getattr(t, "x", 0.0))
-        ty = float(t["y"]) if isinstance(t, dict) and "y" in t else float(getattr(t, "y", 0.0))
-        if bb is not None and bb[2] > 0 and bb[3] > 0:
-            bx, by, bw, bh = bb
-            obj_exclude[max(0, by - 2) : min(h, by + bh + max(8, bh // 2)), max(0, bx - 3) : min(w, bx + bw + 3)] = True
-            rad = max(3, min(int(round(res * 1.8)), int(round(min(bw, bh) * 0.28))))
-        else:
-            rad = max(2, res // 2)
-        tx, ty = getattr(t, "trunk_xy", (tx, ty))
-        ix, iy = int(round(tx)), int(round(ty))
-        trunk_mask[max(0, iy - rad) : min(h, iy + rad + 1), max(0, ix - rad) : min(w, ix + rad + 1)] = True
+    trunk_mask = _tree_mask(trees, h, w, res, obj_exclude)
 
     valid_bool = ((np.asarray(valid_mask) > 0) if (valid_mask is not None
                    and getattr(valid_mask, "shape", None) == (h, w)) else None)

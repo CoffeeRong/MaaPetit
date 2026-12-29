@@ -180,7 +180,10 @@ export type RectTuple = [number, number, number, number];
 
 export interface MapPin { x: number; y: number; name: string }
 
+export type TreeMark = 'plain' | 'fruit' | 'ignore';
+
 export interface MinimapOverrides {
+  tree_marks?: Record<string, TreeMark>;
   nav_blocks?: RectTuple[];
   map_pins?: MapPin[];
   revision: number;
@@ -193,6 +196,7 @@ export interface MinimapOverrides {
 }
 
 export interface MinimapOverridesPatch {
+  tree_marks?: Record<string, TreeMark>;
   nav_blocks?: RectTuple[];
   map_pins?: MapPin[];
   excluded_ids?: string[];

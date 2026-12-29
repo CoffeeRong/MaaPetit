@@ -729,8 +729,11 @@ export function renderMinimapCanvas(input: MinimapRenderInput): ViewportTransfor
   const shortSide = Math.min(vp.worldW, vp.worldH) * vp.scale;
   const markerRadius = input.viewport ? radius : Math.min(radius, Math.max(1.25, shortSide / 70));
   for (const t of trees) {
-    const eff = resolveEffectiveState(t, currentTargetId, excludedSet, forcedSet, fpSet);
-    drawTreeMarker(ctx, t, eff, vp, pulsePhase, markerRadius);
+    const mark = overrides.tree_marks?.[t.id];
+    if (mark === 'ignore') continue;
+    const tree = mark && mark !== t.species ? { ...t, species: mark, has_fruit_now: false } : t;
+    const eff = resolveEffectiveState(tree, currentTargetId, excludedSet, forcedSet, fpSet);
+    drawTreeMarker(ctx, tree, eff, vp, pulsePhase, markerRadius);
   }
 
   for (const pin of overrides.map_pins ?? []) {

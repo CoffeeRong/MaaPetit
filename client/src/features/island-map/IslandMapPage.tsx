@@ -9,6 +9,7 @@ import { useIslandCatalog } from './catalog/useIslandCatalog';
 import { useIslandLayers } from './catalog/useIslandLayers';
 import { cellLabel, mapState, type MapLayer, type MapTool, type Point } from './geometry';
 import MapSurface from './MapSurface';
+import TreeReviewPanel from './catalog/TreeReviewPanel';
 import PlayerNameplate from './catalog/PlayerNameplate';
 import ScanActions from './catalog/ScanActions';
 import RoutePanel from './RoutePanel';
@@ -20,11 +21,14 @@ import type { ReplayFrame } from './replay';
 import { useRouteEditor } from './useRouteEditor';
 import './islandMap.css';
 
-function IslandWorkspace({ island, generation, onTasks, devMode }: { island: IslandSummary; generation: number; devMode: boolean; onTasks: () => void }) {
+function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
+  island: IslandSummary; generation: number; devMode: boolean; onTasks: () => void; openCopy: (id: string) => void;
+}) {
   const { t } = useTranslation();
   const { atlas, error, snapshot, saveEdits } = useIslandLayers(island, generation);
   const [layer, setLayer] = useState<MapLayer>(island.has_scan ? 'scan' : 'cache');
-  const [mode, setMode] = useState<'route' | 'patrol' | 'replay'>('route');
+  const [mode, setMode] = useState<'route' | 'treeReview' | 'patrol' | 'replay'>('route');
+  const [chosenTree, selectTree] = useState<string>();
   const [replay, setReplay] = useState<ReplayFrame>();
   const [tool, setTool] = useState<MapTool>('point');
   const [showTrees, setShowTrees] = useState(true);
@@ -47,6 +51,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
   const state = editor.liveStart ? 'located' : mapState(island, null);
   const activeMode = editor.active ? 'route' : mode;
   const planning = activeMode === 'route';
+  const reviewing = activeMode === 'treeReview';
   const patrolling = activeMode === 'patrol';
   const patrol = usePatrol(island, atlas?.overrides.revision, patrolling ? 'logging' : undefined);
 
@@ -93,7 +98,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
               <button key={item} aria-pressed={layer === item} disabled={(item !== 'cache' && (!island.has_scan || !atlas.scan)) || (item !== 'scan' && !atlas.cache)}
                 onClick={() => setLayer(item)}>{item === 'blend' && <Layers3 />}{t('islandMap.' + item)}</button>)}
           </div>
-          <button aria-pressed={showTrees} onClick={() => setShowTrees(!showTrees)}><Trees />{t('islandMap.trees')}</button>
+          {!reviewing && <button aria-pressed={showTrees} onClick={() => setShowTrees(!showTrees)}><Trees />{t('islandMap.trees')}</button>}
           {activeMode !== 'replay' && <button aria-pressed={showTrail} onClick={() => setShowTrail(!showTrail)}><Waypoints />{t('islandMap.trail')}</button>}
           <details className="atlas-options">
             <summary>{t('islandMap.layers')}</summary>
@@ -110,14 +115,15 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
           </details>
         </div>
         <MapSurface key={activeMode} {...{ island, atlas, layer, tool, showTrees, showTrail, showPlayer, showPath, showObstacles, layerFilter }}
-          snapshot={activeMode === 'replay' ? null : snapshot} replay={activeMode === 'replay' ? replay : undefined} readOnly={activeMode === 'replay'}
-          player={activeMode === 'replay' ? null : editor.liveStart}
+          review={reviewing ? { selected: chosenTree, select: id => { if (!saving) selectTree(id); } } : undefined}
+          snapshot={reviewing || activeMode === 'replay' ? null : snapshot} replay={activeMode === 'replay' ? replay : undefined} readOnly={activeMode === 'replay'}
+          player={reviewing || activeMode === 'replay' ? null : editor.liveStart}
           patrol={patrolling ? patrol.layer : undefined} onSite={patrol.focus}
           searchHint={planning ? editor.searchHint : null}
           selection={planning ? marker : null} origin={planning ? plan?.start ?? draft.start : null} goals={planning ? draft.goals : []}
           actualGoals={planning ? plan?.goals : undefined} path={planning ? plan?.path : undefined} onPick={pick} onBlock={block} />
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-text-muted">
-          <span>{t(activeMode === 'replay' ? 'islandMap.replayHint' :
+          <span>{t(reviewing ? 'islandMap.treeHint' : activeMode === 'replay' ? 'islandMap.replayHint' :
             patrolling ? tool === 'area' ? 'islandMap.areaHint' : 'islandMap.patrolHint' : tool === 'block' ? 'islandMap.blockHint' :
               tool === 'searchHint' ? 'islandMap.searchHelp' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
@@ -132,14 +138,20 @@ function IslandWorkspace({ island, generation, onTasks, devMode }: { island: Isl
         </div>
       </div>
       <aside className="atlas-side" aria-label={t('islandMap.route')}>
-        <div className="atlas-group mb-2" role="group" aria-label={t('islandMap.title')}>
-          {(['route', 'patrol', 'replay'] as const).map((item) =>
-            <button className="flex-1" key={item} disabled={editor.active && item !== 'route'}
-              aria-pressed={activeMode === item} onClick={() => { if (item !== mode) { setMode(item); setTool('point'); setMarker(null); setReplay(undefined); } }}>
+        <div className="grid grid-cols-2 gap-1 mb-2" role="group" aria-label={t('islandMap.title')}>
+          {(['route', 'treeReview', 'patrol', 'replay'] as const).map((item) =>
+            <button key={item} disabled={saving || (editor.active && item !== 'route')}
+              aria-pressed={activeMode === item} onClick={() => {
+                if (item === mode) return;
+                if (item === 'treeReview' && island.has_scan) setLayer('scan');
+                setMode(item); setTool('point'); setMarker(null); setReplay(undefined);
+              }}>
               {t('islandMap.' + item)}
             </button>)}
         </div>
         {activeMode === 'replay' && <ReplayPanel island={island} onFrame={setReplay} />}
+        {reviewing && atlas && <TreeReviewPanel {...{ island, atlas, save, openCopy }}
+          selected={chosenTree} select={selectTree} busy={saving} setBusy={setSaving} />}
         {patrolling && <PatrolPanel {...{ island, patrol, tool, setTool, onTasks }} />}
         {planning && <>
         <RoutePanel {...{ island, tool, setTool, editor, state }} />
@@ -213,7 +225,8 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
         </>}
       />
       {changed && ready && <p className="text-xs text-text-secondary" role="status">{t('islandMap.nextMap')}</p>}
-      {ready && !error ? <IslandWorkspace key={island.island_id + ':' + island.map_revision} island={island} generation={generation} onTasks={onTasks} devMode={devMode} />
+      {ready && !error ? <IslandWorkspace key={island.island_id + ':' + island.map_revision} island={island} generation={generation}
+        onTasks={onTasks} devMode={devMode} openCopy={id => { select(id); refresh(); }} />
         : <div className="m-auto flex max-w-sm flex-col items-center gap-4 p-4 text-center" role="status">
           <Compass className="text-accent" />
           <h2>{error || t(!islands ? 'islandMap.working' : island ? 'islandMap.' + mapState(island, null) : 'islandMap.empty')}</h2>

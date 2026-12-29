@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -75,6 +76,26 @@ class JumpTable:
     def successors(self, index: int) -> tuple[tuple[int, float, int], ...]:
         return self.by_src.get(index, ())
 
+    @classmethod
+    def from_rows(cls, rows: Iterable[tuple[int, int, float, int]]) -> JumpTable:
+        by_src: dict[int, list[tuple[int, float, int]]] = {}
+        counts = {"up": 0, "down": 0, "gap": 0}
+        for u, v, cost, kind in rows:
+            by_src.setdefault(u, []).append((v, cost, kind))
+            counts[_KIND_NAMES.get(kind, "gap")] += 1
+        return cls({u: tuple(sorted(lst, key=lambda t: t[1])) for u, lst in by_src.items()},
+                   frozenset((u, v) for u, lst in by_src.items() for v, _, _ in lst), counts)
+
+    def avoiding(self, obstacles: MaskBool) -> JumpTable:
+        """Cached short jumps need clear endpoints and clearance over newly identified trunks."""
+        def clear(u: int, v: int) -> bool:
+            ay, ax = divmod(u, obstacles.shape[1])
+            by, bx = divmod(v, obstacles.shape[1])
+            return not obstacles[min(ay, by):max(ay, by)+1, min(ax, bx):max(ax, bx)+1].any()
+
+        return self.from_rows((u, v, cost, kind) for u, lst in self.by_src.items()
+                              for v, cost, kind in lst if clear(u, v))
+
 
 @dataclass
 class HeightTerrain:
@@ -119,16 +140,8 @@ class HeightTerrain:
         if not all(k in data for k in ("jump_u", "jump_v", "jump_cost")):
             return cls(height, cell_m, None)
         kinds = data["jump_kind"] if "jump_kind" in data else np.full(len(data["jump_u"]), _KIND_GAP, np.int8)
-        by_src: dict[int, list[tuple[int, float, int]]] = {}
-        counts: dict[str, int] = {"up": 0, "down": 0, "gap": 0}
-        for u, v, c, k in zip(data["jump_u"].tolist(), data["jump_v"].tolist(),
-                              data["jump_cost"].tolist(), kinds.tolist()):
-            by_src.setdefault(int(u), []).append((int(v), float(c), int(k)))
-            counts[_KIND_NAMES.get(int(k), "gap")] += 1
-        table = JumpTable({k: tuple(sorted(v, key=lambda t: t[1])) for k, v in by_src.items()},
-                          frozenset((int(u), int(v)) for u, v, _c, _k in
-                                    zip(data["jump_u"].tolist(), data["jump_v"].tolist(),
-                                        data["jump_cost"].tolist(), kinds.tolist())), counts)
+        rows = zip(data["jump_u"].tolist(), data["jump_v"].tolist(), data["jump_cost"].tolist(), kinds.tolist())
+        table = JumpTable.from_rows((int(u), int(v), float(c), int(k)) for u, v, c, k in rows)
         return cls(height, cell_m, table)
 
 

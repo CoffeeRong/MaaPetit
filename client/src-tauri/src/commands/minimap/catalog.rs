@@ -43,6 +43,21 @@ pub(super) fn check_revision(dir: &Path, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A previous scan may have retired a marked ID. Keep that reservation, but
+/// accept new corrections only for trees visible in this revision.
+pub(super) fn validate_tree_marks(objects: &Value, existing: &Value, changes: &Value) -> Result<(), String> {
+    let active: std::collections::HashSet<_> = objects["trees"].as_array().into_iter().flatten()
+        .filter(|tree| tree["removed"] != true)
+        .filter_map(|tree| tree["id"].as_str())
+        .collect();
+    for (id, mark) in changes["tree_marks"].as_object().into_iter().flatten() {
+        if existing["tree_marks"][id] != *mark && !active.contains(id.as_str()) {
+            return Err("树木已变化，请刷新后重试。".into());
+        }
+    }
+    Ok(())
+}
+
 impl IslandSummary {
     pub(super) fn validate_edits(&self, patch: &MinimapOverridesPatch, revision: u64) -> Result<(), String> {
         if self.map_revision.is_empty() || patch.map_revision.as_deref() != Some(&self.map_revision) {
@@ -52,6 +67,11 @@ impl IslandSummary {
             return Err("标记已在其他窗口变更，请刷新后重试。".into());
         }
         let (width, height) = (f64::from(self.pano_w), f64::from(self.pano_h));
+        if let Some(marks) = &patch.tree_marks {
+            if marks.len() > 4096 || marks.keys().any(|id| id.trim().is_empty() || id.len() > 128) {
+                return Err("树木标记无效，请刷新。".into());
+            }
+        }
         if let Some(pins) = &patch.map_pins {
             if pins.len() > 256 || pins.iter().any(|pin| {
                 pin.name.trim().is_empty() || pin.name.chars().count() > 64
@@ -74,6 +94,7 @@ impl IslandSummary {
         let dir = resolve_island_dir(id)?;
         let meta = read_json_limited(&dir.join("pano_meta.json"))?.ok_or("岛屿未初始化")?;
         let obj = read_json_limited(&dir.join("objects.json")).ok().flatten();
+        let edits = read_json_limited(&dir.join("user_overrides.json"))?.unwrap_or_default();
         let mut fruit = 0;
         let mut plain = 0;
         for tree in obj
@@ -82,8 +103,9 @@ impl IslandSummary {
             .into_iter()
             .flatten()
         {
-            if tree["removed"] != true {
-                if tree["species"] == "fruit" {
+            let mark = edits["tree_marks"][tree["id"].as_str().unwrap_or_default()].as_str();
+            if tree["removed"] != true && mark != Some("ignore") {
+                if mark == Some("fruit") || (mark.is_none() && tree["species"] == "fruit") {
                     fruit += 1;
                 } else {
                     plain += 1;
@@ -173,6 +195,16 @@ impl IslandSummary {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn editing_tree_marks_requires_an_active_or_unchanged_id() {
+        let objects = json!({"trees":[{"id":"oak"},{"id":"retired","removed":true}]});
+        let old = json!({"tree_marks":{"retired":"ignore"}});
+        let edits = json!({"tree_marks":{"oak":"plain","retired":"ignore"}});
+        assert!(validate_tree_marks(&objects, &old, &edits).is_ok());
+        assert!(validate_tree_marks(&objects, &Value::Null, &edits).is_err());
+        assert!(validate_tree_marks(&objects, &old, &json!({"tree_marks":{"missing":"fruit"}})).is_err());
+    }
 
     #[test]
     fn edits_require_current_map_and_revision_and_bounded_blocks() {

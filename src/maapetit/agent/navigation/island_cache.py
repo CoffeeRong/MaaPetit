@@ -6,12 +6,15 @@
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
+from contextlib import contextmanager
 import copy
+from dataclasses import replace
 import datetime as _dt
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import time
 from typing import Any, Literal, Protocol
@@ -101,6 +104,7 @@ def default_overrides() -> dict[str, Any]:
         "revision": 0,
         "excluded_ids": [],
         "forced_ids": [],
+        "tree_marks": {},
         "runtime_false_positives": [],
         "miss_counts": {},
         "nav_blocks": [],
@@ -182,6 +186,10 @@ def _normalize_overrides(raw: Any) -> dict[str, Any]:
         vals = raw.get(key, ())
         if isinstance(vals, list):
             base[key] = sorted({str(v) for v in vals if str(v)})
+    marks = raw.get("tree_marks")
+    if isinstance(marks, dict):
+        base["tree_marks"] = {k: value for k, value in marks.items()
+                              if isinstance(k, str) and k and value in ("plain", "fruit", "ignore")}
     pins = raw.get("map_pins")
     if isinstance(pins, list):
         base["map_pins"] = [
@@ -342,6 +350,46 @@ class IslandCacheStore:
             self.update_scan_preview(None)
         except OSError:
             pass
+
+    @contextmanager
+    def stage_copy(
+        self, origin: str, target: str, revision: str, edits: int,
+    ) -> Generator[IslandCacheStore]:
+        """Expose a complete copy only if the source and its marks are still current."""
+        destination = self.island_dir(target)
+        with tempfile.TemporaryDirectory(dir=self.root.parent) as tmp:
+            staging = IslandCacheStore(Path(tmp))
+            folder = staging.island_dir(target)
+            folder.mkdir()
+            yield staging
+            if (map_revision(self.load_meta(origin) or {}) != revision
+                    or self.load_overrides(origin)["revision"] != edits):
+                raise ValueError("MapChanged")
+            folder.rename(destination)
+
+    def publish_tree_copy(
+        self, origin: str, meta: dict[str, Any], grid: WeightedTraversableGrid,
+        objects: MapObjectResult, overrides: dict[str, Any],
+    ) -> str:
+        """Publish only the derived copy. Preserve the original centre thumbnail and any failed scan."""
+        source = self.island_dir(origin)
+        target = f"{meta.get('planet_name') or 'island'}_{uuid4().hex[:12]}"
+        with self.stage_copy(origin, target, map_revision(meta), overrides["revision"]) as staging:
+            folder = staging.island_dir(target)
+            for name in ("pano_rect.png", "center_thumb.png", "pano_preview.png", "pano_preview.jpg", "calibration.json"):
+                path = source / name
+                if name == "pano_rect.png" or path.is_file():
+                    if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
+                        raise ValueError("InvalidScan")
+                    shutil.copyfile(path, folder / name)
+            staging.save_grid(target, grid)
+            staging.save_objects(target, objects)
+            staging.save_overrides(target, overrides)
+            if save_cache_terrain_preview(folder, grid) is None:
+                raise OSError("TerrainUnavailable")
+            staging.save_meta(target, dict(meta, island_id=target, map_revision=uuid4().hex,
+                                           updated_at=_dt.datetime.now().isoformat(timespec="seconds")))
+        return target
 
     def save_pano(self, island_id: str, pano_rect_bgr: Frame, *, transparent_edges: bool = False) -> Path:
         # Keep unseen world-grid margins transparent in the atlas without
@@ -620,6 +668,20 @@ def filter_cached_objects[T: _CachedObject](
     return out
 
 
+def reviewed_trees(trees: Sequence[TreeObject], overrides: dict[str, Any] | None) -> list[TreeObject]:
+    """Apply corrections without losing the original detection or overriding task exclusions."""
+    marks = (overrides or {}).get("tree_marks") or {}
+    result = []
+    for tree in trees:
+        label = marks.get(tree.id)
+        if tree.removed or label == "ignore":
+            continue
+        if label in ("plain", "fruit") and tree.species != label:
+            tree = replace(tree, species=label, has_fruit_now=False)
+        result.append(tree)
+    return result
+
+
 def filter_target_trees(
     trees: Sequence[TreeObject],
     *,
@@ -631,7 +693,8 @@ def filter_target_trees(
     predicate = _TREE_MODE_PREDICATES.get(str(mode))
     if predicate is None:
         raise ValueError(f"unsupported woodcutting mode: {mode!r}")
-    return filter_cached_objects(trees, predicate=predicate, overrides=overrides, done_ids=daily_done_ids)
+    return filter_cached_objects(reviewed_trees(trees, overrides), predicate=predicate,
+                                 overrides=overrides, done_ids=daily_done_ids)
 
 __all__ = [
     "DEFAULT_CALIBRATION",
@@ -648,6 +711,7 @@ __all__ = [
     "default_overrides",
     "filter_cached_objects",
     "filter_target_trees",
+    "reviewed_trees",
     "load_player_name",
     "player_profile_path",
     "record_runtime_miss",

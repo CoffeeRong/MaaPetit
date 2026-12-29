@@ -838,6 +838,10 @@ pub fn save_minimap_overrides(
     let map = IslandSummary::load(&island_id)?;
     map.validate_edits(&patch, revision)?;
     let merged = merge_overrides_json(existing.as_ref(), &patch);
+    if patch.tree_marks.is_some() {
+        let objects = read_json_limited(&dir.join("objects.json"))?.unwrap_or_default();
+        catalog::validate_tree_marks(&objects, existing.as_ref().unwrap_or(&Value::Null), &merged)?;
+    }
     let mut payload = serde_json::to_string_pretty(&merged).map_err(|e| format!("序列化 overrides 失败: {e}"))?;
     payload.push('\n');
     catalog::check_revision(&dir, &map.map_revision)?;

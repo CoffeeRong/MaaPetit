@@ -148,6 +148,12 @@ class ScanHistory:
                 found.append((slot, data))
         return sorted(found, key=lambda pair: pair[1]["time"], reverse=True)
 
+    def tree_reviews(self, island: str) -> list[dict[str, Any]]:
+        """Only scans blocked by tree review on this island. No game cache access."""
+        return [dict(id=d["id"], time=d["time"], tiles=d.get("tiles", 0))
+                for _, d in self._entries()
+                if d.get("island") == island and d.get("status") == "TreeReviewRequired"]
+
     def catalog(self, screen: Any = None) -> dict[str, Any]:
         snapshots = []
         for key, cache in candidates(self._access).items():

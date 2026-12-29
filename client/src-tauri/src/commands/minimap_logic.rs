@@ -26,6 +26,14 @@ pub struct MonitorRect {
     pub is_primary: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TreeMark {
+    Plain,
+    Fruit,
+    Ignore,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MinimapOverridesPatch {
     pub map_revision: Option<String>,
@@ -34,6 +42,7 @@ pub struct MinimapOverridesPatch {
     pub nav_blocks: Option<Vec<[f64; 4]>>,
     pub excluded_ids: Option<Vec<String>>,
     pub forced_ids: Option<Vec<String>>,
+    pub tree_marks: Option<BTreeMap<String, TreeMark>>,
     pub include_rects: Option<Vec<[f64; 4]>>,
     pub exclude_rects: Option<Vec<[f64; 4]>>,
     pub restore_ids: Option<Vec<String>>,
@@ -280,6 +289,9 @@ pub fn merge_overrides_json(existing: Option<&Value>, patch: &MinimapOverridesPa
         "revision": prev_rev.saturating_add(1),
         "excluded_ids": excluded.into_iter().collect::<Vec<_>>(),
         "forced_ids": forced.into_iter().collect::<Vec<_>>(),
+        "tree_marks": patch.tree_marks.as_ref().map(|marks| json!(marks))
+            .or_else(|| obj.and_then(|m| m.get("tree_marks")).filter(|v| v.is_object()).cloned())
+            .unwrap_or_else(|| json!({})),
         "runtime_false_positives": fps.into_iter().collect::<Vec<_>>(),
         "miss_counts": Value::Object(mc_val),
         "map_pins": map_pins,
@@ -291,7 +303,7 @@ pub fn merge_overrides_json(existing: Option<&Value>, patch: &MinimapOverridesPa
 
 pub fn default_overrides_value() -> Value {
     json!({
-        "revision": 0, "excluded_ids": [], "forced_ids": [],
+        "revision": 0, "excluded_ids": [], "forced_ids": [], "tree_marks": {},
         "runtime_false_positives": [], "miss_counts": {},
         "include_rects": [], "exclude_rects": [],
     })
@@ -325,6 +337,23 @@ mod tests {
         assert_eq!(kept.width, MIN_SIZE);
         assert!(kept.height <= primary.height * 0.90 + 1e-6);
         assert_eq!(kept.x, 100.0);
+    }
+
+    #[test]
+    fn tree_marks_roundtrip_and_clear_independently_of_task_exclusions() {
+        let existing = json!({"revision":5, "excluded_ids":["a"], "map_pins":[{"name":"hill"}]});
+        let patch = serde_json::from_value(json!({"tree_marks":{"a":"plain","b":"fruit","c":"ignore"}})).unwrap();
+        let edited = merge_overrides_json(Some(&existing), &patch);
+        assert_eq!(edited["tree_marks"], json!({"a":"plain","b":"fruit","c":"ignore"}));
+        let kept = merge_overrides_json(Some(&edited), &Default::default());
+        assert_eq!(kept["tree_marks"], edited["tree_marks"]);
+        let cleared = merge_overrides_json(Some(&kept), &MinimapOverridesPatch {
+            tree_marks: Some(Default::default()), ..Default::default()
+        });
+        assert_eq!(cleared["tree_marks"], json!({}));
+        assert_eq!(cleared["excluded_ids"], existing["excluded_ids"]);
+        assert_eq!(cleared["map_pins"], existing["map_pins"]);
+        assert!(serde_json::from_value::<MinimapOverridesPatch>(json!({"tree_marks":{"a":"unknown"}})).is_err());
     }
 
     #[test]

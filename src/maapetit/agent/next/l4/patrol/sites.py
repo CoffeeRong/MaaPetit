@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
-from maapetit.agent.navigation.island_cache import IslandCacheStore, filter_target_trees
+from maapetit.agent.navigation.island_cache import IslandCacheStore, filter_target_trees, reviewed_trees
 from maapetit.agent.navigation.terrain_cost import TERRAIN_TREE_TRUNK
 from maapetit.agent.navigation.v2_contracts import CellId, NavPlanError, Passage, bearing_deg
 from maapetit.agent.next.l4.island_route import IslandRouteMap
@@ -128,7 +128,7 @@ def tree_sites(store: IslandCacheStore, ground: PatrolGround, command: dict[str,
     excluded = set(command["excluded"])
     sites = []
     seen: set[str] = set()
-    for tree in objects.trees:
+    for tree in reviewed_trees(objects.trees, overrides):
         if tree.removed or not (left <= tree.x < right and top <= tree.y < bottom):
             continue
         if command["species"] not in ("all", tree.species):

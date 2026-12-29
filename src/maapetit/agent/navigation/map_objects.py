@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 import math
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -850,7 +851,7 @@ def merge_objects_incremental(
     old_result: MapObjectResult, new_result: MapObjectResult,
     shift_xy: tuple[float, float] = (0.0, 0.0), match_radius_px: float = 18.0,
     *, keep_removed: bool = False, reserved_ids: frozenset[str] = frozenset(),
-    registered_cell_px: int = 0,
+    registered_cell_px: int = 0, marked_ids: Collection[str] = (),
 ) -> MapObjectResult:
     """增量合并新旧岛屿物体清单（`old_xy + shift_xy` 对齐到 `new` 坐标系）。
 
@@ -867,6 +868,7 @@ def merge_objects_incremental(
         for oi, ot in enumerate(old_active)
         for ni, nt in enumerate(new_active)
         if (d := math.hypot(nt.x - (ot.x + sx), nt.y - (ot.y + sy))) <= radius
+        if not registered_cell_px or ot.id not in marked_ids or d <= registered_cell_px
     )
     matched_old: set[int] = set()
     matched_new: dict[int, int] = {}
@@ -882,7 +884,7 @@ def merge_objects_incremental(
         def near(a: TreeObject, b: TreeObject) -> bool:
             return math.hypot(a.x + sx - b.x, a.y + sy - b.y) <= limit
         for oi, ot in enumerate(old_active):
-            if oi in matched_old:
+            if oi in matched_old or ot.id in marked_ids:
                 continue
             choices = [(ni, nt) for ni, nt in enumerate(new_active) if near(ot, nt)]
             if len(choices) != 1:
@@ -898,7 +900,7 @@ def merge_objects_incremental(
             matched_new[ni] = oi
             matched_old.add(oi)
 
-    used_ids = {t.id for t in old_result.trees} | reserved_ids
+    used_ids = {t.id for t in old_result.trees} | reserved_ids | set(marked_ids)
     merged: list[TreeObject] = []
     preserved_fruit = 0
     for ni, nt in enumerate(new_active):
