@@ -87,18 +87,26 @@ class HeadingGuard:
         self, start: PositionFix, observe: Callable[[], PositionFix], blocked: frozenset[CellId],
         *, verify_contact: bool = False,
     ) -> PositionFix:
+        if not verify_contact and not start.reliable:
+            # A coarse origin may seed the search, never a movement. With no
+            # input in between, both measurements must describe the same place.
+            stationary = observe()
+            if (not stationary.reliable or stationary.layer != start.layer
+                    or _distance(start.point, stationary.point) > start.error_cells + stationary.error_cells):
+                raise NavPlanError("AnchorUnavailable")
+            start = stationary
         if not _can_face(self._grid, start, blocked):
             raise NavPlanError("UnsafeEndpoint")
         # Only a forward pulse ties the avatar's arrow to the camera. The first
         # map observation alone cannot tell which way a strafe will move.
         self._camera.face_forward()
         aligned = observe()
-        if verify_contact and (aligned.layer != start.layer or aligned.score < .62
+        if verify_contact and (aligned.layer != start.layer or aligned.score < .62 or aligned.error_cells > .65
                                or _distance(start.point, aligned.point) > .25
                                or aligned.body_yaw_deg is None or not math.isfinite(aligned.body_yaw_deg)):
             raise NavPlanError("AnchorUnavailable")
         if (aligned.layer != start.layer or _distance(start.point, aligned.point) > 1.5
-                or aligned.score < 0.60 or not _can_face(self._grid, aligned, blocked)):
+                or not (aligned.reliable or verify_contact) or not _can_face(self._grid, aligned, blocked)):
             raise NavPlanError("HeadingUnconfirmed")
         yaw = aligned.body_yaw_deg
         if yaw is not None and math.isfinite(yaw):
@@ -109,7 +117,7 @@ class HeadingGuard:
             self._camera.face_forward(probe=True)
             after = observe()
             span = _distance(aligned.point, after.point)
-            if (after.layer != aligned.layer or min(after.score, aligned.score) < .7
+            if (after.layer != aligned.layer or not after.reliable
                     or not 1.2 <= span <= 3.6 or span <= after.error_cells + aligned.error_cells + 1e-6
                     or not self._clear_trace(aligned, after)):
                 raise NavPlanError("HeadingUnconfirmed")

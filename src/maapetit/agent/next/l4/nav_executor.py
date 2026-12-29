@@ -677,11 +677,10 @@ class RouteExecutor:
             arrivals=tuple(arrivals),
         )
 
-    def _observe_heading(self) -> PositionFix:
-        # HeadingGuard has already checked the short pulse footprint.
+    def _observe_heading(self, *, require_reliable: bool = True) -> PositionFix:
         fix = self._try_anchor(
             0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True,
-            seg=-1, check_prediction=False, cause="heading",
+            seg=-1, check_prediction=False, cause="heading", require_reliable=require_reliable,
         )
         if fix is None:
             raise NavPlanError("HeadingUnconfirmed")
@@ -699,6 +698,7 @@ class RouteExecutor:
         seg: int = 0,
         passage: Passage = Passage.ROAD,
         check_prediction: bool = True,
+        require_reliable: bool = False,
         cause: str = "",
     ) -> PositionFix | None:
         if not self._driver.has_localizer:
@@ -729,7 +729,7 @@ class RouteExecutor:
         pred_pt = GridPoint(pred_before.state.col, pred_before.state.row) if pred_before.position_valid else None
         fix = _trusted_fix(
             self._anchor, self._driver, self._grid, permit, pred_pt, self._writer, cause,
-            require_reliable=key_target is not None,
+            require_reliable=require_reliable or key_target is not None,
         )
         self._twin.apply(MotionEvent(pred_before.seq + 1, fix.captured_ms, MotionEventKind.FIX, fix=fix))
         if self._writer is not None:
@@ -871,7 +871,7 @@ class RouteExecutor:
                 0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=leg, seg=index,
                 check_prediction=False, cause="contact",
             )
-            if fix is None or fix.score < .62:
+            if fix is None or fix.score < .62 or fix.error_cells > .65:
                 raise NavPlanError("AnchorUnavailable")
             uncertain = fix.score < .7
             first = self._current_cell(self._twin.current)
@@ -885,8 +885,8 @@ class RouteExecutor:
                     raise NavPlanError("AnchorUnavailable")
                 self._anchor.reset_motion()
                 fix = self._heading.reference(
-                    fix, self._observe_heading, self._overlay.snapshot().blocked | forbidden,
-                    verify_contact=True,
+                    fix, lambda: self._observe_heading(require_reliable=False),
+                    self._overlay.snapshot().blocked | forbidden, verify_contact=True,
                 )
             current = self._current_cell(self._twin.current)
             node = self._grid.get(current) if current is not None else None
