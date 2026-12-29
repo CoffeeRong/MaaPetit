@@ -214,3 +214,27 @@ def test_replacement_must_preserve_whole_grid_and_debug_tiles(outcome):
     image, _, _ = review.stitch(strips, None, render)
     assert image is strips[0]
     assert np.array_equal(image, fresh if outcome == "stronger" else original)
+
+
+@pytest.mark.parametrize("horizontal", [.12, .38, .44])
+def test_clear_tile_with_an_independent_row_needs_no_duplicate_exposure(monkeypatch, horizontal):
+    a, b = scene()
+    rt = runtime()
+    match = Mock(side_effect=[(120., 0., horizontal), (1., 85., .85)])
+    monkeypatch.setattr("maapetit.agent.navigation._panorama_sweep.match_overlap", match)
+    review = TileReview(rt, lambda f: f, rt.capture, row_step=90)
+    assert review.select(a, b, (120, 0), (3, 2), a) is b
+    assert review.summary()["replaced"] == 0
+    rt.capture.assert_not_called()
+
+
+def test_identical_recapture_is_not_scored_as_independent_support(monkeypatch):
+    a, b = scene()
+    rt = runtime()
+    rt.capture.return_value = b.copy()
+    match = Mock(return_value=(120., 0., .30))
+    monkeypatch.setattr("maapetit.agent.navigation._panorama_sweep.match_overlap", match)
+    review = TileReview(rt, lambda f: f, rt.capture)
+    assert review.select(a, b, (120, 0), (0, 1)) is b
+    assert match.call_count == 1
+    assert review.summary() == {"recaptures": 1, "replaced": 0}

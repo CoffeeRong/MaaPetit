@@ -136,3 +136,18 @@ if __name__ == "__main__":
             with MinimapStatePublisher(state_path=state_path, enabled=False) as pub:
                 self.assertFalse(pub.publish(active=True, task_name="nav", phase="navigate", force=True))
             self.assertFalse(state_path.exists())
+
+
+def test_late_writer_cannot_resurrect_or_close_a_newer_overlay(tmp_path):
+    for first, next_task in (("island_map", "navigate"), ("navigate", "island_map")):
+        path = tmp_path / first / "minimap_state.json"
+        earlier = MinimapStatePublisher(state_path=path, wall_ms_fn=lambda: 100)
+        latest = MinimapStatePublisher(state_path=path, wall_ms_fn=lambda: 100)
+        assert earlier.publish(task_name=first)
+        assert latest.publish(task_name=next_task)
+        assert not earlier.publish(task_name=first, phase="late", force=True)
+        assert not earlier.close()
+        assert json.loads(path.read_text('utf8'))['task_name'] == next_task
+        assert latest.close()
+        assert not latest.publish(task_name=next_task, force=True)
+        assert not json.loads(path.read_text('utf8'))['active']

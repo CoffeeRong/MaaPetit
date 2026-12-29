@@ -843,3 +843,116 @@ def test_last_frame_occlusion_needs_another_arrow_on_same_plate(tmp_path, monkey
     assert state == "min_to_max" and not pans and fix
     assert fix.yaw_known == confirmed
     assert fix.source == ("arrow" if confirmed else "name_only")
+
+
+@pytest.mark.parametrize("detail,known", [(False, True), (True, True), (False, False), (True, False)])
+def test_two_plausible_names_cannot_be_disambiguated_by_one_visible_pointer(monkeypatch, detail, known):
+    from maapetit.agent.navigation import _scan_player as players
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+
+    a, b = (615, 230, 50, 20), (685, 230, 50, 20)
+    names = [("Maple", a, .98), ("Maple" if known else "Cedar", b, .98)]
+    monkeypatch.setattr(players, "map_name_boxes", lambda *args: names)
+    monkeypatch.setattr(players, "_outlined", lambda *args: True)
+    monkeypatch.setattr(players, "read_zoom_marker",
+                        lambda _, box, *args, **kw: ZoomMarker(a, (655., 275.), 0.) if box == a else None)
+    target = "Maple" if known else None
+    player = players.ScanPlayer(target, "Forest", 1.)
+    assert player.observe(view(7), None, detail=detail) is None
+    assert not player.unverified_plate and player.name == target
+
+
+@pytest.mark.parametrize("fault", [
+    "ok", "same_stamp", "no_stamp", "other", "one_letter", "weak", "edge", "covered",
+    "no_arrow", "far", "unsettled", "template", "stopped", "changed",
+])
+def test_reuse_maximum_requires_a_fresh_unchanged_named_view(tmp_path, monkeypatch, fault):
+    from dataclasses import replace
+    from maapetit.agent.frame_clock import capture_window, remember_capture, captured_ms
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+
+    runtime = Map(7)
+    cache, rect = reference(tmp_path)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
+    }
+    pointer = ZoomMarker((620, 250, 40, 20), (650., 285.), 0.)
+    monkeypatch.setattr(ZoomMarker, "confirmed_by", lambda *a: fault != "no_arrow")
+    hit = DetailedPanoLocate((300., 240.), 0., True, .95, pointer.feet, "arrow", "Maple",
+                             zoom_marker=pointer, candidates_pano=(("Maple", 300., 240.),))
+    events = []
+
+    def projected(frame):
+        result = replace(hit, captured_ms=captured_ms(frame))
+        if fault == "other":
+            result = replace(result, discovered_name="Cedar")
+        if fault == "one_letter":
+            result = replace(result, discovered_name="M")
+        if fault == "weak":
+            result = replace(result, confidence=.69)
+        if fault == "edge":
+            result = replace(result, frame_xy=(65., 201.))
+        if fault in ("covered", "template"):
+            result = replace(result, source=fault)
+        if fault == "far":
+            result = replace(result, pano_xy=(730., 380.))
+        return result, None
+
+    def capture():
+        frame = view(6 if fault == "changed" else 7, background=155 if fault == "unsettled" else 80)
+        if fault != "no_stamp":
+            remember_capture(frame, 55 if fault == "same_stamp" else 175)
+        if fault == "stopped":
+            runtime.stopped = True
+        return frame
+
+    monkeypatch.setattr(runtime, "capture", capture)
+    monkeypatch.setattr(search, "seek_zoom", lambda *a, **kw: events.append("normal"))
+    with capture_window():
+        frame = view(7)
+        remember_capture(frame, 55)
+        result, pans, reason = search.search_scan(
+            runtime, Session(), cache, frame, rect, projected, predicted_xy=(302., 242.),
+            horizontal_scale=1., h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3,
+            max_arrow_swipes=16, self_name="Maple", planet_name="Forest", clock=lambda: .2,
+        )
+    assert not pans and not runtime.events
+    assert bool(result) == (fault == "ok")
+    if result:
+        assert reason == "verified_max" and result.captured_ms == 175
+    assert events == ([] if fault in ("stopped", "ok") else ["normal"])
+
+
+@pytest.mark.parametrize("scale", [.76, 1., 1.2])
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("other,offset,ok", [("Maple", 260, False), ("Cedar", 260, True), ("Cedar", 70, False)])
+def test_name_identity_and_pointer_footprints_are_independent(monkeypatch, scale, known, other, offset, ok):
+    from maapetit.agent.navigation import _scan_player as players
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+
+    a = (400, 230, 50, 20)
+    b = (400 + round(offset * scale), 232, 50, 20)
+    names = [("Maple", a, .98), (other, b, .98)]
+    monkeypatch.setattr(players, "map_name_boxes", lambda *args: names)
+    monkeypatch.setattr(players, "_outlined", lambda *args: True)
+    monkeypatch.setattr(players, "read_zoom_marker",
+                        lambda _, box, *args, **kw: ZoomMarker(a, (440., 275.), 0.) if box == a else None)
+    for detail in (True, False):
+        names.reverse()
+        player = players.ScanPlayer("Maple" if known else None, "Forest", scale)
+        assert bool(player.observe(view(7), None, detail=detail)) == ok
+        assert player.name == ("Maple" if known or ok else None)
+
+
+@pytest.mark.parametrize("scale", [.5, .75, 1.])
+@pytest.mark.parametrize("color", [(79, 182, 220), (90, 225, 245), (93, 199, 244)])
+def test_connected_scenery_cannot_extend_the_zoom_knob_above_the_track(scale, color):
+    """The upper rail can touch a yellow path narrower than the knob."""
+    for level in (7, 6, 3):
+        frame = view(level, scale)
+        frame[241:253, round(35 * scale):round(58 * scale)] = color
+        assert zoom_fraction(frame, scale) == pytest.approx(level / 7, abs=.01)
+    empty = view(None, scale)
+    empty[241:403, round(35 * scale):round(58 * scale)] = color
+    assert zoom_fraction(empty, scale) is None

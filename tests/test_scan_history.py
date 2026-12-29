@@ -41,3 +41,23 @@ def test_offline_scan_slots_reject_torn_inputs_and_stale_replay(tmp_path: Path):
     with pytest.raises(ValueError, match="InvalidScan"):
         history.restore(latest)
     assert not (tmp_path / "islands").exists()
+
+
+@pytest.mark.parametrize('width', [96, 141, 624, 1536])
+def test_south_evidence_keeps_pixel_identity_and_detects_mixed_slots(tmp_path: Path, width):
+    import json
+
+    history = ScanHistory(tmp_path / "islands")
+    pixels = np.full((54, width, 3), 47, np.uint8)
+    band = np.random.default_rng(width).integers(0, 255, (8, width, 3), dtype=np.uint8)
+    source = StitchedPanorama(pixels, {"stitch_mode": "planar_grid"}, None, south=band)
+    key = history.remember(source, pixels, "test", "test")
+    restored, _, _, _ = history.restore(key)
+    np.testing.assert_array_equal(restored.image, pixels)
+    np.testing.assert_array_equal(restored.south, band)
+    slot = tmp_path / "scan-history" / "0.json"
+    data = json.loads(slot.read_text("utf8"))
+    data["south"] = None
+    slot.write_text(json.dumps(data), "utf8")
+    with pytest.raises(ValueError, match="InvalidScan"):
+        history.restore(key)

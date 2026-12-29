@@ -168,3 +168,33 @@ def test_edit_during_tree_review_discards_staging_and_keeps_failed_preview(tmp_p
     assert store.load_overrides("old")["tree_marks"] == {"a": "plain"}
     assert (store.root / "unregistered-preview.png").is_file()
     assert list(tmp_path.iterdir()) == [store.root]
+
+
+@pytest.mark.parametrize("axis", [-1, 1])
+@pytest.mark.parametrize("kind", ["fruit", "plain", "ignore"])
+def test_marks_follow_only_mutual_unambiguous_evidence(axis, kind):
+    from itertools import permutations
+
+    for unit in (6, 10, 16):
+        edits = dict(default_overrides(), tree_marks={"marked": kind})
+        previous = MapObjectResult(trees=[tree("marked", 100)])
+        # Two equally close crowns and no visible trunks. Detection order is not evidence.
+        for pair in permutations((tree("one", 100-unit//2), tree("two", 100+unit//2))):
+            result = merge_scan_trees(previous, MapObjectResult(trees=list(pair)), edits, radius=unit, cell=unit)
+            assert "marked" not in {t.id for t in result.trees}
+            assert len(set(t.id for t in result.trees)) == 2
+        # One crown cannot disambiguate two old neighbours by list order either.
+        neighbour = tree("neighbour", 100+axis*unit)
+        for pair in permutations((tree("marked", 100), neighbour)):
+            new = MapObjectResult(trees=[tree("now", 100+axis*unit//2)])
+            result = merge_scan_trees(MapObjectResult(trees=list(pair)), new, edits, radius=unit, cell=unit)
+            assert result.trees[0].id not in {"marked", "neighbour"}
+        # Consistent translated trunks are independent of crown order.
+        old = replace(tree("marked", 100), trunk=(100., 86.))
+        tip = 100 + axis*unit
+        good = replace(tree("one", tip + unit//2), trunk=(tip, 87.))
+        bad = replace(tree("two", tip), trunk=(tip+2*unit, 86.))
+        for pair in permutations((good, bad)):
+            merged = merge_scan_trees(MapObjectResult(trees=[old]), MapObjectResult(trees=list(pair)), edits,
+                                      shift=(axis*unit, 0.), radius=unit, cell=unit)
+            assert [t.trunk for t in merged.trees if t.id == "marked"] == [good.trunk]

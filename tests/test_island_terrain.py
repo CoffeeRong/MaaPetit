@@ -230,3 +230,254 @@ def test_single_landing_preview_rechecks_revision_after_route_failure(cache, mon
         with pytest.raises(routes.NavPlanError) as err:
             preview_route(store, request | {'goals': request['goals'] * goals}, review=review)
         assert err.value.code == 'NoPath'
+
+
+@pytest.mark.parametrize('source', ['pano', 'flat_scan', 'flat_cache'])
+def test_no_implicit_latest_island_even_before_first_input(cache, source):
+    root, _, discover, read = cache
+    CacheAccess(root).decide('allowed')
+    discover.return_value.append(_fixture(root.parent, 29))
+    runtime = Mock(stopped=False)
+    result = run_island_map_init(runtime, cache_root=root, map_source=source)
+    assert not result.succeeded and result.reason == 'ChooseSnapshot'
+    read.assert_not_called()
+    runtime.capture.assert_not_called()
+    runtime.key_down.assert_not_called()
+
+
+@pytest.mark.parametrize('interrupt', ['encode', 'revoke', 'edit', 'replace'])
+def test_incomplete_publication_cannot_overwrite_a_complete_revision(cache, monkeypatch, interrupt):
+    from maapetit.agent.navigation import island_cache as storage
+    from maapetit.agent.navigation.map_objects import MapObjectResult
+    from maapetit.agent.action._island_terrain import _terrain_grid
+
+    root, _, _, _ = cache
+    access = CacheAccess(root)
+    access.decide('allowed')
+    source = access.select(None)
+    store = IslandCacheStore(root)
+    key = 'snapshot'
+    grid = _terrain_grid(Mock(), _world())
+    image = np.zeros((72, 128, 3), np.uint8)
+    before = dict(planet_name='test')
+    objects = MapObjectResult(detector='test')
+    store.publish_map(key, image, image, before, grid, objects, {'revision': 0}, None)
+    revision = before['map_revision']
+    original = store.load_meta(key)
+    first = {p.name: p.read_bytes() for p in store.island_dir(key).iterdir() if p.is_file()}
+    preview = storage.save_cache_terrain_preview
+
+    def sabotage(folder, terrain):
+        if interrupt == 'encode':
+            return None
+        if interrupt == 'revoke':
+            access.decide('denied')
+        if interrupt == 'edit':
+            store.save_overrides(key, {'revision': 1, 'map_pins': [{'name': 'keep', 'x': 8, 'y': 8}]})
+        return preview(folder, terrain)
+
+    monkeypatch.setattr(storage, 'save_cache_terrain_preview', sabotage)
+    if interrupt == 'replace':
+        replace_file = Path.replace
+
+        def fail_once(path, dest):
+            if dest == store.island_dir(key) / 'objects.json':
+                monkeypatch.setattr(Path, 'replace', replace_file)
+                raise PermissionError('busy')
+            return replace_file(path, dest)
+
+        monkeypatch.setattr(Path, 'replace', fail_once)
+    with pytest.raises((OSError, ValueError)):
+        store.publish_map(key, image + 18, image, {}, grid, objects, {'revision': 0}, None,
+                          expected=(revision, 0), verify=source.verify)
+    assert store.load_meta(key) == original
+    for name, data in first.items():
+        if interrupt == 'edit' and name == 'user_overrides.json':
+            assert store.load_overrides(key)['revision'] == 1
+        else:
+            assert (store.island_dir(key) / name).read_bytes() == data
+
+
+@pytest.mark.parametrize("field,value", [
+    ("uid", "another"), ("scene", 1), ("map_id", 99), ("snapshot", "b" * 24),
+    ("snapshot_version", 77), ("gx_min", 321), ("gz_min", 127), ("meters_per_cell", .61),
+    ("origin_gx", 416.5), ("width", 64),
+])
+def test_terrain_replay_never_overwrites_a_conflicting_binding(cache, monkeypatch, field, value):
+    from copy import deepcopy
+    from maapetit.agent.action.island_map import _probe_game_cache_world
+    from maapetit.agent.navigation.game_cache_map import world_grid_meta
+
+    root, source, _, read = cache
+    access = CacheAccess(root)
+    access.decide("allowed")
+    monkeypatch.setattr(GameCacheSet, "infer_world_grid", lambda self: _world().grid)
+    binding = dict(uid=source.uid, scene=source.scene, map_id=source.map_id,
+                   snapshot=fingerprint(source), snapshot_version=2)
+    grid = world_grid_meta(_world().grid)
+    (binding if field in binding else grid)[field] = value
+    meta = dict(game_cache=binding, world_grid=grid)
+    before = deepcopy(meta)
+    assert _probe_game_cache_world(Mock(), access, meta, None, fingerprint(source)) == (None, None)
+    assert before == meta
+    read.assert_not_called()
+
+
+def test_replay_requires_original_content_or_explicit_legacy_copy(cache, monkeypatch):
+    from maapetit.agent.action.island_map import _probe_game_cache_world
+
+    root, source, _, read = cache
+    access = CacheAccess(root)
+    access.decide("allowed")
+    monkeypatch.setattr(GameCacheSet, "infer_world_grid", lambda self: _world().grid)
+    meta = dict(game_cache=dict(uid=source.uid, scene=source.scene, map_id=source.map_id, snapshot='old'))
+    assert _probe_game_cache_world(Mock(), access, meta, None) == (None, None)
+    read.assert_not_called()
+    selected, world = _probe_game_cache_world(Mock(), access, meta, None, fingerprint(source))
+    assert selected and world and meta["game_cache"]["snapshot_version"] == 2
+    assert meta["game_cache"]["snapshot"] == selected.stamp
+    selected, _ = _probe_game_cache_world(Mock(), access, meta, None)
+    assert selected
+    source.nav_path.write_bytes(b"edit")
+    assert _probe_game_cache_world(Mock(), access, meta, None) == (None, None)
+    assert read.call_count == 2
+
+
+def test_cache_admission_matrix_includes_hit_rebuild_and_revocation(tmp_path, monkeypatch):
+    from itertools import product
+    from maapetit.agent.action._island_terrain import build_terrain_map
+
+    for index, (initial, revoke, hit, count, choice, changed) in enumerate(
+        product((True, False), (True, False), (True, False), range(3), ("", "valid", "bad"), (True, False))
+    ):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        store = IslandCacheStore(folder / "islands")
+        access = CacheAccess(store.root)
+        first, other = _fixture(folder, 1), _fixture(folder, 2)
+        digest = fingerprint(first)
+        selected = digest if choice == "valid" else choice
+        discovery = Mock(return_value=[first, other][:count])
+        load = IslandCacheStore.load_grid
+        trace = []
+
+        def boundary():
+            trace.append("check")
+            if revoke:
+                access.decide("denied")
+            if changed:
+                first.nav_path.write_bytes(b"edit")
+
+        def fetch(*args, **kwargs):
+            boundary()
+            return _world()
+
+        def cached(owner, island):
+            result = load(owner, island)
+            boundary()
+            return result
+
+        with monkeypatch.context() as m:
+            m.setattr("maapetit.agent.navigation.cache_access.discover_game_cache", discovery)
+            m.setattr(IslandCacheStore, "load_grid", cached)
+            m.setattr(GameCacheSet, "to_world_grid", fetch)
+            if hit:
+                m.setattr(GameCacheSet, "to_world_grid", lambda *a, **kw: _world())
+                access.decide("allowed")
+                discovery.return_value = [first]
+                build_terrain_map(Mock(), store, digest)
+                discovery.return_value = [first, other][:count]
+                discovery.reset_mock()
+                m.setattr(GameCacheSet, "to_world_grid", fetch)
+            access.decide("allowed" if initial else "denied")
+            ready = initial and count > 0 and (choice == "valid" or (count == 1 and not choice))
+            if ready and not revoke and not changed:
+                assert build_terrain_map(Mock(), store, selected) == "terrain_" + digest
+            else:
+                with pytest.raises(ValueError, match="CacheAccessRequired|ChooseSnapshot|SnapshotChanged|TerrainUnavailable"):
+                    build_terrain_map(Mock(), store, selected)
+            if not initial:
+                discovery.assert_not_called()
+            assert bool(trace) == ready
+            assert bool(list(store.root.glob("terrain_*"))) == (hit or (ready and not revoke and not changed))
+
+
+def test_copy_cannot_take_ownership_while_source_writer_holds_lock(tmp_path):
+    from maapetit.agent.navigation.island_cache import _map_writer
+
+    store = IslandCacheStore(tmp_path / "islands")
+    store.save_meta("old", {"map_revision": "v1"})
+    with _map_writer(store.island_dir("old")), pytest.raises(ValueError, match="MapChanged"):
+        with store.stage_copy("old", "copy", "v1", 0) as stage:
+            stage.save_meta("copy", {"map_revision": "v2"})
+    assert not store.island_dir("copy").exists()
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("hit", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_implicit_snapshot_must_stay_unambiguous_at_publication(cache, hit, explicit, reverse):
+    root, source, discover, _ = cache
+    CacheAccess(root).decide("allowed")
+    from maapetit.agent.action._island_terrain import build_terrain_map
+
+    def build():
+        return build_terrain_map(Mock(), IslandCacheStore(root), fingerprint(source) if explicit else "")
+
+    if hit:
+        build()
+    both = [source, _fixture(root.parent, 91)]
+    if reverse:
+        both.reverse()
+    discover.side_effect = [[source], both]
+    if explicit:
+        assert build() == "terrain_" + fingerprint(source)
+    else:
+        with pytest.raises(ValueError, match="ChooseSnapshot"):
+            build()
+    assert discover.call_count == 2 + 2 * int(hit)
+    assert len(list(root.glob("*/pano_meta.json"))) == int(hit or explicit)
+
+
+@pytest.mark.parametrize("other", ["grid", "scene", "map_id", "island_id"])
+def test_same_sized_foreign_terrain_cannot_become_a_hit(cache, other):
+    root, source, _, _ = cache
+    CacheAccess(root).decide("allowed")
+    store = IslandCacheStore(root)
+    request = {"action": "terrain", "id": fingerprint(source)}
+    target = handle(root, request)["island"]
+    entry = store.load_meta(target)
+    if other == "grid":
+        grid = store.load_grid(target)
+        grid.terrain.height[10, 10] += 0.025
+        store.save_grid(target, grid)
+    elif other == "island_id":
+        store.save_meta(target, entry | {"island_id": "elsewhere"})
+    else:
+        entry["game_cache"][other] += 1
+        store.save_meta(target, entry)
+    with pytest.raises(ValueError, match="MapChanged"):
+        handle(root, request)
+    if other == "grid":
+        assert store.load_grid(target) is None
+    assert store.island_dir(target).is_dir()
+
+
+@pytest.mark.parametrize("present", [False, True])
+def test_scan_never_upgrades_an_implicit_choice_to_user_confirmation(cache, present):
+    from maapetit.agent.action.island_map import _probe_game_cache_world
+    from maapetit.agent.navigation.scan_history import ScanHistory
+
+    root, first, discover, read = cache
+    access = CacheAccess(root)
+    access.decide("allowed")
+    discover.return_value = [first] if present else []
+    settings, selected = ScanHistory(root).settings_for_scan(None)
+    assert not settings.snapshot and bool(selected) == present
+    discover.return_value.append(_fixture(root.parent, 28))
+    meta = {}
+    assert _probe_game_cache_world(
+        Mock(), access, meta, None, fresh_scan=True, selected=selected,
+    ) == (None, None)
+    assert not meta
+    read.assert_not_called()

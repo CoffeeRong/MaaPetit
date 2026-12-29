@@ -122,3 +122,18 @@ def test_canvas_edges_agree_with_cell_selection(scale):
     for x, y, offset in product(range(1, 9), range(1, 9), (0, .0001, -.0001)):
         p = spec.px_to_cell((x + offset) * scale, (y + offset) * scale)
         assert spec.clamp_cell(p.col, p.row) == nav.CellId(x - (offset < 0), y - (offset < 0))
+
+
+def test_route_worker_uses_the_same_motion_model_without_loading_unrelated_workflows():
+    import subprocess
+    import sys
+
+    program = """
+import sys
+from maapetit.agent.next.l4 import island_route, nav_planner
+assert not any('next.l3.cooking' in k or 'next.l2.cooking' in k for k in sys.modules)
+from maapetit.agent.next.l3 import nav_twin, CookingMacros, BagMacros
+assert island_route.MotionProfile is nav_twin.MotionProfile
+assert nav_planner.MotionModel is nav_twin.MotionModel
+"""
+    subprocess.run([sys.executable, '-B', '-c', program], check=True)

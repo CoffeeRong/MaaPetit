@@ -69,3 +69,55 @@ def test_adjustment_is_bounded_and_needs_agreement():
             assert .04 <= next_x < .160 and .04 <= next_y < .140
             assert .18 <= shift * next_x / .16 / width < .41
             assert shift * next_y / .16 / (width//2) < .55
+
+
+@pytest.mark.parametrize('fault', ['none', 'missing', 'reversed', 'vertical', 'texture', 'border', 'plausible'])
+def test_disputed_seam_needs_independent_measurements_from_both_rows(monkeypatch, fault):
+    from maapetit.agent.navigation import _panorama_overlap as overlap
+
+    cells = list(product(range(3), range(2)))
+    positions = [(x * 175., y * 90.) for y, x in cells]
+    tiles = [np.full((300, 600, 3), i, np.uint8) for i in range(len(cells))]
+    valid = np.ones((300, 600), np.uint8)
+    links = [(i, i + 2, 0., 90., .9) for i in range(4) if fault != 'missing' or i < 2]
+    proposal = (2, 3, 175., 0., .9)
+    measured = [*links, (2, 3, 174. if fault == 'plausible' else 60., 0., .99)]
+
+    def match(a, b, bounds, **kw):
+        i, j = int(a[0, 0, 0]), int(b[0, 0, 0])
+        left, right = positions[i], positions[j]
+        x, y = right[0] - left[0], right[1] - left[1]
+        if fault == 'vertical':
+            y += 15
+        if fault == 'reversed' and i in (4, 5):
+            x += 33
+        if fault == 'border':
+            x = bounds[1]
+        return x, y, .38 if fault == 'texture' else .93
+
+    monkeypatch.setattr(overlap, 'match_overlap', match)
+    monkeypatch.setattr(overlap, 'extract_features', lambda f: f)
+    verified = overlap.cross_row_witnesses(
+        tiles, valid, cells, measured, [*links, proposal], {(2, 3): proposal}, 9.,
+    )
+    assert bool(verified) == (fault == 'none')
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf, -1., 0.])
+def test_invalid_step_or_viewport_never_schedules_a_rehome(bad):
+    from maapetit.agent.navigation.flat_step import calibrated_pulses
+
+    for pair in [(bad, 540.), (540., bad)]:
+        assert calibrated_pulses(pair, (1080, 428), (.16, .14)) is None
+    assert calibrated_pulses((540., 540.), (1080, bad), (.16, .14)) is None
+    assert calibrated_pulses((540., 540.), (1080, 428), (.16, bad)) is None
+
+
+@pytest.mark.parametrize("offset", [-130., -42., 42., 130.])
+def test_two_replacements_cannot_supply_each_others_only_witness(offset):
+    """Two identically wrong horizontal shifts can close a square with zero residual."""
+    cells = [(0, 0), (0, 1), (1, 0), (1, 1)]
+    a, b = (0, 1, 190. + offset, 0., .91), (2, 3, 190. + offset, 0., .89)
+    sides = [(1, 3, 0., 95., .8), (0, 2, 0., 95., .8)]
+    measured = [(0, 1, 140., 0., .8), (2, 3, 220., 0., .85), *sides]
+    assert not supported_overlaps(cells, measured, [a, b, *sides], {(0, 1): a, (2, 3): b}, 8.)

@@ -67,7 +67,8 @@ def test_only_valid_arrow_can_bind_identity_and_recovery_origin(tmp_path):
             hints.append((kwargs["self_name"], kwargs["predicted_xy"]))
             search.append(kwargs["search_hint"])
             name, x = next(samples)
-            return SimpleNamespace(discovered_name=name, x=x, y=88., z=0., confidence=.9, source="arrow")
+            return SimpleNamespace(discovered_name=name, x=x, y=88., z=0., confidence=.9, source="arrow",
+                                   captured_ms=bus.now_ms())
 
     bus = NavPerceptionBus(Input())
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="identity")
@@ -418,3 +419,258 @@ def test_weak_wall_fix_requires_agreement_after_facing_before_retreat(tmp_path, 
     else:
         assert result.reason == "AnchorUnavailable" and recovery["action"] == "Stop"
         assert len(lease.presses) == 2
+
+
+@pytest.mark.parametrize("progress,lateral,arrow,score,expected", [
+    (1.14, -.17, 80., .92, True), (1.15, .21, 92., .92, True),
+    (.05, 0., 90., .63, False), (.82, 0., 90., .64, False),
+    (1.2, 0., 270., .95, False), (1.0, .75, 90., .95, False),
+    (1.2, 0., None, .95, False), (1.2, 0., 90., .62, False),
+])
+def test_short_progress_requires_independent_alignment_before_local_detour(
+    tmp_path, progress, lateral, arrow, score, expected,
+):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        if i == 3:
+            return replace(fix, point=GridPoint(4.+progress, 5.+lateral), score=score, body_yaw_deg=arrow)
+        return fix
+
+    result, events = _live(tmp_path, lease, observe, start=GridPoint(4., 5.), goal=14)
+    assert not any(e.get("source") == "NorthRetry" for e in events)
+    recovery = [e for e in events if e["event"] == "Recovery"]
+    if expected:
+        assert result.succeeded and len(recovery) == 1
+        assert recovery[0]["action"] == "RetreatAndReplan"
+        assert recovery[0]["retreat"] == [4, 5, 0]
+        assert not (tmp_path/"cache/navigation/learned_obstacles.json").exists()
+    else:
+        assert result.reason == "AnchorUnavailable" and len(lease.presses) == 1
+        assert not recovery
+
+
+def test_unreachable_goal_from_a_fresh_confirmed_cell_does_not_reopen_the_map(tmp_path):
+    cache, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(cache / "islands")
+    weighted = store.load_grid(cid)
+    weighted.cost[:, 8] = np.inf
+    store.save_grid(cid, weighted)
+    lease = TimedInputs()
+    bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
+    driver = NavLiveDriver(bus, localizer=FixedLocalizer(bus, GridPoint(4., 5.)))
+    result = run_nav_v2_goto(driver, island_id=cid, target_x=216, target_y=88, cache_root=cache / "islands")
+    assert result.reason == "NoPath" and result.map_opens == 1
+    assert not lease.presses and not lease.held
+
+
+@pytest.mark.parametrize("when", ["before_pitch", "first_fix", "alignment", "arrival"])
+@pytest.mark.parametrize("change", ["map", "edits", "identity"])
+def test_live_admission_rejects_changed_snapshot_at_action_boundaries(tmp_path, monkeypatch, change, when):
+    from maapetit.agent.navigation.map_nameplate import save_nameplate
+
+    cache, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(cache / "islands")
+    lease = TimedInputs()
+    bus = NavPerceptionBus(lease, flow_estimator=OpticalFlow(lease), clock_ms=lambda: lease.now_ms_val)
+
+    def mutate():
+        if change == "map":
+            store.save_meta(cid, (store.load_meta(cid) or {}) | {"map_revision": "elsewhere"})
+        elif change == "edits":
+            store.save_overrides(cid, {"revision": 1})
+        else:
+            save_nameplate(store.root, "PlayerTwo")
+
+    if when == "before_pitch":
+        read = IslandCacheStore.load_pano
+
+        def race(self, key):
+            pano = read(self, key)
+            mutate()
+            return pano
+
+        monkeypatch.setattr(IslandCacheStore, "load_pano", race)
+
+    class Replay(FixedLocalizer):
+        def locate(self, *args, **kwargs):
+            fix = super().locate(*args, **kwargs)
+            if self.map_open_count == {"first_fix": 1, "alignment": 2, "arrival": 4}.get(when):
+                mutate()
+            return fix
+
+    driver = NavLiveDriver(bus, localizer=Replay(bus, GridPoint(2, 5)))
+    result = run_nav_v2_goto(driver, island_id=cid, target_x=216, target_y=88, cache_root=store.root)
+    assert not result.succeeded and not result.completed_goals and not lease.held
+    assert result.reason == "MapChanged"
+    if when == "before_pitch":
+        assert not lease.camera_log
+    if when in ("first_fix", "before_pitch"):
+        assert not lease.alignments
+    if when != "arrival":
+        assert not lease.presses
+
+
+def test_bound_driver_cannot_bypass_missing_photographic_scan(tmp_path):
+    cache, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(cache / "islands")
+    store.save_meta(cid, (store.load_meta(cid) or {}) | {"map_source": "game_cache"})
+    lease = TimedInputs()
+    bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
+    driver = NavLiveDriver(bus, localizer=FixedLocalizer(bus, GridPoint(2, 5)))
+    result = run_nav_v2_goto(driver, island_id=cid, target_x=216, target_y=88, cache_root=store.root)
+    assert not result.succeeded and result.reason == "ScanRequired"
+    assert not lease.camera_log and not lease.presses and not lease.alignments and not lease.held
+
+
+@pytest.mark.parametrize("stage", ["down", "up", "release", "stopped", "focus"])
+@pytest.mark.parametrize("ordinal", [1, 2])
+def test_input_fault_during_combined_keys_drains_all_owned_bindings(monkeypatch, stage, ordinal):
+    from maapetit.agent.navigation import controller
+
+    host = SimpleNamespace(stopped=False, controller=None)
+    held, actions = set(), []
+    focused = True
+    ups = 0
+
+    def down(key):
+        nonlocal focused
+        held.add(key.code)
+        actions.append(key.code)
+        if len(actions) == ordinal:
+            if stage == "focus":
+                focused = False
+            elif stage == "stopped":
+                host.stopped = True
+            elif stage == "down":
+                raise OSError("posted but rejected")
+
+    def up(key, strict):
+        nonlocal ups
+        ups += 1
+        if ups == ordinal and stage in ("up", "release"):
+            if stage == "release":
+                raise TaskStopped("stop on release")
+            raise OSError("lost acknowledgement")
+        held.discard(key)
+
+    device = SimpleNamespace(
+        held=held, buttons=set(), _down=down,
+        bindings={n: SimpleNamespace(kind="key", code=k) for n, k in (("forward", 87), ("left", 65))},
+        release_key=up, poll_input_focus=lambda: focused, release=held.clear,
+    )
+    monkeypatch.setattr(controller, "ForegroundInput", lambda *args, **kwargs: device)
+    lease = runtime_adapter.RuntimeNavInput(host)
+    chord = KeyMask.W | KeyMask.A
+    if stage == "down":
+        with pytest.raises(OSError):
+            lease.key_down_mask(chord)
+    elif stage == "stopped":
+        with pytest.raises(TaskStopped):
+            lease.key_down_mask(chord)
+    elif stage == "focus":
+        assert not lease.key_down_mask(chord)
+    elif stage == "up":
+        assert lease.key_down_mask(chord)
+        assert not lease.key_up_mask(chord)
+        assert lease.read_ownership().release_fault
+        assert not lease.key_down_mask(KeyMask.W)
+    else:
+        assert lease.key_down_mask(chord)
+        with pytest.raises(TaskStopped):
+            lease.release_all()
+        assert not held and lease.read_ownership().release_fault
+    assert len(actions) == (2 if stage in ("up", "release") else ordinal)
+    if stage not in ("up", "release"):
+        assert not held
+    status = lease.release_all()
+    assert not held and not status.owned_keys and not status.owned_buttons and not status.in_flight
+    assert status.release_fault == (stage in ("up", "release"))
+
+
+@pytest.mark.parametrize("start_here", [True, False])
+@pytest.mark.parametrize("score", [.60, .64, .69999, .70])
+def test_only_a_reliable_fix_confirms_a_key_target(tmp_path, start_here, score):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        if start_here or i >= 4:
+            return replace(fix, score=score, error_cells=.65 if score < .7 else .25)
+        return fix
+
+    result, events = _live(tmp_path, lease, observe, goal=2 if start_here else 13)
+    assert result.succeeded == (score >= .7)
+    if start_here:
+        assert not lease.presses and not lease.alignments
+    assert result.map_opens <= (3 if start_here else 5)
+    if not result.succeeded:
+        assert not any(event.get("to") == "AtGoal" for event in events)
+
+
+def test_moderate_start_needs_corroboration_before_an_open_stride(tmp_path):
+    def observe(i, fix):
+        if i <= 2:
+            return replace(fix, score=.64, error_cells=.65)
+        return fix
+
+    lease = TimedInputs()
+    result, events = _live(tmp_path, lease, observe)
+    assert result.succeeded
+    assert any(e["event"] == "CameraCheck" and e["source"] == "Displacement" for e in events)
+
+
+def test_impossible_floor_on_final_fix_cannot_be_replaced_by_a_replan(tmp_path):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        if fix.reason is FixReason.KEY_TARGET:
+            return replace(fix, layer=fix.layer + 1)
+        return fix
+
+    result, _ = _live(tmp_path, lease, observe)
+    assert not result.succeeded and not result.completed_goals
+
+
+@pytest.mark.parametrize("down", [False, True])
+@pytest.mark.parametrize("fault", ["none", "approach", "landing", "shift", "other_floor"])
+def test_stairs_need_two_reliable_endpoints_before_next_hold(tmp_path, down, fault):
+    cache, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(cache / "islands")
+    terrain = _make_sample_grid()
+    height = terrain.terrain.height
+    height[:, 6] = .16
+    height[:, 7] = .44
+    height[:, 8:] = .60
+    if down:
+        height[:] = .60 - height
+    store.save_grid(cid, terrain)
+    lease = TimedInputs()
+    bus = NavPerceptionBus(lease, flow_estimator=OpticalFlow(lease), clock_ms=lambda: lease.now_ms_val)
+    observed = []
+
+    class Stairs(FixedLocalizer):
+        def locate(self, *args, **kwargs):
+            assert not lease.held
+            fix = super().locate(*args, **kwargs)
+            col = round(fix.point.col)
+            observed.append((col, len(lease.presses)))
+            level = int((col >= 7) != down)
+            if fault == "other_floor" and col == 7:
+                level += 3
+            if fault == "shift" and col == 7:
+                fix = replace(fix, point=GridPoint(11., 5.))
+            if col == {"approach": 6, "landing": 7}.get(fault):
+                fix = replace(fix, score=.65, error_cells=.65)
+            return replace(fix, layer=level, elevation_m=level * .6)
+
+    loc = Stairs(bus, GridPoint(2., 5.))
+    result = run_nav_v2_goto(NavLiveDriver(bus, localizer=loc), island_id=cid, target_x=216,
+                             target_y=88, cache_root=cache / "islands")
+    assert not lease.held and KeyMask.SPACE not in lease.tapped_keys
+    assert result.succeeded == (fault == "none"), (result, observed)
+    assert 6 in dict(observed)
+    if fault != "approach":
+        assert 7 in dict(observed)
+    if fault != "none":
+        assert not result.completed_goals
+        assert len(lease.presses) == dict(observed)[6 if fault == "approach" else 7]

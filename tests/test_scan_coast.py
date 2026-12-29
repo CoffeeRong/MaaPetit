@@ -161,3 +161,49 @@ def test_display_crop_checks_centres_even_after_the_beach_matches():
     clipped[:10 * scan.alignment.cell_px] = False
     with pytest.raises(ScanRegistrationError, match="CoastClipped"):
         partial.check_coastal_cells(beach, None)
+
+
+@pytest.mark.parametrize("fault", ["clear", "dry", "unknown", "side", "shifted", "inland", "shore", "empty"])
+def test_raw_tide_recovery_keeps_display_and_validity_in_lockstep(fault):
+    from maapetit.agent.navigation.scan_alignment import ScanAlignment
+    from maapetit.agent.navigation.scan_registration import RegisteredScan
+
+    h, w, cell = 80, 104, 8
+    image = np.full((h, w, 3), (158, 83, 18), np.uint8)
+    image[64:] = 0
+    water = np.full((16, w, 3), (152, 84, 18), np.uint8)
+    shore = np.zeros((h // cell, w // cell), bool)
+    shore[4, 7] = True
+    tidal = np.zeros_like(shore)
+    tidal[8, 5:8] = True
+    if fault == "side":
+        image[:, :8] = 0
+        tidal[5, 0] = True
+    if fault == "dry":
+        water[4, 44] = (115, 155, 170)
+    if fault == "unknown":
+        water[4, 44] = 0
+    if fault == "shifted":
+        water = water[:, 1:]
+    if fault == "inland":
+        image[20:36, 20:36] = 0
+        tidal[3, 3] = True
+    if fault == "shore":
+        shore[8, 6] = True
+    if fault == "empty":
+        water[:] = 0
+    original = image.copy()
+    fit = ScanAlignment(np.eye(2, 3), (w, 64), (w, h), 1., cell)
+    scan = RegisteredScan(image, MapObjectResult(), image.max(axis=2) > 6, None, {}, fit)
+    if fault == "clear":
+        fixed = scan.with_tidal_water(shore, tidal, water)
+        assert fixed.check_coastal_cells(shore, tidal) == 3
+        assert fixed.display_bounds is not None
+        x, y, dx, dy = fixed.display_bounds
+        assert x <= 44 < x + dx and y <= 68 < y + dy
+        np.testing.assert_array_equal(fixed.image[68, 44], water[4, 44])
+        np.testing.assert_array_equal(fixed.image[:64], original[:64])
+    else:
+        with pytest.raises(ScanRegistrationError, match="CoastClipped"):
+            scan.with_tidal_water(shore, tidal, water).check_coastal_cells(shore, tidal)
+    np.testing.assert_array_equal(image, original)

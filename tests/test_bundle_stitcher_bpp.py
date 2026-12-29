@@ -298,3 +298,76 @@ class TestLargestValidRect(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_oversized_auto_pulses_restart_once_and_never_publish_probe_frames():
+    class FastCamera(_FakeScrollMapRuntime):
+        def __init__(self):
+            super().__init__(_make_textured_island(2780, 1430, seed=111))
+            self.moves = []
+
+        def hold_key(self, key, seconds):
+            self.moves.append((key, seconds))
+            return super().hold_key(key, seconds * 3.)
+
+    rt = FastCamera()
+    coords = []
+    phases = []
+    rows = capture_wasd(rt, on_capture=lambda r, c: coords.append((r, c)), on_stage=phases.append)
+    assert phases == ["measuring", "reanchoring", "preflight"]
+    assert len(rows) >= 3 and len(rows[0]) >= 4
+    assert len(coords) == sum(map(len, rows))
+    assert coords[0] == (0, 0)
+    right = [s for k, s in rt.moves if k == "right"]
+    assert right[:2] == [.16, .16] and max(right[2:]) < .16
+    assert max(s for k, s in rt.moves if k == "forward") < .14
+    pano, mask, info = stitch_serpentine_rows(rows)
+    assert pano.shape[:2] == mask.shape and info["verified_tiles"] == info["tile_count"]
+
+
+def test_incompatible_manual_steps_keep_the_prefix_and_stop_at_the_second_row(tmp_path):
+    class FastCamera(_FakeScrollMapRuntime):
+        def hold_key(self, key, seconds):
+            return super().hold_key(key, seconds * 3.)
+
+    rt = FastCamera(_make_textured_island(2750, 2360, seed=209))
+    coords = []
+    rows = capture_wasd(rt, hold_x=.16, hold_y=.14,
+                        on_capture=lambda r, c: coords.append((r, c)), failed_tiles=tmp_path)
+    assert not rows and {r for r, _ in coords} == {0, -1}
+    assert len(list(tmp_path.glob('*.png'))) == len(coords)
+    assert any("预检" in log for log in rt.logs)
+
+
+def test_ambiguous_preflight_does_not_discard_a_good_scan(monkeypatch):
+    from maapetit.agent.action import _flat_wasd as capture
+
+    monkeypatch.setattr(capture, "probe_steps", lambda *a, **kw: None)
+    rt = _FakeScrollMapRuntime(_make_textured_island(1740, 1220, seed=17))
+    rows = capture_wasd(rt, hold_x=.16, hold_y=.14)
+    assert len(rows) > 2
+    _, _, info = stitch_serpentine_rows(rows)
+    assert info["verified_tiles"] == sum(map(len, rows))
+
+
+def test_an_unchanged_first_strip_is_never_scored_twice(monkeypatch):
+    from maapetit.agent.action import _flat_wasd as capture
+
+    # The final fit is authoritative. A second fit at the turn is only useful
+    # if the independently measured camera step can justify an early stop.
+    probes = []
+    alignments = []
+    probe = capture.probe_steps
+
+    def record(frames, mask, pulses):
+        probes.append(pulses)
+        return probe(frames, mask, pulses)
+
+    monkeypatch.setattr(capture, "probe_steps", record)
+    monkeypatch.setattr(capture, "check_first_turn", lambda *a, **kw: alignments.append(True))
+    for seed in (21, 313):
+        runtime = _FakeScrollMapRuntime(_make_textured_island(1740, 1150, seed=seed))
+        rows = capture_wasd(runtime)
+        assert len(rows) >= 2
+    assert len(probes) == 2
+    assert not alignments

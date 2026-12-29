@@ -663,3 +663,34 @@ def test_desktop_route_entry_only_accepts_a_session(monkeypatch) -> None:
     assert not runtime_input.called and not submit.called
     assert run('{"route_session":"demo-1"}') is True
     assert submit.call_count == 1 and submit.call_args.args[1] == "demo-1"
+
+
+@pytest.mark.parametrize("phase", ["start", "queued", "consumed", "outdated"])
+@pytest.mark.parametrize("boundary", ["admission", "checkpoint"])
+def test_accepted_route_sequence_has_exactly_one_payload(tmp_path, phase, boundary):
+    """The same sequence number cannot be repurposed, even for a rejected edit."""
+    from maapetit.agent.navigation.v2_contracts import NavPlanError
+
+    root, cid = _setup_island_cache(tmp_path)
+    store = IslandCacheStore(root / "islands")
+    command = _desktop_command(cid)
+    _publish_route(root, command)
+    island = IslandRouteMap.load(store, cid)
+    live = LiveRoute(store, "demo-1")
+    live.bind(island, SessionObstacleOverlay(island.grid))
+    live.start(CellId(2, 2, 0))
+    if phase != "start":
+        command.update(action="replace", seq=2, cursor=int(phase == "outdated"), prefer_stairs=False)
+        _publish_route(root, command)
+        live.ensure_owner(island)
+        if phase != "queued":
+            assert live.checkpoint() is (phase == "consumed")
+            assert live.request(island.frame(CellId(2, 2, 0))).policy.prefer_stairs is (phase != "consumed")
+            assert not live.checkpoint()
+    live.ensure_owner(island)
+    _publish_route(root, {**command, "goals": command["goals"][::-1]})
+    with pytest.raises(NavPlanError, match="StaleRequest"):
+        if boundary == "admission":
+            live.ensure_owner(island)
+        else:
+            live.checkpoint()

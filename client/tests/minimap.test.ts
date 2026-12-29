@@ -244,6 +244,7 @@ describe('MinimapOverlay interaction and canvas invalidation', () => {
   let resize: () => void;
   let dprQuery: EventTarget;
   let clear: ReturnType<typeof vi.fn>;
+  let loadSnapshot: () => Promise<MinimapSnapshot | null>;
 
   beforeEach(async () => {
     dom = makeWorkbenchDom();
@@ -266,7 +267,9 @@ describe('MinimapOverlay interaction and canvas invalidation', () => {
       disconnect() { resize = () => {}; }
     });
     mockWindows('minimap');
+    loadSnapshot = async () => null;
     mockIPC((cmd, args) => {
+      if (cmd === 'get_minimap_snapshot') return loadSnapshot();
       if (cmd === 'list_cached_islands') return [{
         island_id: 'home', planet_name: 'Home', map_revision: 'r1', has_scan: true, has_grid: true,
         tile_px: 16, pano_w: 800, pano_h: 400, tree_count: 0,
@@ -400,6 +403,31 @@ describe('MinimapOverlay interaction and canvas invalidation', () => {
     expect(contents()).not.toContain(i18n.t('minimap.buildMap'));
     dom.flushFrames();
     expect(dom.pendingFrames()).toBe(0);
+  });
+
+  it.each([0, 1])('keeps live progress when the initial read returns %i ms behind', async (delta) => {
+    let resolve!: (snap: MinimapSnapshot) => void;
+    const pending = new Promise<MinimapSnapshot>((done) => { resolve = done; });
+    loadSnapshot = vi.fn(() => pending);
+    const { MinimapOverlay } = await import('@/windows/MinimapOverlay');
+    await act(async () => root.render(createElement(MinimapOverlay, { key: 'new-task' })));
+    expect(loadSnapshot).toHaveBeenCalled();
+    const scan = { id: 'new', mode: 'flat', cells: [], retry: null, attempts: 0, stage: 'preflight' };
+    const next = snapshot({ active: true, task_name: 'island_map', phase: 'preflight', scan });
+    await act(() => emit('minimap:state', next));
+    await act(async () => resolve(snapshot({ updated_at_ms: next.updated_at_ms - delta })));
+    expect(dom.document.body.textContent).toContain(i18n.t('minimap.buildStages.preflight'));
+  });
+
+  it('distinguishes step measurement, homing and the first turn without counting probe frames', async () => {
+    for (const [phase, count] of [['measuring', 0], ['reanchoring', 0], ['preflight', 6]] as const) {
+      const cells = Array.from({ length: count }, (_, i): [number, number] => [-Math.floor(i / 3), i % 3]);
+      const scan = { id: 'fast', mode: 'flat', cells, retry: null, attempts: 0, stage: phase };
+      await act(() => emit('minimap:state', snapshot({ task_name: 'island_map', active: true, phase, scan })));
+      expect(dom.document.body.textContent).toContain(i18n.t('minimap.buildStages.' + phase));
+      expect(dom.document.body.textContent).toContain(i18n.t('minimap.buildTiles', { count }));
+      expect(dom.pendingFrames()).toBe(0);
+    }
   });
 
   it('shows the failing stage with the final scan time and clears it after the grace period', async () => {

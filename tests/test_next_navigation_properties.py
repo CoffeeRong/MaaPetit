@@ -10,9 +10,11 @@ import numpy as np
 import pytest
 
 from maapetit.agent.navigation.v2_contracts import (
-    CellId, FixReason, GridPoint, NavPlanError, Passage, RoutePolicy, Suppression, build_nav_grid_from_weighted,
+    CellId, FixReason, GridPoint, NavPlanError, Passage, PositionFix, RoutePolicy, SegmentKind,
+    Suppression, Surface, build_nav_grid_from_weighted,
 )
 from maapetit.agent.next.l2.nav_localizer import MapLocalizationContext, TwoStageMapLocalizer
+from maapetit.agent.next.l3.nav_heading import HeadingGuard, _can_face
 from maapetit.agent.next.l3.nav_twin import MotionProfile
 from maapetit.agent.next.l4.nav_executor import _trusted_fix
 from maapetit.agent.next.l4.nav_planner import AnchorPolicy, SessionObstacleOverlay, TimeCostSearch
@@ -179,7 +181,7 @@ def test_identity_and_heading_have_independent_evidence(tmp_path, grid, source, 
 def test_a_position_straddling_a_step_does_not_confirm_either_layer(tmp_path, grid, delta):
     fix = _driver(tmp_path, grid, 5.5 + delta, 2140).locate(grid, FixReason.RECOVERY)
     assert fix is None or fix.layer is None
-    for x, expected in ((5., 0), (6., 1), (7., 2)):
+    for x, expected in ((5., 0), (6., 1), (7., 2), (8., 2)):
         assert _driver(tmp_path, grid, x, 2140).locate(grid, FixReason.RECOVERY).layer == expected
 
 
@@ -199,3 +201,102 @@ def test_file_order_and_observation_clock_are_independent_of_input_sequences(tmp
     assert [row['monoMs'] for row in rows] == [95, 95, 110, 110, 110, 110, 200, 200]
     assert [row['seq'] for row in rows[::2]] == [8, 5, 5, 2]
     assert {row['cause'] for row in rows[1::2]} == {'landing'}
+
+
+def test_capture_scope_never_re_labels_copies_or_another_session():
+    from maapetit.agent.frame_clock import capture_window, captured_ms, remember_capture, snapshot
+
+    image = np.zeros((1, 1, 3), np.uint8)
+    with capture_window():
+        remember_capture(image, 6)
+        old = snapshot(image)
+        remember_capture(image, 8)
+        assert captured_ms(old) == 6 and captured_ms(image) == 8
+        with capture_window():
+            assert captured_ms(old) is None and captured_ms(image) is None
+            remember_capture(image, 12)
+            assert captured_ms(image) == 12
+        assert captured_ms(image) == 8
+    assert captured_ms(old) is None
+
+
+@pytest.mark.parametrize('age,expires', [(44., False), (45., True), (90., True), (-.1, True)])
+def test_ground_edge_contact_expires_but_missing_jump_prompt_stays_local(grid, age, expires):
+    clock = [80.]
+    overlay = SessionObstacleOverlay(grid, clock=lambda: clock[0])
+    a = CellId(3, 4)
+    edge = next(e for e in grid.edges_by_src[a] if e.kind is SegmentKind.AXIS)
+    ledge = next(e for edges in grid.edges_by_src.values() for e in edges if e.kind is SegmentKind.SINGLE_STEP)
+    overlay.block_step(edge)
+    overlay.block_step(ledge)
+    clock[0] += age
+    pairs = overlay.snapshot().blocked_steps
+    assert ((a, edge.dst) not in pairs) == expires
+    assert (edge.dst, a) not in pairs and (ledge.src, ledge.dst) in pairs
+
+
+@pytest.mark.parametrize('error', [.4, .6, .65])
+def test_lateral_motion_inside_error_disks_does_not_trim_camera(grid, error):
+    camera = Mock()
+    guard = HeadingGuard(grid, camera, None)
+    a = PositionFix(GridPoint(1, 3), 0, 0., 90., error, .85, 101)
+    b = replace(a, point=GridPoint(4., 3.75), captured_ms=201)
+    assert not guard.check(a, GridPoint(4., 3.), b, 0.)
+    camera.align_north.assert_not_called()
+
+
+@pytest.mark.parametrize('error', [.6, .65])
+def test_occluded_motion_without_separated_positions_never_calibrates_camera(error):
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id='flat')
+    camera = Mock()
+    guard = HeadingGuard(grid, camera, None)
+    a = PositionFix(GridPoint(6, 5), 0, 0., None, error, .9, 100)
+    frames = iter([replace(a, captured_ms=200), replace(a, point=GridPoint(7.2, 5.), captured_ms=300)])
+    with pytest.raises(NavPlanError, match='HeadingUnconfirmed'):
+        guard.reference(a, lambda: next(frames), frozenset())
+    camera.align_north.assert_not_called()
+
+
+@pytest.mark.parametrize('boundary', [2, 3])
+def test_turn_footprint_touching_forbidden_half_cell_is_not_safe(grid, boundary):
+    cid = CellId(boundary, 3)
+    cells = dict(grid.cells)
+    cells[cid] = replace(cells[cid], surface=Surface.SUPPORTED_EDGE, step_seam=True)
+    grid = replace(grid, cells=cells)
+    fix = PositionFix(GridPoint(boundary, 3), 0, 0., 90., .2, .98, 120)
+    assert not _can_face(grid, fix, frozenset({CellId(boundary+1, 3)}))
+
+
+def test_search_timing_is_local_and_never_counts_missing_phases_as_vision(tmp_path):
+    import json
+    from maapetit.agent.navigation.nav_events import NavEventWriter
+    from maapetit.agent.navigation._scan_search import _SearchBudget
+    from maapetit.agent.navigation.nav_evidence import MarkerEvidence, measure_search
+
+    now = [0.]
+    budget = _SearchBudget(lambda: now[0], 'shrink')
+    now[0] = .1006
+    budget.enter('sweep')
+    now[0] = .2012
+    budget.enter('verify')
+    now[0] = .3021
+    budget.record()
+    assert sum(budget.elapsed.values()) == 302
+
+    with measure_search() as passes:
+        MarkerEvidence().save('no_marker', budget.elapsed)
+        with measure_search() as nested:
+            MarkerEvidence().save('miss', {'project': 765})
+        MarkerEvidence().save('ok', {'project': 20})
+    assert len(passes) == 2
+    with NavEventWriter('timing', diagnostics_root=tmp_path, clock_ms=lambda: 1200) as w:
+        for times, duration in [(passes, 409), (nested, 606), ([], 800)]:
+            w.write_map_observation('RECOVERY', duration, located=False, heading=None, searches=times)
+    rows = [json.loads(s) for s in (tmp_path / 'timing' / 'events.jsonl').read_text('utf8').splitlines()]
+    for row in rows:
+        assert 0 <= row['unattributedMs'] <= row['elapsedMs']
+        assert sum(row['stageMs'].values()) + row['unattributedMs'] == row['elapsedMs']
+    assert rows[0]['unattributedMs'] == 87
+    assert rows[0]['searchResults'] == ['no_marker', 'ok']
+    assert rows[1]['timingInvalid'] and rows[1]['unattributedMs'] == 606
+    assert rows[2]['stageMs'] == {}
