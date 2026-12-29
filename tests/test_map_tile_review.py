@@ -10,6 +10,7 @@ from maapetit.agent.action.island_map import _dump_debug_tiles
 from maapetit.agent.navigation.controller import Win32ForegroundInput
 from maapetit.agent.navigation._panorama_sweep import TileReview
 from maapetit.agent.navigation._scan_views import ScanViews
+from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.map_session import _recover_map_entry
 from maapetit.agent.navigation.scan_alignment import ScanAlignment
 from maapetit.agent.navigation.seam_compositor import _has_lawn
@@ -106,6 +107,44 @@ def test_failure_dumps_do_not_replace_one_another(tmp_path):
     first, second = (Path(_dump_debug_tiles(target, [tile])) for tile in (a, b))
     assert first != second
     assert (first / "manifest.json").read_bytes() != (second / "manifest.json").read_bytes()
+
+
+@pytest.mark.parametrize("case,attempts", [("lost", 2), ("shifted", 2), ("retry", 3)])
+def test_west_anchor_shares_drag_safety_checks(tmp_path, monkeypatch, case, attempts):
+    rt = runtime()
+    view, moved = scene()
+    rt.swipe.side_effect = [True, False, False]
+    rt.map_input_ready.side_effect = [False] if case == "lost" else [True] * 4 + [False]
+    rt.capture.side_effect = [view, moved if case == "shifted" else view, view]
+    cache = IslandPanoramaCache(cache_dir=tmp_path)
+    monkeypatch.setattr("maapetit.agent.navigation._panorama_sweep.zoom_fraction", lambda *_: 1.)
+    assert not cache.build_2d_grid_from_open_map(
+        rt, view, auto_expand=True, max_zoom=True, plane_rect=np.eye(3),
+    )
+    assert rt.swipe.call_count == attempts
+    total, _, failure = cache.stitch_diagnostics()
+    assert total == 0 and "西缘" in failure
+
+
+def test_failed_stitch_keeps_its_own_layout_for_replay(tmp_path, monkeypatch):
+    from maapetit.agent.navigation import map_panorama
+
+    rt = runtime()
+    a, b = scene()
+    cache = IslandPanoramaCache(cache_dir=tmp_path)
+    cache.meta = {"stitch_quality": {"cells": [[8, 8]]}, "scale": .02}
+    layout = [(0, 0), (0, 1)]
+    monkeypatch.setattr("maapetit.agent.navigation._panorama_sweep.zoom_fraction", lambda *_: 1.)
+    monkeypatch.setattr(map_panorama, "sweep_2d_grid_adaptive",
+                        lambda *_a, **_k: ([a, b], [], layout, 1, 2, 0, "physical_edge"))
+    assert not cache.build_2d_grid_from_open_map(
+        rt, a, anchor_nw=False, max_zoom=True, auto_expand=True, plane_rect=np.eye(3), h_swipe_px=380,
+    )
+    manifest = cache.scan_manifest()
+    assert "stitch_quality" not in manifest and cache.meta["scale"] == .02
+    assert manifest["failed_scan"]["step_px"] == [380, 160]
+    assert manifest["failed_scan"]["cells"] == layout
+    assert manifest["H_rect"] == np.eye(3).tolist()
 
 
 def test_two_distinct_camera_origins_required_for_cross_check():

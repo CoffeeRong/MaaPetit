@@ -503,6 +503,7 @@ def _dump_debug_tiles(
             "sha256": hashes, "quality": meta.get("stitch_quality"), "rect": meta.get("H_rect"),
             "viewport": meta.get("viewport_roi"), "scale": meta.get("scale"),
             "horizontal_scale": meta.get("capture_horizontal_scale", 1.),
+            **({"failed_scan": meta["failed_scan"]} if "failed_scan" in meta else {}),
         })
         return str(target_dir)
     except (OSError, ValueError, cv2.error):

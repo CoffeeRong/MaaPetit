@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from ._panorama_overlap import Cell as _Cell, Edge as _Edge, remeasure_overlaps, supported_overlaps
 from ._panorama_south import SouthEdge
 from ._panorama_water import SeaModel
 from .bundle_stitcher import MIN_SCORE_CAP, extract_features, largest_valid_rect, match_overlap, solve_positions
@@ -20,8 +21,10 @@ class GridAlignmentError(ValueError):
     """证据不足时停止建图，避免发布断裂的地图。"""
 
 
-type _Edge = tuple[int, int, float, float, float]
-type _Cell = tuple[int, int]
+class _OverlapConflict(GridAlignmentError):
+    """仅已连通但测量相互矛盾的网格可以尝试重测。"""
+
+
 _MAX_SOLVES = 5
 
 
@@ -190,10 +193,10 @@ def _check_positions(
     for r, ids in enumerate(rows):
         horizontal = np.diff(positions[ids, 0])
         if np.any((horizontal < 4) | (horizontal > 1.3 * sx)) or np.ptp(positions[ids, 1]) > 2:
-            raise GridAlignmentError(f"第 {r+1} 行图块方向或间距异常")
+            raise _OverlapConflict(f"第 {r+1} 行图块方向或间距异常")
     for i, ((r, c), (nr, nc)) in enumerate(zip(cells, cells[1:])):
         if nr == r + 1 and nc == c and abs(positions[i+1, 0] - positions[i, 0]) > sx * .2:
-            raise GridAlignmentError(f"第 {r+1}、{nr+1} 行换行时横向漂移过大")
+            raise _OverlapConflict(f"第 {r+1}、{nr+1} 行换行时横向漂移过大")
 
 
 def _cross_check(
@@ -239,11 +242,10 @@ def _cross_check(
     return links
 
 
-def _solve_grid(
+def _fit_grid(
     tiles: Sequence[Frame], valid: Frame,
-    cells: Sequence[_Cell], rows: list[list[int]], measured: list[_Edge], step: tuple[int, int],
+    cells: Sequence[_Cell], rows: list[list[int]], measured: list[_Edge], sx: int, tolerance: float,
 ) -> tuple[list[tuple[int, int]], list[_Edge], dict[str, Any]]:
-    sx, sy = step
     # 横拖不应改变行高。换行距离由重叠列投票，避免山体高度造成的局部视差累积成旋转。
     shifts: list[list[float]] = [[] for _ in rows[1:]]
     for i, j, dx, dy, weight in measured:
@@ -252,7 +254,6 @@ def _solve_grid(
         if cells[i][0] != cells[j][0]:
             shifts[cells[i][0]].append(dy)
     heights = [float(np.median(s)) if s else 0. for s in shifts]
-    tolerance = max(6., .085 * sy)
     edges: list[_Edge] = []
     for i, j, dx, dy, weight in measured:
         r = cells[i][0]
@@ -274,7 +275,9 @@ def _solve_grid(
                 raise GridAlignmentError("图块位移或残差无效")
             _check_positions(cells, rows, positions, sx)
         except GridAlignmentError as exc:
-            raise GridAlignmentError(f"{context}{exc}") from exc
+            if context:
+                raise _OverlapConflict(f"{context}第 {attempt} 轮{exc}") from exc
+            raise
         worst = int(np.argmax(residuals))
         peak = float(residuals[worst])
         i, j = edges[worst][:2]
@@ -286,7 +289,7 @@ def _solve_grid(
                    f"（上限 {tolerance:.3f}），")
         bad = np.flatnonzero(residuals > tolerance)
         if attempt == _MAX_SOLVES:
-            raise GridAlignmentError(context + "重算后位移仍有冲突")
+            raise _OverlapConflict(context + "重算后位移仍有冲突")
         if peak > 2 * tolerance:
             bad = np.array([worst])
         elif len(bad) == 1 and not checks:
@@ -297,7 +300,7 @@ def _solve_grid(
                 continue
         rejected += len(bad)
         if rejected > budget:
-            raise GridAlignmentError(context + f"异常连接超过 {budget} 条")
+            raise _OverlapConflict(context + f"异常连接超过 {budget} 条")
         record["rejected"] = [[*edges[k][:2], round(float(residuals[k]), 3)] for k in bad]
         for k in reversed(bad):
             del edges[k]
@@ -311,9 +314,40 @@ def _solve_grid(
     return [(int(x), int(y)) for x, y in origins], edges, quality
 
 
+def _solve_grid(
+    tiles: Sequence[Frame], valid: Frame,
+    cells: Sequence[_Cell], rows: list[list[int]], measured: list[_Edge], step: tuple[int, int],
+) -> tuple[list[tuple[int, int]], list[_Edge], dict[str, Any]]:
+    tolerance = max(6., .085 * step[1])
+    try:
+        return _fit_grid(tiles, valid, cells, rows, measured, step[0], tolerance)
+    except _OverlapConflict as original:
+        # 只重测一次。保留原始图块、所有连接和相同的连通性、质量与画布限制。
+        replacements = remeasure_overlaps(tiles, valid, cells, rows, measured, step, tolerance)
+        if not replacements:
+            raise
+        revised = [replacements.get(e[:2], e) for e in measured]
+        try:
+            positions, edges, quality = _fit_grid(tiles, valid, cells, rows, revised, step[0], tolerance)
+        except GridAlignmentError as exc:
+            raise GridAlignmentError(f"{original}。重测后仍未通过，{exc}") from exc
+        if not supported_overlaps(cells, measured, edges, replacements, tolerance):
+            raise GridAlignmentError(f"{original}。重测连接缺少邻图闭合证据") from original
+        quality["overlap_rechecks"] = [
+            {"pair": [i, j], "from_dx": round(dx, 3), "to_dx": round(x, 3),
+             "from_score": round(weight**.5, 4), "to_score": round(new_weight**.5, 4)}
+            for (i, j, dx, _, weight), (_, _, x, _, new_weight) in zip(measured, revised, strict=True)
+            if (i, j) in replacements
+        ]
+        quality["initial_conflict"] = str(original)
+        return positions, edges, quality
+
+
 def format_grid_fit(quality: dict[str, Any]) -> list[str]:
     """图块编号与调试目录中的 tile_XX.png 一致，从 0 开始。"""
     lines = []
+    if checks := quality.get("overlap_rechecks"):
+        lines.append(f"首次拼接冲突，{quality['initial_conflict']}。已按原图重测 {len(checks)} 条连接并通过邻图闭合检查。")
     for number, fit in enumerate(quality.get("fit_rounds", ()), 1):
         i, j = fit["max_pair"]
         detail = ""

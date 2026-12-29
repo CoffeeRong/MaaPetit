@@ -160,6 +160,7 @@ class IslandPanoramaCache:
         self.meta: dict[str, Any] = {}
         self.last_stitch_rejections: list[tuple[int, str, float]] = []
         self._scan_failure = ""
+        self._failed_geometry: dict[str, Any] = {}
         self.last_raw_tiles: list[Frame] = []
         self._south_row: SouthEdge | None = None
         self.last_rigid_edges: list[tuple[int, int, float, float]] = []
@@ -222,6 +223,8 @@ class IslandPanoramaCache:
         return pc, h_rect
 
     def scan_manifest(self) -> dict[str, Any]:
+        if self._scan_failure:
+            return self._failed_geometry
         return {key: self.meta[key] for key in (
             "stitch_quality", "H_rect", "viewport_roi", "scale", "capture_horizontal_scale",
         ) if key in self.meta}
@@ -565,6 +568,7 @@ class IslandPanoramaCache:
             raise ValueError("frames must be non-empty")
         unwarp_sp = coerce_unwarp_spec(spherical_unwarp)
         self._scan_failure = ""
+        self._failed_geometry = {}
         strips, raw_strips, dyn_masks, player_masks, tile_vm = [], [], [], [], None
         for fr in frames:
             st = fr if cropped else self.crop_map_strip(fr)
@@ -1113,14 +1117,18 @@ class IslandPanoramaCache:
     def _swipe_to_edge(
         self, runtime: Any, cur: Frame, coords: tuple[int, int, int, int], steps: int,
         capture: Callable[[], Frame | None], *, require_edge: bool = False,
+        review: TileReview | None = None,
     ) -> Frame | None:
         for _ in range(steps):
             if runtime.stopped:
                 return None
-            accepted = runtime.swipe(*coords, duration_ms=320, post_delay=0.28)
-            if require_edge and accepted is False:
-                return None
-            nxt = capture()
+            if review is not None:
+                nxt = review.drag(cur, coords, 320, .28)
+            else:
+                accepted = runtime.swipe(*coords, duration_ms=320, post_delay=0.28)
+                if require_edge and accepted is False:
+                    return None
+                nxt = capture()
             if nxt is None:
                 return None
             if self.same_view(cur, nxt):
@@ -1190,6 +1198,7 @@ class IslandPanoramaCache:
 
         reader = ScanFrameReader(runtime, is_map_visible_fn or (lambda _: True), max_zoom_scale=hs if max_zoom else None)
         self._scan_failure = ""
+        self._failed_geometry = {}
         self.last_raw_tiles = []
         self._south_row = None
 
@@ -1202,14 +1211,6 @@ class IslandPanoramaCache:
         cur = self._maybe_zoom_out(runtime, initial_frame, reader.accept, normalize_zoom)
         if cur is None:
             return interrupt("无法获取起始视图")
-        if anchor_nw:
-            for coords in ((640, 140, 640, 440), (260, 290, 980, 290)):
-                cur = self._swipe_to_edge(
-                    runtime, cur, scale_swipe_x(coords, hs), 24 if max_zoom else 3, reader.read, require_edge=max_zoom,
-                )
-                if cur is None:
-                    return interrupt("拖动未成功或未到达地图西北边缘")
-
         half_h, half_v = max(40, min(420, int(h_swipe_px) // 2)), max(30, min(180, int(v_swipe_px) // 2))
         if capture_plan is not None:
             half_h, half_v = (int(n) // 2 for n in capture_plan["gesture"])
@@ -1226,12 +1227,21 @@ class IslandPanoramaCache:
         sea = None
         review = None
         if cropped and plane_rect is not None:
+            review = TileReview(runtime, self.crop_map_strip, reader.read, horizontal_scale=hs, observer=observer,
+                                rect=plane_rect, row_step=v_swipe_px)
+        if anchor_nw:
+            for side, coords in (("北", (640, 140, 640, 440)), ("西", (260, 290, 980, 290))):
+                cur = self._swipe_to_edge(
+                    runtime, cur, scale_swipe_x(coords, hs), 24 if max_zoom else 3, reader.read,
+                    require_edge=max_zoom, review=review,
+                )
+                if cur is None:
+                    return interrupt(f"定位地图{side}缘中断，请检查游戏前台、鼠标释放与拖动结果")
+        if cropped and plane_rect is not None:
             if anchor_nw:
                 sea = SeaModel.northwest(self.crop_map_strip(cur))
             south = SouthEdge(self.viewport_roi, hs)
             keep_return = partial(displaced_return, rect=plane_rect, sx=h_swipe_px)
-            review = TileReview(runtime, self.crop_map_strip, reader.read, horizontal_scale=hs, observer=observer,
-                                rect=plane_rect, row_step=v_swipe_px)
         if auto_expand:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
@@ -1327,6 +1337,13 @@ class IslandPanoramaCache:
                 if runtime.stopped:
                     return interrupt("拼接已中止")
             except GridAlignmentError as exc:
+                # 失败图块仍能按实测布局回放，不能混入上一张成功地图的变换。
+                self._failed_geometry = {
+                    "H_rect": plane_rect.tolist(), "viewport_roi": self.viewport_roi,
+                    "scale": self.scale, "capture_horizontal_scale": hs,
+                    "failed_scan": {"cells": grid_coords, "step_px": [h_swipe_px, v_swipe_px],
+                                    "south_stop_reason": south_reason, "reason": str(exc)},
+                }
                 return interrupt(str(exc))
             th, tw = strips[0].shape[:2]
             meta = self._canvas_metadata(pano, len(strips), (round(tw * self.scale), round(th * self.scale)))
