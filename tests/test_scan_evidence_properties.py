@@ -121,3 +121,41 @@ def test_two_replacements_cannot_supply_each_others_only_witness(offset):
     sides = [(1, 3, 0., 95., .8), (0, 2, 0., 95., .8)]
     measured = [(0, 1, 140., 0., .8), (2, 3, 220., 0., .85), *sides]
     assert not supported_overlaps(cells, measured, [a, b, *sides], {(0, 1): a, (2, 3): b}, 8.)
+
+
+def test_two_independent_oversteps_may_include_a_shorter_edge_pulse():
+    from maapetit.agent.navigation.flat_step import calibrated_pulses
+
+    for size in ((640, 300), (970, 410), (1420, 550)):
+        w, h = size
+        for steps in ((.66, .48), (.48, .66), (.51, .58)):
+            observed = tuple(round(x*w) for x in steps)
+            result = calibrated_pulses(observed, size, (.16, .14))
+            assert result is not None
+            assert all(.18 < dx * result[0] / .16 / w < .42 for dx in observed)
+            assert all(dx * result[1] / .16 / h < .57 for dx in observed)
+
+
+@pytest.mark.parametrize("fault", ["none", "occluded", "periodic", "conflict", "small", "reverse"])
+def test_vertical_overshoot_needs_spatially_independent_strips(fault):
+    from maapetit.agent.navigation.flat_step import vertical_correction
+
+    for w, h in ((760, 320), (1170, 510)):
+        dy = round((.4 if fault == "small" else .69) * h)
+        source = np.random.default_rng(h).integers(0, 245, (2*h, w, 3), np.uint8)
+        if fault == "periodic":
+            source[:] = np.tile(source[:10], (2*h//10, 1, 1))
+        before, after = source[dy:dy+h], source[:h].copy()
+        mask = np.full((h, w), 255, np.uint8)
+        if fault == "reverse":
+            before, after = after, before
+        elif fault == "conflict":
+            after[:, :w*2//3] = source[dy//3:dy//3+h, :w*2//3]
+        elif fault == "occluded":
+            mask[h//2:, :w*3//4] = 0
+        choice = vertical_correction(before, after, mask, .14)
+        if fault == "none":
+            assert choice and .04 <= choice < .14
+            assert .3*h < choice * dy / .14 < .57*h
+        else:
+            assert choice is None

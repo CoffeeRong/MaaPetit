@@ -371,3 +371,52 @@ def test_an_unchanged_first_strip_is_never_scored_twice(monkeypatch):
         assert len(rows) >= 2
     assert len(probes) == 2
     assert not alignments
+
+
+def test_independent_vertical_speed_does_not_discard_or_duplicate_the_first_row():
+    class VerticalCamera(_FakeScrollMapRuntime):
+        def __init__(self):
+            super().__init__(_make_textured_island(2070, 1280, seed=319))
+            self.up = []
+
+        def hold_key(self, key, seconds):
+            if key == "forward":
+                self.up.append(seconds)
+            scale = 2.3 if key in ("forward", "backward") else 1.5
+            return super().hold_key(key, seconds * scale)
+
+    camera = VerticalCamera()
+    points = []
+    rows = capture_wasd(camera, on_capture=lambda r, c: points.append((r, c)))
+    assert camera.up[0] == .14 and max(camera.up[1:]) < camera.up[0]
+    assert camera.vy == 0 and len(set(points)) == len(points) == sum(map(len, rows))
+    _, _, info = stitch_serpentine_rows(rows)
+    assert info["verified_tiles"] == info["tile_count"] == len(points)
+
+
+def test_vertical_recovery_has_one_budget_and_never_publishes_a_failed_turn():
+    class RefusingCamera(_FakeScrollMapRuntime):
+        def __init__(self, fault):
+            super().__init__(_make_textured_island(2048, 1360, seed=94))
+            self.fault = fault
+            self.retries = 0
+
+        def hold_key(self, key, seconds):
+            if key == "forward":
+                self.retries += 1
+                seconds = .32
+            if self.retries and key == "backward":
+                if self.fault == "stale":
+                    return True
+                if self.fault == "cancel":
+                    self.stopped = True
+                    return False
+            return super().hold_key(key, seconds)
+
+    for fault in ("cancel", "stale", "still_fast"):
+        camera = RefusingCamera(fault)
+        points = []
+        rows = capture_wasd(camera, on_capture=lambda r, c: points.append((r, c)))
+        assert not rows
+        assert {r for r, c in points} == {0}
+        assert camera.retries == (2 if fault == "still_fast" else 1)
