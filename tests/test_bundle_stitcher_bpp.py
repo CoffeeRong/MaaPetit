@@ -359,9 +359,9 @@ def test_an_unchanged_first_strip_is_never_scored_twice(monkeypatch):
     alignments = []
     probe = capture.probe_steps
 
-    def record(frames, mask, pulses):
+    def record(frames, mask, pulses, **kw):
         probes.append(pulses)
-        return probe(frames, mask, pulses)
+        return probe(frames, mask, pulses, **kw)
 
     monkeypatch.setattr(capture, "probe_steps", record)
     monkeypatch.setattr(capture, "check_first_turn", lambda *a, **kw: alignments.append(True))
@@ -420,3 +420,70 @@ def test_vertical_recovery_has_one_budget_and_never_publishes_a_failed_turn():
         assert not rows
         assert {r for r, c in points} == {0}
         assert camera.retries == (2 if fault == "still_fast" else 1)
+
+
+def test_flat_capture_measures_the_same_projection_sample_only_once_per_sweep(monkeypatch):
+    """Do not spend a second Hough transform on the same input during final fitting."""
+    from maapetit.agent.action import _flat_wasd as scan
+
+    seen = []
+    original = cv2.HoughLinesP
+
+    def measure(image, *args, **kwargs):
+        seen.append(image.shape)
+        return original(image, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, "HoughLinesP", measure)
+    camera = _FakeScrollMapRuntime(_make_textured_island(1730, 1120, seed=501))
+    rows = capture_wasd(camera)
+    assert len(rows) >= 2 and sum(map(len, rows)) >= 8
+    measured = len(seen)
+    assert 0 < measured <= 3
+    mask = scan._scan_mask(rows[0][0], 1.)
+    pano, valid, summary = stitch_serpentine_rows(rows, tile_valid_mask=mask)
+    assert len(seen) <= 8
+    assert summary["tile_count"] == summary["verified_tiles"] == sum(map(len, rows))
+    # A plain sequence is a fresh fit, without any observations from the prior sweep.
+    seen.clear()
+    expected, valid2, fresh = stitch_serpentine_rows(list(rows), tile_valid_mask=mask)
+    assert len(seen) >= measured
+    assert np.array_equal(pano, expected) and np.array_equal(valid, valid2)
+    assert summary == fresh
+
+
+def test_grid_observations_are_local_and_validate_image_and_hud_content(monkeypatch):
+    from maapetit.agent.navigation.bundle_stitcher import GridObservations
+
+    original = cv2.HoughLinesP
+    seen = []
+
+    def measure(image, *args, **kwargs):
+        seen.append(image.shape)
+        return original(image, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, "HoughLinesP", measure)
+    image = np.zeros((196, 426, 3), dtype=np.uint8)
+    image[:, 25::60] = (20, 232, 48)
+    mask = np.full(image.shape[:2], 255, np.uint8)
+    scan = GridObservations()
+    tiles = [image.copy() for _ in range(3)]
+    before = scan.estimate(tiles, mask)
+    n = len(seen)
+    assert 0 < n <= len(tiles)
+    assert scan.estimate([t.copy() for t in tiles], mask.copy()) == before
+    assert len(seen) == n
+    for update in ("pixels", "mask", "reorder"):
+        if update == "pixels":
+            tiles[0][:, 175:177] = (28, 225, 36)
+        elif update == "mask":
+            mask[:,:100] = 0
+        else:
+            tiles.reverse()
+        count = len(seen)
+        fit = scan.estimate(tiles, mask)
+        if update != "reorder":
+            assert len(seen) > count
+        assert fit == estimate_grid_projection(tiles, mask)
+    count = len(seen)
+    assert GridObservations().estimate(tiles, mask) == fit
+    assert len(seen) > count

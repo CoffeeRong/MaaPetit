@@ -137,3 +137,49 @@ assert island_route.MotionProfile is nav_twin.MotionProfile
 assert nav_planner.MotionModel is nav_twin.MotionModel
 """
     subprocess.run([sys.executable, '-B', '-c', program], check=True)
+
+
+@pytest.mark.parametrize('shape', [(1, 1), (1, 7), (7, 1), (2, 3), (5, 5), (11, 13)])
+def test_neighborhood_evidence_respects_borders_unknown_heights_and_subcell_steps(shape):
+    # The oracle enumerates actual grid cells. Padding is blocked but never a water source
+    # or a zero-height measurement. Unwalkable neighbors can still be high ground.
+    from maapetit.agent.navigation._grid_topology import terrain_neighborhood
+    from maapetit.agent.navigation.jump_edges import WALK_STEP_TOL
+
+    rng = np.random.default_rng(713)
+    cutoff = np.float32(WALK_STEP_TOL)
+    levels = np.array([np.nan, np.inf, -np.inf, 0., .6, -.6, cutoff,
+                       np.nextafter(cutoff, np.float32(0)), np.nextafter(cutoff, np.float32(1))], np.float32)
+    for i in range(28):
+        water = rng.random(shape) < .08
+        walk = rng.random(shape) > .05
+        clear = walk & (rng.random(shape) > .02)
+        heights = rng.choice(levels, shape)
+        if i < 5:
+            walk.fill(True)
+            clear.fill(True)
+            water.fill(False)
+            heights.fill([np.nan, -1., 1., np.inf, -np.inf][i])
+        if i % 3 == 0:
+            water, clear, walk, heights = (a[::-1, ::-1] for a in (water, clear, walk, heights))
+        z = None if i == 5 else heights
+        results = terrain_neighborhood(walk, clear, water, z)
+        assert all(m.dtype == np.bool_ and m.shape == shape for m in results)
+        for y, x in np.ndindex(*shape):
+            def region(a, r):
+                return a[max(0, y-r):y+r+1, max(0, x-r):x+r+1]
+            close = region(walk, 1)
+            wide = region(clear, 2)
+            values = region(heights, 2)
+            finite = values[np.isfinite(values)]
+            expected = (region(water, 1).any(), wide.size == 25 and wide.all(),
+                        close.size < 9 or not close.all(),
+                        z is not None and finite.size > 0 and finite.max()-finite.min() > WALK_STEP_TOL)
+            assert tuple(m[y, x] for m in results) == expected, (shape, i, x, y)
+
+
+@pytest.mark.parametrize('shape', [(0, 0), (0, 3), (4, 0)])
+def test_empty_raster_provides_no_implicit_start_or_route(shape):
+    snapshot = nav.build_nav_grid_from_weighted(_terrain(np.zeros(shape)), map_id="empty")
+    assert not snapshot.cells and not snapshot.edges_by_src
+    assert not snapshot.has_walkable(nav.CellId(0, 0))
