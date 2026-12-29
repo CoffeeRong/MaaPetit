@@ -167,6 +167,13 @@ export interface MinimapSnapshot {
   /** Adaptive scans report actual samples. The final grid dimensions are not known yet. */
   scan?: {
     id: string;
+    mode?: string;
+    stage?: string;
+    size?: [number, number] | null;
+    elapsed_ms?: number;
+    stage_ms?: number;
+    reason?: string;
+    show_result?: boolean;
     cells: [row: number, col: number][];
     retry: [row: number, col: number] | null;
     attempts: number;

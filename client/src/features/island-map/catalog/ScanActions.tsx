@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { Database, History, ScanLine, X } from 'lucide-react';
 import { terrainAccess, type CacheAccess, type CacheDecision } from '@/services/islandCacheAccess';
 
 import type { ScanPreview } from './useIslandCatalog';
 import ScanPreviewButton from './ScanPreviewButton';
+
+const pages = [['snapshotList', Database], ['scanOptions', ScanLine], ['scanHistory', History]] as const;
 
 interface Settings {
   preset: 'standard' | 'dense' | 'custom';
@@ -43,6 +45,7 @@ export default function ScanActions({ preview, refresh, openMap }: {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<Catalog>();
+  const [page, setPage] = useState<(typeof pages)[number][0]>('snapshotList');
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [draft, setDraft] = useState<Settings | null>(null);
@@ -117,90 +120,103 @@ export default function ScanActions({ preview, refresh, openMap }: {
     change({ preset: key, horizontal, vertical, settle }, true);
   }
   return <>
-    <button aria-haspopup="dialog" title={t('islandMap.scanOptions')} aria-label={t('islandMap.scanOptions')}
-      onClick={() => { dialog.current?.showModal(); void request('list'); }}>
-      <SlidersHorizontal /><span>{t('islandMap.cacheAndScan')}</span>
+    <button className="atlas-primary atlas-create" aria-haspopup="dialog" title={t('islandMap.cacheAndScan')} aria-label={t('islandMap.cacheAndScan')}
+      onClick={() => { setData(undefined); setPage('snapshotList'); dialog.current?.showModal(); void request('list'); }}>
+      <Database /><span>{t('islandMap.cacheAndScan')}</span>
     </button>
     <dialog ref={dialog} onCancel={e => { e.preventDefault(); close(); }} aria-labelledby="scan-options-title" className="atlas-scan-options">
       <header className="flex items-center gap-2">
-        <h2 id="scan-options-title" className="mr-auto font-semibold">{t('islandMap.scanOptions')}</h2>
+        <h2 id="scan-options-title" className="mr-auto font-semibold">{t('islandMap.cacheAndScan')}</h2>
         <button disabled={pending || dirty} onClick={() => void request('list')}>{t('islandMap.refresh')}</button>
         <button aria-label={t('islandMap.closePreview')} disabled={pending} onClick={close}><X /></button>
       </header>
+      <div role="group" className="atlas-catalog-tabs" aria-label={t('islandMap.cacheAndScan')}>
+        {pages.map(([key, Icon]) => <button key={key} aria-pressed={page === key}
+          disabled={pending || (dirty && key !== page)} onClick={() => { setPage(key); setMessage(''); }}>
+          <Icon />{t('islandMap.' + key)}
+        </button>)}
+      </div>
       <p role="status" className="text-accent">{pending ? t('islandMap.working') : message}</p>
       {data && settings && <>
-        <section className="grid gap-2 rounded-lg border border-border p-3" aria-labelledby="cache-access-title">
-          <h3 id="cache-access-title">{t('islandMap.cacheQuestion')}</h3>
-          <p>{t('islandMap.cacheNotice')}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-auto font-medium" role="status">{t('islandMap.cache_' + data.cacheAccess)}</span>
-            {data.cacheAccess !== 'denied' && <button disabled={pending} onClick={() => void request('denied')}>
-              {t(allowed ? 'islandMap.cacheRevoke' : 'islandMap.cacheDeny')}
-            </button>}
-            {!allowed && <button disabled={pending} onClick={() => void request('allowed')}>{t('islandMap.cacheAllow')}</button>}
-          </div>
-        </section>
-        <section className="grid gap-2" aria-labelledby="terrain-title">
-          <h3 id="terrain-title">{t('islandMap.buildTerrain')}</h3>
-          <p>{t('islandMap.terrainHelp')}</p>
-          {allowed && !data.snapshots.length && <p>{t('islandMap.TerrainUnavailable')}</p>}
-          {allowed && <div className="grid max-h-48 gap-2 overflow-auto">
-            {data.snapshots.map(c => <div className="flex flex-wrap items-center gap-2" key={c.id}>
-              <span className="flex-1">{snapshotLabel(c)}</span>
-              <button className="atlas-primary" disabled={pending || dirty} onClick={() => void request('terrain', c.id)}>
-                {t('islandMap.buildTerrain')}
-              </button>
-            </div>)}
-          </div>}
-        </section>
-        <h3>{t('islandMap.optionalScan')}</h3>
-        {data.preview && <p>{t('islandMap.appliedScan')} · {geometry(data.preview)}</p>}
-        {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
-        <fieldset disabled={pending} className="grid gap-2">
-          <div className="flex flex-wrap gap-1">
-            {(['standard', 'dense', 'custom'] as const).map(key =>
-              <button key={key} aria-pressed={settings.preset === key} onClick={() => preset(key)}>{t('islandMap.' + key)}</button>)}
-          </div>
-          <label className="flex gap-2 items-center">
-            <input type="checkbox" disabled={settings.preset === 'custom'}
-              checked={settings.preset !== 'custom' && settings.adaptive}
-              onChange={e => change({ adaptive: e.target.checked }, true)} />
-            {t('islandMap.adaptiveScan')}
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {(Object.keys(bounds) as (keyof typeof bounds)[]).map(key => <label key={key} className="min-w-0">
-              {t('islandMap.' + key)}
-              <input className="w-full" type="number" min={bounds[key][0]} max={bounds[key][1]}
-                value={settings[key] || ''} disabled={settings.preset !== 'custom'}
-                onChange={e => change({ [key]: Number(e.target.value) })} />
-              <small>{bounds[key].join(' – ')}</small>
-            </label>)}
-          </div>
-          <p>{t('islandMap.stepHint')} {percent(1 - settings.horizontal / 1120)} × {percent(1 - settings.vertical / 398)}</p>
-          {allowed && <label>{t('islandMap.snapshot')}
-            <select className="w-full" value={settings.snapshot} onChange={e => change({ snapshot: e.target.value })}>
-              <option value="">{t('islandMap.autoCache')}</option>
-              {expired && <option value={settings.snapshot} disabled>{t('islandMap.SnapshotChanged')}</option>}
-              {data.snapshots.map(c => <option key={c.id} value={c.id}>{snapshotLabel(c)}</option>)}
-            </select>
-          </label>}
-          {dirty && <button onClick={() => { setDraft(null); setMessage(''); }}>{t('islandMap.discardScan')}</button>}
-          <button className="atlas-primary" disabled={disabled} onClick={() => void request('save')}>{t('islandMap.saveScan')}</button>
-        </fieldset>
-        <h3>{t('islandMap.scanHistory')}</h3>
-        <p>{t(allowed ? 'islandMap.copyHint' : 'islandMap.CacheAccessRequired')}</p>
-        {data.scans.map(scan => <article className="flex flex-wrap items-center gap-2" key={scan.id}>
-          <div className="flex-1">{scan.island.slice(-6)} · {when(scan.time)} · {t('islandMap.' + scan.status, scan.status)}
-            {scan.geometry && <p>{geometry(scan.geometry)}</p>}
-            <p>{t('islandMap.actualOverlap', { count: scan.tiles })} {scan.overlap.map(percent).join(' × ')}</p></div>
-          <button disabled={!allowed || disabled || dirty} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
-        </article>)}
-        {!!data.events.length && <h3>{t('islandMap.fixHistory')}</h3>}
-        {data.events.slice(0, 12).map((ev, i) => <details key={ev.time + '-' + i}>
-          <summary>{when(ev.time)} · {t(ev.action === 'locate' ? 'islandMap.locateShort' : 'islandMap.begin')} · {t('islandMap.' + (ev.reason || ev.state), ev.reason || ev.state)}</summary>
-          {ev.observations?.map((o, k) => <p key={k}>{Object.entries(o.elapsedMs ?? {}).map(([stage, ms]) =>
-            t('islandMap.stage_' + stage, stage) + ' ' + ms + ' ms').join(' · ')}</p>)}
-        </details>)}
+        {page === 'snapshotList' && <>
+          <section className="grid gap-2 rounded-lg border border-border p-3" aria-labelledby="cache-access-title">
+            <h3 id="cache-access-title">{t('islandMap.cacheQuestion')}</h3>
+            <p>{t('islandMap.cacheNotice')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-auto font-medium" role="status">{t('islandMap.cache_' + data.cacheAccess)}</span>
+              {data.cacheAccess !== 'denied' && <button disabled={pending} onClick={() => void request('denied')}>
+                {t(allowed ? 'islandMap.cacheRevoke' : 'islandMap.cacheDeny')}
+              </button>}
+              {!allowed && <button disabled={pending} onClick={() => void request('allowed')}>{t('islandMap.cacheAllow')}</button>}
+            </div>
+          </section>
+          <section className="grid gap-2" aria-labelledby="terrain-title">
+            <h3 id="terrain-title">{t('islandMap.buildTerrain')}</h3>
+            <p>{t('islandMap.terrainHelp')}</p>
+            {allowed && <p>{t(data.snapshots.length ? 'islandMap.snapshotHint' : 'islandMap.TerrainUnavailable')}</p>}
+            {allowed && <div className="grid max-h-48 gap-2 overflow-auto">
+              {data.snapshots.map(c => <div className="flex flex-wrap items-center gap-2" key={c.id}>
+                <span className="flex-1">{snapshotLabel(c)}</span>
+                <button className="atlas-primary" disabled={pending || dirty} onClick={() => void request('terrain', c.id)}>
+                  {t('islandMap.buildTerrain')}
+                </button>
+              </div>)}
+            </div>}
+          </section>
+        </>}
+        {page === 'scanOptions' && <>
+          <h3>{t('islandMap.optionalScan')}</h3>
+          {data.preview && <p>{t('islandMap.appliedScan')} · {geometry(data.preview)}</p>}
+          {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
+          <fieldset disabled={pending} className="grid gap-2">
+            <div className="flex flex-wrap gap-1">
+              {(['standard', 'dense', 'custom'] as const).map(key =>
+                <button key={key} aria-pressed={settings.preset === key} onClick={() => preset(key)}>{t('islandMap.' + key)}</button>)}
+            </div>
+            <label className="flex gap-2 items-center">
+              <input type="checkbox" disabled={settings.preset === 'custom'}
+                checked={settings.preset !== 'custom' && settings.adaptive}
+                onChange={e => change({ adaptive: e.target.checked }, true)} />
+              {t('islandMap.adaptiveScan')}
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(Object.keys(bounds) as (keyof typeof bounds)[]).map(key => <label key={key} className="min-w-0">
+                {t('islandMap.' + key)}
+                <input className="w-full" type="number" min={bounds[key][0]} max={bounds[key][1]}
+                  value={settings[key] || ''} disabled={settings.preset !== 'custom'}
+                  onChange={e => change({ [key]: Number(e.target.value) })} />
+                <small>{bounds[key].join(' – ')}</small>
+              </label>)}
+            </div>
+            <p>{t('islandMap.stepHint')} {percent(1 - settings.horizontal / 1120)} × {percent(1 - settings.vertical / 398)}</p>
+            {allowed && <label>{t('islandMap.snapshot')}
+              <select className="w-full" value={settings.snapshot} onChange={e => change({ snapshot: e.target.value })}>
+                <option value="">{t('islandMap.autoCache')}</option>
+                {expired && <option value={settings.snapshot} disabled>{t('islandMap.SnapshotChanged')}</option>}
+                {data.snapshots.map(c => <option key={c.id} value={c.id}>{snapshotLabel(c)}</option>)}
+              </select>
+            </label>}
+            {allowed && !settings.snapshot && <p>{t('islandMap.snapshotHint')}</p>}
+            {dirty && <button onClick={() => { setDraft(null); setMessage(''); }}>{t('islandMap.discardScan')}</button>}
+            <button className="atlas-primary" disabled={disabled} onClick={() => void request('save')}>{t('islandMap.saveScan')}</button>
+          </fieldset>
+        </>}
+        {page === 'scanHistory' && <>
+          <h3>{t('islandMap.scanHistory')}</h3>
+          <p>{t(allowed ? 'islandMap.copyHint' : 'islandMap.CacheAccessRequired')}</p>
+          {data.scans.map(scan => <article className="flex flex-wrap items-center gap-2" key={scan.id}>
+            <div className="flex-1">{scan.island.slice(-6)} · {when(scan.time)} · {t('islandMap.' + scan.status, scan.status)}
+              {scan.geometry && <p>{geometry(scan.geometry)}</p>}
+              <p>{t('islandMap.actualOverlap', { count: scan.tiles })} {scan.overlap.map(percent).join(' × ')}</p></div>
+            <button disabled={!allowed || disabled || dirty} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
+          </article>)}
+          {!!data.events.length && <h3>{t('islandMap.fixHistory')}</h3>}
+          {data.events.slice(0, 12).map((ev, i) => <details key={ev.time + '-' + i}>
+            <summary>{when(ev.time)} · {t(ev.action === 'locate' ? 'islandMap.locateShort' : 'islandMap.begin')} · {t('islandMap.' + (ev.reason || ev.state), ev.reason || ev.state)}</summary>
+            {ev.observations?.map((o, k) => <p key={k}>{Object.entries(o.elapsedMs ?? {}).map(([stage, ms]) =>
+              t('islandMap.stage_' + stage, stage) + ' ' + ms + ' ms').join(' · ')}</p>)}
+          </details>)}
+        </>}
       </>}
     </dialog>
     {preview && <ScanPreviewButton key={preview.revision} preview={preview} />}

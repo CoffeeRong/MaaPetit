@@ -19,13 +19,14 @@ export default function ScanPreviewButton({ preview }: { preview: ScanPreview })
   }, [open, preview]);
   return (
     <>
-      <button onClick={() => { dialog.current?.showModal(); setOpen(true); }} aria-haspopup="dialog">
-        <Image />{t('islandMap.scanPreview')}
+      <button className="atlas-command" title={t('islandMap.scanPreview')} aria-label={t('islandMap.scanPreview')}
+        onClick={() => { dialog.current?.showModal(); setOpen(true); }} aria-haspopup="dialog">
+        <Image /><span>{t('islandMap.scanPreview')}</span>
       </button>
       <dialog ref={dialog} className="atlas-preview" aria-labelledby="scan-preview-title" aria-describedby="scan-preview-note"
         onClose={() => { setOpen(false); setImage(undefined); setZoom(1); }}>
         <header>
-          <h2 id="scan-preview-title"><Image />{t('islandMap.scanPreview')}</h2>
+          <h2 id="scan-preview-title"><Image /><span>{t('islandMap.scanPreview')}</span></h2>
           <time>{new Date(preview.modified).toLocaleString()}</time>
           <button disabled={!image || zoom <= 1} aria-label={t('islandMap.zoomOut')} title={t('islandMap.zoomOut')}
             onClick={() => setZoom(zoom - 0.5)}><Minus /></button>

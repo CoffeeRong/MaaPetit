@@ -424,14 +424,17 @@ def dump_scan_tiles(rows: Sequence[Sequence[Frame]], root: Path | str, tag: str 
     return str(out) if saved else ""
 
 
-def stitch_wasd(rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any = None) -> bool:
+def stitch_wasd(rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any = None, *, diagnostic_id: str | None = None) -> bool:
     """走 BPP `StitchSerpentineRows` 全链路拼接：透视矫正 + 全局平差 + DP 接缝合成。"""
     if not rows or not rows[0]:
         return False
     total = sum(len(r) for r in rows)
     dump_root = getattr(pano_cache, "cache_dir", None)
     if dump_root is not None:
-        dumped = dump_scan_tiles(rows, Path(str(dump_root)).parent, "_last_scan")
+        # Use the same run ID as the overlay so successive modes cannot
+        # overwrite one another before the collector has copied the tiles.
+        tag = f"_flat_{diagnostic_id}" if diagnostic_id and diagnostic_id.isdecimal() else "_last_scan"
+        dumped = dump_scan_tiles(rows, Path(str(dump_root)).parent, tag)
         if dumped:
             _log(runtime, f"原始瓦片已保存：{dumped}（{total} 张）")
 

@@ -402,6 +402,19 @@ describe('MinimapOverlay interaction and canvas invalidation', () => {
     expect(dom.pendingFrames()).toBe(0);
   });
 
+  it('shows the failing stage with the final scan time and clears it after the grace period', async () => {
+    const scan = { id: 'last', mode: 'pano', cells: [[0, 0]] as [number, number][],
+      attempts: 1, retry: null, stage: 'registration', elapsed_ms: 251540,
+      show_result: true, reason: 'ScanAlignmentLost' };
+    const end = snapshot({ task_name: 'island_map', active: false, phase: 'failed', scan });
+    await act(() => emit('minimap:state', end));
+    expect(dom.document.body.textContent).toContain('04:11');
+    expect(dom.document.body.textContent).toContain(i18n.t('minimap.buildStages.registration'));
+    expect(dom.document.body.textContent).toContain(i18n.t('islandMap.ScanAlignmentLost'));
+    await act(() => emit('minimap:state', { ...end, scan: { ...scan, show_result: false } }));
+    expect(dom.document.body.textContent).not.toContain(i18n.t('islandMap.ScanAlignmentLost'));
+  });
+
   it('mirrors the privacy setting in the overlay toolbar', async () => {
     await act(() => emit('minimap:edit-mode', true));
     for (const allowCapture of [true, false]) {

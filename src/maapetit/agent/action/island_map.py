@@ -978,12 +978,12 @@ def run_island_map_init(
     # 判据是「M 图能不能打开」，不是「有没有回家按钮」——禾夏等主星球也带暖色按钮，
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
-    with MapBuildProgress(store.root) as progress:
-        if str(map_source).strip().lower() == "game_cache":
-            progress.stage("analysis")
+    mode = str(map_source or "pano").strip().lower()
+    with MapBuildProgress(store.root, mode) as progress:
+        if mode == "game_cache":
             try:
                 snapshot = ScanHistory(store.root).settings().snapshot
-                target = build_terrain_map(runtime, store, snapshot, game_cache_root)
+                target = build_terrain_map(runtime, store, snapshot, game_cache_root, progress=progress)
             except (OSError, ValueError, cv2.error) as exc:
                 reason = str(exc)
                 hint = {
@@ -992,19 +992,25 @@ def run_island_map_init(
                     "SnapshotChanged": "原快照已变化，请刷新建图设置，重新选择快照。",
                 }.get(reason, "请检查游戏地形缓存是否完整。")
                 runtime.log(f"缓存建图未完成。{hint}")
-                return IslandMapTaskResult(False, reason=reason if reason.isidentifier() else "TerrainUnavailable")
+                reason = reason if reason.isidentifier() else "TerrainUnavailable"
+                progress.failed(reason)
+                return IslandMapTaskResult(False, reason=reason)
             meta = store.load_meta(target) or {}
             progress.ready(target, meta, meta["pano_w"], meta["pano_h"], [], store.load_overrides(target)["revision"])
             runtime.log(f"缓存地形图 {target[-6:]} 已就绪。可手选起点预演路线，实机定位和树木识别需要高清扫描。")
             return IslandMapTaskResult(True, target, meta["planet_name"], reason="terrain_ready")
         flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=partial(_save_island_artifacts, progress=progress), result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
-        if flat_result is not None: return flat_result
+        if flat_result is not None:
+            if not flat_result.succeeded:
+                progress.failed(flat_result.reason)
+            return flat_result
         history = ScanHistory(store.root)
         access = CacheAccess(store.root)
         try:
             settings = history.settings_for_scan(game_cache_root)
         except (OSError, ValueError):
             runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
+            progress.failed("SnapshotChanged")
             return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
         session = map_session if map_session is not None else MapViewSession()
         tmp_dir = store.root / "_tmp_stitch"
@@ -1025,12 +1031,17 @@ def run_island_map_init(
         try:
             with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
                 if open_frame is None or runtime.stopped:
-                    return _scan_open_failure(runtime, session)
+                    failure = _scan_open_failure(runtime, session)
+                    if failure.reason != "interrupted":
+                        progress.failed(failure.reason)
+                    return failure
                 pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
                 planet_name = read_planet_name(runtime, open_frame)
                 progress.stage("zooming", planet=planet_name)
                 views = _scan_views(runtime, session, open_frame, pano_cache)
                 if views is None:
+                    if not runtime.stopped:
+                        progress.failed("zoom_unconfirmed")
                     return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
                 center_rect, center_frame = views
                 progress.stage("anchoring")
@@ -1046,8 +1057,9 @@ def run_island_map_init(
                 if is_flat_src:
                     from ._flat_wasd import capture_wasd, stitch_wasd
                     rows = capture_wasd(runtime, zoom_clicks=0, on_capture=progress.captured)
-                    progress.stitching()
-                    ok_scan = bool(rows) and stitch_wasd(rows, pano_cache, runtime)
+                    if rows:
+                        progress.stitching()
+                    ok_scan = bool(rows) and stitch_wasd(rows, pano_cache, runtime, diagnostic_id=progress.scan_id if export_diagnostic else None)
                 else:
                     ok_scan = _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, progress=progress, rigid_mode=use_rigid)
                 if not ok_scan:
@@ -1056,6 +1068,8 @@ def run_island_map_init(
                         dumped = _dump_debug_tiles(store.root / f"_failed_{fail_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
                         if dumped:
                             runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
+                    if not runtime.stopped:
+                        progress.failed("stitch_failed")
                     return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="stitch_failed")
                 # 拉正统一走下面 _rectify_pano_by_chunk_grid（它自带裁黑边/限边/合理性校验）。
                 # 旧路径先跑一次 rectify_flat_pano 会把 pano 换成拉正图，
@@ -1086,7 +1100,7 @@ def run_island_map_init(
         raw, used, _ = pano_cache.stitch_diagnostics()
         height, width = source.image.shape[:2]
         runtime.log(f"全景拼接完成（{used}/{raw} 块，{width}×{height}），正在识别树木/建筑与构建导航栅格…")
-        progress.stage("analysis")
+        progress.stage("analysis", size=(source.image.shape[1], source.image.shape[0]))
         chosen_cache, cache_world = _probe_game_cache_world(
             runtime, access, source.metadata, game_cache_root, settings.snapshot,
         )
@@ -1117,6 +1131,7 @@ def run_island_map_init(
                 return _save_review_copy(runtime, store, island_id, planet_name, center_rect, scan, history=history,
                                          ticket=ticket, progress=progress, diagnostics=pano_cache if export_diagnostic else None)
         except ScanRegistrationError as exc:
+            progress.failed(str(exc))
             if ticket:
                 history.finish(ticket, str(exc))
             return _scan_rejected(
@@ -1219,6 +1234,7 @@ def run_island_map_update(
             settings = history.settings_for_scan(game_cache_root)
         except (OSError, ValueError):
             runtime.log("选中的缓存快照已变化或参数无效，请到建图设置重新选择。")
+            progress.failed("SnapshotChanged")
             return IslandMapTaskResult(succeeded=False, reason="SnapshotChanged")
         det = detector if detector is not None else ClassicalVoxelObjectDetector()
         session = map_session if map_session is not None else MapViewSession()
@@ -1232,12 +1248,17 @@ def run_island_map_update(
         try:
             with session.open(runtime, max_escapes=_SCAN_MAX_ESCAPES) as open_frame:
                 if open_frame is None or runtime.stopped:
-                    return _scan_open_failure(runtime, session)
+                    failure = _scan_open_failure(runtime, session)
+                    if failure.reason != "interrupted":
+                        progress.failed(failure.reason)
+                    return failure
                 pano_cache.bind_horizontal_scale(horizontal_scale_of(runtime))
                 planet_name = read_planet_name(runtime, open_frame)
                 progress.stage("zooming", planet=planet_name)
                 views = _scan_views(runtime, session, open_frame, pano_cache)
                 if views is None:
+                    if not runtime.stopped:
+                        progress.failed("zoom_unconfirmed")
                     return IslandMapTaskResult(False, reason="interrupted" if runtime.stopped else "zoom_unconfirmed")
                 center_rect, center_frame = views
                 progress.stage("anchoring")
@@ -1247,6 +1268,7 @@ def run_island_map_update(
                     island_id = None
                 if island_id is None:
                     runtime.log(f"未找到星球「{planet_name}」的既有地图缓存，请先执行「岛屿地图初始化」。")
+                    progress.failed("cache_not_found")
                     return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="cache_not_found")
                 if rigid_mode:
                     rect_cfg, h_rect = pano_cache.max_zoom_rectification()
@@ -1259,6 +1281,8 @@ def run_island_map_update(
                         dumped = _dump_debug_tiles(store.root / f"_failed_{island_id}" / "debug_tiles", pano_cache.last_raw_tiles, cache=pano_cache)
                         if dumped:
                             runtime.log(f"已导出失败原始瓦片供排查：{dumped}")
+                    if not runtime.stopped:
+                        progress.failed("stitch_failed")
                     return IslandMapTaskResult(succeeded=False, island_id=island_id, planet_name=planet_name, reason="stitch_failed")
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -1266,12 +1290,13 @@ def run_island_map_update(
         assert island_id is not None and center_rect is not None and h_rect is not None
         existing = store.load_meta(island_id) or {}
         source = pano_cache.stitched_panorama(existing)
-        progress.stage("analysis")
+        progress.stage("analysis", size=(source.image.shape[1], source.image.shape[0]))
         chosen_cache, cache_world = _probe_game_cache_world(
             runtime, access, source.metadata, game_cache_root, settings.snapshot,
         )
         if store.resolve_import_id(island_id, source.metadata) != island_id:
             runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
+            progress.failed("island_changed")
             return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
         try:
             ticket = history.remember(source, center_rect, island_id, planet_name)
@@ -1291,6 +1316,7 @@ def run_island_map_update(
                 return _save_review_copy(runtime, store, island_id, planet_name, center_rect, scan, history=history,
                                          ticket=ticket, progress=progress, diagnostics=pano_cache if export_diagnostic else None)
         except ScanRegistrationError as exc:
+            progress.failed(str(exc))
             if ticket:
                 history.finish(ticket, str(exc))
             return _scan_rejected(

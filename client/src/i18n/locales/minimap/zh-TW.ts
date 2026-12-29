@@ -1,4 +1,7 @@
 export default {
+  stageTime: "階段",
+  buildFailed: "建圖未完成",
+  buildReady: "地圖已儲存",
   startShort: '開始導航',
   replaceShort: '變更路線',
   renderError: "小地圖算繪異常",

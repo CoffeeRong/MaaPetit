@@ -1,21 +1,47 @@
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Map as MapIcon, ScanLine, X } from 'lucide-react';
+import { CheckCircle2, Clock3, Database, Map as MapIcon, ScanLine, TriangleAlert, X } from 'lucide-react';
 import type { MinimapSnapshot } from '@/island/minimapTypes';
+import './scanProgress.css';
 
-const stages = [
-  ['opening', 'zooming', 'anchoring'],
-  ['sweeping', 'recapture'],
-  ['stitching', 'analysis'],
-  ['trees', 'registration', 'terrain', 'calibrating'],
-  ['saving'],
+const photoStages = [
+  ['opening', 'zooming', 'anchoring'], ['sweeping', 'recapture'], ['stitching', 'analysis'],
+  ['trees', 'registration', 'terrain', 'calibrating'], ['saving'],
 ];
+const cacheStages = [['analysis'], ['terrain'], ['saving']];
+const formatTime = (ms: number) => [Math.floor(ms / 60000), Math.floor(ms / 1000) % 60]
+  .map(n => String(n).padStart(2, '0')).join(':');
+
+function ScanTime({ snapshot }: { snapshot: MinimapSnapshot }) {
+  const { t } = useTranslation();
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    if (!snapshot.active) return;
+    const interval = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [snapshot.active]);
+  if (snapshot.scan?.elapsed_ms == null) return null;
+  const extra = snapshot.active ? Math.max(0, now - snapshot.updated_at_ms) : 0;
+  return <span className="scan-time">
+    <Clock3 size={12} /> {formatTime(snapshot.scan.elapsed_ms + extra)}
+    {snapshot.active && snapshot.scan.stage_ms != null && <small>
+      {t('minimap.stageTime')} {formatTime(snapshot.scan.stage_ms + extra)}
+    </small>}
+  </span>;
+}
 
 export function ScanProgress({ snapshot, onClose }: { snapshot: MinimapSnapshot; onClose?: () => void }) {
   const { t } = useTranslation();
   const { scan, phase, planet_name: planet } = snapshot;
   if (!scan) return null;
-  const { cells, retry, attempts } = scan;
-  const stage = stages.findIndex((group) => group.includes(phase));
+  const { cells, retry, attempts, size } = scan;
+  const cache = scan.mode === 'game_cache';
+  const mode = ['flat_cache', 'flat', 'game_cache', 'pano'].includes(scan.mode ?? '') ? scan.mode : 'pano';
+  const stages = cache ? cacheStages : photoStages;
+  const failed = phase === 'failed';
+  const ready = phase === 'ready';
+  const step = scan.stage ?? phase;
+  const stage = stages.findIndex(group => group.includes(step));
   const current = retry ?? cells[cells.length - 1];
   const visible = retry ? [...cells, retry] : cells;
   const rows = visible.map(([row]) => row);
@@ -24,41 +50,51 @@ export function ScanProgress({ snapshot, onClose }: { snapshot: MinimapSnapshot;
   const left = Math.min(0, ...cols);
   const height = Math.max(0, ...rows) - top + 1;
   const width = Math.max(0, ...cols) - left + 1;
+  const label = stage < 0 ? t('minimap.buildMap') : t('minimap.buildStages.' + step);
+  const Symbol = ready ? CheckCircle2 : failed ? TriangleAlert : cache ? Database : ScanLine;
+  const message = failed ? t('islandMap.' + scan.reason, t('islandMap.terrainUnverified'))
+    : ready ? t(cache ? 'islandMap.terrain' : 'minimap.buildReady') : label;
   return (
-    <div data-tauri-drag-region className="absolute inset-0 flex flex-col gap-2 bg-slate-950/90 p-3 text-xs text-slate-100">
-      <div data-tauri-drag-region className="flex items-center gap-1.5">
-        <MapIcon className="size-4 shrink-0 text-sky-300" />
-        <strong data-tauri-drag-region className="min-w-0 flex-1 truncate">
-          {t('minimap.buildMap')}{planet && ' · ' + planet}
-        </strong>
-        {onClose && <button type="button" aria-label={t('minimap.close')} onClick={onClose}
-          className="rounded p-1 hover:bg-slate-700"><X className="size-3" /></button>}
-      </div>
-      <div className="flex gap-1" aria-hidden="true">
-        {stages.map(([key], index) => <span key={key} className={`h-1 flex-1 rounded-full ${
-          index < stage ? 'bg-teal-400' : index === stage ? 'bg-sky-300' : 'bg-slate-700'}`} />)}
-      </div>
-      <div role="status" className="flex flex-wrap items-center justify-between gap-1 font-medium tabular-nums">
-        <span className={retry ? 'text-amber-300' : 'text-sky-200'}>
-          {stage >= 0 ? t('minimap.buildStages.' + phase) : t('minimap.buildMap')}
-        </span>
-        {stage === 1 && current && <span>{t('minimap.buildPosition', {
-          row: Math.abs(current[0]) + 1, col: current[1] - left + 1,
-        })}</span>}
-      </div>
-      <div data-tauri-drag-region className="flex min-h-0 flex-1 items-center justify-center">
-        {current ? <svg aria-hidden="true" viewBox={`${left} ${top} ${width} ${height}`}
-          style={{ maxWidth: width * 26, maxHeight: height * 26 }}
-          className="pointer-events-none size-full">
-          {visible.map(([row, col], index) => (
-            <rect key={index} x={col + .06} y={row + .06} width=".88" height=".88" rx=".17"
-              fill={index === visible.length - 1 && stage === 1 ? retry ? '#fbbf24' : '#bae6fd' : '#14b8a6'} />
-          ))}
-        </svg> : <ScanLine className="size-9 text-sky-300" />}
-      </div>
-      <div className="flex flex-wrap justify-between gap-1 text-xs text-slate-300 tabular-nums">
-        <span>{t('minimap.buildTiles', { count: cells.length })}</span>
-        <span>{t('minimap.buildRetries', { count: attempts })}</span>
+    <div className="scan-host" data-tauri-drag-region="deep">
+      <div className="scan-card" data-outcome={failed ? 'failed' : ready ? 'ready' : retry ? 'retry' : ''}>
+        <header>
+          {cache ? <Database size={15} /> : <MapIcon size={15} />}
+          <strong>{t('islandMap.' + mode)}{planet && ' · ' + planet}</strong>
+          <ScanTime snapshot={snapshot} />
+          {onClose && <button type="button" aria-label={t('minimap.close')} onClick={onClose}><X size={14} /></button>}
+        </header>
+        <div className="scan-steps" aria-hidden="true">
+          {stages.map(([key], index) => <i key={key} data-done={ready || index < stage} data-here={index === stage} />)}
+        </div>
+        <div role="status" className="scan-status">
+          <strong>{failed ? label + ' · ' + t('minimap.buildFailed') : message}</strong>
+          {stage === 1 && !cache && current && !failed && <span>{t('minimap.buildPosition', {
+            row: Math.abs(current[0]) + 1, col: current[1] - left + 1,
+          })}</span>}
+          {ready && <span>#{snapshot.island_id.slice(-6)}</span>}
+        </div>
+        <div className="scan-main">
+          {failed || ready || !current ? <div className="scan-outcome">
+            <Symbol size={26} />
+            {failed && <span>{message}</span>}
+            {ready && <span>{cache ? t('islandMap.terrainNotice') : t('islandMap.trees') + ' · ' + snapshot.trees.length}</span>}
+            {!ready && !failed && cache && <span>{t('islandMap.previewBadge')}</span>}
+          </div> : <svg aria-hidden="true" viewBox={`${left} ${top} ${width} ${height}`}
+            style={{ maxWidth: width * 26, maxHeight: height * 26 }}>
+            {visible.map(([row, col], index) => (
+              <rect key={index} x={col + .07} y={row + .07} width=".86" height=".86" rx=".18"
+                fill={index === visible.length - 1 && stage === 1 ? retry ? '#fbbf24' : '#e1f5ff' : '#32baaa'} />
+            ))}
+          </svg>}
+        </div>
+        <footer>
+          {cache ? <span>{t('islandMap.terrain')}</span> : <>
+            <b>{t('minimap.buildTiles', { count: cells.length })}</b>
+            {current && !size && <span>{width} × {height}</span>}
+            <span>{t('minimap.buildRetries', { count: attempts })}</span>
+          </>}
+          {size && <span>{size.join(' × ')} {cache ? t('islandMap.cells') : 'px'}</span>}
+        </footer>
       </div>
     </div>
   );

@@ -1,4 +1,7 @@
 export default {
+  stageTime: "阶段",
+  buildFailed: "建图未完成",
+  buildReady: "地图已保存",
   startShort: '开始导航',
   replaceShort: '更改路线',
   renderError: "小地图渲染异常",

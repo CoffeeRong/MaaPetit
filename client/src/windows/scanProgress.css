@@ -1,0 +1,57 @@
+.scan-host {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  color: #e5edf6;
+  background: linear-gradient(150deg, #12263bfa, #081627f7);
+  font: 12px/1.35 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.scan-card {
+  --stage: #86d9ff;
+  height: 100%;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 4px auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.scan-card[data-outcome=failed], .scan-card[data-outcome=retry] { --stage: #ffc058; }
+.scan-card[data-outcome=ready] { --stage: #50e1bd; }
+.scan-card :is(header, footer, .scan-time, .scan-steps, .scan-status, .scan-main, .scan-outcome) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.scan-card header > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.scan-card header svg { flex: none; }
+.scan-card button { padding: 3px; border-radius: 5px; }
+.scan-card button:hover { background: #ffffff24; }
+.scan-steps i { background: #405264; height: 4px; border-radius: 4px; flex: 1; }
+.scan-steps i[data-here=true] { background: var(--stage); }
+.scan-steps i[data-done=true] { background: #32baaa; }
+.scan-time, .scan-card footer, .scan-status { color: #bacddd; white-space: nowrap; }
+.scan-time small { border-left: 1px solid #50677a; padding-left: 6px; }
+.scan-status, .scan-card footer { justify-content: space-between; }
+.scan-status strong { color: var(--stage); font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.scan-main { justify-content: center; min-height: 0; padding: 4px; background: #0002; border-radius: 8px; }
+.scan-main > svg { width: 100%; height: 100%; pointer-events: none; }
+.scan-outcome { flex-direction: column; text-align: center; overflow-wrap: anywhere; min-width: 0; }
+.scan-card footer > *, .scan-status span { overflow: hidden; text-overflow: ellipsis; }
+.scan-outcome svg { color: var(--stage); }
+.scan-card footer { font-size: 11px; }
+.scan-card footer b { color: white; }
+@container (width < 276px) or (height < 206px) {
+  .scan-card { padding: 7px; gap: 4px; font-size: 11px; }
+  .scan-status strong { font-size: 12px; }
+  .scan-card .scan-time small, .scan-card footer b + span:not(:last-child),
+  .scan-outcome svg:not(:only-child) { display: none; }
+  .scan-card footer { font-size: 10px; }
+}
+@container (width < 218px) {
+  .scan-card footer span:nth-child(3):not(:last-child), .scan-card header > svg,
+  .scan-time svg { display: none; }
+  .scan-status span { font-size: 10px; }
+  .scan-outcome { font-size: 10px; line-height: 1.2; }
+}

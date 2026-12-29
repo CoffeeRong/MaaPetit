@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
-import { Ban, Compass, Crosshair, Layers3, Map, MonitorUp, RefreshCw, ScanLine, Star, Trash2, Trees, Waypoints } from 'lucide-react';
+import { Ban, Compass, Crosshair, Layers3, Map, MonitorUp, RefreshCw, Route, ScanLine, History, Footprints, Star, Trash2, Trees, Waypoints } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/ui/PageFrame';
 import type { IslandSummary, MinimapOverridesPatch, RectTuple } from '@/island/minimapTypes';
@@ -20,6 +20,10 @@ import ReplayPanel from './ReplayPanel';
 import type { ReplayFrame } from './replay';
 import { useRouteEditor } from './useRouteEditor';
 import './islandMap.css';
+
+const workspaceModes = [
+  ['route', Route], ['treeReview', Trees], ['patrol', Footprints], ['replay', History],
+] as const;
 
 function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
   island: IslandSummary; generation: number; devMode: boolean; onTasks: () => void; openCopy: (id: string) => void;
@@ -92,8 +96,8 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
   return (
     <div className="atlas-workspace">
       <div className="flex min-h-0 min-w-0 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div role="group" aria-label={t('islandMap.layers')} className="atlas-group">
+        <div className="atlas-tools">
+          <div role="group" aria-label={t('islandMap.layers')} className="atlas-group mr-auto">
             {(['scan', 'cache', 'blend'] as const).map((item) =>
               <button key={item} aria-pressed={layer === item} disabled={(item !== 'cache' && (!island.has_scan || !atlas.scan)) || (item !== 'scan' && !atlas.cache)}
                 onClick={() => setLayer(item)}>{item === 'blend' && <Layers3 />}{t('islandMap.' + item)}</button>)}
@@ -138,23 +142,21 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
         </div>
       </div>
       <aside className="atlas-side" aria-label={t('islandMap.route')}>
-        {island.tree_review_of && <section role="status" className="mb-2">
-          <h2><Trees />{t('islandMap.readyForReview')}</h2>
-          <p className="my-1 text-xs text-text-secondary">{t('islandMap.treeCopyHint', {
-            trees: island.tree_count, original: island.tree_review_of.slice(-6),
-          })}</p>
-        </section>}
-        {island.has_scan ? <div className="grid grid-cols-2 gap-1 mb-2" role="group" aria-label={t('islandMap.title')}>
-          {(['route', 'treeReview', 'patrol', 'replay'] as const).map((item) =>
-            <button key={item} disabled={saving || (editor.active && item !== 'route')}
+        {island.has_scan ? <div className="atlas-modes" role="group" aria-label={t('islandMap.title')}>
+          {workspaceModes.map(([item, Icon]) =>
+            <button key={item} title={t('islandMap.' + item)} disabled={saving || (editor.active && item !== 'route')}
               aria-pressed={activeMode === item} onClick={() => {
                 if (item === mode) return;
                 if (item === 'treeReview' && island.has_scan) setLayer('scan');
                 setMode(item); setTool('point'); setMarker(null); setReplay(undefined);
               }}>
-              {t('islandMap.' + item)}
+              <Icon /><span>{t('islandMap.' + item)}</span>
             </button>)}
-        </div> : <p role="status" className="mb-2 text-sm text-text-secondary">{t('islandMap.terrainHelp')}</p>}
+        </div> : <p role="status" className="atlas-note">{t('islandMap.terrainHelp')}</p>}
+        {island.tree_review_of && <details className="atlas-note">
+          <summary><Trees />{t('islandMap.readyForReview')} · {island.tree_count}</summary>
+          <p>{t('islandMap.treeCopyHint', { trees: island.tree_count, original: island.tree_review_of.slice(-6) })}</p>
+        </details>}
         {activeMode === 'replay' && <ReplayPanel island={island} onFrame={setReplay} />}
         {reviewing && atlas && <TreeReviewPanel {...{ island, atlas, save, openCopy }}
           selected={chosenTree} select={selectTree} busy={saving} setBusy={setSaving} />}
@@ -190,8 +192,8 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
           </div>)}
         </section>
         </>}
-        <section>
-          <h2 className="mb-2"><Layers3 />{t('islandMap.details')}</h2>
+        <details className="atlas-metadata">
+          <summary><Layers3 />{t('islandMap.details')} · {t('islandMap.' + source)}</summary>
           <dl>
             <dt>{t('islandMap.source')}</dt><dd>{t('islandMap.' + source)}</dd>
             <dt>{t('islandMap.dimensions')}</dt><dd>{Math.ceil(island.pano_w / island.tile_px)} × {Math.ceil(island.pano_h / island.tile_px)} {t('islandMap.cells')}</dd>
@@ -200,7 +202,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
             <dt>{t('islandMap.version')}</dt><dd title={island.map_revision}>{island.map_revision.slice(0, 8)}</dd>
           </dl>
           <p className="mt-2 text-xs text-text-muted">{t('islandMap.updateHint')}</p>
-        </section>
+        </details>
       </aside>
     </div>
   );
@@ -218,15 +220,16 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
     <div className="atlas-page">
       <PageHeader
         title={t('islandMap.title')}
-        className="flex-wrap"
+        className="atlas-header"
         leading={<>
-          <h1 className="mr-2 flex items-center gap-2 text-lg font-semibold"><Map className="text-accent" />{t('islandMap.title')}</h1>
-          {island && <select className="min-w-0 max-w-[220px]" value={island.island_id} onChange={(event) => select(event.target.value)} aria-label={t('islandMap.activeMap')}>
+          <h1><Map className="text-accent" /><span>{t('islandMap.title')}</span></h1>
+          {island && <select className="atlas-map-picker" title={island.planet_name + ' · ' + island.island_id.slice(-6)} value={island.island_id} onChange={(event) => select(event.target.value)} aria-label={t('islandMap.activeMap')}>
             {islands?.map((entry) => <option key={entry.island_id} value={entry.island_id}>
-              {entry.tree_review_of ? t('islandMap.reviewCopy') + ' · ' : entry.map_source === 'game_cache' ? t('islandMap.terrain') + ' · ' : ''}{entry.planet_name} · {entry.island_id.slice(-6)}
+              {entry.planet_name} · {entry.island_id.slice(-6)}{entry.tree_review_of
+                ? ' · ' + t('islandMap.reviewCopy') : entry.map_source === 'game_cache' ? ' · ' + t('islandMap.terrain') : ''}
             </option>)}
           </select>}
-          {related && <button onClick={() => select(related.island_id)}>
+          {related && <button className="atlas-related" onClick={() => select(related.island_id)}>
             {t(related.tree_review_of ? 'islandMap.reviewCopy' : 'islandMap.originalMap')} · {related.island_id.slice(-6)}
           </button>}
           <button aria-label={t('islandMap.refresh')} title={t('islandMap.refresh')} onClick={refresh}><RefreshCw /></button>
@@ -234,9 +237,11 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
         actions={<>
           <PlayerNameplate />
           <ScanActions refresh={refresh} preview={preview} openMap={openMap} />
-          <button onClick={onTasks}><ScanLine />{t('islandMap.tasks')}</button>
-          <button disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })
-            .catch((err) => toast.error(String(err)))}><MonitorUp />{t('islandMap.overlay')}</button>
+          <button className="atlas-command" aria-label={t('islandMap.tasks')} title={t('islandMap.tasks')} onClick={onTasks}>
+            <ScanLine /><span>{t('islandMap.tasks')}</span>
+          </button>
+          <button className="atlas-command" title={t('islandMap.overlay')} aria-label={t('islandMap.overlay')} disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })
+            .catch((err) => toast.error(String(err)))}><MonitorUp /><span>{t('islandMap.overlay')}</span></button>
         </>}
       />
       {changed && ready && <p className="text-xs text-text-secondary" role="status">{t('islandMap.nextMap')}</p>}

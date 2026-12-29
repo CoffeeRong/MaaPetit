@@ -10,6 +10,7 @@ from maapetit.agent.navigation.cache_access import CacheAccess
 from maapetit.agent.navigation.game_cache import GameCacheWorld
 from maapetit.agent.navigation.game_cache_map import world_grid_meta
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
+from maapetit.agent.navigation.minimap_bridge import MapBuildProgress
 from maapetit.agent.navigation.scan_history import candidates, fingerprint
 from maapetit.agent.navigation.terrain_cost import TERRAIN_WATER_DEEP
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
@@ -40,6 +41,7 @@ def _terrain_grid(runtime: Any, world: GameCacheWorld) -> WeightedTraversableGri
 
 def build_terrain_map(
     runtime: Any, store: IslandCacheStore, snapshot: str, root: Path | str | None = None,
+    *, progress: MapBuildProgress | None = None,
 ) -> str:
     """The desktop and the cache-only task share selection and publication."""
     access = CacheAccess(store.root)
@@ -71,9 +73,13 @@ def build_terrain_map(
 
     # Clearance polygons only assist object recognition on a photographic scan.
     world = chosen.to_world_grid(samples=4)
+    if progress:
+        progress.stage("terrain", planet=str(chosen.map_id), size=(world.grid.width, world.grid.height))
     grid = _terrain_grid(runtime, world)
     meta = dict(planet_name=str(chosen.map_id), world_grid=world_grid_meta(world.grid),
                 game_cache=dict(snapshot=snapshot, scene=chosen.scene, map_id=chosen.map_id, layers=sorted(world.layers)))
+    if progress:
+        progress.stage("saving")
     with store.stage_new(target) as staging:
         staging.save_terrain_map(target, grid, meta)
         if access.status() != "allowed":

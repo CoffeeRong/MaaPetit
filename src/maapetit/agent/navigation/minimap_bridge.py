@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import math
 from pathlib import Path
 import time
@@ -462,28 +462,48 @@ class MinimapStatePublisher:
 class MapBuildProgress:
     """A self-contained scan snapshot lets a late-opening overlay catch up in one read."""
 
-    def __init__(self, islands: Path):
+    def __init__(self, islands: Path, mode: str = "pano", *, clock: Callable[[], float] = time.monotonic):
         self._publisher = MinimapStatePublisher(cache_root=islands.parent if islands.name == "islands" else islands)
         self._id = str(time.time_ns())
+        self._mode = mode
+        self._clock = clock
+        self._started = self._entered = clock()
+        self._phase = ""
+        self._size: tuple[int, int] | None = None
         self._cells: list[tuple[int, int]] = []
         self._attempts = 0
         self._planet = ""
 
+    @property
+    def scan_id(self) -> str:
+        return self._id
+
     def __enter__(self) -> MapBuildProgress:
-        self.stage("opening")
+        self.stage("analysis" if self._mode == "game_cache" else "opening")
         return self
 
     def __exit__(self, *exc: Any) -> None:
         # close() is a no-op after a successful inactive ready snapshot.
         self._publisher.close(phase="interrupted")
 
-    def stage(self, phase: str, *, planet: str = "", retry: tuple[int, int] | None = None) -> None:
+    def _scan(self, retry: tuple[int, int] | None = None) -> dict[str, Any]:
+        now = self._clock()
+        return dict(id=self._id, mode=self._mode, cells=list(self._cells), retry=retry,
+                    attempts=self._attempts, stage=self._phase, size=self._size,
+                    elapsed_ms=int((now - self._started) * 1000), stage_ms=int((now - self._entered) * 1000))
+
+    def stage(self, phase: str, *, planet: str = "", retry: tuple[int, int] | None = None,
+              size: tuple[int, int] | None = None) -> None:
+        if self._phase != phase:
+            self._entered = self._clock()
+            self._phase = phase
+        self._size = size or self._size
         self._planet = planet or self._planet
         try:
             self._publisher.publish(
                 task_name="island_map", phase=phase, planet_name=self._planet, force=True,
                 progress={"done": len(self._cells)},
-                scan={"id": self._id, "cells": list(self._cells), "retry": retry, "attempts": self._attempts},
+                scan=self._scan(retry),
             )
         except OSError:
             # A locked snapshot must not interrupt the map or request another drag.
@@ -500,6 +520,17 @@ class MapBuildProgress:
     def stitching(self) -> None:
         self.stage("stitching")
 
+    def failed(self, reason: str) -> None:
+        """Keep the last real stage. A rejected scan is distinct from a user cancellation."""
+        try:
+            self._publisher.publish(
+                active=False, task_name="island_map", phase="failed", planet_name=self._planet, force=True,
+                progress={"done": len(self._cells)}, scan=dict(self._scan(), reason=reason),
+            )
+        except OSError:
+            # Match the non-blocking behaviour of stage() and ready().
+            pass
+
     def ready(self, island_id: str, meta: dict[str, Any], width: int, height: int,
               trees: Sequence[Any], overrides_revision: int) -> None:
         try:
@@ -509,7 +540,7 @@ class MapBuildProgress:
                 island_id=island_id, planet_name=str(meta.get("planet_name", "")),
                 pano_w=width, pano_h=height, tile_px=meta["tile_px"],
                 progress={"done": 0, "total": len(trees)}, trees=trees,
-                overrides_revision=overrides_revision, force=True,
+                overrides_revision=overrides_revision, force=True, scan=self._scan(),
             )
         except OSError:
             pass

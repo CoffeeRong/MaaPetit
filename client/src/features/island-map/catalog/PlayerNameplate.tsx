@@ -33,12 +33,12 @@ export default function PlayerNameplate() {
 
   const title = t('islandMap.nameplate');
   return <>
-    <button aria-haspopup="dialog" title={title} aria-label={title} onClick={() => {
+    <button className="atlas-command" aria-haspopup="dialog" title={title} aria-label={title} onClick={() => {
       setDraft('');
       dialog.current?.showModal();
       void sync();
     }}>
-      <IdCard /><span className="max-xl:hidden">{title}</span>
+      <IdCard /><span>{title}</span>
     </button>
     <dialog className="atlas-scan-options" aria-labelledby="nameplate-title" ref={dialog}
       onCancel={event => { if (pending) event.preventDefault(); }}>

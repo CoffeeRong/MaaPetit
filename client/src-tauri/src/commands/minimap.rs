@@ -265,10 +265,21 @@ fn ensure_minimap_window(app: &AppHandle, state: &Arc<MinimapState>, geom: Optio
 /// A killed scanner cannot publish its final snapshot. Allow time for stitching,
 /// but never bring back a stale progress window on the next application start.
 fn scan_deadline(snapshot: &mut Value, now: SystemTime) -> Option<SystemTime> {
-    if snapshot["task_name"] != "island_map" || snapshot["active"] != true || !snapshot["scan"].is_object() {
+    if snapshot["task_name"] != "island_map" || !snapshot["scan"].is_object() {
         return None;
     }
     let updated = snapshot["updated_at_ms"].as_u64().unwrap_or_default();
+    if snapshot["active"] != true {
+        // Give a visible overlay time to show the outcome. Never reactivate
+        // a completed scan, reopen a dismissed window or change the saved file.
+        let until = SystemTime::UNIX_EPOCH
+            .checked_add(Duration::from_millis(updated))?
+            .checked_add(Duration::from_secs(6))?;
+        let recent = matches!(snapshot["phase"].as_str(), Some("failed" | "ready"))
+            && until > now && until.duration_since(now).ok()? <= Duration::from_secs(6);
+        snapshot["scan"]["show_result"] = json!(recent);
+        return recent.then_some(until);
+    }
     let limit = Duration::from_secs(120);
     if let Some(stamp) = SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(updated)) {
         if let Some(deadline) = stamp.checked_add(limit) {
@@ -358,7 +369,11 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
             let task_id = scan_until.and_then(|_| val["scan"]["id"].as_str())
                 .or_else(|| val["gps"]["run_id"].as_str()).filter(|id| !id.is_empty());
             let already_shown = shown_task.is_some() && (!active || task_id == shown_task.as_deref());
-            let action = auto_window(&lock_inner(&st), active, visible, already_shown);
+            let action = if visible && val["scan"]["show_result"] == true {
+                AutoWindow::Keep
+            } else {
+                auto_window(&lock_inner(&st), active, visible, already_shown)
+            };
             let mut commit_sig = true;
             if action == AutoWindow::Show {
                 match ensure_minimap_window(&app_h, &st, None) {
@@ -882,6 +897,22 @@ mod tests {
             assert_eq!(auto_window(&g, false, true, true), AutoWindow::Hide);
             g.auto_show = false;
             assert_eq!(auto_window(&g, true, false, false), AutoWindow::Keep);
+        }
+    }
+
+    #[test]
+    fn a_scan_result_is_ephemeral_and_never_marks_the_task_active() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(200);
+        for phase in ["ready", "failed"] {
+            let mut result = json!({"task_name":"island_map","active":false,"phase":phase,
+                                    "updated_at_ms":200000,"scan":{"id":"build"}});
+            let until = scan_deadline(&mut result, now).unwrap();
+            assert_eq!(until, now + Duration::from_secs(6));
+            assert_eq!(result["active"], false);
+            assert_eq!(result["scan"]["show_result"], true);
+            assert_eq!(scan_deadline(&mut result, until), None);
+            assert_eq!(result["scan"]["show_result"], false);
+            assert_eq!(result["phase"], phase);
         }
     }
 

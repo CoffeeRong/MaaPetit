@@ -1,4 +1,7 @@
 export default {
+  stageTime: "Stage",
+  buildFailed: "Build stopped",
+  buildReady: "Map saved",
   startShort: 'Start',
   replaceShort: 'Update route',
   renderError: "Minimap render error",

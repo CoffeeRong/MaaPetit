@@ -1,4 +1,7 @@
 export default {
+  stageTime: "단계",
+  buildFailed: "생성 중지",
+  buildReady: "지도 저장됨",
   startShort: '시작',
   replaceShort: '경로 변경',
   renderError: "미니맵 렌더링 오류",

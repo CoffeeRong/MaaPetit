@@ -139,7 +139,8 @@ export const MinimapOverlay: React.FC = () => {
   const noticeTimerRef = useRef<number | null>(null);
 
   const [received, setSnapshot] = useState<MinimapSnapshot | null>(null);
-  const scanning = !!(received?.active && received.task_name === 'island_map' && received.scan);
+  const scanning = received?.task_name === 'island_map' && !!received.scan
+    && (received.active || received.scan.show_result === true);
   const [islands, setIslands] = useState<IslandSummary[]>([]);
   const [previewIslandId, setPreviewIslandId] = useState<string>('');
   const [draftRect, setDraftRect] = useState<{ kind: 'include' | 'exclude'; rect: RectTuple } | null>(null);
@@ -1032,6 +1033,11 @@ export const MinimapOverlay: React.FC = () => {
         </div>
       )}
 
+      {!scanning && activeGps && snapshot?.active && <div className="flex shrink-0 items-center gap-2 bg-slate-950/90 px-2 py-1 text-[10px] tabular-nums text-slate-200">
+        <span className="truncate">{visiblePose?.source === 'nav_v2_estimate' ? t('islandMap.predictedPosition') : fixHint}</span>
+        <span className="ml-auto shrink-0 text-teal-200">L{activeGps.display_layer}</span>
+        {visiblePose && <span className="truncate">{t('islandMap.confidence')} {Math.round(visiblePose.confidence * 100)}%</span>}
+      </div>}
       {!scanning && <div className="minimap-info flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/75 text-[10px] leading-tight shrink-0">
         <span className="font-mono font-semibold text-amber-300">
           {activeGps && activeGps.segment_total > 0

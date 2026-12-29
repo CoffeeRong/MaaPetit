@@ -72,11 +72,30 @@ def test_scan_overlay_reports_real_turns_and_closes_without_overwriting_ready(tm
         assert state()["phase"] == "stitching" and state()["scan"]["retry"] is None
         progress.ready("home", {"tile_px": 16, "map_revision": "new"}, 320, 480, [], 2)
     assert not state()["active"] and state()["phase"] == "ready" and state()["map_revision"] == "new"
-    assert "scan" not in state()
+    assert state()["scan"]["id"] == before["scan"]["id"]
+    assert state()["scan"]["cells"] == before["scan"]["cells"]
+    assert state()["scan"]["retry"] is None and state()["scan"]["attempts"] == 1
     with pytest.raises(RuntimeError), MapBuildProgress(tmp_path / "islands") as other:
         assert state()["scan"]["id"] != before["scan"]["id"] and state()["progress"]["done"] == 0
         raise RuntimeError("cancelled")
     assert not state()["active"] and state()["phase"] == "interrupted"
+
+
+def test_scan_rejection_preserves_stage_mode_and_elapsed_time(tmp_path):
+    now = 5.
+    with MapBuildProgress(tmp_path / "islands", "flat_cache", clock=lambda: now) as progress:
+        now += 2
+        progress.captured(0, 0)
+        now += 1
+        progress.captured(-1, 0)
+        progress.stitching()
+        now += 4
+        progress.failed("stitch_failed")
+    end = json.loads((tmp_path / "runtime/minimap_state.json").read_text("utf-8"))
+    assert not end["active"] and end["phase"] == "failed"
+    assert end["scan"] == dict(id=progress.scan_id, mode="flat_cache", cells=[[0, 0], [-1, 0]],
+                               stage="stitching", attempts=0, retry=None, size=None,
+                               elapsed_ms=7000, stage_ms=4000, reason="stitch_failed")
 
 
 def test_clamped_east_step_keeps_the_new_return_view_and_matches_staggered_rows():

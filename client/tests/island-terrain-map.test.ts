@@ -61,12 +61,16 @@ it('waits for permission and opens only the selected terrain map without startin
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('removes cache choices on revocation and keeps unsaved scan edits', async () => {
+it('requires saving or discarding edits before switching, then removes choices on revocation', async () => {
   await click('cacheAllow');
+  await click('scanOptions');
   await click('custom');
-  expect(buttons('buildTerrain')[0].matches(':disabled')).toBe(true);
+  expect(buttons('snapshotList')[0].matches(':disabled')).toBe(true);
+  expect(buttons('scanHistory')[0].matches(':disabled')).toBe(true);
+  await click('discardScan');
+  await click('snapshotList');
+  expect(buttons('buildTerrain')).toHaveLength(2);
   await click('cacheRevoke');
   expect(buttons('buildTerrain')).toHaveLength(0);
-  expect(buttons('discardScan')).toHaveLength(1);
   expect(openMap).not.toHaveBeenCalled();
 });

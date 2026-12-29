@@ -1,4 +1,7 @@
 export default {
+  stageTime: "工程",
+  buildFailed: "作成停止",
+  buildReady: "保存済み",
   startShort: '開始',
   replaceShort: 'ルート変更',
   renderError: "ミニマップ描画エラー",
