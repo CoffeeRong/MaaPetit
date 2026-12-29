@@ -241,7 +241,7 @@ def test_lateral_motion_inside_error_disks_does_not_trim_camera(grid, error):
     guard = HeadingGuard(grid, camera, None)
     a = PositionFix(GridPoint(1, 3), 0, 0., 90., error, .85, 101)
     b = replace(a, point=GridPoint(4., 3.75), captured_ms=201)
-    assert not guard.check(a, GridPoint(4., 3.), b, 0.)
+    assert not guard.check(a, GridPoint(4., 3.), b, 0., blocked=frozenset())
     camera.align_north.assert_not_called()
 
 
@@ -366,10 +366,39 @@ def test_north_trim_requires_reliable_endpoints_and_a_clear_swept_path(dx, dy, a
         grid = replace(grid, cells=cells)
     guard = HeadingGuard(grid, camera, None)
     if issue == "clear":
-        assert guard.check(a, GridPoint(10., 5.), b, 0.)
+        assert guard.check(a, GridPoint(10., 5.), b, 0., blocked=frozenset())
         camera.align_north.assert_called_once()
     else:
         blocked = frozenset({CellId(8, 6)}) if issue == "forbidden" else frozenset()
         with pytest.raises(NavPlanError, match="Heading"):
             guard.check(a, GridPoint(10., 5.), b, 0., blocked=blocked)
         camera.align_north.assert_not_called()
+
+
+def test_turn_tangency_agrees_with_integer_hundredths_on_both_sides():
+    from maapetit.agent.next.l3.nav_heading import _footprint
+
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
+    for center, (reach, travel), error, offset in product(
+        (8, 169), ((30, .18), (400, 2.4)), (10, 25, 60, 65), range(-50, 51, 5),
+    ):
+        x, y = center*100+50, center*100+offset
+        fix = PositionFix(GridPoint(x/100, y/100), 0, 0., None, error/100, .95, 100)
+        expected = {
+            CellId(i, j)
+            for i in range(center-6, center+7) for j in range(center-6, center+7)
+            if max(0, abs(100*i-x)-50)**2 + max(0, abs(100*j-y)-50)**2 <= (reach+error)**2
+        }
+        assert set(_footprint(grid, fix, travel)) == expected
+
+
+@pytest.mark.parametrize("dx,dy", [(337, 147), (319, 147), (218, -53)])
+def test_trace_includes_both_sides_of_an_exact_corner_in_either_direction(dx, dy):
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
+    guard = HeadingGuard(grid, Mock(), None)
+    for sign in (1, -1):
+        a = PositionFix(GridPoint((750+sign*dx)/100, (750+sign*dy)/100), 0, 0., None, .25, .95, 100)
+        b = replace(a, point=GridPoint((750-sign*dx)/100, (750-sign*dy)/100))
+        assert guard._clear_trace(a, b, frozenset())
+        for x, y in product((7, 8), repeat=2):
+            assert not guard._clear_trace(a, b, frozenset({CellId(x, y)}))
