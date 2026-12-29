@@ -603,6 +603,7 @@ class RouteExecutor:
                                 trimmed = self._heading.check(
                                     prior_fix, GridPoint(before.state.col, before.state.row),
                                     fix, before.state.camera_yaw_deg,
+                                    blocked=ov_snap.blocked | request.policy.forbidden,
                                 )
                                 if not trimmed and clean_walk and not self._heading.needs_check:
                                     self._anchor.observe_walk(prior_fix, fix, before.state)

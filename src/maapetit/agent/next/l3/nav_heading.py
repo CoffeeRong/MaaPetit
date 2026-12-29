@@ -1,7 +1,7 @@
 """Confirm the camera basis independently of the avatar's initial facing."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 import math
 
 from maapetit.agent.navigation.nav_events import NavEventWriter
@@ -12,51 +12,51 @@ from maapetit.agent.navigation.v2_contracts import (
 from maapetit.agent.next.l3.nav_executors import ReversibleCamera
 
 
+# Grid squares are closed for safety checks. Include exact tangencies
+# even when a subcell coordinate rounds just outside an edge.
+_CELL_EPS = 1e-9
+
+
 def _distance(a: GridPoint, b: GridPoint) -> float:
     return math.hypot(b.col - a.col, b.row - a.row)
 
 
+def _footprint(grid: NavGridSnapshot, fix: PositionFix, travel_m: float) -> Iterator[CellId]:
+    """Include every grid square touching the possible motion disc, even at a corner."""
+    x, y = fix.point.col, fix.point.row
+    radius = fix.error_cells + travel_m / grid.metadata.spec.meters_per_cell + _CELL_EPS
+    for row in range(math.ceil(y-radius-.5), math.floor(y+radius+.5)+1):
+        dy = max(0., abs(row-y)-.5)
+        for col in range(math.ceil(x-radius-.5), math.floor(x+radius+.5)+1):
+            dx = max(0., abs(col-x)-.5)
+            if math.hypot(dx, dy) <= radius:
+                yield CellId(col, row, fix.layer or 0)
+
+
 def _can_face(grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId]) -> bool:
-    """A brief turn in place can straddle a raster seam on the same dry terrace."""
-    spec = grid.metadata.spec
-    center = spec.clamp_cell(fix.point.col, fix.point.row, fix.layer or 0)
+    """A 60 ms alignment pulse can straddle a raster seam on the same dry terrace."""
+    center = grid.metadata.spec.clamp_cell(fix.point.col, fix.point.row, fix.layer or 0)
     node = grid.get(center)
-    if node is None or center in blocked or node.surface is Surface.BLOCKED:
+    if not node or (not node.safe_anchor and (node.surface is not Surface.SUPPORTED_EDGE or fix.score < .7)):
         return False
-    if node.safe_anchor:
-        return True
-    if node.surface is not Surface.SUPPORTED_EDGE or fix.score < 0.7:
-        return False
-    # Only the 60 ms alignment pulse is allowed here. Include both the
-    # measurement uncertainty and possible pulse travel in the footprint.
-    span = fix.error_cells + 0.18 / spec.meters_per_cell
     dry = False
-    for x in range(math.ceil(fix.point.col - span - .5), math.floor(fix.point.col + span + .5) + 1):
-        for y in range(math.ceil(fix.point.row - span - .5), math.floor(fix.point.row + span + .5) + 1):
-            cell = CellId(x, y, center.layer)
-            neighbor = grid.get(cell)
-            if (not neighbor or cell in blocked or neighbor.narrow
-                    or neighbor.surface not in (Surface.CLEAR, Surface.SUPPORTED_EDGE)
-                    or neighbor.region & (Region.WATER | Region.OCEAN | Region.BRIDGE)):
-                return False
-            dry |= neighbor.safe_anchor
+    for cell in _footprint(grid, fix, .18):
+        neighbor = grid.get(cell)
+        if (not neighbor or cell in blocked or neighbor.narrow or neighbor.surface is Surface.BLOCKED
+                or neighbor.region & (Region.WATER | Region.OCEAN | Region.BRIDGE)
+                or (not node.safe_anchor and neighbor.surface is Surface.BUFFER)):
+            return False
+        dry |= neighbor.safe_anchor
     return dry
 
 
 def _can_probe(grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId]) -> bool:
-    """The unknown direction requires a clear level disc, not just a clear intended path."""
-    spec = grid.metadata.spec
-    centre = spec.clamp_cell(fix.point.col, fix.point.row, fix.layer or 0)
-    radius = math.ceil(2.4 / spec.meters_per_cell)
-    for dy in range(-radius, radius + 1):
-        for dx in range(-radius, radius + 1):
-            if dx * dx + dy * dy > radius * radius:
-                continue
-            cid = CellId(centre.col + dx, centre.row + dy, centre.layer)
-            node = grid.get(cid)
-            if (node is None or not node.safe_anchor or node.surface is not Surface.CLEAR
-                    or node.passage.cautious or cid in blocked):
-                return False
+    """Without an arrow the longer probe can go in any direction."""
+    for cell in _footprint(grid, fix, 2.4):
+        node = grid.get(cell)
+        if (not node or not node.safe_anchor or node.surface is not Surface.CLEAR
+                or node.passage.cautious or cell in blocked):
+            return False
     return True
 
 
@@ -119,7 +119,7 @@ class HeadingGuard:
             span = _distance(aligned.point, after.point)
             if (after.layer != aligned.layer or not after.reliable
                     or not 1.2 <= span <= 3.6 or span <= after.error_cells + aligned.error_cells + 1e-6
-                    or not self._clear_trace(aligned, after)):
+                    or not self._clear_trace(aligned, after, blocked)):
                 raise NavPlanError("HeadingUnconfirmed")
             yaw = bearing_deg(aligned.point.col, aligned.point.row, after.point.col, after.point.row)
             aligned = after
@@ -132,21 +132,26 @@ class HeadingGuard:
         self._lost = False
         return aligned
 
-    def _clear_trace(self, start: PositionFix, end: PositionFix) -> bool:
-        samples = math.ceil(_distance(start.point, end.point) * 2)
-        for i in range(samples + 1):
-            t = i / samples
-            cell = self._grid.get(CellId(
-                math.floor(start.point.col * (1 - t) + end.point.col * t + .5),
-                math.floor(start.point.row * (1 - t) + end.point.row * t + .5),
-                start.layer or 0,
-            ))
-            if not cell or not cell.safe_anchor or cell.passage.cautious or cell.surface is not Surface.CLEAR:
-                return False
+    def _clear_trace(self, start: PositionFix, end: PositionFix, blocked: frozenset[CellId]) -> bool:
+        """Clip the observed segment to each row, including squares touched at corners."""
+        a, b = sorted((start.point, end.point), key=lambda p: p.row)
+        dx, dy = b.col - a.col, b.row - a.row
+        half = .5 + _CELL_EPS
+        for row in range(math.ceil(a.row-half), math.floor(b.row+half)+1):
+            lo = max(0., (row-half-a.row)/dy) if dy else 0.
+            hi = min(1., (row+half-a.row)/dy) if dy else 1.
+            left, right = sorted((a.col+dx*lo, a.col+dx*hi))
+            for col in range(math.ceil(left-half), math.floor(right+half)+1):
+                cid = CellId(col, row, start.layer or 0)
+                cell = self._grid.get(cid)
+                if (not cell or cid in blocked or not cell.safe_anchor
+                        or cell.passage.cautious or cell.surface is not Surface.CLEAR):
+                    return False
         return True
 
     def check(
         self, start: PositionFix, predicted: GridPoint, observed: PositionFix, camera_yaw: float,
+        *, blocked: frozenset[CellId],
     ) -> bool:
         """Return whether the view was trimmed and another short leg is needed."""
         if start.layer != observed.layer:
@@ -166,6 +171,10 @@ class HeadingGuard:
         if actual <= uncertainty:
             raise NavPlanError("HeadingUnconfirmed")
         lateral = abs(math.sin(math.radians(delta))) * actual
+        needs_trim = abs(delta) > 4.0 and lateral > max(.65, uncertainty)
+        if abs(delta) > 25.0 or needs_trim:
+            if not (start.reliable and observed.reliable and self._clear_trace(start, observed, blocked)):
+                raise NavPlanError("HeadingMismatch")
         if abs(delta) > 25.0:
             # A short tap can leave the old body arrow in place. Only a
             # clean first displacement corroborated by a new arrow may
@@ -174,8 +183,7 @@ class HeadingGuard:
             if (not self._needs_check or self._corrections or span > 4.75
                     or abs(delta) > 60 or lateral <= uncertainty or min(start.score, observed.score) < .8
                     or not .75 * span <= actual <= 1.6 * span or arrow is None or not math.isfinite(arrow)
-                    or abs(wrap_180(arrow - measured)) > 12
-                    or not self._clear_trace(start, observed)):
+                    or abs(wrap_180(arrow - measured)) > 12):
                 raise NavPlanError("HeadingMismatch")
             self._camera.align_north(camera_yaw + delta)
             self._corrections = 1
@@ -185,7 +193,7 @@ class HeadingGuard:
         if observed.score < 0.60 or not 0.45 * span <= actual <= 1.65 * span:
             raise NavPlanError("HeadingMismatch")
         # Avoid chasing sub-cell registration noise, especially on short moves.
-        if abs(delta) > 4.0 and lateral > max(.65, uncertainty):
+        if needs_trim:
             if self._corrections >= 2:
                 raise NavPlanError("HeadingMismatch")
             self._camera.align_north(camera_yaw + delta)
