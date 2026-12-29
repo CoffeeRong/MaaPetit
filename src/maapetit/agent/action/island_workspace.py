@@ -51,6 +51,11 @@ def register_copy(
             raise ValueError("MapChanged")
         previous_ids = {t.id for t in reviewed_trees(old.trees, overrides)}
         settings = ScanSettings(snapshot=stamp)
+    if not settings.snapshot:
+        binding = source.metadata.get("game_cache") or {}
+        if not isinstance(binding, dict) or binding.get("snapshot_version") != 2 or not binding.get("snapshot"):
+            raise ValueError("ChooseSnapshot")
+        settings = ScanSettings(snapshot=binding["snapshot"])
     runtime = _Diagnostics()
     cache, world = _probe_game_cache_world(runtime, access, source.metadata, None, settings.snapshot)
     if not cache or not world:
@@ -62,7 +67,7 @@ def register_copy(
     cfg, rect = pano.max_zoom_rectification()
     scan = _assemble_island_scan(
         runtime, store=store, island_id=origin, source=source, detector=ClassicalVoxelObjectDetector(),
-        resolution_px=6, cache_world=world, chosen_cache=cache, rect_cfg=cfg, h_rect=rect, preserve=bool(revision),
+        resolution_px=6, cache_world=world, chosen_cache=cache.cache, rect_cfg=cfg, h_rect=rect, preserve=bool(revision),
         # A requested copy never replaces the original or its corrections.
         allow_tree_loss=True, cache_jumps=False,
     )
@@ -74,6 +79,7 @@ def register_copy(
     with store.stage_copy(origin, target, revision, edits) as staging:
         staging.publish_map(target, scan.image, center, scan.meta, scan.grid, scan.objects,
                             scan.overrides, store.load_calibration(origin))
+        cache.verify()
     current = {t.id for t in reviewed_trees(scan.objects.trees, scan.overrides)}
     result = dict(island=target, trees=len(current), coverage=scan.meta["scan_alignment"]["beach_coverage"])
     if review is not None:

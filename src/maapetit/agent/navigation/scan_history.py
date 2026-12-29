@@ -14,24 +14,8 @@ import numpy as np
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.file_io import read_json, write_json
 from maapetit.agent.img_types import Frame
-from .cache_access import CacheAccess
-from .game_cache import GameCacheSet
+from .cache_access import CacheAccess, CacheSnapshot, candidates, fingerprint as fingerprint
 from .map_panorama import StitchedPanorama
-
-
-def fingerprint(cache: GameCacheSet) -> str:
-    if not cache.nav_path or not cache.btid_paths:
-        raise ValueError("TerrainUnavailable")
-    digest = hashlib.sha256()
-    for path in (cache.nav_path, *sorted(cache.btid_paths.values())):
-        info = path.stat()
-        digest.update(f"{path}:{info.st_size}:{info.st_mtime_ns}\n".encode())
-    return digest.hexdigest()[:24]
-
-
-def candidates(access: CacheAccess, root: Path | str | None = None) -> dict[str, GameCacheSet]:
-    return {fingerprint(c): c for c in access.discover(root)
-            if c.scene == 2 and c.nav_path and c.btid_paths}
 
 
 @dataclass(frozen=True)
@@ -122,12 +106,20 @@ class ScanHistory:
     def settings(self) -> ScanSettings:
         return ScanSettings.parse(read_json(self._config, {}))
 
-    def settings_for_scan(self, root: Path | str | None) -> ScanSettings:
+    def settings_for_scan(self, root: Path | str | None) -> tuple[ScanSettings, CacheSnapshot | None]:
+        """Preserve the distinction between an explicit choice and the only available source."""
         settings = self.settings()
-        if (settings.snapshot and self._access.status() == "allowed"
-                and settings.snapshot not in candidates(self._access, root)):
-            raise ValueError("SnapshotChanged")
-        return settings
+        if self._access.status() != "allowed":
+            if settings.snapshot:
+                raise ValueError("CacheAccessRequired")
+            return settings, None
+        try:
+            selected = self._access.select(root, settings.snapshot)
+        except ValueError as exc:
+            if str(exc) == "TerrainUnavailable" and not settings.snapshot:
+                return settings, None
+            raise
+        return settings, selected
 
     def save(self, settings: ScanSettings) -> None:
         if settings.snapshot:
@@ -187,10 +179,19 @@ class ScanHistory:
         for name, pixels in (("source", source.image), ("center", center)):
             file = save_image(self._root / f"{slot}-{name}.png", pixels, full_frame=False)
             digest.update(file.read_bytes())
+        # Only verified, HUD-free pixels from the same exposure set can travel
+        # with the source. Old slots have no strip and keep their original hash.
+        coast = source.south is not None
+        strip = self._root / f"{slot}-south.png"
+        if source.south is not None:
+            file = save_image(strip, source.south, full_frame=False)
+            digest.update(file.read_bytes())
+        else:
+            strip.unlink(missing_ok=True)
         quality = meta.get("stitch_quality") or {}
         write_json(self._root / f"{slot}.json", dict(
             id=key, time=time.time_ns() // 1_000_000, island=island, planet=planet, meta=meta,
-            geometry=meta.get("capture_plan"), tiles=meta.get("tile_count", 0), sha=digest.hexdigest(), status="pending",
+            geometry=meta.get("capture_plan"), tiles=meta.get("tile_count", 0), south=coast, sha=digest.hexdigest(), status="pending",
             overlap=[quality.get(k + "_overlap") for k in ("horizontal", "vertical")],
         ))
         return key
@@ -218,7 +219,14 @@ class ScanHistory:
                 if frame is None:
                     raise ValueError("InvalidScan")
                 frames.append(frame)
+            south = None
+            if data.get("south") is True:
+                raw = (self._root / f"{slot}-south.png").read_bytes()
+                digest.update(raw)
+                south = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                if south is None or south.shape[1:] != frames[0].shape[1:] or len(south) > 160:
+                    raise ValueError("InvalidScan")
             if digest.hexdigest() != data["sha"]:
                 raise ValueError("InvalidScan")
-            return StitchedPanorama(frames[0], data["meta"], None), frames[1], data["island"], data["planet"]
+            return StitchedPanorama(frames[0], data["meta"], None, south=south), frames[1], data["island"], data["planet"]
         raise ValueError("InvalidScan")

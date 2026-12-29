@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
+from ._panorama_water import open_water
 from .bundle_stitcher import largest_valid_rect
 from .map_objects import MapObjectResult, TreeObject
 from .scan_alignment import ScanAlignment
@@ -133,17 +134,53 @@ class RegisteredScan:
     old_objects: MapObjectResult | None
     overrides: dict[str, Any]
     alignment: ScanAlignment
+    display_bounds: tuple[int, int, int, int] | None = None
+
+    def with_tidal_water(self, shore: MaskBool, tidal: MaskBool, south: Frame) -> RegisteredScan:
+        """Extend only a measured southern tidal edge. Preserve visible pixels and alpha holes."""
+        if shore.shape != tidal.shape:
+            raise ScanRegistrationError("WorldGridChanged")
+        cell = self.alignment.cell_px
+        ys, xs = np.nonzero(tidal & ~shore)
+        x, y = xs * cell + cell // 2, ys * cell + cell // 2
+        missing = ~self.valid[y, x]
+        if not missing.any():
+            return self
+        left, top, right, bottom = largest_valid_rect(self.valid)
+        end = min(len(self.image), int(y[missing].max()) + cell//2)
+        if (np.any((y[missing] < bottom) | (x[missing] < left) | (x[missing] >= right))
+                or end - bottom > min(256, len(self.image)//8)):
+            raise ScanRegistrationError("CoastClipped")
+        # Never turn a missing beach, a hole in the interior or a cut side into water.
+        by = np.nonzero(shore)[0]
+        if (by * cell + cell//2 >= bottom).any():
+            raise ScanRegistrationError("CoastClipped")
+        patch = self.alignment.sample_south(south, bottom, end)
+        if patch is None:
+            raise ScanRegistrationError("CoastClipped")
+        valid = self.valid.copy()
+        take = (self.image[bottom:end].max(axis=2) == 0) & open_water(patch)
+        valid[bottom:end] |= cv2.erode(take.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        if not valid[y, x].all():
+            raise ScanRegistrationError("CoastClipped")
+        image = self.image.copy()
+        image[bottom:end][take] = patch[take]
+        return replace(self, image=image, valid=valid, display_bounds=(left, top, right-left, end-top))
 
     def check_coastal_cells(self, shore: MaskBool, tidal: MaskBool | None) -> int:
         """Check grid centers against the actual display rectangle after relief and alpha cropping."""
         if tidal is not None and tidal.shape != shore.shape:
             raise ScanRegistrationError("WorldGridChanged")
         cell = self.alignment.cell_px
-        left, top, right, bottom = largest_valid_rect(self.valid)
+        if self.display_bounds is None:
+            left, top, right, bottom = largest_valid_rect(self.valid)
+        else:
+            left, top, width, height = self.display_bounds
+            right, bottom = left+width, top+height
         ys, xs = np.nonzero(shore if tidal is None else tidal | shore)
         x, y = xs * cell + cell // 2, ys * cell + cell // 2
         outside = (x < left) | (x >= right) | (y < top) | (y >= bottom)
-        if np.any(outside):
+        if np.any(outside) or not self.valid[y, x].all():
             raise ScanRegistrationError("CoastClipped")
         return 0 if tidal is None else int(tidal.sum())
 
@@ -192,7 +229,7 @@ def register_scan(
     image: Frame, objects: MapObjectResult, beach: MaskBool, *,
     previous: Frame | None = None, previous_meta: dict[str, Any] | None = None,
     old_objects: MapObjectResult | None = None, overrides: dict[str, Any], terrain: Frame | None = None,
-    log_fn: Callable[[str], None] | None = None,
+    log_fn: Callable[[str], None] | None = None, south: Frame | None = None,
 ) -> RegisteredScan | None:
     """Migrate from the old geometry using its own shoreline, not the new one.
 
@@ -208,7 +245,7 @@ def register_scan(
         old = ScanAlignment.restore(old_meta, previous.shape[1], previous.shape[0])
         if old is None:
             raise ScanRegistrationError("InvalidScanAlignment")
-    alignment = ScanAlignment.fit(image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn)
+    alignment = ScanAlignment.fit(image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn, south=south)
     if not alignment:
         if existing:
             raise ScanRegistrationError("ScanAlignmentLost")

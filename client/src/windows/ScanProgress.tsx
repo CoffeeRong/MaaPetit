@@ -5,7 +5,8 @@ import type { MinimapSnapshot } from '@/island/minimapTypes';
 import './scanProgress.css';
 
 const photoStages = [
-  ['opening', 'zooming', 'anchoring'], ['sweeping', 'recapture'], ['stitching', 'analysis'],
+  ['opening', 'zooming', 'anchoring', 'measuring', 'reanchoring'],
+  ['sweeping', 'recapture', 'preflight'], ['stitching', 'analysis'],
   ['trees', 'registration', 'terrain', 'calibrating'], ['saving'],
 ];
 const cacheStages = [['analysis'], ['terrain'], ['saving']];

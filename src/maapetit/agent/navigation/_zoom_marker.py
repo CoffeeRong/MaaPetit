@@ -11,6 +11,7 @@ from maapetit.agent.img_types import Frame
 
 Point = tuple[float, float]
 Box = tuple[int, int, int, int]
+_MAX_ORBIT = 36
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ def _pointer(mask: Frame, origin: Point, scale: float, *, min_radius: float) -> 
         if x == 0 or y == 0 or x + w == mask.shape[1] or y + h == mask.shape[0]:
             continue
         center = (centers[index] - origin) / (scale, 1)
-        if not min_radius <= math.hypot(*center) <= 36:
+        if not min_radius <= math.hypot(*center) <= _MAX_ORBIT:
             continue
         points = np.argwhere(labels == index)[:, ::-1].astype(np.float32)
         points[:, 0] /= scale
@@ -99,19 +100,33 @@ def _sand_votes(hsv: Frame, origin: Point, scale: float, overview: bool) -> list
     return votes
 
 
+_HALF_WINDOW = 48
+
+
+def _marker_center(plate: Box) -> Point:
+    x, y, w, h = plate
+    return x + w / 2, y + h / 2 + 32
+
+
+def shared_pointer_area(first: Box, second: Box, scale: float) -> bool:
+    """Only intersecting marker orbits can claim the same center, even if the crops overlap."""
+    x, y = _marker_center(first)
+    u, v = _marker_center(second)
+    return scale <= 0 or math.hypot((x - u) / scale, y - v) <= 2 * _MAX_ORBIT
+
+
 def read_zoom_marker(
     frame: Frame, plate: Box | None, horizontal_scale: float, *, overview: bool = False,
 ) -> ZoomMarker | None:
     """Vote over separate orange cores so soil, shadows and highlights cannot steer a turn."""
     if plate is None or horizontal_scale <= 0:
         return None
-    x, y, w, h = plate
-    if not 6 <= h <= 32:  # Large OCR search regions are not measured name boxes.
+    if not 6 <= plate[3] <= 32:  # Large OCR search regions are not measured name boxes.
         return None
-    cx, cy = x + w / 2, y + h / 2 + 32
-    half = round(48 * horizontal_scale)
-    x0, y0 = max(0, round(cx) - half), max(0, round(cy) - 48)
-    roi = frame[y0:round(cy) + 48, x0:round(cx) + half]
+    cx, cy = _marker_center(plate)
+    half = round(_HALF_WINDOW * horizontal_scale)
+    x0, y0 = max(0, round(cx) - half), max(0, round(cy) - _HALF_WINDOW)
+    roi = frame[y0:round(cy) + _HALF_WINDOW, x0:round(cx) + half]
     if roi.size == 0:
         return None
     origin = (cx - x0, cy - y0)

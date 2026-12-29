@@ -29,6 +29,10 @@ class TerrainTransitions:
                     self._slopes[1:] |= along
                     self._slopes[:-1] |= along
 
+    def level_ground(self) -> NDArray[np.bool_]:
+        """A diagonal cannot start or end on a graded approach."""
+        return ~self._slopes
+
     def on_grade(self, col: int, row: int) -> bool:
         return bool(self._slopes[row, col])
 

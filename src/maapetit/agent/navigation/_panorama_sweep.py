@@ -375,7 +375,10 @@ class TileReview:
             return support if shift >= .7 * self._row_step else 0.
 
         support = vertical(view)
-        if sharpness >= .45 and score >= .45 and support >= .6:
+        # A sharp tile is already independently constrained by the preceding
+        # row. Repeating the same view adds no baseline to a disputed horizontal
+        # edge. Only the complete graph may decide whether that edge survives.
+        if sharpness >= .45 and support >= .6:
             self._runtime.log(f"瓦片 {cell} 双边复核，横向 {score:.3f}，上邻 {support:.3f}，保留原帧交全局核验。")
             return current
         best, initial = current, score
@@ -400,6 +403,9 @@ class TileReview:
                 # before allowing it to replace the one at this coordinate.
                 view = candidate
                 continue
+            if np.array_equal(candidate, self._crop(best)):
+                # This confirms stability, not another vote for the same seam.
+                break
             quality, contrast = assess(candidate)
             clearer = sharpness < .45 and contrast >= sharpness*1.5 and quality >= score-.06
             if (quality >= .60 and contrast >= .45 and (quality > score + .025 or clearer)

@@ -9,6 +9,7 @@ from typing import Any, Literal
 import cv2
 import numpy as np
 
+from maapetit.agent.frame_clock import captured_ms, snapshot
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, hud_x
 from maapetit.agent.img_types import Frame, I16Array, MaskBool
 
@@ -104,8 +105,17 @@ def zoom_fraction(frame: Frame, horizontal_scale: float = 1.0) -> float | None:
     # A naked track is narrower than the knob. Check its two shoulders
     # below the rounded tip, allowing for the darker dot at the centre.
     shoulder = round(radius * .59)
-    sides = delta[tip + span:tip + 4 * span, [radius - shoulder, radius + shoulder]]
-    if (sides.max(axis=1) <= 32).sum() < span:
+    wide = delta[:, [radius - shoulder, radius + shoulder]].max(axis=1) <= 32
+    if y0 + tip < .341 * h:
+        # A narrow gold path can connect to the slider from outside its
+        # physical range. Require a contiguous cap at the actual top stop.
+        cap = np.lib.stride_tricks.sliding_window_view(wide, span).all(axis=1)
+        at_stop = np.abs(y0 + tops - .3514 * h) <= span
+        candidates = tops[at_stop & cap[tops]]
+        if not candidates.size:
+            return None
+        tip = int(candidates[0])
+    if wide[tip + span:tip + 4 * span].sum() < span:
         return None
     top = (y0 + tip) / h
     if not .341 <= top <= .532:
@@ -127,7 +137,11 @@ def centered(point: tuple[float, float] | None, horizontal_scale: float, *, deta
     return abs(x - 640) <= 124 * horizontal_scale and 230 <= y <= 396
 
 
-def _stable(before: Frame, after: Frame) -> bool:
+def stable_pair(before: Frame, after: Frame) -> bool:
+    earlier, later = captured_ms(before), captured_ms(after)
+    if earlier is not None or later is not None:
+        if earlier is None or later is None or earlier >= later:
+            return False
     if before.shape != after.shape:
         return False
     h, w = before.shape[:2]
@@ -234,13 +248,13 @@ def seek_zoom_pair(
                 if not taps:
                     break
                 previous = None
-            elif previous is not None and _stable(previous, frame):
+            elif previous is not None and stable_pair(previous, frame):
                 if not active():
                     return None
                 log_state(f"已确认，滚轮 {ticks} 格，补点 {taps} 次。" if ticks or taps else "已到位，跳过切换。")
                 return previous, frame
             else:
-                previous = frame.copy()
+                previous = snapshot(frame)
         state = "缩放条不可读" if fraction is None else f"滑块位置 {fraction:.0%}"
         if at_zoom(fraction, target):
             state += "，未取得连续稳定画面"

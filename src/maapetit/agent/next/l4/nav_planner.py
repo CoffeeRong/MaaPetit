@@ -45,7 +45,7 @@ from maapetit.agent.navigation.v2_contracts import (
     cell_distance,
     wrap_180,
 )
-from maapetit.agent.next.l3.nav_twin import MotionModel, MotionProfile
+from maapetit.agent.navigation.motion_model import MotionModel, MotionProfile
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +172,8 @@ class AnchorPolicy:
 
     def complete(self, permit: AnchorPermit, *, accepted: bool) -> None:
         self._check(permit)
+        if accepted and self._uses_map and not self._opened:
+            raise RuntimeError("A map observation must consume its open permit")
         self._active = None
         if not accepted:
             self.failures += 1
@@ -211,80 +213,96 @@ class SessionObstacleOverlay:
         self.soft_penalty_s = max(0.5, float(soft_penalty_s))
         self._version: int = 1
         self._blocked: set[CellId] = set()
-        self._risk: dict[CellId, float] = {}
         self._detours: dict[CellId, float] = {}
-        self._hit_counts: dict[CellId, int] = {}
-        self._blocked_steps: set[tuple[CellId, CellId]] = set()
+        self._soft_lifetime = min(self._lifetime, 45.)
+        self._contacts: dict[CellId, tuple[float, set[object]]] = {}
+        self._blocked_steps: dict[tuple[CellId, CellId], float | None] = {}
         self._load_persisted()
 
     @property
     def version(self) -> int:
         return self._version
 
-    def snapshot(self) -> ObstacleView:
+    def _expire(self) -> float:
         now = self._now()
-        for cell, expiry in list(self._expiry.items()):
-            if expiry <= now:
+        for cell, until in list(self._expiry.items()):
+            if not now < until <= now + self._lifetime:
                 del self._expiry[cell]
                 self._blocked.discard(cell)
-                self._hit_counts.pop(cell, None)
                 self._version += 1
-        # A weak observation may raise the cost for the next few
-        # manoeuvres. It never contributes a hit to persistent obstacles.
-        risk = self._risk.copy()
+        for cell, (until, _) in list(self._contacts.items()):
+            if not now < until <= now + self._soft_lifetime:
+                del self._contacts[cell]
+                self._version += 1
         for cell, until in list(self._detours.items()):
-            if until <= now:
+            if not now < until <= now + self._soft_lifetime:
                 del self._detours[cell]
                 self._version += 1
-            else:
-                risk[cell] = max(risk.get(cell, 0.), self.soft_penalty_s)
-        return ObstacleView(
-            version=self._version,
-            blocked=frozenset(self._blocked),
-            risk_seconds=risk,
-            blocked_steps=frozenset(self._blocked_steps),
-        )
+        for pair, until in list(self._blocked_steps.items()):
+            if until is not None and not now < until <= now + self._soft_lifetime:
+                del self._blocked_steps[pair]
+                self._version += 1
+        return now
+
+    def snapshot(self) -> ObstacleView:
+        self._expire()
+        risk = dict.fromkeys(self._detours, self.soft_penalty_s)
+        risk.update({cell: len(hits) * self.soft_penalty_s for cell, (_, hits) in self._contacts.items()})
+        return ObstacleView(self._version, frozenset(self._blocked), risk, frozenset(self._blocked_steps))
 
     def avoid_temporarily(self, cell: CellId) -> None:
+        now = self._expire()
         if self.grid.has_walkable(cell) and cell not in self._blocked:
-            self._detours[cell] = self._now() + 45.
+            self._detours[cell] = now + self._soft_lifetime
             self._version += 1
 
-    def report_contact(self, cell: CellId, *, confirmed: bool = True) -> ObstacleView:
-        """首次碰撞记为软障碍（高代价绕行），累计达到 ``confirmation_count`` 升格硬障碍并落盘。"""
+    def report_contact(
+        self, cell: CellId, *, confirmed: bool = True, evidence_id: str | None = None,
+    ) -> ObstacleView:
+        """Only distinct verified actions within one time window can teach a hard block."""
+        if not confirmed:
+            self.avoid_temporarily(cell)
+            return self.snapshot()
+        now = self._expire()
         if not self.grid.has_walkable(cell) or cell in self._blocked:
             return self.snapshot()
-        hits = self._hit_counts.get(cell, 0) + int(confirmed)
-        self._hit_counts[cell] = hits
-        if hits >= self.confirmation_count:
-            self._expiry[cell] = self._now() + self._lifetime
-            self._blocked.add(cell)
-            self._risk.pop(cell, None)
-            self._save_persisted()
-        else:
-            self._risk[cell] = max(self._risk.get(cell, 0.0), self.soft_penalty_s * max(1, hits))
-        self._version += 1
+        # Weak detours and duplicate frames cannot extend the first hit's life.
+        _, hits = self._contacts.setdefault(cell, (now + self._soft_lifetime, set()))
+        evidence = evidence_id if evidence_id is not None else object()
+        if evidence not in hits:
+            hits.add(evidence)
+            self._version += 1
+            if len(hits) >= self.confirmation_count:
+                self._expiry[cell] = now + self._lifetime
+                self._blocked.add(cell)
+                self._contacts.pop(cell)
+                self._detours.pop(cell, None)
+                self._save_persisted()
         return self.snapshot()
 
     def crossed(self, cells: tuple[CellId, ...]) -> None:
-        """A successful traversal breaks a run of consecutive contacts."""
         for cell in cells:
-            self._hit_counts.pop(cell, None)
-            if self._risk.pop(cell, None) is not None:
+            if cell in self._contacts or cell in self._detours:
+                self._contacts.pop(cell, None)
+                self._detours.pop(cell, None)
                 self._version += 1
 
     def block_hard(self, cell: CellId) -> ObstacleView:
         """A forced block has no visual confirmation. Keep it local to this run."""
+        self._expire()
         if cell not in self._blocked:
             self._blocked.add(cell)
-            self._risk.pop(cell, None)
+            self._contacts.pop(cell, None)
+            self._detours.pop(cell, None)
             self._version += 1
         return self.snapshot()
 
     def block_step(self, edge: NavEdge) -> ObstacleView:
+        now = self._expire()
         pair = (edge.src, edge.dst)
         if pair not in self._blocked_steps:
-            self._blocked_steps.add(pair)
+            temporary = edge.kind in (SegmentKind.AXIS, SegmentKind.DIAGONAL45)
+            self._blocked_steps[pair] = now + self._soft_lifetime if temporary else None
             self._version += 1
         return self.snapshot()
 
@@ -402,12 +420,15 @@ class TimeCostSearch:
         start: CellId,
         goal: CellId,
     ) -> tuple[tuple[NavEdge, ...], float]:
-        if start == goal:
-            return ((), 0.0)
         if not grid.has_walkable(start) or start in overlay.blocked or start in policy.forbidden:
             raise NavPlanError("UnsupportedStart", f"Start cell {start} is blocked or unwalkable")
         if not grid.has_walkable(goal) or goal in overlay.blocked or goal in policy.forbidden:
             raise NavPlanError("UnsafeEndpoint", f"Goal cell {goal} is blocked or unwalkable")
+
+        if start == goal:
+            return ((), 0.0)
+        if not grid.may_reach(start, goal):
+            raise NavPlanError("NoPath")
 
         neighbors = _available_edges(grid, overlay, policy)
         speed = self._speed_for_mode(policy.travel_mode)
@@ -526,6 +547,10 @@ class RoutePreRehearsalPlanner:
         if not grid.has_walkable(start_cell) or start_cell in blocked_all:
             snapped = grid.nearest_walkable(GridPoint(pose.col, pose.row), pose.layer, max_radius=3, blocked=blocked_all)
             if snapped is None or snapped in blocked_all:
+                target = request.goals[0].cell
+                if ((start_cell.col, start_cell.row) == (target.col, target.row)
+                        and start_cell.layer != target.layer and grid.has_walkable(target)):
+                    raise NavPlanError("ArrivalUnconfirmed")
                 raise NavPlanError("UnsupportedStart", f"Start ({pose.col:.1f},{pose.row:.1f}) unsupported")
             start_cell = snapped
 
@@ -560,12 +585,12 @@ class RoutePreRehearsalPlanner:
             total_cost_s += leg_cost
             grouped = self._group_edges(grid, raw_edges, pose.camera_yaw_deg, gait_mask, anchor_sim, check)
             # Request a fix on the last safe approach, never on the bridge or jump itself.
-            approaches: set[int] = set()
+            approaches: dict[int, bool] = {}
             safe: int | None = None
             for i, (kind, _, group, terrain) in enumerate(grouped):
-                if kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP, SegmentKind.STAIR) or not terrain.can_stop:
+                if kind.changes_level or not terrain.can_stop:
                     if safe is not None:
-                        approaches.add(safe)
+                        approaches[safe] = kind.changes_level or terrain is Passage.SEAM
                     safe = None
                 elif grid.cells[group[-1].dst].safe_anchor:
                     safe = i
@@ -651,8 +676,11 @@ class RoutePreRehearsalPlanner:
                                 reason=permit.reason,
                                 point=GridPoint(pose.col, pose.row),
                                 layer=pose.layer,
+                                step_approach=approaches.get(index, False),
                             )
                         )
+                        if permit.uses_map:
+                            anchor_sim.map_opened(permit)
                         anchor_sim.complete(permit, accepted=True)
                         pose = replace(pose, estimated_drift_cells=0.15)
 
@@ -840,6 +868,7 @@ class RecoveryPolicy:
         overlay: SessionObstacleOverlay,
         supports_rescue: bool,
         detour_only: CellId | None = None,
+        evidence_id: str | None = None,
     ) -> RecoveryDecision:
         self._leg_recoveries += 1
         if self._leg_recoveries > self.max_leg_recoveries:
@@ -854,7 +883,7 @@ class RecoveryPolicy:
             overlay.avoid_temporarily(detour_only)
         elif contact_cell is not None:
             overlay.report_contact(
-                contact_cell,
+                contact_cell, evidence_id=evidence_id,
                 confirmed=assessment.state in (CollisionState.WALL_STOP, CollisionState.STUCK)
                 and assessment.valid_blocks > 0 and assessment.consecutive_low_flow > 0,
             )

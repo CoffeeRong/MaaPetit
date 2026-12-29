@@ -18,6 +18,7 @@ from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.game_cache import WorldGrid
 from maapetit.agent.navigation.island_cache import IslandCacheStore
 from maapetit.agent.navigation.map_nameplate import map_identity
+from maapetit.agent.navigation.nav_evidence import map_observations, measure_search
 from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher, read_minimap_nav_target
 from maapetit.agent.navigation.nav_events import (
     GpsTrailTracker,
@@ -53,6 +54,7 @@ from maapetit.agent.navigation.v2_contracts import (
     Suppression,
     TwinFrame,
     TwinState,
+    bearing_deg,
     cell_distance,
     wrap_180,
 )
@@ -123,7 +125,8 @@ def _suppression_for(kind: SegmentKind, has_active_turn: bool, can_anchor_after:
 
 def _trusted_fix(
     policy: AnchorPolicy, driver: NavLiveDriver, grid: NavGridSnapshot,
-    permit: AnchorPermit, predicted: GridPoint | None, writer: NavEventWriter | None = None,
+    permit: AnchorPermit, predicted: GridPoint | None, writer: NavEventWriter | None = None, cause: str = "",
+    *, require_reliable: bool = False,
 ) -> PositionFix:
     """Retry weak evidence once. A completed search with no fix is terminal."""
     spec = grid.metadata.spec
@@ -139,18 +142,20 @@ def _trusted_fix(
             began = driver.now_ms()
             fix = None
             try:
-                fix = driver.locate(grid, permit.reason, predicted=predicted if not attempt else None)
+                with measure_search() as searches:
+                    fix = driver.locate(grid, permit.reason, predicted=predicted if not attempt else None)
             finally:
                 if writer and permit.uses_map:
                     writer.write_map_observation(
-                        permit.reason.name, driver.now_ms() - began, located=fix is not None,
-                        heading=fix.body_yaw_deg if fix else None,
+                        permit.reason.name, driver.now_ms() - began, located=fix is not None, searches=searches,
+                        heading=fix.body_yaw_deg if fix else None, cause="weak_retry" if attempt else cause,
                     )
             if driver.stopped:
                 raise TaskStopped("任务已停止")
             if driver.focus_lost:
                 raise NavPlanError("FocusLost")
             if (fix is not None and fix.layer is not None and 0.60 <= fix.score <= 1.0
+                    and (not require_reliable or fix.reliable)
                     and began <= fix.captured_ms <= driver.now_ms()
                     and math.isfinite(fix.error_cells) and fix.error_cells >= 0
                     and (fix.body_yaw_deg is None or math.isfinite(fix.body_yaw_deg))
@@ -258,7 +263,7 @@ class RouteExecutor:
                 first_goal = remaining[0]
 
                 if not active_turns and self._within_tolerance(first_goal, start_frame):
-                    if first_goal.key_target and not measured:
+                    if first_goal.key_target and (not measured or not last_fix or not last_fix.reliable):
                         last_fix = self._try_anchor(
                             0.0, safe_stop=True, suppressed=Suppression.NONE,
                             key_target=first_goal.cell, leg=goal_idx, seg=-1,
@@ -305,12 +310,16 @@ class RouteExecutor:
                 except NavPlanError as exc:
                     if (
                         exc.code in ("UnsupportedStart", "NoPath", "UnsafeEndpoint", "ArrivalUnconfirmed")
+                        and not (exc.code == "NoPath" and measured and self._confirmed_origin(last_fix, start_frame))
                         and not start_rechecked
                         and self._driver.has_localizer
                         and self._camera.pending_depth == outer_depth
                     ):
                         start_rechecked = True
-                        fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=goal_idx, seg=-1)
+                        fix = self._try_anchor(
+                            0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True,
+                            leg=goal_idx, seg=-1, cause="replan_origin",
+                        )
                         if fix is None:
                             return fail(exc.code)
                         last_fix = fix
@@ -335,7 +344,10 @@ class RouteExecutor:
                     replan_limit = 8 + math.ceil(sum(s.length_m for s in plan.segments[:end]) / 1.8)
                 self._write_plan(plan)
                 self._emit_progress(self._twin.current, plan, None, f"Planned:{len(plan.segments)}segs", 0, len(plan.segments), "")
-                precision_stops = {fix.after_segment for fix in plan.anchors if fix.reason is FixReason.RECOVERY}
+                checkpoints = {
+                    fix.after_segment: "approach" if fix.step_approach else "precision"
+                    for fix in plan.anchors if fix.reason is FixReason.RECOVERY
+                }
                 next_local_goal = 0
                 need_replan = False
 
@@ -360,6 +372,10 @@ class RouteExecutor:
                     seg_dist_m = seg.length_m
                     suppression = _suppression_for(seg.kind, bool(active_turns), seg.can_anchor_after)
 
+                    if seg.kind.changes_level:
+                        if landing_layer is not None or not self._at_approach(seg.entry_edge(), last_fix, departure):
+                            return fail("StepUnconfirmed")
+
                     if seg.kind is SegmentKind.TURN:
                         rec = self._camera.turn(seg.turn_deg)
                         if seg.turn_pair_id is not None:
@@ -383,14 +399,7 @@ class RouteExecutor:
                         if self._step is None:
                             return fail("StepExecutorUnavailable")
                         entry_edge = seg.entry_edge()
-                        if entry_edge is None or self._current_cell(self._twin.current) != entry_edge.src:
-                            return fail("StepUnconfirmed")
-                        # A prompt identifies an interaction, not which ledge
-                        # we reached. Require a reliable approach on this layer.
-                        if self._driver.has_localizer and (
-                            last_fix is None or last_fix.layer != entry_edge.src.layer or last_fix.score < .7
-                        ):
-                            return fail("StepUnconfirmed")
+                        assert entry_edge is not None  # validated by _at_approach
                         clean_walk = False
                         self._anchor.reset_motion()
                         step_res = self._step.execute_segment(seg)
@@ -421,11 +430,11 @@ class RouteExecutor:
                                 # drifted. Do not blame a jump from a different cell.
                                 fix = self._try_anchor(
                                     0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True,
-                                    leg=goal_idx, seg=seg_idx, check_prediction=False,
+                                    leg=goal_idx, seg=seg_idx, check_prediction=False, cause="missing_prompt",
                                 )
                                 if fix is None:
                                     return fail("AnchorUnavailable")
-                                if fix.score < .7 or fix.layer != entry_edge.src.layer:
+                                if not fix.reliable or fix.layer != entry_edge.src.layer:
                                     return fail("StepUnconfirmed")
                                 if self._current_cell(self._twin.current) == entry_edge.src:
                                     self._overlay.block_step(entry_edge)
@@ -466,7 +475,6 @@ class RouteExecutor:
                             measured = True
                             need_replan = True
                             break
-                        self._overlay.crossed(seg.traversed_cells())
 
                     if need_replan:
                         break
@@ -512,12 +520,18 @@ class RouteExecutor:
                     if can_anchor_here:
                         before = self._twin.current
                         prev_cell = self._current_cell(before)
+                        cause = ("landing" if landing_layer is not None else
+                                 "stairs" if seg.kind is SegmentKind.STAIR else
+                                 "input_overrun" if overran else
+                                 checkpoints[seg_idx] if seg_idx in checkpoints else
+                                 "drift" if before.state.estimated_drift_cells > 2.0 else "")
                         fix = self._try_anchor(
                             seg_dist_m, safe_stop=True, suppressed=Suppression.NONE, key_target=key_target,
                             leg=goal_idx, seg=seg_idx, passage=seg.passage,
-                            confirmed_fault=(overran or seg_idx in precision_stops or seg.kind is SegmentKind.STAIR
-                                             or landing_layer is not None or self._twin.current.state.estimated_drift_cells > 2.0),
+                            confirmed_fault=bool(cause), cause=cause,
                         )
+                        if fix is None and seg.kind is SegmentKind.STAIR:
+                            return fail("StepUnconfirmed")
                         if fix is not None:
                             entry, departure = departure, None
                             if (retreat is not None and entry is not None and entry.dst == retreat
@@ -530,17 +544,31 @@ class RouteExecutor:
                             prior_fix = last_fix
                             last_fix = arrival_fix = fix
                             measured = True
-                            if landing_layer is not None and (
-                                fix.layer != landing_layer or fix.score < .7
-                                or math.hypot(fix.point.col - before.state.col, fix.point.row - before.state.row) > 1.5
-                            ):
+                            if landing_layer is not None or seg.kind is SegmentKind.STAIR:
+                                # A stair may miss its exit and remain at the known entrance.
+                                # Only that case can replan a failed edge on the source floor.
+                                if (not fix.reliable or (landing_layer is not None and fix.layer != landing_layer)
+                                        or math.hypot(fix.point.col - before.state.col, fix.point.row - before.state.row) > 1.5):
+                                    return fail("StepUnconfirmed")
+                            elif fix.layer != before.state.layer:
                                 return fail("StepUnconfirmed")
+                            elif not fix.reliable:
+                                return fail("StepUnconfirmed" if cause == "approach" else "AnchorUnavailable")
                             landing_layer = None
                             missed = reached_goal is not None and not self._within_tolerance(reached_goal, self._twin.current)
                             anchor_changed = self._current_cell(self._twin.current) != prev_cell
                             landed = seg.landing_cell()
                             stair_miss = seg.kind is SegmentKind.STAIR and landed is not None and fix.layer != landed.layer
-                            if stair_miss or ((reached_goal is None or missed) and self._stalled(prior_fix, fix, before, entry)):
+                            partial = False
+                            if prior_fix is not None and (reached_goal is None or missed) and not stair_miss:
+                                if (seg.kind in (SegmentKind.AXIS, SegmentKind.DIAGONAL45)
+                                        and not overran and entry == seg.entry_edge()
+                                        and self._short_progress(prior_fix, fix, before)):
+                                    contact = self._partial_contact(prior_fix, fix, seg)
+                                    if contact is not None:
+                                        entry = contact
+                                        partial = True
+                            if stair_miss or partial or ((reached_goal is None or missed) and self._stalled(prior_fix, fix, before, entry)):
                                 # A wall slide cannot be used to calibrate camera yaw.
                                 if entry is None or entry.src != self._current_cell(self._twin.current) or fix.score < .7:
                                     return fail("StepUnconfirmed" if stair_miss else "HeadingMismatch")
@@ -548,9 +576,11 @@ class RouteExecutor:
                                     return fail("RecoveryBudgetExhausted")
                                 step_replans += 1
                                 self._heading.invalidate()
+                                prior = (self._grid.metadata.spec.clamp_cell(prior_fix.point.col, prior_fix.point.row, entry.src.layer)
+                                         if partial and prior_fix else None)
                                 view = self._overlay.block_step(entry)
                                 exits = self._recovery.retreat_options(
-                                    self._grid, entry.src, entry.dst, None, view, request.policy.forbidden,
+                                    self._grid, entry.src, entry.dst, prior, view, request.policy.forbidden,
                                 )
                                 retreat = exits[-1] if exits else None
                                 if self._writer:
@@ -558,7 +588,7 @@ class RouteExecutor:
                                         seq=self._twin.current.seq, mono_ms=self._driver.now_ms(),
                                         flow_state="StairMiss" if stair_miss else "NoProgress",
                                         action="RetreatAndReplan" if retreat else "BlockAndReplan",
-                                        reason="DirectedEdge", overlay_version=view.version,
+                                        reason="PartialProgress" if partial else "DirectedEdge", overlay_version=view.version,
                                         retreat_cell=(retreat.col, retreat.row, retreat.layer) if retreat else None,
                                     )
                                 need_replan = True
@@ -578,6 +608,11 @@ class RouteExecutor:
                                     self._anchor.observe_walk(prior_fix, fix, before.state)
                                     self._twin.observe_stride(prior_fix, fix, before)
                                 anchor_changed = anchor_changed or trimmed
+                            if self._confirmed_origin(fix, self._twin.current):
+                                # A completed key release is not evidence that we crossed a risk cell.
+                                observed = self._current_cell(self._twin.current)
+                                if observed is not None:
+                                    self._overlay.crossed((observed,))
                             if missed:
                                 missed_targets += 1
                                 if missed_targets > 3:
@@ -646,7 +681,7 @@ class RouteExecutor:
         # HeadingGuard has already checked the short pulse footprint.
         fix = self._try_anchor(
             0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True,
-            seg=-1, check_prediction=False,
+            seg=-1, check_prediction=False, cause="heading",
         )
         if fix is None:
             raise NavPlanError("HeadingUnconfirmed")
@@ -664,6 +699,7 @@ class RouteExecutor:
         seg: int = 0,
         passage: Passage = Passage.ROAD,
         check_prediction: bool = True,
+        cause: str = "",
     ) -> PositionFix | None:
         if not self._driver.has_localizer:
             self._anchor.evaluate(traveled_m, safe_stop=False, suppressed=suppressed)
@@ -691,7 +727,10 @@ class RouteExecutor:
             return None
         pred_before = self._twin.current
         pred_pt = GridPoint(pred_before.state.col, pred_before.state.row) if pred_before.position_valid else None
-        fix = _trusted_fix(self._anchor, self._driver, self._grid, permit, pred_pt, self._writer)
+        fix = _trusted_fix(
+            self._anchor, self._driver, self._grid, permit, pred_pt, self._writer, cause,
+            require_reliable=key_target is not None,
+        )
         self._twin.apply(MotionEvent(pred_before.seq + 1, fix.captured_ms, MotionEventKind.FIX, fix=fix))
         if self._writer is not None:
             self._writer.write_fix_applied(
@@ -720,7 +759,7 @@ class RouteExecutor:
         if self._relock_pitch is not None and not self._relock_pitch():
             raise NavPlanError("PitchUnverified")
         self._heading.invalidate()
-        fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True)
+        fix = self._try_anchor(0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, cause="rescue")
         if fix is None:
             raise NavPlanError("AnchorUnavailable")
         return fix
@@ -760,6 +799,47 @@ class RouteExecutor:
         if self._on_progress is not None:
             self._on_progress(frame, plan, fix, self._anchor.map_opens, status, seg_idx, seg_total, seg_kind, pred_before)
 
+    def _at_approach(self, edge: NavEdge | None, fix: PositionFix | None, departure: NavEdge | None) -> bool:
+        """Use a measured entrance, or the adjacent dry approach for a non-stopping seam."""
+        if edge is None or self._current_cell(self._twin.current) != edge.src:
+            return False
+        if not self._driver.has_localizer:
+            return True
+        if fix is None or not fix.reliable or fix.layer != edge.src.layer:
+            return False
+        cell = self._grid.metadata.spec.clamp_cell(fix.point.col, fix.point.row, edge.src.layer)
+        if cell == edge.src:
+            return True
+        return bool(not self._grid.cells[edge.src].safe_anchor and departure
+                    and departure.kind is SegmentKind.AXIS and departure.src == cell
+                    and departure.dst == edge.src and self._grid.cells[cell].safe_anchor)
+
+    def _confirmed_origin(self, fix: PositionFix | None, frame: TwinFrame) -> bool:
+        cell = self._current_cell(frame)
+        return bool(fix and cell and fix.layer == cell.layer and self._grid.has_walkable(cell)
+                    and fix.score >= .8 and max(abs(fix.point.col-cell.col), abs(fix.point.row-cell.row))
+                    + fix.error_cells < .5)
+
+    def _partial_contact(self, start: PositionFix, fix: PositionFix, segment: RouteSegment) -> NavEdge | None:
+        """A short, aligned displacement identifies a possible exit, never a permanent wall."""
+        current = self._current_cell(self._twin.current)
+        if (current is None or start.layer != current.layer or fix.layer != current.layer
+                or min(start.score, fix.score) < .8 or max(start.error_cells, fix.error_cells) > .35
+                or fix.captured_ms <= start.captured_ms or fix.body_yaw_deg is None
+                or not self._grid.cells.get(current) or not self._grid.cells[current].safe_anchor):
+            return None
+        origin = self._grid.metadata.spec.clamp_cell(start.point.col, start.point.row, current.layer)
+        contact = segment.exit_after_progress(origin, current)
+        if contact is None or contact.dst.layer != current.layer:
+            return None
+        dx, dy = fix.point.col - start.point.col, fix.point.row - start.point.row
+        heading = bearing_deg(current.col, current.row, contact.dst.col, contact.dst.row)
+        delta = wrap_180(bearing_deg(0., 0., dx, dy) - heading)
+        if (math.hypot(dx, dy) <= start.error_cells + fix.error_cells or abs(delta) > 18.
+                or abs(wrap_180(fix.body_yaw_deg-heading)) > 20.):
+            return None
+        return contact
+
     @staticmethod
     def _short_progress(start: PositionFix, fix: PositionFix, predicted: TwinFrame) -> bool:
         expected = math.hypot(predicted.state.col - start.point.col, predicted.state.row - start.point.row)
@@ -789,7 +869,7 @@ class RouteExecutor:
         try:
             fix = self._try_anchor(
                 0.0, safe_stop=True, suppressed=Suppression.NONE, confirmed_fault=True, leg=leg, seg=index,
-                check_prediction=False,
+                check_prediction=False, cause="contact",
             )
             if fix is None or fix.score < .62:
                 raise NavPlanError("AnchorUnavailable")
@@ -847,7 +927,7 @@ class RouteExecutor:
         decision = self._recovery.decide(
             self._grid, assessment, contact_cell=contact,
             recent_verified=options, overlay=self._overlay, supports_rescue=False,
-            detour_only=direction if uncertain else None,
+            detour_only=direction if uncertain else None, evidence_id=f"{fix.evidence_id}:{fix.captured_ms}",
         )
         if self._writer:
             hit, back = decision.contact_cell, decision.retreat_cell
@@ -918,12 +998,18 @@ def _overlay_obstacles_px(overlay: SessionObstacleOverlay, grid: NavGridSnapshot
 
 def _bind_locator(
     driver: NavLiveDriver, island: IslandRouteMap, store: IslandCacheStore, pano: Frame,
-    route: LiveRoute | PatrolRoute | None = None,
+    owner: tuple[str, str], route: LiveRoute | PatrolRoute | None = None,
 ) -> None:
-    if driver.has_localizer:
-        return
     identity, terrain = island.grid.metadata, island.terrain
-    name, exclude_planet = map_identity(store.root, island.calibration, identity.planet_name)
+    name, exclude_planet = owner
+
+    def verify() -> None:
+        island.ensure_current(store)
+        if map_identity(store.root, island.calibration, identity.planet_name) != owner:
+            raise NavPlanError("MapChanged")
+        if isinstance(route, LiveRoute):
+            route.ensure_owner(island)
+
     driver.bind_map_context(NavLiveDriver.make_map_context(
         pano_bgr=pano, meta=island.metadata, tmp_dir=store.root / "_tmp_nav_v2",
         island_id=identity.map_id, planet_name=exclude_planet, self_name=name,
@@ -931,7 +1017,7 @@ def _bind_locator(
         terrain_code=terrain.terrain_code, resolution_px=identity.spec.resolution_px,
         world_grid=WorldGrid.from_meta(island.metadata.get("world_grid")),
         search_hint=route.search_hint(island) if isinstance(route, LiveRoute) else None,
-    ))
+    ), verify=verify)
 
 
 def run_nav_v2_goto(
@@ -995,8 +1081,9 @@ def run_nav_v2_goto(
     profile = island.profile
     spec = nav_grid.metadata.spec
     planet_name = nav_grid.metadata.planet_name
+    owner = map_identity(store.root, island.calibration, planet_name) if eff_mode == "live" else ("", "")
     pano = store.load_pano(cid) if eff_mode == "live" and nav_grid.metadata.supports_map_ui else None
-    if eff_mode == "live" and (pano is None or not nav_grid.metadata.supports_map_ui) and not driver.has_localizer:
+    if eff_mode == "live" and (pano is None or not nav_grid.metadata.supports_map_ui):
         return NavV2RunResult(False, eff_mode, island_id=cid, reason="ScanRequired")
     obj = store.load_objects(cid)
     active_trees = [t for t in (obj.trees if obj is not None else ()) if not t.removed]
@@ -1188,8 +1275,9 @@ def run_nav_v2_goto(
             return NavV2RunResult(True, eff_mode, island_id=cid, run_id=run_id, completed_goals=1, map_opens=0, arrival_error_cells=arrival_err, reason="rehearse_ok")
 
         # ── Live 实机执行 ─────────────────────────────────────────────
-        if pano is not None:
-            _bind_locator(driver, island, store, pano, route)
+        if pano is None:
+            raise NavPlanError("ScanRequired")
+        _bind_locator(driver, island, store, pano, owner, route)
         driver.record_frames(writer.evidence_dir)
 
         unanchored = TwinFrame(
@@ -1215,13 +1303,13 @@ def run_nav_v2_goto(
             if not res.confirmed or res.text is RescueText.COOLING:
                 failure_code = f"StartupNorthFailed:{res.text.value}"
                 driver.log(f"[NavV2] 启动朝北校准未确认: {failure_code}")
-                return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
+                raise NavPlanError(failure_code)
 
         pitch_res = pitch_lock.lock()
         if not pitch_res.verified:
             failure_code = pitch_res.failure_reason or "PitchUnverified"
             driver.log(f"[NavV2] 俯仰锁顶失败: {failure_code}")
-            return NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
+            raise NavPlanError(failure_code)
 
         # Publish the search itself, including attempts that never get a fix.
         # The unanchored frame has no pose and is never added to the trail.
@@ -1344,6 +1432,7 @@ def run_nav_v2_goto(
         owned_keys, owned_buttons, in_flight, release_fault = driver.release_all()
         rel_ms = driver.now_ms()
         if eff_mode == "live":
+            driver.end_session()
             driver.finish_frames("" if owned_keys or owned_buttons or in_flight or release_fault else failure_code or outcome)
         if release_fault or owned_keys != 0 or owned_buttons != 0 or in_flight != 0:
             outcome = "ReleaseFault"
@@ -1425,18 +1514,20 @@ def run_map_patrol(
 def _locate_desktop_origin(driver: NavLiveDriver, route: LiveRoute, store: IslandCacheStore) -> NavV2RunResult:
     """Map UI only. Never run the pitch, north reset, movement or target-writing paths."""
     island = route.claim_location()
+    owner = map_identity(store.root, island.calibration, island.grid.metadata.planet_name)
     pano = store.load_pano(route.island_id)
     if pano is None:
         raise NavPlanError("ScanRequired")
-    _bind_locator(driver, island, store, pano, route)
     policy = AnchorPolicy(uses_map=True, threshold_meters=island.profile.anchor_meters)
     permit = policy.evaluate(0.0, safe_stop=True)
     if permit is None:
         raise NavPlanError("AnchorUnavailable")
     try:
+        _bind_locator(driver, island, store, pano, owner, route)
         fix = _trusted_fix(policy, driver, island.grid, permit, None)
     finally:
         held = driver.release_all()
+        driver.end_session()
     if any(held):
         raise NavPlanError("ReleaseFault")
     route.located(fix.point, island)
@@ -1452,7 +1543,6 @@ def run_desktop_route(
         route = LiveRoute(store, session_id)
     except NavPlanError as exc:
         return NavV2RunResult(False, "live", reason=exc.code)
-    from maapetit.agent.navigation.nav_evidence import map_observations
 
     token = map_observations.set(route.observations)
     try:

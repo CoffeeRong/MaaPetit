@@ -7,12 +7,13 @@ import math
 import time
 from typing import Any
 
+from maapetit.agent.frame_clock import captured_ms, snapshot
 from maapetit.agent.game_view import click_hud
 from maapetit.agent.img_types import Frame
 from ._player_adaptive import AdaptivePlayerResult
 from ._pose_reprobe import DetailedPanoLocate, _strip_player_mask, observe_marker
 from ._scan_player import ScanPlayer
-from .map_zoom import at_zoom, centered, seek_zoom, seek_zoom_pair, zoom_fraction
+from .map_zoom import at_zoom, centered, seek_zoom, seek_zoom_pair, stable_pair, zoom_fraction
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_OUT_PT
 from .map_rectify import tile_rectifier
 from .map_session import MapViewSession, _settle_center_roi
@@ -43,11 +44,16 @@ class _SearchBudget:
         return min(self._start + SEARCH_SECONDS - reserve, self._since + _STAGE_SECONDS[self.stage])
 
     def record(self) -> None:
-        self.elapsed[self.stage] = round((self._clock() - self._since) * 1000)
+        now = self._clock()
+        # Difference rounded endpoints, keeping the same origin as the
+        # outer perf_counter_ns() clock. No gaps or per-stage rounding loss.
+        ms = int(now * 1000) - int(self._since * 1000)
+        self.elapsed[self.stage] = self.elapsed.get(self.stage, 0) + ms
+        self._since = now
 
     def enter(self, stage: str) -> None:
         self.record()
-        self.stage, self._since = stage, self._clock()
+        self.stage = stage
 
 
 def compute_offscreen_follow_swipe(
@@ -285,12 +291,35 @@ def _covered_position(
                    confidence=min(hit.confidence, reference.confidence))
 
 
+def _verified_detail(
+    frame: Frame, current: Frame, cache: IslandPanoramaCache, name: str, predicted: Direction,
+    probe: Probe, hs: float,
+) -> DetailedPanoLocate | None:
+    """An already magnified map can skip zooming only with a new, corroborated named pointer."""
+    alignment = cache.scan_alignment
+    if (alignment is None or not at_zoom(zoom_fraction(current, hs), "max")
+            or not stable_pair(frame, current)):
+        return None
+    hit, _ = probe(current)
+    if (not hit or hit.source != "arrow" or hit.ambiguous or hit.is_blurred or hit.offscreen
+            or not hit.yaw_known or not math.isfinite(hit.yaw_deg) or not .8 <= hit.confidence <= 1.
+            or not hit.pano_xy or not alignment.includes(*hit.pano_xy)
+            or math.dist(hit.pano_xy, predicted) > 3 * alignment.cell_px
+            or not centered(hit.frame_xy, hs, detail=True) or len(hit.candidates_pano) != 1
+            or hit.discovered_name.casefold() != name.casefold()
+            or hit.captured_ms is None or hit.captured_ms != captured_ms(current)
+            or not hit.zoom_marker or not hit.zoom_marker.same_plate(current, frame)
+            or not hit.zoom_marker.confirmed_by(frame, hs)):
+        return None
+    return hit
+
+
 def search_scan(
     runtime: Any, session: MapViewSession, cache: IslandPanoramaCache, frame: Frame, h_rect: Frame,
     probe: Probe, *, predicted_xy: Direction | None, horizontal_scale: float,
     h_swipe_px: int, v_swipe_px: int, max_directed_swipes: int, max_arrow_swipes: int,
     self_name: str | None = None, planet_name: str | None = None, player: ScanPlayer | None = None,
-    search_hint: Direction | None = None, clock: Callable[[], float] = time.monotonic,
+    search_hint: Direction | None = None, motion_xy: Direction | None = None, clock: Callable[[], float] = time.monotonic,
 ) -> tuple[DetailedPanoLocate | None, int, str]:
     """Acquire and verify one identity within a single map session."""
     budget = _SearchBudget(clock, "shrink" if cache.uses_max_zoom else "project")
@@ -312,6 +341,22 @@ def search_scan(
     def visible(view: Frame) -> bool:
         return session.is_visible(view, runtime=runtime)
 
+    if (wide and predicted_xy and player.name and len(player.name) >= 2 and cache.scan_alignment
+            and captured_ms(frame) is not None and at_zoom(zoom_fraction(frame, horizontal_scale), "max")
+            and not runtime.stopped and getattr(runtime, "focus_lost", False) is not True
+            and clock() < budget.deadline and visible(frame)):
+        original = snapshot(frame)
+        current = runtime.capture()
+        if (current is None or runtime.stopped or clock() >= budget.deadline
+                or getattr(runtime, "focus_lost", False) is True or not visible(current)):
+            return finish(None, 0, "view_changed")
+        verified = _verified_detail(original, current, cache, player.name, predicted_xy, probe, horizontal_scale)
+        if verified:
+            return finish(verified, 0, "verified_max")
+        # Fallback shares the original deadline. Never spend another pan or
+        # another map opening on a failed fast path.
+        player.reset_detail()
+        frame = current
     if wide:
         overview = seek_zoom(runtime, frame, "min", visible, deadline=budget.deadline, clock=clock)
         if overview is None:
@@ -344,7 +389,7 @@ def search_scan(
     previous: Frame | None = None
     zoom_reference: Frame | None = None
     sweep = _OverviewSweep(
-        cache, predicted_xy, horizontal_scale, h_swipe_px, v_swipe_px, search_hint=search_hint,
+        cache, motion_xy or predicted_xy, horizontal_scale, h_swipe_px, v_swipe_px, search_hint=search_hint,
     ) if wide else None
     if wide and search_hint is not None and callable(log := getattr(runtime, "log", None)):
         log("已设置大致起点，优先搜索附近区域，仍需确认本人位置。", detail=True)
@@ -580,6 +625,11 @@ def search_scan(
             moves.clear()
         last_arrow = arrow
         if swipe is None:
+            # The previous observation gates identity. Odometry supplies only a
+            # second search direction and shares the original pan/deadline budget.
+            if not wide and not moves and motion_xy is not None and directed_used < max_directed_swipes:
+                moves = _towards_prediction(cache, frame, h_rect, motion_xy, 1, horizontal_scale)
+                motion_xy = None
             if not wide and not moves and predicted_xy is not None and directed_used < max_directed_swipes:
                 moves = _towards_prediction(cache, frame, h_rect, predicted_xy, max_directed_swipes - directed_used, horizontal_scale)
                 predicted_xy = None

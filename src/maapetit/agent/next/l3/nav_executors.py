@@ -5,6 +5,7 @@ L3 (``nav_twin``) 及纯契约，绝不接触 ``Runtime`` 或 L1。
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from pathlib import Path
@@ -59,6 +60,7 @@ class PitchLock:
         self.dy_step = int(dy_step)
 
     def lock(self) -> PitchLockResult:
+        self._bus.admit_action()
         sent = 0
         for _ in range(self.steps):
             if self._bus.stopped:
@@ -132,6 +134,7 @@ class ReversibleCamera:
         return tuple(steps)
 
     def turn(self, delta_deg: float) -> CameraReceipt:
+        self._bus.admit_action()
         steps = self.plan_steps(delta_deg, self._bus.profile)
         before_deg = self._twin.current.state.camera_offset_from_north_deg if self._twin is not None else 0.0
         self._next_id += 1
@@ -153,6 +156,7 @@ class ReversibleCamera:
 
     def face_forward(self, *, probe: bool = False) -> None:
         """Align body to the view. A longer walk needs separately verified clearance."""
+        self._bus.admit_action()
         if self._bus.stopped:
             raise TaskStopped("任务已停止")
         if self._stack or self._bus.focus_lost:
@@ -167,6 +171,7 @@ class ReversibleCamera:
 
     def align_north(self, measured_yaw: float) -> None:
         """Turn along the shortest arc. The first safe displacement verifies the result."""
+        self._bus.admit_action()
         if self._stack or self._twin is None or not math.isfinite(measured_yaw):
             raise NavPlanError("HeadingUnconfirmed")
         steps = self.plan_steps((180.0 - measured_yaw) % 360.0 - 180.0, self._bus.profile)
@@ -290,6 +295,7 @@ class GroundMotion:
         return self._twin.current.phase is MotionPhase.IDLE
 
     def execute_segment(self, segment: RouteSegment) -> GroundMotionResult:
+        self._bus.admit_action()
         free = CollisionAssessment(CollisionState.FREE, 1.0, 0.0, 0.0, 0, 0, 0, 0, "Free")
         if segment.kind is SegmentKind.FACE:
             pulsed = False
@@ -429,6 +435,7 @@ class StepSequenceExecutor:
         self.options = options or StepExecutorOptions()
 
     def execute_segment(self, segment: RouteSegment) -> StepSequenceResult:
+        self._bus.admit_action()
         if segment.kind not in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
             raise ValueError(f"Unsupported step segment kind: {segment.kind}")
         expected_steps = 2 if segment.kind is SegmentKind.DOUBLE_STEP else 1
@@ -585,6 +592,7 @@ class UnstuckService:
         self._last_cooling_until_ms: int | None = None
 
     def unstuck(self, intent: RescueIntent) -> RescueResult:
+        self._bus.admit_action()
         if self._bus.stopped:
             raise TaskStopped("任务已停止")
         # ESC 打开手机
@@ -637,6 +645,8 @@ class NavLiveDriver:
         localizer: TwoStageMapLocalizer | None = None,
     ) -> None:
         self._bus = bus
+        self._last_open_count = 0
+        self._supplied_locator = localizer
         self._localizer = localizer
 
     @property
@@ -667,8 +677,14 @@ class NavLiveDriver:
         own = self._bus.release_all()
         return (own.owned_keys, own.owned_buttons, own.in_flight, own.release_fault)
 
-    def bind_map_context(self, map_ctx: MapLocalizationContext) -> None:
-        self._localizer = TwoStageMapLocalizer(self._bus, map_ctx)
+    def bind_map_context(self, map_ctx: MapLocalizationContext, *, verify: Callable[[], None]) -> None:
+        self._bus.begin_session(verify)
+        self._localizer = self._supplied_locator or TwoStageMapLocalizer(self._bus, map_ctx)
+
+    def end_session(self) -> None:
+        self._bus.end_session()
+        self._last_open_count = self.map_open_count
+        self._localizer = self._supplied_locator
 
     def record_frames(self, run: Path | None) -> None:
         self._bus.record_frames(run)
@@ -683,13 +699,16 @@ class NavLiveDriver:
 
     @property
     def map_open_count(self) -> int:
-        return self._localizer.map_open_count if self._localizer is not None else 0
+        return self._localizer.map_open_count if self._localizer is not None else self._last_open_count
 
     def locate(self, grid: NavGridSnapshot, reason: FixReason, *, predicted: GridPoint | None = None) -> PositionFix | None:
         if self._localizer is None:
             return None
         self._bus.checkpoint(f"BeforeFix-{reason.name}")
-        return self._localizer.locate(grid, reason, predicted=predicted)
+        self._bus.admit_action()
+        fix = self._localizer.locate(grid, reason, predicted=predicted)
+        self._bus.admit_action()
+        return fix
 
     def build_pitch_lock(self, twin: NavigationDigitalTwin) -> PitchLock:
         return PitchLock(self._bus, twin)

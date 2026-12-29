@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+import math
 from pathlib import Path
 import time
 from typing import Any
@@ -75,6 +77,23 @@ class NavPerceptionBus:
         self._clock_ms = clock_ms if callable(clock_ms) else (lambda: time.perf_counter_ns() // 1_000_000)
         self._flow_ms = 0
         self._frames: NavigationFrames | None = None
+        self._admission: Callable[[], None] | None = None
+
+    def begin_session(self, verify: Callable[[], None]) -> None:
+        if self._admission is not None:
+            raise RuntimeError("Navigation already active")
+        verify()
+        self._admission = verify
+
+    def end_session(self) -> None:
+        self._admission = None
+        self._flow.reset(None)
+        self._flow_ms = 0
+
+    def admit_action(self) -> None:
+        """Check a new bounded action, never delay release or a jump in progress."""
+        if self._admission:
+            self._admission()
 
     def record_frames(self, run: Path | None) -> None:
         self._frames = NavigationFrames.open(run)
@@ -175,6 +194,7 @@ class NavPerceptionBus:
         self_name: str,
         planet_name: str,
         predicted_xy: tuple[float, float] | None,
+        motion_xy: tuple[float, float] | None,
         search_hint: tuple[float, float] | None,
         coord_mapper: Any,
     ) -> Any | None:
@@ -183,10 +203,25 @@ class NavPerceptionBus:
             h_rect,
             self_name=self_name,
             planet_name=planet_name,
-            predicted_xy=predicted_xy,
+            predicted_xy=predicted_xy, motion_xy=motion_xy,
             search_hint=search_hint,
             coord_mapper=coord_mapper,
         )
+
+
+def _floor_at(grid: NavGridSnapshot, point: GridPoint, radius: float) -> tuple[int | None, float | None]:
+    center = grid.metadata.spec.clamp_cell(point.col, point.row)
+    cell = grid.find_cell_at(center.col, center.row)
+    if cell is None or cell.elevation_m is None:
+        return None, None
+    for r in range(math.ceil(point.row-radius-.5), math.floor(point.row+radius+.5)+1):
+        for c in range(math.ceil(point.col-radius-.5), math.floor(point.col+radius+.5)+1):
+            if math.hypot(max(0., abs(c-point.col)-.5), max(0., abs(r-point.row)-.5)) > radius:
+                continue
+            other = grid.find_cell_at(c, r)
+            if other and (other.elevation_m is None or other.id.layer != cell.id.layer):
+                return None, None
+    return cell.id.layer, cell.elevation_m
 
 
 class TwoStageMapLocalizer:
@@ -243,19 +278,26 @@ class TwoStageMapLocalizer:
             return None
         spec = grid.metadata.spec
         pred_xy = spec.cell_to_px(predicted.col, predicted.row) if predicted is not None else None
-        if reason is FixReason.RECOVERY and self._last_observed and predicted is not None:
+        motion_xy = None
+        if reason is FixReason.RECOVERY and self._last_observed and pred_xy is not None:
+            if math.dist(self._last_observed, pred_xy) >= spec.resolution_px:
+                motion_xy = pred_xy
             pred_xy = self._last_observed
+        began = self._bus.now_ms()
         self.map_open_count += 1
         anc = self._bus.locate_via_lease(
             self._pano_cache,
             self._h_rect,
             self_name=self._player_name,
             planet_name=self._ctx.planet_name,
-            predicted_xy=pred_xy,
+            predicted_xy=pred_xy, motion_xy=motion_xy,
             search_hint=self._ctx.search_hint if reason is FixReason.START and self.map_open_count == 1 else None,
             coord_mapper=self._coord_mapper,
         )
         if anc is None or getattr(anc, "ambiguous", False):
+            return None
+        stamp = getattr(anc, "captured_ms", None)
+        if type(stamp) is not int or not began <= stamp <= self._bus.now_ms():
             return None
         name = str(getattr(anc, "discovered_name", "") or "").strip()
         if self._player_name and len(name) >= 2 and name.casefold() != self._player_name.casefold():
@@ -265,27 +307,21 @@ class TwoStageMapLocalizer:
         if not (0.0 <= score <= 1.0 and -0.5 <= pt.col < spec.width - 0.5
                 and -0.5 <= pt.row < spec.height - 0.5):
             return None
-        layer: int | None = None
+        name_only = getattr(anc, "source", "") in ("name_only", "covered")
+        if name_only and (not self._player_name or name.casefold() != self._player_name.casefold()):
+            return None
+        err_c = (.60 if name_only else .25) if score >= .7 else .65
+        # Z is usually looked up at this very XY, not measured independently.
+        # A different floor anywhere in the error disk makes it indeterminate.
+        layer, elev = _floor_at(grid, pt, err_c)
         raw_z = getattr(anc, "z", None)
-        elev: float | None = float(raw_z) if isinstance(raw_z, (int, float)) else None
-        if elev is not None and np.isfinite(elev):
-            layer = int(round(float(elev) / max(0.1, spec.meters_per_cell)))
-        else:
-            cand = grid.find_cell_at(int(round(pt.col)), int(round(pt.row)))
-            if cand is not None:
-                layer = cand.id.layer
-                elev = cand.elevation_m
-
-        if score >= 0.7 and layer is not None:
+        if layer is not None and isinstance(raw_z, (int, float)) and math.isfinite(raw_z):
+            if round(raw_z / max(.1, spec.meters_per_cell)) != layer:
+                layer, elev = None, None
+        if score >= .7 and layer is not None:
             if not self._player_name and len(name) >= 2 and getattr(anc, "source", "") == "arrow":
                 self._player_name = name
             self._last_observed = (float(anc.x), float(anc.y))
-        err_c = 0.25 if score >= 0.7 else 0.65
-        name_only = getattr(anc, "source", "") == "name_only"
-        if name_only:
-            # Two stable nameplates confirm identity, not the heading or
-            # exact foot position underneath a canopy.
-            err_c = max(err_c, .60)
         # The prediction residual belongs in the GPS / event history. A trusted
         # observation resets drift even after a substantial position correction.
         return PositionFix(
@@ -295,7 +331,7 @@ class TwoStageMapLocalizer:
             body_yaw_deg=float(anc.yaw_deg) if not name_only and getattr(anc, "yaw_known", False) else None,
             error_cells=err_c,
             score=score,
-            captured_ms=self._bus.now_ms(),
+            captured_ms=stamp,
             reason=reason,
             evidence_id=f"mapfix_{self.map_open_count}",
         )

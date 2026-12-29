@@ -213,6 +213,7 @@ mod tests {
             tile_px: 8.0,
             tree_count: 0,
             tree_review_of: None,
+            display_bounds: None,
             fruit_count: 0,
             plain_count: 0,
             updated_at: String::new(),

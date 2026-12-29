@@ -7,8 +7,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+import itertools
 import math
 from pathlib import Path
+import threading
+import weakref
 import time
 from typing import Any
 
@@ -291,6 +294,26 @@ def _serialize_gps(gps: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+class _Channel:
+    """A late close cannot replace the next task, even in the same millisecond."""
+
+    def __init__(self) -> None:
+        self.owner = -1
+
+    def write(self, path: Path, ticket: int, payload: dict[str, Any]) -> bool:
+        with _publish_lock:
+            if ticket < self.owner:
+                return False
+            write_json(path, payload)
+            self.owner = ticket
+            return True
+
+
+_channels: weakref.WeakValueDictionary[Path, _Channel] = weakref.WeakValueDictionary()
+_publish_lock = threading.Lock()
+_tickets = itertools.count()
+
+
 class MinimapStatePublisher:
     """限频原子发布悬浮小地图状态快照；退出上下文自动写出 `active: false`。"""
 
@@ -317,6 +340,9 @@ class MinimapStatePublisher:
         self._last_active: bool | None = None
         self._last_payload: dict[str, Any] | None = None
         self._closed: bool = False
+        with _publish_lock:
+            self._ticket = next(_tickets)
+            self._channel = _channels.setdefault(self.state_path.absolute(), _Channel())
 
     def __enter__(self) -> MinimapStatePublisher:
         return self
@@ -351,7 +377,7 @@ class MinimapStatePublisher:
         force: bool = False,
     ) -> bool:
         """按 `max_hz` 限频写入快照；`force=True`、阶段变化或启停切换时立即落盘。"""
-        if not self.enabled:
+        if not self.enabled or self._closed:
             return False
         now = float(self._clock())
         state_changed = (phase != self._last_phase) or (bool(active) != self._last_active)
@@ -395,7 +421,8 @@ class MinimapStatePublisher:
             payload["gps"] = ser_gps
         if scan is not None:
             payload["scan"] = scan
-        write_json(self.state_path, payload)
+        if not self._channel.write(self.state_path, self._ticket, payload):
+            return False
         self._last_write_t = now
         self._last_phase = str(phase)
         self._last_active = bool(active)
@@ -448,7 +475,8 @@ class MinimapStatePublisher:
             gps_copy["motion_phase"] = "Idle"
             base["gps"] = gps_copy
         try:
-            write_json(self.state_path, base)
+            if not self._channel.write(self.state_path, self._ticket, base):
+                return False
         except OSError:
             return False
         self._last_write_t = float(self._clock())

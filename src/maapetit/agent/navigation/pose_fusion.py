@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import time
 from collections.abc import Callable
@@ -21,6 +21,7 @@ from ._pose_reprobe import (
     DetailedPanoLocate, _strip_player_mask, locate_player_on_pano_720p, locate_player_on_pano_detailed,
 )
 from ._scan_player import ScanPlayer
+from maapetit.agent.frame_clock import captured_ms
 from ._scan_search import compute_offscreen_follow_swipe, search_scan
 from .island_cache import DEFAULT_CALIBRATION, dpp_source_of
 from .map_panorama import IslandPanoramaCache, MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
@@ -183,6 +184,7 @@ class PlayerMapAnchor:
     world_grid_xy: tuple[int, int] | None = None
     elevation_tier: int | None = None
     calibration_mode: str = ""
+    captured_ms: int | None = None
 
 
 class PoseEstimator2D:
@@ -697,7 +699,7 @@ def _step_grid_swipe(
 def reprobe_player_on_map(
     runtime: Any, pano_cache: IslandPanoramaCache, h_rect: Frame,
     *, predicted_xy: tuple[float, float] | None = None, self_name: str | None = None,
-    search_hint: tuple[float, float] | None = None,
+    search_hint: tuple[float, float] | None = None, motion_xy: tuple[float, float] | None = None,
     planet_name: str | None = None, viewport_step_xy: tuple[float, float] | None = None,
     grid_rows: int = 3, grid_cols: int = 3, max_directed_swipes: int = 3,
     map_session: MapViewSession | None = None, min_conf: float = 0.38,
@@ -846,6 +848,7 @@ def reprobe_player_on_map(
             discovered_name=det.discovered_name, ambiguous=det.ambiguous, candidates_pano=det.candidates_pano,
             z=z_val, z_source=z_src, world_xyz=w_xyz, grid_cell=g_cell,
             world_grid_xy=wg_xy, elevation_tier=elev_tier, calibration_mode="image_recognition",
+            captured_ms=det.captured_ms,
         )
 
     def _inspect(
@@ -869,7 +872,7 @@ def reprobe_player_on_map(
         )
         if det is not None and det.pano_xy is not None:
             last_state = f"hit:{det.source}"
-            return (det, None)
+            return (replace(det, captured_ms=captured_ms(fr)), None)
         if det is not None and det.offscreen and det.offscreen_dir_xy is not None:
             dx_o, dy_o = det.offscreen_dir_xy
             tag = "ocr" if det.discovered_name else "vis"
@@ -930,7 +933,7 @@ def reprobe_player_on_map(
             det, swipes_used, state = search_scan(
                 runtime, session, pano_cache, open_frame, h_rect,
                 lambda fr: _inspect(fr, use_hint=True, threshold=max(min_conf, 0.50)),
-                predicted_xy=predicted_xy, search_hint=search_hint, horizontal_scale=hs,
+                predicted_xy=predicted_xy, motion_xy=motion_xy, search_hint=search_hint, horizontal_scale=hs,
                 h_swipe_px=h_swipe_px, v_swipe_px=v_swipe_px,
                 max_directed_swipes=max_directed_swipes, max_arrow_swipes=max_arrow_swipes,
                 self_name=self_name, planet_name=planet_name, player=scan_player,

@@ -240,7 +240,7 @@ export default {
   alreadyOptimized: "現在の順序で最適です。",
   passes: "周回数",
   preferStairs: "階段を優先",
-  stairsHint: "オフにすると、段差を越える際に近くの安全なジャンプ地点を優先します。適した地点がなければ階段を使います。",
+  stairsHint: "安全な上りジャンプを利用できます。現在のキャッシュに確認済みの下りジャンプ地点はないため、下りは階段など歩ける経路を使います。",
   returnToStart: "毎周出発点に戻る",
   visits: "計 {{count}} 地点",
   autoOrigin: "プレイヤーの現在地を未取得",

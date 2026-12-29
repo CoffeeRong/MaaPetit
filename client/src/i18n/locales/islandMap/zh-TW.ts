@@ -240,7 +240,7 @@ export default {
   alreadyOptimized: "目前順序無需調整。",
   passes: "巡邏輪數",
   preferStairs: "優先走樓梯",
-  stairsHint: "關閉後，跨層時優先考慮附近的安全跳點。沒有合適的跳點仍會走樓梯。",
+  stairsHint: "可選擇安全的上跳點。目前快取沒有可用下跳點，下行仍需樓梯等可行走通道。",
   returnToStart: "每輪返回起點",
   visits: "共 {{count}} 站",
   autoOrigin: "玩家位置 · 待定位",

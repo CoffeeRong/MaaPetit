@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+import math
 from statistics import median
 
 from maapetit.agent.img_types import Frame
@@ -63,13 +64,18 @@ def remeasure_overlaps(
     return replacements
 
 
-def supported_overlaps(
+def _closure(edges: dict[Pair, Edge], a: int, b: int, d: int, e: int) -> float:
+    return math.hypot(*(edges[a, b][i] + edges[b, e][i] - edges[a, d][i] - edges[d, e][i]
+                        for i in (2, 3)))
+
+
+def _supported(
     cells: Sequence[Cell], measured: list[Edge], accepted: list[Edge], replacements: dict[Pair, Edge], tolerance: float,
-) -> bool:
-    """每条新测量须由相邻四图的另一条路径印证，不能靠自身权重或孤立的一组新峰通过。"""
+) -> set[Pair]:
+    """Require the measured loop to close in both dimensions, before row-height normalisation."""
     by_cell = {cell: i for i, cell in enumerate(cells)}
-    original = {(i, j): dx for i, j, dx, _, _ in measured}
-    shifts = {(i, j): dx for i, j, dx, _, _ in accepted}
+    original = {e[:2]: e for e in measured}
+    shifts = {e[:2]: replacements.get(e[:2], original.get(e[:2], e)) for e in accepted}
     supported: set[Pair] = set()
     loops = []
     for a, (r, c) in enumerate(cells):
@@ -79,19 +85,86 @@ def supported_overlaps(
         if b is None or d is None or e is None:
             continue
         square = {(a, b), (b, e), (a, d), (d, e)}
-        if not square <= shifts.keys() or not square <= original.keys():
+        changed = square & replacements.keys()
+        if not changed or not square <= shifts.keys() or not square <= original.keys():
             continue
-        error = shifts[a, b] + shifts[b, e] - shifts[a, d] - shifts[d, e]
-        if abs(error) <= tolerance and (changed := square & replacements.keys()):
+
+        if _closure(shifts, a, b, d, e) <= tolerance:
             loops.append(changed)
-            before = original[a, b] + original[b, e] - original[a, d] - original[d, e]
-            if len(changed) <= 2 and abs(before) > tolerance:
+            if len(changed) == 1 and _closure(original, a, b, d, e) > tolerance:
                 supported.update(changed)
-    # 连续重复地物的内部可能四条边都需要重测，必须能追溯到外围的原始观测。
     while True:
         size = len(supported)
         for loop in loops:
-            if loop & supported:
+            # A square solves one missing vector. Multiple free edges
+            # can agree on the same wrong displacement and cancel.
+            if len(loop - supported) == 1 and loop & supported:
                 supported.update(loop)
         if len(supported) == size:
-            return supported == replacements.keys()
+            return supported
+
+
+def supported_overlaps(
+    cells: Sequence[Cell], measured: list[Edge], accepted: list[Edge], replacements: dict[Pair, Edge], tolerance: float,
+) -> bool:
+    return _supported(cells, measured, accepted, replacements, tolerance) == replacements.keys()
+
+
+def _diagonal(
+    a: Frame, b: Frame, valid: Frame, expected: tuple[float, float], tolerance: float,
+) -> tuple[float, float] | None:
+    # Never count the reverse direction as an independent vote. It tests
+    # peak stability when template and search region swap roles.
+    left, right = extract_features(a), extract_features(b)
+    span = round(3*tolerance)
+    offsets = []
+    for first, second, sign in ((left, right, 1), (right, left, -1)):
+        cx, cy = (round(x*sign) for x in expected)
+        bounds = cx-span, cx+span, cy-span, cy+span
+        x, y, score = match_overlap(first, second, bounds, valid_mask=valid, prefer_consistent_patches=True)
+        offset = x*sign, y*sign
+        if not (score >= .63 and bounds[0] < x < bounds[1] and bounds[2] < y < bounds[3]
+                and math.dist(offset, expected) <= tolerance):
+            return None
+        offsets.append(offset)
+    if math.dist(*offsets) > tolerance / 2:
+        return None
+    return offsets[0]
+
+
+def cross_row_witnesses(
+    tiles: Sequence[Frame], valid: Frame, cells: Sequence[Cell], measured: list[Edge],
+    accepted: list[Edge], replacements: dict[Pair, Edge], tolerance: float,
+) -> list[dict[str, object]]:
+    """For broken squares, independently measure both diagonals above AND below the proposed edge."""
+    missing = replacements.keys() - _supported(cells, measured, accepted, replacements, tolerance)
+    retained = {e[:2] for e in accepted}
+    if len(missing) > 4 or not missing <= retained:
+        return []
+    original = {e[:2]: e for e in measured}
+    anchors = (retained & original.keys()) - replacements.keys()
+    by_cell = {cell: i for i, cell in enumerate(cells)}
+    receipts: list[dict[str, object]] = []
+    for i, j in sorted(missing):
+        if (cells[i][0] != cells[j][0] or (i, j) not in original
+                or abs(replacements[i, j][2] - original[i, j][2]) <= 2*tolerance):
+            return []
+        _, _, dx, dy, _ = replacements[i, j]
+        for side in (-1, 1):
+            for a, b, sign in ((i, j, 1), (j, i, -1)):
+                r, c = cells[b]
+                witness = by_cell.get((r+side, c))
+                if witness is None:
+                    return []
+                vertical = (b, witness) if side > 0 else (witness, b)
+                if vertical not in anchors:
+                    return []
+                _, _, x, y, _ = original[vertical]
+                expected = sign*dx + side*x, sign*dy + side*y
+                match = _diagonal(tiles[a], tiles[witness], valid, expected, tolerance)
+                if match is None:
+                    return []
+                receipts.append({"pair": [i, j], "triangle": [a, b, witness],
+                                 "offset_px": [round(v, 3) for v in match],
+                                 "error_px": round(math.dist(match, expected), 3)})
+    return receipts

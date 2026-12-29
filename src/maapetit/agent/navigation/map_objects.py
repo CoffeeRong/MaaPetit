@@ -863,19 +863,40 @@ def merge_objects_incremental(
     old_active = [t for t in old_result.trees if not t.removed]
     new_active = [t for t in new_result.trees if not t.removed]
 
+    def trunk_agrees(old: TreeObject, new: TreeObject) -> bool:
+        if not registered_cell_px or old.trunk is None or new.trunk is None:
+            return True
+        moved = (old.trunk[0]+sx, old.trunk[1]+sy)
+        return math.dist(moved, new.trunk) <= registered_cell_px
+
     pairs = sorted(
         (d, oi, ni)
         for oi, ot in enumerate(old_active)
         for ni, nt in enumerate(new_active)
         if (d := math.hypot(nt.x - (ot.x + sx), nt.y - (ot.y + sy))) <= radius
         if not registered_cell_px or ot.id not in marked_ids or d <= registered_cell_px
+        if trunk_agrees(ot, nt)
     )
     matched_old: set[int] = set()
     matched_new: dict[int, int] = {}
-    for _, oi, ni in pairs:
-        if oi not in matched_old and ni not in matched_new:
-            matched_old.add(oi)
-            matched_new[ni] = oi
+    if registered_cell_px:
+        # Coordinates are measured in pixels. An alternative within one pixel
+        # in either direction is unresolved, regardless of detection order.
+        forward: dict[int, list[float]] = {}
+        reverse: dict[int, list[float]] = {}
+        for distance, oi, ni in pairs:
+            forward.setdefault(oi, []).append(distance)
+            reverse.setdefault(ni, []).append(distance)
+        for distance, oi, ni in pairs:
+            if all(options[0] == distance and (len(options) == 1 or options[1] > distance+1.)
+                   for options in (forward[oi], reverse[ni])):
+                matched_old.add(oi)
+                matched_new[ni] = oi
+    else:
+        for _, oi, ni in pairs:
+            if oi not in matched_old and ni not in matched_new:
+                matched_old.add(oi)
+                matched_new[ni] = oi
 
     # A shifted crown may straddle adjacent cells after relief correction.
     # Only reuse an ID for an isolated, overlapping pair on registered grids.
@@ -895,7 +916,7 @@ def merge_objects_incremental(
             if (abs(nt.x - ot.x - sx) >= (ot.bbox[2] + nt.bbox[2]) / 2 or
                     abs(nt.y - ot.y - sy) >= (ot.bbox[3] + nt.bbox[3]) / 2):
                 continue
-            if ot.trunk and nt.trunk and math.dist(ot.trunk, nt.trunk) > registered_cell_px:
+            if not trunk_agrees(ot, nt):
                 continue
             matched_new[ni] = oi
             matched_old.add(oi)

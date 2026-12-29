@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
+from ._panorama_water import open_water
 from ._scan_coast import fit_coast
 from ._scan_relief import ScanRelief
 
@@ -33,7 +34,7 @@ class ScanAlignment:
     @classmethod
     def fit(
         cls, image: Frame, beach: MaskBool, *, cell_px: int | None = None, terrain: Frame | None = None,
-        log_fn: Callable[[str], None] | None = None,
+        log_fn: Callable[[str], None] | None = None, south: Frame | None = None,
     ) -> ScanAlignment | None:
         if image.ndim != 3 or beach.ndim != 2 or min(beach.shape) < 32 or max(beach.shape) > 512:
             return None
@@ -41,7 +42,14 @@ class ScanAlignment:
         gh, gw = beach.shape
         if min(w, h) < 320 or not 0.04 < float(np.mean(beach > 0)) < 0.48:
             return None
-        coast = fit_coast(image, beach, terrain, log_fn=log_fn)
+        band = None
+        if south is not None and south.shape[1:] == image.shape[1:]:
+            gx, gy = gw*3, gh*3
+            xs, ys = np.meshgrid(np.arange(gx), np.arange((gy+7)//8))
+            # Same sample centres and world scale as fit_coast, even after cropping.
+            points = np.dstack(((xs+.5)*w/gx-.5, (ys+.5)*h/gy-.5)).astype(np.float32)
+            band = open_water(cv2.remap(south, points[:, :, 0], points[:, :, 1], cv2.INTER_NEAREST))
+        coast = fit_coast(image, beach, terrain, log_fn=log_fn, south=band)
         if coast is None:
             return None
         matrix = coast.matrix.copy()
@@ -124,9 +132,19 @@ class ScanAlignment:
     def scan_window(self, x: int, y: int, radius: int) -> Frame:
         """Pixel coordinates in the original mosaic for a registered square."""
         axis = np.arange(-radius, radius, dtype=np.float32)
-        xs, ys = np.meshgrid(axis + x, axis + y)
+        return self._scan_pixels(axis + x, axis + y)
+
+    def sample_south(self, south: Frame, top: int, end: int) -> Frame | None:
+        if south.shape[1:] != (self._scan_size[0], 3) or top >= end:
+            return None
+        pixels = self._scan_pixels(np.arange(self._map_size[0], dtype=np.float32),
+                                   np.arange(top, end, dtype=np.float32))
+        return cv2.remap(south, pixels[:, :, 0], pixels[:, :, 1].astype(np.float32)-self._scan_size[1], cv2.INTER_NEAREST)
+
+    def _scan_pixels(self, columns: Frame, rows: Frame) -> Frame:
+        xs, ys = np.meshgrid(columns, rows)
         if self._relief:
-            ys = self._relief.sample_rows(axis + x, axis + y)
+            ys = self._relief.sample_rows(columns, rows)
         return cv2.transform(np.dstack((xs, ys)), cv2.invertAffineTransform(self._to_map))
 
     def map_delta(self, dx: float, dy: float) -> tuple[float, float]:

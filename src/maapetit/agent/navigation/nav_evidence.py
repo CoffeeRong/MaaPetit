@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Generator
+from contextlib import contextmanager
 from contextvars import ContextVar
 import json
 from pathlib import Path
@@ -20,6 +22,21 @@ from maapetit.paths import app_root
 # A route owns this list for the duration of its input lease. Tests and
 # legacy tasks may locate without an enclosing desktop session.
 map_observations: ContextVar[list[dict[str, Any]] | None] = ContextVar("map_observations", default=None)
+
+
+type _Searches = list[tuple[str, dict[str, int]]]
+_passes: ContextVar[_Searches | None] = ContextVar("search_timing", default=None)
+
+
+@contextmanager
+def measure_search() -> Generator[_Searches]:
+    """Collect all attempts within one observation, independent of video and debug settings."""
+    timings: _Searches = []
+    token = _passes.set(timings)
+    try:
+        yield timings
+    finally:
+        _passes.reset(token)
 
 
 def _enabled() -> bool:
@@ -56,6 +73,8 @@ class MarkerEvidence:
             return
 
     def save(self, reason: str, durations: dict[str, int] | None = None) -> None:
+        if (samples := _passes.get()) is not None:
+            samples.append((reason, dict(durations or {})))
         current = map_observations.get()
         stamp = time.time_ns()
         record = dict(unixMs=stamp // 1_000_000, reason=reason, elapsedMs=durations)

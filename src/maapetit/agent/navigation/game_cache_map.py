@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
-from .cache_access import CacheAccess
+from .cache_access import CacheAccess, CacheSnapshot
 from .flat_map import (
     ChunkGrid, FlatMapBundle, _MAX_CHUNK_PERIOD_PX, _fit_axis_lattice,
     materialize_lattice_lines, rectify_to_square_chunks,
@@ -25,15 +25,6 @@ _WORLD_CHUNK_SIZE = 16
 _DEFAULT_SCENE = 2
 
 
-def _nav_mtime_ns(cache_set: GameCacheSet) -> int:
-    if cache_set.nav_path is None:
-        return 0
-    try:
-        return int(cache_set.nav_path.stat().st_mtime_ns)
-    except OSError:
-        return 0
-
-
 def select_cache_set(
     root: Path | str | None = None,
     *,
@@ -42,7 +33,7 @@ def select_cache_set(
     scene: int | None = _DEFAULT_SCENE,
     map_id: int | None = None,
 ) -> GameCacheSet | None:
-    """按显式 uid/scene/map 或“图层完整度 + 最新 navmesh 修改时间 + 文件体积”选一个缓存集。"""
+    """多个候选必须由用户明确选择，不能按修改时间猜测当前岛屿。"""
     sets = access.discover(root)
     candidates = [s for s in sets if s.nav_path is not None and s.btid_paths]
     if uid:
@@ -51,12 +42,9 @@ def select_cache_set(
         candidates = [s for s in candidates if s.scene == int(scene)]
     if map_id is not None:
         candidates = [s for s in candidates if s.map_id == int(map_id)]
-    if not candidates:
-        return None
-    return max(
-        candidates,
-        key=lambda s: (len(s.btid_paths), _nav_mtime_ns(s), s.summarize()["btid_bytes"], s.map_id),
-    )
+    if len(candidates) > 1:
+        raise ValueError("ChooseSnapshot")
+    return candidates[0] if candidates else None
 
 
 def align_chunk_grid_to_world(
@@ -237,12 +225,23 @@ def attach_game_cache(
     scene: int | None = _DEFAULT_SCENE,
     map_id: int | None = None,
     grid: WorldGrid | None = None,
+    selection: CacheSnapshot | None = None,
 ) -> tuple[FlatMapBundle, GameCacheWorld, GameCacheSet]:
     """读取缓存并附加到 bundle；网格 chunk 数不匹配时拒绝，避免错位。"""
-    chosen = select_cache_set(root, access=access, uid=uid, scene=scene, map_id=map_id)
+    if selection:
+        access.require()
+        expected = selection.bound_grid(bundle.registration, legacy_choice=selection.explicit)
+        if grid is not None and grid != expected:
+            raise ValueError("SnapshotChanged")
+        grid = expected
+        chosen = selection.cache
+    else:
+        chosen = select_cache_set(root, access=access, uid=uid, scene=scene, map_id=map_id)
     if chosen is None:
         raise FileNotFoundError(f"未找到可用的 BTID/NVDB 缓存：{root or default_game_cache_root()}")
     world = chosen.to_world_grid(grid=grid, samples=1)
+    if selection:
+        selection.verify()
     expected_x = world.grid.width // _WORLD_CHUNK_SIZE
     expected_y = world.grid.height // _WORLD_CHUNK_SIZE
     if bundle.grid is None:
@@ -270,6 +269,8 @@ def attach_game_cache(
         "scene": chosen.scene, "map_id": chosen.map_id,
         "layers": sorted(world.layers),
     }
+    if selection:
+        bundle.registration["game_cache"].update(snapshot=selection.stamp, snapshot_version=2)
     mpp = float(world.grid.meters_per_cell) / max(bundle.grid.cell_width_px, 1e-6)
     bundle.registration["meters_per_pixel"] = mpp
     return bundle, world, chosen

@@ -41,6 +41,7 @@ class DetailedPanoLocate:
     candidates_pano: tuple[tuple[str, float, float], ...] = ()
     is_blurred: bool = False
     zoom_marker: ZoomMarker | None = None
+    captured_ms: int | None = None
 
 
 def _strip_player_mask(strip_bgr: Frame) -> Frame | None:

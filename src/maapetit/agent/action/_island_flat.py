@@ -9,14 +9,14 @@ from dataclasses import replace
 import datetime as _dt
 from pathlib import Path
 from typing import Any, Callable
-import zlib
+import hashlib
 
 import cv2
 import numpy as np
 
 from maapetit.agent.img_types import F32Array, Frame, MaskBool
 from maapetit.agent.navigation.bundle_stitcher import largest_valid_rect
-from maapetit.agent.navigation.cache_access import CacheAccess
+from maapetit.agent.navigation.cache_access import CacheAccess, CacheSnapshot
 from maapetit.agent.navigation.flat_map import FlatMapBundle
 from maapetit.agent.navigation.scan_registration import adjust_scan_geometry
 from maapetit.agent.navigation.island_cache import (
@@ -271,7 +271,7 @@ def filter_objects_by_nav_world(
 
 def attach_terrain(
     runtime: Any, grid: Any, world: Any, cell_meters: float, cache_dir: Path | None = None,
-    nav_path: Path | str | None = None, *, fuse_exact_cells: bool = False, scan_valid: MaskBool | None = None,
+    *, fuse_exact_cells: bool = False, scan_valid: MaskBool | None = None,
 ) -> bool:
     """把 world grid 高程 + 跳边挂到加权栅格；不可用时只告警、绝不阻断建图（纯 2D 退化）。"""
     nav = getattr(world, "nav", None)
@@ -366,19 +366,20 @@ def attach_terrain(
         coverage = cv2.resize(scan_valid.astype(np.float32), grid.shape[::-1], interpolation=cv2.INTER_AREA)
         grid.cost[coverage < 0.80] = np.inf
     walkable = np.isfinite(grid.cost)
-    walk_crc = zlib.crc32(np.packbits(np.ascontiguousarray(walkable).reshape(-1)).tobytes()) & 0xFFFFFFFF
     cell_m = float(cell_meters)
-    key = f"{getattr(world, 'prefix', '')}:{grid.shape}:{cell_m:.4f}:{walk_crc:08x}"
-    if nav_path is not None:
-        try:
-            st = Path(nav_path).stat()
-            key = f"{nav_path}:{int(st.st_mtime)}:{st.st_size}:{grid.shape}:{cell_m:.4f}:{walk_crc:08x}"
-        except OSError:
-            pass
+    height = np.ascontiguousarray(nav.height, dtype=np.float32)
+    covered = np.asarray(nav.coverage, dtype=np.float32) >= .45
+    # Jump edges depend on the exact sampled geometry, including coverage.
+    # Once the world has been read, do not reopen its original file.
+    identity = hashlib.sha256(f"jump-v2:{height.shape}:{grid.shape}:{cell_m.hex()}".encode())
+    identity.update(height)
+    identity.update(np.packbits(walkable))
+    identity.update(np.packbits(covered))
+    key = identity.hexdigest()
     try:
         terrain = build_grid_terrain(
-            np.asarray(nav.height, dtype=np.float32), walkable=walkable, grid_shape=grid.shape,
-            cell_meters=cell_m, nav_walkable=np.asarray(nav.coverage, dtype=np.float32) >= 0.45,
+            height, walkable=walkable, grid_shape=grid.shape,
+            cell_meters=cell_m, nav_walkable=covered,
             cache_path=(Path(cache_dir) / "jump_edges.npz") if cache_dir else None, cache_key=key,
         )
     except (OSError, ValueError, TypeError) as exc:
@@ -409,8 +410,6 @@ def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | Non
         runtime.log(f"[警告] {DEGRADE_NOTE}（meta 无 game_cache/world_grid）")
         return False
     try:
-        from maapetit.agent.navigation.game_cache import WorldGrid
-        from maapetit.agent.navigation.game_cache_map import select_cache_set
         # 米制格宽必须行列一致：不校验就会把全岛高度硬拉成残图的行数，高程错位。
         m_per_w = float(wg["meters_per_cell"]) * float(wg["width"])
         m_per_h = float(wg["meters_per_cell"]) * float(wg["height"])
@@ -422,17 +421,18 @@ def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | Non
                 f"本次不挂接高程；请在 M 图里关闭「区域加载网格」后重新建图。{DEGRADE_NOTE}"
             )
             return False
-        chosen = select_cache_set(info.get("root"), access=access, uid=str(info.get("uid") or ""),
-                                  scene=info.get("scene"), map_id=info.get("map_id"))
-        if chosen is None:
-            raise FileNotFoundError("缓存集不存在或已被清理")
-        wg_obj = WorldGrid.from_meta(wg)
-        world = chosen.to_world_grid(grid=wg_obj, samples=4)
+        stamp = info.get("snapshot")
+        if not stamp:
+            raise ValueError("SnapshotChanged")
+        selected = access.select(None, stamp)
+        chosen = selected.cache
+        world = chosen.to_world_grid(grid=selected.bound_grid(meta or {}), samples=4)
+        selected.verify()
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         runtime.log(f"[警告] 游戏缓存高程不可用（{exc}），{DEGRADE_NOTE}")
         return False
     exact = bool((meta or {}).get("flat_rectified")) and world.grid.height == grid.shape[0] and world.grid.width == grid.shape[1]
-    return attach_terrain(runtime, grid, world, cell_m, nav_path=chosen.nav_path, fuse_exact_cells=exact)
+    return attach_terrain(runtime, grid, world, cell_m, fuse_exact_cells=exact)
 
 
 def run_flat_map_import[T](
@@ -448,7 +448,7 @@ def run_flat_map_import[T](
     save_artifacts: Callable[..., str],
     result_cls: Callable[..., T],
     nav_world: Any = None,
-    nav_path: Path | str | None = None,
+    selection: CacheSnapshot | None = None,
 ) -> T:
     """把 BPP 的 `live_stitched_square.png` 平面图导入为本地底图（A 的离线入口）。
 
@@ -480,9 +480,11 @@ def run_flat_map_import[T](
         existing_id or build_island_id(planet_name, center_rect), bundle.registration,
     )
     existing_id = island_id if store.load_meta(island_id) else None
+    expected = store.revisions(island_id)
     if nav_world is not None:
-        attach_terrain(runtime, grid, nav_world, float(bundle.meters_per_pixel) * grid.resolution_px,
-                       store.island_dir(island_id), nav_path=nav_path)
+        if not attach_terrain(runtime, grid, nav_world, float(bundle.meters_per_pixel) * grid.resolution_px,
+                              store.root / "_terrain_cache"):
+            return result_cls(succeeded=False, reason="TerrainUnavailable")
     else:
         runtime.log(f"[警告] {DEGRADE_NOTE}（本次建图未附加游戏缓存）")
     overrides = store.load_overrides(island_id) if existing_id else default_overrides()
@@ -501,10 +503,14 @@ def run_flat_map_import[T](
         "north_y": 0.0, "south_y": float(ph),
         "built_at": _dt.datetime.now().isoformat(timespec="seconds"),
     })
-    diag_path = save_artifacts(
-        store, island_id, clean_pano, center_rect, meta, grid, obj_result, overrides,
-        calibration=calibration, export_diagnostic=export_diagnostic,
-    )
+    try:
+        diag_path = save_artifacts(
+            store, island_id, clean_pano, center_rect, meta, grid, obj_result, overrides,
+            calibration=calibration, export_diagnostic=export_diagnostic, selection=selection, expected=expected,
+        )
+    except (OSError, ValueError, cv2.error) as exc:
+        reason = str(exc) if str(exc) in ("MapChanged", "CacheAccessRequired", "SnapshotChanged") else "CopyFailed"
+        return result_cls(succeeded=False, reason=reason)
     active = [t for t in obj_result.trees if not t.removed]
     fruit_n = sum(1 for t in active if t.species == "fruit")
     runtime.log(
@@ -533,6 +539,15 @@ def try_flat_map_source[T](
     if source == "flat_cache" and access.status() != "allowed":
         runtime.log("未获准读取游戏地形缓存，请先在「岛屿地图 → 建图设置」中选择。")
         return result_cls(succeeded=False, reason="CacheAccessRequired")
+    selection = None
+    if source == "flat_cache":
+        from maapetit.agent.navigation.scan_history import ScanHistory
+
+        try:
+            selection = access.select(game_cache_root, ScanHistory(store.root).settings().snapshot)
+        except (OSError, ValueError) as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else "TerrainUnavailable"
+            return result_cls(succeeded=False, reason=reason)
     flat_dir = resolve_flat_map_dir(store, flat_map_dir)
     try:
         bundle = FlatMapBundle.load(flat_dir)
@@ -541,25 +556,26 @@ def try_flat_map_source[T](
             f"平面图目录不可用：{flat_dir}（{exc}）；改为进入游戏自动扫描平面 M 图。"
         )
         return None
-    nav_world, nav_path = None, None
-    if source == "flat_cache":
+    nav_world = None
+    if selection:
         try:
             from maapetit.agent.navigation.game_cache_map import attach_game_cache
-            bundle, nav_world, chosen = attach_game_cache(bundle, game_cache_root, access=access)
-            nav_path = chosen.nav_path
+            bundle, nav_world, chosen = attach_game_cache(bundle, game_cache_root, access=access, selection=selection)
             bundle.registration["map_source"] = "flat_cache"
             runtime.log(
                 f"平面图 A + 缓存 B：{chosen.prefix}，图层 {sorted(nav_world.layers)}，"
                 f"多边形 {nav_world.polygon_count}，尺度 {bundle.meters_per_pixel:.6f} m/px。"
             )
         except (OSError, ValueError) as exc:
-            runtime.log(f"缓存 B 附加失败，继续使用平面图 A：{exc}")
+            runtime.log(f"平面地图与所选缓存不匹配，未替换原图（{exc}）。")
+            reason = str(exc) if str(exc) in ("CacheAccessRequired", "SnapshotChanged") else "TerrainUnavailable"
+            return result_cls(succeeded=False, reason=reason)
     planet_name = str(bundle.registration.get("planet_name") or "home")
     return run_flat_map_import(
         runtime, store=store, detector=detector, bundle=bundle, planet_name=planet_name,
         resolution_px=resolution_px, export_diagnostic=export_diagnostic,
         refresh_approach=refresh_approach, save_artifacts=save_artifacts, result_cls=result_cls,
-        nav_world=nav_world, nav_path=nav_path,
+        nav_world=nav_world, selection=selection,
     )
 
 

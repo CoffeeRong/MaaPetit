@@ -172,7 +172,7 @@ def _coast_score(scan: U8Array, reference: U8Array, matrix: Frame) -> float | No
 
 def _verify_geometry(
     matrix: Frame, land: U8Array, water: U8Array, reference: U8Array, dock: U8Array,
-    log_fn: Callable[[str], None] | None,
+    log_fn: Callable[[str], None] | None, south: MaskBool | None = None,
 ) -> dict[str, float | str] | None:
     height, width = land.shape
     def align(mask: U8Array) -> U8Array:
@@ -182,18 +182,34 @@ def _verify_geometry(
     # Outside the frame both masks are zero. Empty padding cannot stand in for
     # observed water, even with a good fit over the main island.
     overlap = _overlap(land, reference, matrix)
-    core, flanks, beyond = _dock_support(align(land), align(water), dock)
+    fresh = 0
+    aligned = align(water)
+    if south is not None and south.shape == ((height+7)//8, width):
+        # Only the six samples beyond the tip may use evidence outside the
+        # display rectangle. Interior votes, dock coverage and flanks stay fixed.
+        x, y, w, h = cv2.boundingRect(dock)
+        if y+h+6 <= height:
+            col, row = np.meshgrid(np.arange(x, x+w), np.arange(y+h, y+h+6))
+            xx = np.rint(matrix[0, 0]*col + matrix[0, 1]*row + matrix[0, 2]).astype(int)
+            yy = np.rint(matrix[1, 0]*col + matrix[1, 1]*row + matrix[1, 2]).astype(int) - height
+            valid = (xx >= 0) & (xx < width) & (yy >= 0) & (yy < south.shape[0])
+            votes = south[yy[valid], xx[valid]]
+            fresh = int(votes.sum())
+            aligned[row[valid], col[valid]] |= votes.astype(np.uint8)
+    core, flanks, beyond = _dock_support(align(land), aligned, dock)
     if overlap < .90 or core < .80 or flanks < .70 or beyond < .35:
         if log_fn:
             log_fn(f"配准候选未通过复核，陆地重合 {overlap:.1%}、码头覆盖 {core:.1%}、"
                    f"较弱一侧海水 {flanks:.1%}、末端外侧海水 {beyond:.1%}。")
         return None
     return {"land_iou": round(overlap, 4), "dock_cover": round(core, 4),
-            "dock_flanks": round(flanks, 4), "dock_beyond": round(beyond, 4)}
+            "dock_flanks": round(flanks, 4), "dock_beyond": round(beyond, 4),
+            **({"outer_water_samples": fresh} if fresh else {})}
 
 
 def fit_coast(
     image: Frame, beach: MaskBool, terrain: Frame | None, *, log_fn: Callable[[str], None] | None = None,
+    south: MaskBool | None = None,
 ) -> CoastFit | None:
     """Estimate camera geometry at three samples per terrain cell. Never use pose priors as observations."""
     size = (beach.shape[1] * 3, beach.shape[0] * 3)
@@ -224,7 +240,7 @@ def fit_coast(
         # silhouette is informative only where the camera observes open water.
         if dock is None and water.mean() >= .05 and _overlap(land, reference, matrix) < .90:
             continue
-        checks = _verify_geometry(matrix, land, water, reference, dock, log_fn) if dock is not None else {}
+        checks = _verify_geometry(matrix, land, water, reference, dock, log_fn, south) if dock is not None else {}
         if checks is not None:
             return CoastFit(matrix, score, dict(checks, anchor="beach", sand_min=limits[0], sand_max=limits[1]))
 
@@ -251,7 +267,7 @@ def fit_coast(
             log_fn("岛屿外轮廓和海滩均未能与地形匹配。")
         return None
     matrix, _ = shape
-    geometry = _verify_geometry(matrix, land, water, reference, dock, log_fn)
+    geometry = _verify_geometry(matrix, land, water, reference, dock, log_fn, south)
     if geometry is None:
         return None
     # A good fit on the silhouette does not exempt the sand from the same
@@ -271,14 +287,14 @@ def fit_coast(
     aligned = cv2.warpAffine(sand, matrix, size, flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
     _, top, _, height = cv2.boundingRect(ref)
     band = slice(top + 4*height//5, top + height)
-    south = float(np.count_nonzero(aligned[band] & (ref[band] > 0))) / max(1, int(ref[band].sum()))
-    if south < .70:
+    coverage = float(np.count_nonzero(aligned[band] & (ref[band] > 0))) / max(1, int(ref[band].sum()))
+    if coverage < .70:
         if log_fn:
-            log_fn(f"南岸沙滩覆盖 {south:.1%}，未通过复核。")
+            log_fn(f"南岸沙滩覆盖 {coverage:.1%}，未通过复核。")
         return None
     if exclusion is not None:
         geometry["ambiguous_land_fraction"] = round(ambiguous / land.size, 4)
         if log_fn:
             log_fn("已排除与外海连续的偏色区域，使用实测海面复核码头。")
-    return CoastFit(matrix, score, dict(geometry, anchor="south_dock", south_cover=round(south, 4),
+    return CoastFit(matrix, score, dict(geometry, anchor="south_dock", south_cover=round(coverage, 4),
                                         sand_min=saturation[0], sand_max=saturation[1]))

@@ -240,7 +240,7 @@ export default {
   alreadyOptimized: "현재 순서를 조정할 필요가 없습니다.",
   passes: "순찰 횟수",
   preferStairs: "계단 우선",
-  stairsHint: "끄면 높이가 다른 곳으로 이동할 때 가까운 안전한 점프 지점을 우선합니다. 적절한 지점이 없으면 계단을 이용합니다.",
+  stairsHint: "안전한 지점에서 위로 점프할 수 있습니다. 캐시에 검증된 하강 점프 지점이 없어 내려갈 때는 계단이나 걸을 수 있는 길을 이용합니다.",
   returnToStart: "매번 출발점으로 복귀",
   visits: "총 {{count}}곳",
   autoOrigin: "플레이어 위치 확인 필요",

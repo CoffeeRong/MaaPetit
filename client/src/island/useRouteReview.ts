@@ -7,32 +7,27 @@ import { playerFix } from './mapCoordinates';
 type Review = { request: Itinerary; preview?: RoutePreview; error?: string };
 type Selection = RouteOptions & { goals: Coordinate[]; start?: Coordinate | null };
 
-async function preview(route: Itinerary) {
-  const plan = await invoke<RoutePreview>('preview_island_route', { route });
-  if (plan.goals.length !== route.goals.length || !!route.start !== !!plan.start) throw 'InvalidRoute';
-  return plan;
-}
-
-async function reviewRoute(request: Itinerary, current: () => boolean): Promise<Review> {
-  try {
-    return { request, preview: await preview(request) };
-  } catch (error) {
-    if (!current() || !request.start || request.goals.length !== 1 ||
-      !['UnsupportedStart', 'NoPath', 'goal_unreachable', 'ArrivalUnconfirmed'].includes(String(error))) throw error;
-    // An unreachable or blocked origin must not prevent saving a valid landing.
-    return { request, preview: await preview({ ...request, start: null }), error: String(error) };
+async function reviewRoute(request: Itinerary): Promise<Review> {
+  const response = await invoke<RoutePreview & { routeError?: string }>('preview_island_route', { route: request });
+  const { routeError, ...preview } = response;
+  if (preview.goals.length !== request.goals.length) throw 'InvalidRoute';
+  if (routeError !== undefined) {
+    if (!request.start || request.goals.length !== 1 || Object.keys(preview).some(key => key !== 'goals') ||
+      !['UnsupportedStart', 'NoPath', 'goal_unreachable', 'ArrivalUnconfirmed'].includes(routeError)) throw 'InvalidRoute';
+    return { request, preview: { goals: preview.goals }, error: routeError };
   }
+  if (!!request.start !== !!preview.start) throw 'InvalidRoute';
+  return { request, preview };
 }
 
-// The native planner has one slot. While it works, discard superseded edits
-// before they reach the planner, including the extra landing-only lookup.
+// Only the newest pending draft enters the native planner's single slot.
 export function createRouteReviewer() {
   let queue = Promise.resolve();
   return (request: Itinerary, receive: (result: Review) => void) => {
     let current = true;
     queue = queue.then(async () => {
       if (!current) return;
-      const result = await reviewRoute(request, () => current)
+      const result = await reviewRoute(request)
         .catch((err) => ({ request, error: String(err) }));
       if (current) receive(result);
     });

@@ -17,7 +17,8 @@ import numpy as np
 
 from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.navigation.bundle_stitcher import stitch_serpentine_rows
+from maapetit.agent.navigation.bundle_stitcher import check_first_turn, stitch_serpentine_rows
+from maapetit.agent.navigation.flat_step import probe_steps
 from maapetit.agent.navigation.map_zoom import ZOOM_CLICKS, at_zoom, seek_zoom, zoom_fraction
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
@@ -322,6 +323,8 @@ def capture_wasd(
     hold_y: float | None = None,
     settle: float | None = None,
     on_capture: Callable[[int, int], None] | None = None,
+    on_stage: Callable[[str], None] | None = None,
+    failed_tiles: Path | None = None,
 ) -> list[list[Frame]]:
     """按住 S→A 归位左下角，再按 D/A/W 蛇形采集全岛瓦片（对齐 BPP `RunLiveScanAsync`）。"""
     prepared = _prepare_map_frame(runtime, zoom_clicks=zoom_clicks)
@@ -329,16 +332,23 @@ def capture_wasd(
         return []
 
     try:
-        return _scan_rows(runtime, prepared, max_rows, max_cols, hold_x, hold_y, settle, on_capture)
+        return _scan_rows(runtime, prepared, max_rows, max_cols, hold_x, hold_y, settle, on_capture, on_stage, failed_tiles)
     except _ScanInterrupted:
         _log(runtime, "平面扫描中止：未能保持最大倍率和区域网格，保留原地图。")
         return []
+
+
+def _scan_mask(frame: Frame, hs: float) -> Frame | None:
+    height, width = frame.shape[:2]
+    return _build_crop_valid_mask(width, height, hs) if should_build_crop_valid_mask(height) else None
 
 
 def _scan_rows(
     runtime: Any, prepared: Frame, max_rows: int, max_cols: int,
     hold_x: float | None, hold_y: float | None, settle: float | None,
     on_capture: Callable[[int, int], None] | None = None,
+    on_stage: Callable[[str], None] | None = None,
+    failed_tiles: Path | None = None,
 ) -> list[list[Frame]]:
     auto_hx, auto_hy, auto_settle, preset = _detect_scan_timing(runtime, prepared)
     hx = auto_hx if hold_x is None else float(hold_x)
@@ -360,18 +370,45 @@ def _scan_rows(
     _log(runtime, "平面扫描：已确认左下角锚点，开始蛇形采集。")
 
     hs = horizontal_scale_of(runtime)
-    current = _crop(corner, hs)
+    first = [_crop(corner, hs)]
+    side = False
+    manual = hold_x is not None or hold_y is not None
+    probe_turn = manual
+    if not manual and max_cols >= 3:
+        if on_stage:
+            on_stage("measuring")
+        for _ in range(2):
+            step = _advance(runtime, "right", hx, st, first[-1])
+            if step is None:
+                side = True
+                break
+            first.append(step)
+        adjusted = probe_steps(first, _scan_mask(first[0], hs), (hx, hy))
+        if adjusted is not None:
+            if on_stage:
+                on_stage("reanchoring")
+            hx, hy = adjusted
+            probe_turn = True
+            _log(runtime, f"平面扫描：连续两步超出重叠窗口，重新归位，试用 H={hx*1000:.0f}ms / V={hy*1000:.0f}ms。")
+            west = _seek(runtime, "left", settle=st)
+            if west is None or not _unchanged(first[0], _crop(west, hs)):
+                _log(runtime, "平面扫描中止：校准后无法重新确认左下角锚点。")
+                return []
+            first = [_crop(west, hs)]
+    current = first[-1]
     rows: list[list[Frame]] = []
     reached_top = False
     col = 0
 
     for r in range(max(1, int(max_rows))):
-        row = [current]
+        row = first if r == 0 else [current]
         if on_capture:
-            on_capture(-r, col)
+            for offset in range(len(row)):
+                on_capture(-r, col+offset)
+        col += len(row)-1
         key = "right" if r % 2 == 0 else "left"
-        hit_side = False
-        for _ in range(max(1, int(max_cols)) - 1):
+        hit_side = r == 0 and side
+        for _ in range(0 if hit_side else int(max_cols)-len(row)):
             nxt = _advance(runtime, key, hx, st, current)
             if nxt is None:
                 hit_side = True
@@ -387,6 +424,23 @@ def _scan_rows(
             _log(runtime, f"平面扫描中止：第 {r + 1} 行达到最大列数上限（{max_cols}）仍未确认边缘。")
             return []
 
+        # Only manual or re-anchored frames lack a displacement measurement.
+        # A fit cannot trigger an early stop without independent overstep evidence.
+        if len(rows) == 2 and probe_turn:
+            if on_stage:
+                on_stage("preflight")
+            mask = _scan_mask(first[0], hs)
+            if probe_steps(first[:3], mask, (hx, hy)) is not None:
+                try:
+                    check_first_turn(rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=mask)
+                except (ValueError, cv2.error) as exc:
+                    reason = f"首两行预检未通过：{exc}"
+                    LAST_STITCH_ERROR[0] = reason
+                    _log(runtime, f"平面扫描中止：{reason}，保留原地图。")
+                    if failed_tiles is not None:
+                        dump_scan_tiles(rows, failed_tiles.parent, failed_tiles.name)
+                    return []
+                _log(runtime, "平面扫描：首两行预检通过，继续采集。")
         up_tile = _advance(runtime, "up", hy, st, current)
         if up_tile is None:
             reached_top = True
@@ -439,11 +493,10 @@ def stitch_wasd(rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any =
             _log(runtime, f"原始瓦片已保存：{dumped}（{total} 张）")
 
     _log(runtime, f"平面拼接开始：{len(rows)} 行 / {total} 张，执行透视矫正 + 全局平差 + DP 接缝合成…")
-    th0, tw0 = rows[0][0].shape[:2]
     hs = horizontal_scale_of(runtime) if runtime is not None else 1.0
     # 兼容旧版 404px 高裁剪瓦片（y2=0.68 无页签遮挡）：按绝对高度判定，
     # 21:9 去压缩后瓦片约 1567×501（宽高比 0.32），旧比例门槛会永远为 False。
-    tile_vm = _build_crop_valid_mask(tw0, th0, hs) if should_build_crop_valid_mask(th0) else None
+    tile_vm = _scan_mask(rows[0][0], hs)
     try:
         pano, valid_mask, summary = stitch_serpentine_rows(
             rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=tile_vm,

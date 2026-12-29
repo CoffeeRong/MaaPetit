@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
-from ._panorama_overlap import Cell as _Cell, Edge as _Edge, remeasure_overlaps, supported_overlaps
+from ._panorama_overlap import Cell as _Cell, Edge as _Edge, cross_row_witnesses, remeasure_overlaps, supported_overlaps
 from ._panorama_south import SouthEdge
 from ._panorama_water import SeaModel
 from .bundle_stitcher import MIN_SCORE_CAP, extract_features, largest_valid_rect, match_overlap, solve_positions
@@ -332,7 +332,10 @@ def _solve_grid(
         except GridAlignmentError as exc:
             raise GridAlignmentError(f"{original}。重测后仍未通过，{exc}") from exc
         if not supported_overlaps(cells, measured, edges, replacements, tolerance):
-            raise GridAlignmentError(f"{original}。重测连接缺少邻图闭合证据") from original
+            witnesses = cross_row_witnesses(tiles, valid, cells, measured, edges, replacements, tolerance)
+            if not witnesses:
+                raise GridAlignmentError(f"{original}。重测连接缺少邻图闭合证据") from original
+            quality["diagonal_checks"] = witnesses
         quality["overlap_rechecks"] = [
             {"pair": [i, j], "from_dx": round(dx, 3), "to_dx": round(x, 3),
              "from_score": round(weight**.5, 4), "to_score": round(new_weight**.5, 4)}

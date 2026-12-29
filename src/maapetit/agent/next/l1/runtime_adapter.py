@@ -22,6 +22,7 @@ from typing import Any
 import cv2
 
 from maapetit.agent import video_annotations
+from maapetit.agent.frame_clock import capture_window
 from maapetit.agent.game_view import GameViewport, ocr_roi, parse_game_frame
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped, active_session
@@ -362,65 +363,67 @@ class RuntimeNavInput:
     def key_down_mask(self, keys: Any) -> bool:
         if self.stopped:
             raise TaskStopped(STOPPED)
-        if self.focus_lost:
+        if self.focus_lost or self._release_fault:
             return False
         self._in_flight += 1
         pressed_now: list[Any] = []
+        complete = False
         try:
-            # 失焦时底层 ForegroundInput.release() 可能已清空 held，先同步本地缓存避免漏发按键
-            live_held = getattr(self._input, "held", None)
-            if isinstance(live_held, set):
-                for flag in list(self._held):
-                    b = self._resolve_binding(flag)
-                    if b is None or (b.kind == "key" and b.code not in live_held):
-                        self._held.discard(flag)
             for flag in self._iter_flags(keys):
                 if flag in self._held:
                     continue
                 bind = self._resolve_binding(flag)
                 if bind is None:
-                    for previous in pressed_now:
-                        self._force_release_flag(previous)
                     return False
+                # A backend can throw after posting. Claim before the down so
+                # an interrupted chord can unwind exactly its own bindings.
                 pressed_now.append(flag)
-                self._input._down(bind)
                 self._held.add(flag)
+                self._input._down(bind)
+                if self.stopped:
+                    raise TaskStopped(STOPPED)
+                if self.focus_lost:
+                    return False
+            complete = True
             return True
-        except Exception:
-            for flag in pressed_now:
-                self._force_release_flag(flag)
-            raise
         finally:
-            self._in_flight = max(0, self._in_flight - 1)
+            try:
+                if not complete:
+                    self._drain(pressed_now)
+            finally:
+                self._in_flight -= 1
 
-    def _force_release_flag(self, flag: Any) -> bool:
-        """绕过 ForegroundInput.check() 无阻塞强释放单键/鼠标键（停止与失焦时均安全）。"""
-        bind = self._resolve_binding(flag)
-        if bind is None:
-            self._held.discard(flag)
-            return True
-        try:
-            if bind.kind == "mouse":
-                self._input.release_mouse(bind.code)
-            else:
-                self._input.release_key(bind.code, strict=True)
-            self._held.discard(flag)
-            return True
-        except TaskStopped:
-            raise
-        except Exception:
-            return False
+    def _drain(self, flags: list[Any]) -> bool:
+        """Attempt every release before propagating cancellation. Keep faults latched."""
+        stopped: TaskStopped | None = None
+        for flag in reversed(flags):
+            if flag not in self._held:
+                continue
+            bind = self._resolve_binding(flag)
+            if bind is None:
+                self._release_fault = True
+                continue
+            try:
+                if bind.kind == "mouse":
+                    self._input.release_mouse(bind.code)
+                else:
+                    self._input.release_key(bind.code, strict=True)
+                self._held.discard(flag)
+            except TaskStopped as exc:
+                self._release_fault = True
+                stopped = exc
+            except Exception:
+                self._release_fault = True
+        if stopped is not None:
+            raise stopped
+        return not self._release_fault
 
     def key_up_mask(self, keys: Any) -> bool:
         self._in_flight += 1
         try:
-            ok = True
-            for flag in self._iter_flags(keys):
-                if not self._force_release_flag(flag):
-                    ok = False
-            return ok
+            return self._drain(self._iter_flags(keys))
         finally:
-            self._in_flight = max(0, self._in_flight - 1)
+            self._in_flight -= 1
 
     def tap_key_mask(self, keys: Any, hold_ms: float = 55.0) -> bool:
         start = time.perf_counter()
@@ -437,7 +440,7 @@ class RuntimeNavInput:
 
         if self.stopped:
             raise TaskStopped(STOPPED)
-        if self.focus_lost:
+        if self.focus_lost or self._release_fault:
             return False
         self._in_flight += 1
         try:
@@ -452,7 +455,7 @@ class RuntimeNavInput:
     def tap_point_16x9(self, x_1280: int, y_720: int, *, post_delay: float = 0.25) -> bool:
         if self.stopped:
             raise TaskStopped(STOPPED)
-        if self.focus_lost:
+        if self.focus_lost or self._release_fault:
             return False
         self._in_flight += 1
         try:
@@ -491,41 +494,31 @@ class RuntimeNavInput:
     def read_ownership(self) -> Any:
         from .nav_input import OwnershipSnapshot
 
-        live_keys = len(getattr(self._input, "held", ()))
-        live_buttons = len(getattr(self._input, "buttons", ()))
-        if live_keys == 0:
+        keys = getattr(self._input, "held", ())
+        buttons = getattr(self._input, "buttons", ())
+        if not keys and not buttons:
             self._held.clear()
-        return OwnershipSnapshot(
-            owned_keys=max(len(self._held), live_keys),
-            owned_buttons=live_buttons,
-            in_flight=self._in_flight,
-            release_fault=self._release_fault,
-        )
+        return OwnershipSnapshot(len(keys), len(buttons), self._in_flight, self._release_fault)
 
     def release_all(self) -> Any:
-        from .nav_input import OwnershipSnapshot
-
-        fault = False
-        for flag in list(self._held):
-            if not self._force_release_flag(flag):
-                fault = True
         try:
-            self._input.release()
-        except Exception:
-            fault = True
-        live_keys = len(getattr(self._input, "held", ()))
-        live_buttons = len(getattr(self._input, "buttons", ()))
-        self._release_fault = fault or live_keys != 0 or live_buttons != 0
-        return OwnershipSnapshot(
-            owned_keys=max(len(self._held), live_keys),
-            owned_buttons=live_buttons,
-            in_flight=self._in_flight,
-            release_fault=self._release_fault,
-        )
+            self._drain(list(self._held))
+        finally:
+            try:
+                self._input.release()
+            except TaskStopped:
+                self._release_fault = True
+                raise
+            except Exception:
+                self._release_fault = True
+        if self._input.held or getattr(self._input, "buttons", ()):
+            self._release_fault = True
+        return self.read_ownership()
 
     def log(self, message: str) -> None:
         self._rt.log(message)
 
+    @capture_window()
     def locate_on_map(
         self,
         pano_cache: Any,
@@ -534,6 +527,7 @@ class RuntimeNavInput:
         self_name: str = "",
         planet_name: str = "",
         predicted_xy: tuple[float, float] | None = None,
+        motion_xy: tuple[float, float] | None = None,
         search_hint: tuple[float, float] | None = None,
         coord_mapper: Any = None,
     ) -> Any | None:
@@ -551,7 +545,8 @@ class RuntimeNavInput:
                 self._rt,
                 pano_cache,
                 h_rect,
-                predicted_xy=predicted_xy,
+                predicted_xy=predicted_xy, motion_xy=motion_xy,
+                calibration_mode="image_recognition",
                 search_hint=search_hint,
                 self_name=self_name or None,
                 planet_name=planet_name or None,
@@ -563,6 +558,8 @@ class RuntimeNavInput:
                 context=ctx,
                 on_miss=misses.append,
             )
+            if self.focus_lost:
+                raise NavPlanError("FocusLost")
             if anc is not None:
                 return anc
         if self.stopped:

@@ -12,6 +12,7 @@ from maa.define import OCRResult, RecognitionDetail, Rect
 
 from maapetit.agent import video_annotations
 from maapetit.agent.diagnostics import FailureEvidence
+from maapetit.agent.frame_clock import remember_capture
 from maapetit.agent.time_budget import timed as _budget_timed
 from maapetit.agent.img_types import Frame, OCRHit as OCRHit
 from maapetit.agent.game_keys import DEFAULTS, GameKeys, parse_key
@@ -306,6 +307,7 @@ class Runtime:
         video_annotations.publish("keys", self._held_inputs())
         self.frame_viewport = viewport
         self._viewport_generation = generation
+        remember_capture(normalized, int(t0 * 1000))
         record_perf_sample("capture", elapsed_ms, frame_wh=viewport.frame_size)
         return normalized
 

@@ -29,10 +29,10 @@ def _can_face(grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId
         return False
     # Only the 60 ms alignment pulse is allowed here. Include both the
     # measurement uncertainty and possible pulse travel in the footprint.
-    span = min(0.5, fix.error_cells) + 0.18 / spec.meters_per_cell
+    span = fix.error_cells + 0.18 / spec.meters_per_cell
     dry = False
-    for x in range(round(fix.point.col - span), round(fix.point.col + span) + 1):
-        for y in range(round(fix.point.row - span), round(fix.point.row + span) + 1):
+    for x in range(math.ceil(fix.point.col - span - .5), math.floor(fix.point.col + span + .5) + 1):
+        for y in range(math.ceil(fix.point.row - span - .5), math.floor(fix.point.row + span + .5) + 1):
             cell = CellId(x, y, center.layer)
             neighbor = grid.get(cell)
             if (not neighbor or cell in blocked or neighbor.narrow
@@ -109,7 +109,9 @@ class HeadingGuard:
             self._camera.face_forward(probe=True)
             after = observe()
             span = _distance(aligned.point, after.point)
-            if after.layer != aligned.layer or after.score < 0.60 or not 1.2 <= span <= 3.6:
+            if (after.layer != aligned.layer or min(after.score, aligned.score) < .7
+                    or not 1.2 <= span <= 3.6 or span <= after.error_cells + aligned.error_cells + 1e-6
+                    or not self._clear_trace(aligned, after)):
                 raise NavPlanError("HeadingUnconfirmed")
             yaw = bearing_deg(aligned.point.col, aligned.point.row, after.point.col, after.point.row)
             aligned = after
@@ -127,8 +129,8 @@ class HeadingGuard:
         for i in range(samples + 1):
             t = i / samples
             cell = self._grid.get(CellId(
-                round(start.point.col * (1 - t) + end.point.col * t),
-                round(start.point.row * (1 - t) + end.point.row * t),
+                math.floor(start.point.col * (1 - t) + end.point.col * t + .5),
+                math.floor(start.point.row * (1 - t) + end.point.row * t + .5),
                 start.layer or 0,
             ))
             if not cell or not cell.safe_anchor or cell.passage.cautious or cell.surface is not Surface.CLEAR:
@@ -152,13 +154,17 @@ class HeadingGuard:
         delta = wrap_180(measured - planned)
         if self._writer:
             self._writer.write_heading("Displacement", camera_yaw, delta=delta, expected=span, actual=actual)
+        uncertainty = start.error_cells + observed.error_cells
+        if actual <= uncertainty:
+            raise NavPlanError("HeadingUnconfirmed")
+        lateral = abs(math.sin(math.radians(delta))) * actual
         if abs(delta) > 25.0:
             # A short tap can leave the old body arrow in place. Only a
             # clean first displacement corroborated by a new arrow may
             # replace that estimate. Never infer yaw from sliding contact.
             arrow = observed.body_yaw_deg
             if (not self._needs_check or self._corrections or span > 4.75
-                    or abs(delta) > 60 or min(start.score, observed.score) < .8
+                    or abs(delta) > 60 or lateral <= uncertainty or min(start.score, observed.score) < .8
                     or not .75 * span <= actual <= 1.6 * span or arrow is None or not math.isfinite(arrow)
                     or abs(wrap_180(arrow - measured)) > 12
                     or not self._clear_trace(start, observed)):
@@ -171,8 +177,7 @@ class HeadingGuard:
         if observed.score < 0.60 or not 0.45 * span <= actual <= 1.65 * span:
             raise NavPlanError("HeadingMismatch")
         # Avoid chasing sub-cell registration noise, especially on short moves.
-        lateral = abs(math.sin(math.radians(delta))) * actual
-        if abs(delta) > 4.0 and lateral > 0.65:
+        if abs(delta) > 4.0 and lateral > max(.65, uncertainty):
             if self._corrections >= 2:
                 raise NavPlanError("HeadingMismatch")
             self._camera.align_north(camera_yaw + delta)

@@ -11,10 +11,10 @@ from maapetit.agent.navigation.game_cache import WorldGrid
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
 from maapetit.agent.navigation.v2_contracts import (
     Arrival, CellId, GridPoint, KeyMask, MotionPhase, NavGoal, NavGridSnapshot, NavPlanError,
-    RoutePlan, RoutePolicy, RouteRequest, SegmentKind, TravelMode, TwinFrame, TwinState, build_nav_grid_from_weighted,
+    ObstacleView, RoutePlan, RoutePolicy, RouteRequest, SegmentKind, TravelMode, TwinFrame, TwinState, build_nav_grid_from_weighted,
 )
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
-from maapetit.agent.next.l3.nav_twin import MotionProfile
+from maapetit.agent.navigation.motion_model import MotionProfile
 from maapetit.agent.next.l4.nav_planner import RoutePreRehearsalPlanner, SessionObstacleOverlay
 
 MAX_GOALS = 64
@@ -86,7 +86,18 @@ class IslandRouteMap:
             travel_mode=TravelMode.SLOW if travel_mode.lower() == "slow" else TravelMode.WALK,
             forbidden=_forbidden(grid, edits.get("nav_blocks", [])),
         )
-        return cls(grid, terrain, meta, cal, profile, policy, int(edits["revision"]))
+        result = cls(grid, terrain, meta, cal, profile, policy, int(edits["revision"]))
+        result.ensure_current(store)
+        return result
+
+    def ensure_current(self, store: IslandCacheStore) -> None:
+        identity = self.grid.metadata
+        try:
+            current = store.revisions(identity.map_id)
+        except (OSError, ValueError, TypeError) as exc:
+            raise NavPlanError("MapChanged") from exc
+        if current != (identity.map_revision, self.edits):
+            raise NavPlanError("MapChanged")
 
     def check(self, command: dict[str, Any]) -> None:
         if type(command.get("prefer_stairs", True)) is not bool:
@@ -160,15 +171,34 @@ def itinerary(goals: tuple[NavGoal, ...], command: dict[str, Any], start: CellId
     return goals * passes
 
 
-def preview_route(store: IslandCacheStore, command: dict[str, Any]) -> dict[str, Any]:
+def preview_route(
+    store: IslandCacheStore, command: dict[str, Any], *, review: bool = False,
+) -> dict[str, Any]:
     """Offline entry point. No controller, capture, input lease, or running minimap state."""
     island = IslandRouteMap.load(store, str(command.get("island_id") or ""))
     overlays = store.root.parent / "navigation" / "learned_obstacles.json"
     obstacles = SessionObstacleOverlay(island.grid, persistence_path=overlays).snapshot()
     goals = island.goals(command, obstacles.blocked, exact=False)
     result: dict[str, Any] = {"goals": [island.point(g.cell) for g in goals]}
-    if command.get("start") is None:
-        return result
+    try:
+        if command.get("start") is not None:
+            result.update(_preview_path(store, command, island, obstacles, goals))
+    except NavPlanError as exc:
+        # Saving one valid landing does not imply the selected origin can reach
+        # it. A stale request or invalid destination is never a partial success.
+        if not review or len(goals) != 1 or exc.code not in (
+            "UnsupportedStart", "NoPath", "goal_unreachable", "ArrivalUnconfirmed",
+        ):
+            raise
+        result["routeError"] = exc.code
+    island.ensure_current(store)
+    return result
+
+
+def _preview_path(
+    store: IslandCacheStore, command: dict[str, Any], island: IslandRouteMap,
+    obstacles: ObstacleView, goals: tuple[NavGoal, ...],
+) -> dict[str, Any]:
     start = island.resolve(command["start"], obstacles.blocked)
     plan = RoutePreRehearsalPlanner(island.profile).rehearse(
         island.grid, obstacles, island.request(island.frame(start), itinerary(goals, command, start), command),
@@ -194,13 +224,12 @@ def preview_route(store: IslandCacheStore, command: dict[str, Any]) -> dict[str,
             if isinstance(elapsed, dict) and elapsed and all(type(t) is int and 0 <= t <= 49000 for t in elapsed.values()):
                 times.append(sum(elapsed.values()) / 1000)
     count = len(plan.anchors)
-    result.update(
+    return dict(
         checks=count, checkSeconds=round(count * (sum(times)/len(times) if times else 12.5), 1),
         start=island.point(start), path=path, seconds=round(plan.total_seconds, 1),
         meters=round(sum(seg.length_m for seg in plan.segments), 1),
         jumps=sum(1 for p in path if p["jump"]), count=len(plan.goal_end_indices),
     )
-    return result
 
 
 class LiveRoute:
@@ -211,6 +240,7 @@ class LiveRoute:
         self.runtime = store.root.parent / "runtime"
         self.session_id = session_id
         self._command = self._read()
+        self._latest_seen = self._command
         self.observations: list[dict[str, Any]] = []
         if self._command.get("action") not in ("start", "locate") or self._command["seq"] != 1:
             raise NavPlanError("StaleRequest")
@@ -249,6 +279,19 @@ class LiveRoute:
             raise NavPlanError("InvalidRoute")
         return _checked_point(point, island.terrain.pano_w, island.terrain.pano_h)
 
+    def ensure_owner(self, island: IslandRouteMap) -> None:
+        current = self._read()
+        island.check(current)
+        # A sequence identifies one immutable request, including while it is queued.
+        if current["seq"] == self._latest_seen["seq"]:
+            if current != self._latest_seen:
+                raise NavPlanError("StaleRequest")
+            return
+        if (self.locate_only or current["seq"] != self._command["seq"] + 1
+                or current.get("action") not in ("skip", "replace")):
+            raise NavPlanError("StaleRequest")
+        self._latest_seen = current
+
     def claim_location(self) -> IslandRouteMap:
         island = IslandRouteMap.load(self._store, self.island_id)
         island.check(self._command)
@@ -261,9 +304,7 @@ class LiveRoute:
     def located(self, point: GridPoint, island: IslandRouteMap) -> None:
         if self._read() != self._command:
             raise NavPlanError("StaleRequest")
-        if (map_revision(self._store.load_meta(self.island_id) or {}) != self._command["map_revision"]
-                or self._store.load_overrides(self.island_id)["revision"] != island.edits):
-            raise NavPlanError("MapChanged")
+        island.ensure_current(self._store)
         x, y = island.grid.metadata.spec.cell_to_px(point.col, point.row)
         _checked_point({"x": x, "y": y}, island.terrain.pano_w, island.terrain.pano_h)
         self.report("located", player={"x": x, "y": y})
@@ -334,19 +375,15 @@ class LiveRoute:
         island, overlay = self._island, self._overlay
         if island is None or overlay is None or self._origin is None:
             raise NavPlanError("StaleRequest")
-        revision = map_revision(self._store.load_meta(self.island_id) or {})
-        if revision != island.grid.metadata.map_revision or self._store.load_overrides(self.island_id)["revision"] != island.edits:
-            raise NavPlanError("MapChanged")
-        latest = self._read()
+        island.ensure_current(self._store)
+        self.ensure_owner(island)
+        latest = self._latest_seen
         if latest["seq"] == self._command["seq"]:
             return False
-        if latest["seq"] != self._command["seq"] + 1:
-            raise NavPlanError("StaleRequest")
-        island.check(latest)
         if latest.get("cursor") != self.completed + self._skipped:
             # An arrival raced a UI command. Acknowledge the stale edit without
             # skipping the next unreviewed point or replaying a completed leg.
-            self._command["seq"] = latest["seq"]
+            self._command = {**self._command, "seq": latest["seq"]}
             self.report("running", "WaypointChanged")
             return False
         if latest.get("action") == "skip":
@@ -373,11 +410,7 @@ def main() -> None:
     try:
         command = json.loads(sys.stdin.buffer.read(65537))
         store = IslandCacheStore(Path(sys.argv[1]))
-        result = preview_route(store, command)
-        island_id = command["island_id"]
-        if (map_revision(store.load_meta(island_id) or {}) != command["map_revision"]
-                or store.load_overrides(island_id)["revision"] != command["overrides_revision"]):
-            raise NavPlanError("MapChanged")
+        result = preview_route(store, command, review=True)
     except NavPlanError as exc:
         result = {"error": exc.code}
     except (KeyError, OSError, TypeError, ValueError):

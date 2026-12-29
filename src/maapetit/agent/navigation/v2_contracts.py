@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator, Mapping
+from types import MappingProxyType
 from dataclasses import dataclass, field
 from enum import Enum, IntFlag
 import math
@@ -16,6 +18,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from ._grid_topology import TerrainIndex
 from .jump_edges import LEVEL_M, WALK_STEP_TOL
 from .terrain_transitions import TerrainTransitions
 from .terrain_cost import (
@@ -163,6 +166,10 @@ class SegmentKind(str, Enum):
     TURN = "Turn"
     RESTORE = "Restore"
 
+    @property
+    def changes_level(self) -> bool:
+        return self in (SegmentKind.STAIR, SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP)
+
 
 class CollisionState(str, Enum):
     FREE = "Free"
@@ -232,8 +239,8 @@ class GridSpec:
         return GridPoint(float(x) / r - 0.5, float(y) / r - 0.5)
 
     def clamp_cell(self, col: float, row: float, layer: int = 0) -> CellId:
-        c = max(0, min(self.width - 1, int(round(col))))
-        r = max(0, min(self.height - 1, int(round(row))))
+        c = max(0, min(self.width - 1, math.floor(col + .5)))
+        r = max(0, min(self.height - 1, math.floor(row + .5)))
         return CellId(c, r, int(layer))
 
 
@@ -279,9 +286,21 @@ class NavGridSnapshot:
     """不可变多高程导航栅格快照（适配自 ``WeightedTraversableGrid``）。"""
 
     metadata: MapMetadata
-    cells: dict[CellId, NavCell]
-    edges_by_src: dict[CellId, tuple[NavEdge, ...]]
+    cells: Mapping[CellId, NavCell]
+    edges_by_src: Mapping[CellId, tuple[NavEdge, ...]]
     layers: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.cells, _Cells):
+            object.__setattr__(self, "cells", MappingProxyType(dict(self.cells)))
+        if not isinstance(self.edges_by_src, _Edges):
+            edges = {key: tuple(value) for key, value in self.edges_by_src.items()}
+            object.__setattr__(self, "edges_by_src", MappingProxyType(edges))
+
+    def may_reach(self, source: CellId, target: CellId) -> bool:
+        # A custom edge map has no associated proof. Let exact search decide.
+        edges = self.edges_by_src
+        return not isinstance(edges, _Edges) or edges.may_reach(self.cells, source, target)
 
     def get(self, cell: CellId) -> NavCell | None:
         return self.cells.get(cell)
@@ -292,9 +311,7 @@ class NavGridSnapshot:
 
     def find_cell_at(self, col: int, row: int, preferred_layer: int | None = None) -> NavCell | None:
         if preferred_layer is not None:
-            hit = self.cells.get(CellId(col, row, preferred_layer))
-            if hit is not None:
-                return hit
+            return self.cells.get(CellId(col, row, preferred_layer))
         for ly in self.layers:
             hit = self.cells.get(CellId(col, row, ly))
             if hit is not None:
@@ -312,31 +329,23 @@ class NavGridSnapshot:
         if not (math.isfinite(point.col) and math.isfinite(point.row)):
             return None
         spec = self.metadata.spec
-        c0 = max(0, min(spec.width - 1, int(round(point.col))))
-        r0 = max(0, min(spec.height - 1, int(round(point.row))))
-        direct = self.find_cell_at(c0, r0, layer)
-        if direct is not None and direct.surface is not Surface.BLOCKED and direct.id not in blocked:
-            return direct.id
-        best_id: CellId | None = None
-        best_d2 = float("inf")
-        for rad in range(1, max(1, int(max_radius)) + 1):
-            for dr in range(-rad, rad + 1):
-                for dc in range(-rad, rad + 1):
-                    if abs(dr) != rad and abs(dc) != rad:
-                        continue
-                    cc, rr = c0 + dc, r0 + dr
-                    if not (0 <= cc < spec.width and 0 <= rr < spec.height):
-                        continue
-                    cand = self.find_cell_at(cc, rr, layer)
-                    if cand is None or cand.surface is Surface.BLOCKED or cand.id in blocked:
-                        continue
-                    d2 = (cc - point.col) ** 2 + (rr - point.row) ** 2
-                    if d2 < best_d2:
-                        best_d2 = d2
-                        best_id = cand.id
-            if best_id is not None:
-                return best_id
-        return None
+        radius = max(0, int(max_radius))
+        origin = spec.clamp_cell(point.col, point.row)
+        nearest = self.find_cell_at(origin.col, origin.row, layer)
+        if (nearest is not None and nearest.surface is not Surface.BLOCKED and nearest.id not in blocked
+                and math.hypot(origin.col-point.col, origin.row-point.row) <= radius):
+            return nearest.id
+        best: CellId | None = None
+        best_d2 = radius * radius
+        for r in range(max(0, math.ceil(point.row-radius)), min(spec.height, math.floor(point.row+radius)+1)):
+            for c in range(max(0, math.ceil(point.col-radius)), min(spec.width, math.floor(point.col+radius)+1)):
+                d2 = (c-point.col)**2 + (r-point.row)**2
+                if d2 > best_d2 or (best is not None and d2 == best_d2):
+                    continue
+                candidate = self.find_cell_at(c, r, layer)
+                if candidate and candidate.surface is not Surface.BLOCKED and candidate.id not in blocked:
+                    best, best_d2 = candidate.id, d2
+        return best
 
 
 @dataclass(frozen=True, slots=True)
@@ -391,6 +400,11 @@ class PositionFix:
     captured_ms: int
     reason: FixReason = FixReason.LONG_DISTANCE
     evidence_id: str = ""
+
+    @property
+    def reliable(self) -> bool:
+        """A coarse search result must not authorize a transition or finish a leg."""
+        return self.layer is not None and .70 <= self.score <= 1.0 and 0 <= self.error_cells <= .65
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,6 +492,14 @@ class RouteSegment:
         """返回本航段入口边（用于无跳跃提示时精准封堵失败跳边）。"""
         return self.edges[0] if self.edges else None
 
+    def exit_after_progress(self, origin: CellId, current: CellId) -> NavEdge | None:
+        """Return the next directed edge only for unambiguous progress from this segment's origin."""
+        if current == origin or not self.edges or self.edges[0].src != origin:
+            return None
+        candidates = (edge for edge in self.edges if edge.src == current)
+        edge = next(candidates, None)
+        return edge if next(candidates, None) is None else None
+
     def contact_cell_near(self, col: float | None, row: float | None) -> CellId | None:
         """按当前估计位置反推最可能发生碰撞的前方格；位置未知时退回入口目标格。"""
         if not self.edges:
@@ -503,6 +525,7 @@ class PlannedFix:
     reason: FixReason
     point: GridPoint
     layer: int
+    step_approach: bool = False
 
 
 @dataclass(frozen=True)
@@ -632,16 +655,94 @@ class NavPlanError(RuntimeError):
         self.code = str(code)
 
 
-_DIR_8: tuple[tuple[int, int, float, bool], ...] = (
-    (0, -1, 1.0, False),
-    (1, 0, 1.0, False),
-    (0, 1, 1.0, False),
-    (-1, 0, 1.0, False),
-    (1, -1, math.sqrt(2.0), True),
-    (1, 1, math.sqrt(2.0), True),
-    (-1, 1, math.sqrt(2.0), True),
-    (-1, -1, math.sqrt(2.0), True),
-)
+class _Cells(Mapping[CellId, NavCell]):
+    """Iteration lists every walkable key, independent of which cells search has visited."""
+
+    def __init__(self, topology: TerrainIndex, spec: GridSpec, build: Callable[[CellId], NavCell]):
+        self._topology = topology
+        self._width = spec.width
+        self._build = build
+        self._cache: list[NavCell | None] = [None] * (spec.width * spec.height)
+
+    def __len__(self) -> int:
+        return len(self._topology)
+
+    def _key(self, i: int) -> CellId:
+        row, col = divmod(i, self._width)
+        return CellId(col, row, self._topology.layer(i))
+
+    def __iter__(self) -> Iterator[CellId]:
+        for i in self._topology.indices():
+            yield self._key(i)
+
+    def index(self, key: CellId) -> int:
+        if not isinstance(key, CellId):
+            raise KeyError(key)
+        return self._topology.index(key.col, key.row, key.layer)
+
+    def __getitem__(self, key: CellId) -> NavCell:
+        return self.at(self.index(key))
+
+    def at(self, i: int) -> NavCell:
+        cell = self._cache[i]
+        if cell is None:
+            cell = self._cache[i] = self._build(self._key(i))
+        return cell
+
+
+class _Edges(Mapping[CellId, tuple[NavEdge, ...]]):
+    def __init__(self, cells: _Cells, topology: TerrainIndex, spec: GridSpec,
+                 terrain: TerrainTransitions, relief: bytes):
+        self._cells = cells
+        self._topology = topology
+        self._spec = spec
+        self._terrain = terrain
+        self._relief = relief
+        self._cache: dict[CellId, tuple[NavEdge, ...]] = {}
+
+    def __len__(self) -> int:
+        return len(self._cells)
+
+    def __iter__(self) -> Iterator[CellId]:
+        return iter(self._cells)
+
+    def __getitem__(self, key: CellId) -> tuple[NavEdge, ...]:
+        cached = self._cache.get(key)
+        if cached is None:
+            i = self._cells.index(key)
+            cached = self._cache[key] = tuple(self._expand(self._cells.at(i), i))
+        return cached
+
+    def may_reach(self, cells: Mapping[CellId, NavCell], start: CellId, goal: CellId) -> bool:
+        if cells is not self._cells:
+            return True
+        return self._topology.may_reach(self._cells.index(start), self._cells.index(goal))
+
+    def _expand(self, source: NavCell, i: int) -> Iterator[NavEdge]:
+        src = source.id
+        col, row = src.col, src.row
+        scale = self._spec.meters_per_cell
+        for dc, dr, length, diagonal in self._topology.walks(i):
+            v = i + dr * self._spec.width + dc
+            landing = self._cells.at(v)
+            extra = max(0.0, (landing.cost_weight - 1.0) * .12)
+            if landing.id.layer != src.layer:
+                if not (source.safe_anchor and landing.safe_anchor and self._terrain.stair(col, row, dc, dr)):
+                    continue
+                kind = SegmentKind.STAIR
+                extra += self._terrain.margin_cost(col, row, dc, dr)
+            else:
+                kind = SegmentKind.DIAGONAL45 if diagonal else SegmentKind.AXIS
+                if self._relief[v]:
+                    extra += .09 * length
+            yield NavEdge(src, landing.id, length * scale, kind, extra)
+        for v, cost in self._topology.jumps(i):
+            landing = self._cells.at(v)
+            dst = landing.id
+            if not source.narrow and not landing.narrow and self._terrain.jump(
+                col, row, dst.col-col, dst.row-row, takeoff_seam=source.step_seam, landing_seam=landing.step_seam,
+            ):
+                yield NavEdge(src, dst, scale, SegmentKind.SINGLE_STEP, max(0.0, cost * .15))
 
 
 def build_nav_grid_from_weighted(
@@ -665,15 +766,16 @@ def build_nav_grid_from_weighted(
     height = grid.terrain.height if (grid.terrain is not None and grid.terrain.height.shape == (gh, gw)) else None
     jump_table = grid.terrain.jumps if grid.terrain is not None else None
 
-    cells: dict[CellId, NavCell] = {}
-    coord_to_id: dict[tuple[int, int], CellId] = {}
-    layers_seen: set[int] = set()
-
-    walkable_mask = np.isfinite(grid.cost)
+    if height is not None:
+        height = height.copy()
+    cost = grid.cost.copy()
+    codes = grid.terrain_code.copy()
+    seams = grid.jump_mask.copy()
+    walkable_mask = np.isfinite(cost)
     # Water and blocked trunks are absent from the walk graph. Keep their
     # neighbourhood when building it so route compilation can still see a bank.
-    water = np.isin(grid.terrain_code, (TERRAIN_WATER_DEEP, TERRAIN_RIVER_NARROW))
-    clear = (grid.terrain_code == TERRAIN_FLAT) & (grid.cost <= 1.25) & (grid.jump_mask == 0)
+    water = np.isin(codes, (TERRAIN_WATER_DEEP, TERRAIN_RIVER_NARROW))
+    clear = (codes == TERRAIN_FLAT) & (cost <= 1.25) & (seams == 0)
 
     def neighbourhood(mask: NDArray[np.bool_], size: int) -> NDArray[np.bool_]:
         return np.lib.stride_tricks.sliding_window_view(np.pad(mask, size // 2), (size, size))
@@ -692,133 +794,53 @@ def build_nav_grid_from_weighted(
         high = np.fmax.reduce(areas, axis=(-2, -1))
         low = np.fmin.reduce(areas, axis=(-2, -1))
         relief = (high - low) > WALK_STEP_TOL
-    for row in range(gh):
-        for col in range(gw):
-            if not walkable_mask[row, col]:
-                continue
-            tc = int(grid.terrain_code[row, col])
-            elev: float | None = None
-            layer = 0
-            if height is not None and math.isfinite(float(height[row, col])):
-                elev = float(height[row, col])
-                layer = int(round(elev / max(0.1, float(meters_per_cell))))
-            region = Region.LAND
-            if tc == TERRAIN_WATER_DEEP:
-                region = Region.OCEAN
-            elif tc == TERRAIN_RIVER_NARROW:
-                region = Region.WATER
-            elif tc == TERRAIN_BRIDGE:
-                region = Region.LAND | Region.BRIDGE
 
-            cost_w = float(grid.cost[row, col])
-            # 统计 4 邻可走数，识别窄沿
-            nb4 = 0
-            for dc, dr in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-                nc, nr = col + dc, row + dr
-                if 0 <= nc < gw and 0 <= nr < gh and walkable_mask[nr, nc]:
-                    nb4 += 1
-            surface = Surface.CLEAR if cost_w <= 1.25 else Surface.BUFFER
-            if int(grid.jump_mask[row, col]) > 0:
-                surface = Surface.SUPPORTED_EDGE
-            if tc == TERRAIN_BRIDGE:
-                passage = Passage.BRIDGE
-            elif grid.jump_mask[row, col]:
-                passage = Passage.SEAM
-            elif bank[row, col]:
-                passage = Passage.BANK
-            elif relief[row, col] or close_obstacle[row, col] or cost_w > 1.25:
-                passage = Passage.TIGHT
-            elif open_area[row, col]:
-                passage = Passage.OPEN
-            else:
-                passage = Passage.ROAD
-            cid = CellId(col, row, layer)
-            cells[cid] = NavCell(
-                id=cid,
-                surface=surface,
-                region=region,
-                elevation_m=elev,
-                cost_weight=max(0.5, cost_w),
-                narrow=(nb4 <= 1),
-                passage=passage,
-                step_seam=bool(grid.jump_mask[row, col] > 0),
-            )
-            coord_to_id[(col, row)] = cid
-            layers_seen.add(layer)
+    terrain = TerrainTransitions(height, walkable_mask & ~water & (codes != TERRAIN_BRIDGE))
+    topology = TerrainIndex(walkable_mask, height, spec.meters_per_cell, terrain, jump_table)
+    padded = np.pad(walkable_mask.astype(np.uint8), 1)
+    narrow = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) <= 1
 
-    terrain = TerrainTransitions(height, walkable_mask & ~water & (grid.terrain_code != TERRAIN_BRIDGE))
+    def make_cell(cid: CellId) -> NavCell:
+        col, row = cid.col, cid.row
+        tc = int(codes[row, col])
+        elev = float(height[row, col]) if height is not None and np.isfinite(height[row, col]) else None
+        region = Region.LAND
+        if tc == TERRAIN_WATER_DEEP:
+            region = Region.OCEAN
+        elif tc == TERRAIN_RIVER_NARROW:
+            region = Region.WATER
+        elif tc == TERRAIN_BRIDGE:
+            region = Region.LAND | Region.BRIDGE
 
-    def walkable_step(a: CellId, b: CellId) -> bool:
-        ha, hb = cells[a].elevation_m, cells[b].elevation_m
-        return (height is None or (ha is not None and hb is not None and abs(hb - ha) <= WALK_STEP_TOL))
+        cost_w = float(cost[row, col])
+        surface = Surface.CLEAR if cost_w <= 1.25 else Surface.BUFFER
+        if int(seams[row, col]) > 0:
+            surface = Surface.SUPPORTED_EDGE
+        if tc == TERRAIN_BRIDGE:
+            passage = Passage.BRIDGE
+        elif seams[row, col]:
+            passage = Passage.SEAM
+        elif bank[row, col]:
+            passage = Passage.BANK
+        elif relief[row, col] or close_obstacle[row, col] or cost_w > 1.25:
+            passage = Passage.TIGHT
+        elif open_area[row, col]:
+            passage = Passage.OPEN
+        else:
+            passage = Passage.ROAD
+        return NavCell(
+            id=cid,
+            surface=surface,
+            region=region,
+            elevation_m=elev,
+            cost_weight=max(0.5, cost_w),
+            narrow=bool(narrow[row, col]),
+            passage=passage,
+            step_seam=bool(seams[row, col] > 0),
+        )
 
-    edges_by_src: dict[CellId, list[NavEdge]] = {cid: [] for cid in cells}
-    for (col, row), src_id in coord_to_id.items():
-        for dc, dr, dist_cells, is_diag in _DIR_8:
-            nc, nr = col + dc, row + dr
-            dst_id = coord_to_id.get((nc, nr))
-            if dst_id is None:
-                continue
-            if not walkable_step(src_id, dst_id):
-                continue
-            dst_cell = cells[dst_id]
-            if is_diag:
-                # Both directed L-shaped alternatives must be ordinary ground.
-                # A stair or a jump on either shoulder cannot justify a shortcut.
-                side_a = coord_to_id.get((nc, row))
-                side_b = coord_to_id.get((col, nr))
-                if (terrain.on_grade(col, row) or terrain.on_grade(nc, nr)
-                        or not side_a or not side_b or not src_id.layer == side_a.layer == side_b.layer == dst_id.layer
-                        or not walkable_step(src_id, side_a) or not walkable_step(side_a, dst_id)
-                        or not walkable_step(src_id, side_b) or not walkable_step(side_b, dst_id)):
-                    continue
-                kind = SegmentKind.DIAGONAL45
-            elif dst_id.layer != src_id.layer:
-                if (not cells[src_id].safe_anchor or not dst_cell.safe_anchor
-                        or not terrain.stair(col, row, dc, dr)):
-                    continue
-                kind = SegmentKind.STAIR
-            else:
-                kind = SegmentKind.AXIS
-            extra = max(0.0, (dst_cell.cost_weight - 1.0) * 0.12)
-            if relief[nr, nc] and kind is not SegmentKind.STAIR:
-                # Prefer one more clear row, without disconnecting tight approaches.
-                extra += .09 * dist_cells
-            if kind is SegmentKind.STAIR:
-                extra += terrain.margin_cost(col, row, dc, dr)
-            edges_by_src[src_id].append(
-                NavEdge(src=src_id, dst=dst_id, length_m=dist_cells * float(meters_per_cell), kind=kind, extra_cost_s=extra)
-            )
-
-    # 附加 HeightTerrain.jumps 中的有向台阶跳跃边
-    if jump_table is not None:
-        for u_idx, succs in jump_table.by_src.items():
-            ur, uc = divmod(int(u_idx), gw)
-            src_id = coord_to_id.get((uc, ur))
-            if src_id is None:
-                continue
-            for v_idx, j_cost, _j_kind in succs:
-                vr, vc = divmod(int(v_idx), gw)
-                dst_id = coord_to_id.get((vc, vr))
-                if dst_id is None or dst_id == src_id:
-                    continue
-                source, landing = cells[src_id], cells[dst_id]
-                if (source.narrow or landing.narrow or abs(dst_id.layer - src_id.layer) != 1
-                        or not terrain.jump(uc, ur, vc - uc, vr - ur,
-                                            takeoff_seam=source.step_seam, landing_seam=landing.step_seam)):
-                    continue
-                dist_m = math.hypot(vc - uc, vr - ur) * float(meters_per_cell)
-                edges_by_src[src_id].append(
-                    NavEdge(
-                        src=src_id,
-                        dst=dst_id,
-                        length_m=max(float(meters_per_cell), dist_m),
-                        kind=SegmentKind.SINGLE_STEP,
-                        extra_cost_s=max(0.0, float(j_cost) * 0.15),
-                    )
-                )
-
-    frozen_edges = {cid: tuple(elist) for cid, elist in edges_by_src.items()}
+    cells = _Cells(topology, spec, make_cell)
+    edges = _Edges(cells, topology, spec, terrain, relief.tobytes())
     meta = MapMetadata(
         map_id=str(map_id),
         map_revision=str(map_revision),
@@ -830,8 +852,8 @@ def build_nav_grid_from_weighted(
     return NavGridSnapshot(
         metadata=meta,
         cells=cells,
-        edges_by_src=frozen_edges,
-        layers=tuple(sorted(layers_seen)) if layers_seen else (0,),
+        edges_by_src=edges,
+        layers=topology.levels(),
     )
 
 

@@ -240,7 +240,7 @@ export default {
   alreadyOptimized: "No shorter order found.",
   passes: "Rounds",
   preferStairs: "Prefer stairs",
-  stairsHint: "Turn off to favor nearby safe jumps between levels. Stairs remain available if needed.",
+  stairsHint: "Safe upward jumps are allowed. The cache has no verified downward jumps. Descend by stairs or another walkable path.",
   returnToStart: "Return each round",
   visits: "{{count}} visits",
   autoOrigin: "Player · awaiting location",

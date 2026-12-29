@@ -20,6 +20,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+import tempfile
+from zipfile import BadZipFile
 from typing import Any, Callable
 
 import numpy as np
@@ -323,25 +325,26 @@ def remap_jump_edges(
 
 
 def load_or_build_jump_edges(cache_path: Path | str | None, key: str, builder: Callable[[], WorldJumpEdges]) -> WorldJumpEdges:
-    """按 `key`（navmesh 路径 + mtime + size + 栅格参数）读写 npz，避免每次重建图都重算。"""
+    """按 `key`（采样高程、可行域、覆盖率与栅格参数摘要）读写 npz，避免每次重建图都重算。"""
     if cache_path is not None:
         try:
             with np.load(Path(cache_path), allow_pickle=False) as data:
                 if str(data["key"].tobytes().decode("utf-8")) == str(key):
                     return WorldJumpEdges(data["u"].astype(np.int32), data["v"].astype(np.int32),
                                           data["kind"].astype(np.int8), data["dh"].astype(np.float32))
-        except (OSError, KeyError, ValueError, TypeError):
+        except (OSError, KeyError, ValueError, TypeError, BadZipFile, EOFError):
             pass
     edges = builder()
     if cache_path is not None:
         try:
             path = Path(cache_path)
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".tmp")
-            with open(tmp, "wb") as stream:
-                np.savez_compressed(stream, key=np.frombuffer(str(key).encode("utf-8"), dtype=np.uint8),
-                                    u=edges.u, v=edges.v, kind=edges.kind, dh=edges.dh)
-            tmp.replace(path)
+            with tempfile.TemporaryDirectory(dir=path.parent) as stage:
+                tmp = Path(stage) / path.name
+                with tmp.open("wb") as stream:
+                    np.savez_compressed(stream, key=np.frombuffer(str(key).encode("utf-8"), dtype=np.uint8),
+                                        u=edges.u, v=edges.v, kind=edges.kind, dh=edges.dh)
+                tmp.replace(path)
         except OSError:
             pass
     return edges

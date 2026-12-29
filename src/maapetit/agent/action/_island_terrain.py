@@ -11,7 +11,6 @@ from maapetit.agent.navigation.game_cache import GameCacheWorld
 from maapetit.agent.navigation.game_cache_map import world_grid_meta
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
 from maapetit.agent.navigation.minimap_bridge import MapBuildProgress
-from maapetit.agent.navigation.scan_history import candidates, fingerprint
 from maapetit.agent.navigation.terrain_cost import TERRAIN_WATER_DEEP
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
 from ._island_flat import attach_terrain
@@ -44,30 +43,23 @@ def build_terrain_map(
     *, progress: MapBuildProgress | None = None,
 ) -> str:
     """The desktop and the cache-only task share selection and publication."""
-    access = CacheAccess(store.root)
-    if access.status() != "allowed":
-        raise ValueError("CacheAccessRequired")
-    choices = candidates(access, root)
-    if not snapshot:
-        if not choices:
-            raise ValueError("TerrainUnavailable")
-        if len(choices) != 1:
-            raise ValueError("ChooseSnapshot")
-        snapshot = next(iter(choices))
-    chosen = choices.get(snapshot)
-    if chosen is None:
-        raise ValueError("SnapshotChanged")
+    source = CacheAccess(store.root).select(root, snapshot)
+    chosen, snapshot = source.cache, source.stamp
     target = f"terrain_{snapshot}"
     folder = store.island_dir(target)
     if folder.exists():
         meta = store.load_meta(target) or {}
         grid = store.load_grid(target)
-        source = meta.get("game_cache")
-        if (meta.get("map_source") != "game_cache" or not map_revision(meta)
-                or not isinstance(source, dict) or source.get("snapshot") != snapshot
+        info = meta.get("game_cache")
+        if (meta.get("map_source") != "game_cache" or not map_revision(meta) or meta.get("island_id") != target
+                or not isinstance(info, dict) or info.get("snapshot") != snapshot
+                or info.get("scene") != chosen.scene or info.get("map_id") != chosen.map_id
                 or meta.get("planet_name") != str(chosen.map_id) or grid is None or grid.terrain is None
                 or (meta.get("pano_w"), meta.get("pano_h")) != (grid.pano_w, grid.pano_h)
                 or not (folder / "cache_terrain.png").is_file()):
+            raise ValueError("MapChanged")
+        source.verify()
+        if map_revision(store.load_meta(target) or {}) != map_revision(meta):
             raise ValueError("MapChanged")
         return target
 
@@ -82,8 +74,5 @@ def build_terrain_map(
         progress.stage("saving")
     with store.stage_new(target) as staging:
         staging.save_terrain_map(target, grid, meta)
-        if access.status() != "allowed":
-            raise ValueError("CacheAccessRequired")
-        if fingerprint(chosen) != snapshot:
-            raise ValueError("SnapshotChanged")
+        source.verify()
     return target

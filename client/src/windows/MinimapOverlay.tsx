@@ -263,38 +263,17 @@ export const MinimapOverlay: React.FC = () => {
     };
 
     const bootstrap = async () => {
-      try {
-        const [snap, list, synced] = await Promise.all([
-          invoke<MinimapSnapshot | null>('get_minimap_snapshot'),
-          invoke<IslandSummary[]>('list_cached_islands'),
-          invoke<SyncedMinimapConfig>('get_minimap_settings'),
-        ]);
-        if (!alive) return;
-        applyConfig(synced);
-        if (snap && (!snap.active || snap.scan || Math.abs(Date.now() - snap.updated_at_ms) < 5000)) {
-          setSnapshot((current) => current && current.updated_at_ms > snap.updated_at_ms ? current : snap);
-        }
-        lastSnapIslandRef.current = snap ? JSON.stringify([snap.island_id, snap.map_revision]) : '';
-        if (snap?.phase === 'ready') {
-          lastReadyStatusKeyRef.current = `${snap.island_id}:${snap.updated_at_ms}`;
-        }
-        setEditMode(Boolean(synced?.editing));
-        setIslands(list);
-        const preferred = synced?.previewIsland;
-        if (preferred && list.some((i) => i.island_id === preferred)) {
-          setPreviewIslandId(preferred);
-        } else if (!snap?.island_id && list.length > 0) {
-          setPreviewIslandId(list[0].island_id);
-        }
-      } catch {
-        // 允许空缓存态静默启动。
-      }
-      if (!alive) return;
-
+      // Subscribe first. A scan may finish while the initial island list is loading.
+      // Each channel can invalidate its own initial read, including same-ms updates.
+      let receivedState = false;
+      let receivedEdit = false;
+      let receivedConfig = false;
+      let receivedPreview = false;
       await Promise.all([
         register(
           listen<MinimapSnapshot>('minimap:state', (ev) => {
             if (!alive || !ev.payload) return;
+            receivedState = true;
             const next = ev.payload;
             setSnapshot(next);
             // 初始化/更新任务在悬浮窗打开之后才落盘缓存：快照就绪或岛屿变化时补拉岛屿列表，
@@ -317,6 +296,7 @@ export const MinimapOverlay: React.FC = () => {
         register(
           listen<boolean>('minimap:edit-mode', (ev) => {
             if (!alive) return;
+            receivedEdit = true;
             const next = Boolean(ev.payload);
             setEditMode(next);
             if (next) refreshIslands();
@@ -324,16 +304,48 @@ export const MinimapOverlay: React.FC = () => {
         ),
         register(listen<string>('minimap:preview', ({ payload }) => {
           if (alive) {
+            receivedPreview = true;
             setPreviewIslandId(payload);
             refreshIslands();
           }
         })),
         register(
           listen<SyncedMinimapConfig>('minimap:config', (ev) => {
-            if (alive) applyConfig(ev.payload);
+            if (alive) {
+              receivedConfig = true;
+              applyConfig(ev.payload);
+            }
           }),
         ),
       ]);
+      if (!alive) return;
+      const request = ++islandListReqRef.current;
+      const [snap, list, synced] = await Promise.all([
+        invoke<MinimapSnapshot | null>('get_minimap_snapshot').catch(() => null),
+        invoke<IslandSummary[]>('list_cached_islands').catch(() => []),
+        invoke<SyncedMinimapConfig>('get_minimap_settings').catch(() => null),
+      ]);
+      if (!alive) return;
+      if (!receivedConfig) applyConfig(synced);
+      if (!receivedEdit) setEditMode(Boolean(synced?.editing));
+      if (!receivedState && snap && (!snap.active || snap.scan || Math.abs(Date.now() - snap.updated_at_ms) < 5000)) {
+        setSnapshot(snap);
+        lastSnapIslandRef.current = JSON.stringify([snap.island_id, snap.map_revision]);
+        if (snap.phase === 'ready') {
+          lastReadyStatusKeyRef.current = `${snap.island_id}:${snap.updated_at_ms}`;
+        }
+      }
+      if (request === islandListReqRef.current) {
+        setIslands(list);
+        if (!receivedPreview && !receivedState) {
+          const preferred = synced?.previewIsland;
+          if (preferred && list.some((i) => i.island_id === preferred)) {
+            setPreviewIslandId(preferred);
+          } else if (!snap?.island_id && list.length > 0) {
+            setPreviewIslandId(list[0].island_id);
+          }
+        }
+      }
     };
 
     void bootstrap();

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import datetime as _dt
 from functools import partial
 import json
@@ -125,6 +125,7 @@ class StitchedPanorama:
     metadata: dict[str, Any]
     valid_mask: Frame | None
     views: ScanViews | None = None
+    south: Frame | None = None
 
 
 class IslandPanoramaCache:
@@ -250,6 +251,16 @@ class IslandPanoramaCache:
                 and self._south_row is not None and len(metadata.get("tile_transforms", {})) == len(self.last_raw_tiles)):
             views = ScanViews(self.last_raw_tiles, metadata)
         return StitchedPanorama(self.pano_bgr, metadata, self.valid_mask, views)
+
+    def with_south_water(self, source: StitchedPanorama, shape: tuple[int, int]) -> StitchedPanorama:
+        meta = source.metadata
+        if (not self._south_row or source.views is None or meta.get("south_stop_reason") != "physical_edge"
+                or max(shape) > 512 or min(shape) < 32):
+            return source
+        origins = {int(i): (m[0][2], m[1][2]) for i, m in meta["tile_transforms"].items()}
+        samples = self._south_row.evidence(origins, np.asarray(meta["H_rect"]), float(meta["scale"]))
+        extra = meta.get("stitch_quality", {}).get("south_extension_px", 0)
+        return replace(source, south=samples.strip((source.image.shape[0], source.image.shape[1]), extra))
 
     def stitch_diagnostics(self) -> tuple[int, int, str]:
         if self._scan_failure:

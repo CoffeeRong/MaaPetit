@@ -25,6 +25,8 @@ const MAX_PANO_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
 mod catalog;
+mod lifecycle;
+use lifecycle::{task_id, TaskUpdates};
 pub mod history;
 pub mod patrol;
 pub(crate) mod planner;
@@ -74,14 +76,47 @@ impl Default for MinimapInner {
 pub struct MinimapState {
     inner: Mutex<MinimapInner>,
     annotation_writer: Mutex<()>,
+    updates: Mutex<TaskUpdates>,
     watcher_started: AtomicBool,
     watcher_rescan: AtomicBool,
     /// 主窗口真正退出时置位：立刻销毁悬浮窗，并阻止轮询协程把它再次建出来。
     app_exiting: AtomicBool,
 }
 
-fn lock_inner(state: &MinimapState) -> std::sync::MutexGuard<'_, MinimapInner> {
-    state.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+impl MinimapState {
+    fn settings(&self) -> std::sync::MutexGuard<'_, MinimapInner> {
+        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn annotation_transaction(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.annotation_writer.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn start_watcher(&self) -> bool {
+        !self.exiting() && self.watcher_started
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    fn exiting(&self) -> bool {
+        self.app_exiting.load(Ordering::SeqCst)
+    }
+
+    fn begin_exit(&self) {
+        self.app_exiting.store(true, Ordering::SeqCst);
+    }
+
+    fn request_rescan(&self) {
+        self.watcher_rescan.store(true, Ordering::SeqCst);
+    }
+
+    fn take_rescan(&self) -> bool {
+        self.watcher_rescan.swap(false, Ordering::SeqCst)
+    }
+
+    fn updates(&self) -> std::sync::MutexGuard<'_, TaskUpdates> {
+        self.updates.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 fn islands_root_dir() -> Result<PathBuf, String> {
@@ -177,19 +212,19 @@ fn apply_window_appearance(window: &WebviewWindow, window_mode: &str, edit_mode:
 }
 
 fn ensure_minimap_window(app: &AppHandle, state: &Arc<MinimapState>, geom: Option<WindowRect>) -> Result<WebviewWindow, String> {
-    if state.app_exiting.load(Ordering::SeqCst) {
+    if state.exiting() {
         return Err("应用正在退出，不再创建悬浮小地图窗口".into());
     }
     let monitors = collect_monitors(app);
     let (desired, window_mode, edit_mode, allow_capture) = {
-        let g = lock_inner(state);
+        let g = state.settings();
         let d = geom
             .or(g.last_geom)
             .unwrap_or(WindowRect { x: f64::NAN, y: f64::NAN, width: DEFAULT_W, height: DEFAULT_H });
         (d, g.window_mode.clone(), g.edit_mode, g.allow_capture)
     };
     let clamped = clamp_rect_to_monitors(desired, &monitors);
-    lock_inner(state).last_geom = Some(clamped);
+    state.settings().last_geom = Some(clamped);
 
     if let Some(win) = app.get_webview_window(MINIMAP_WINDOW_LABEL) {
         if geom.is_some() {
@@ -232,7 +267,7 @@ fn ensure_minimap_window(app: &AppHandle, state: &Arc<MinimapState>, geom: Optio
         msg
     })?;
     // 建窗期间主窗口可能已被销毁：二次检查，避免留下孤儿 WebView 阻止进程退出。
-    if state.app_exiting.load(Ordering::SeqCst) {
+    if state.exiting() {
         let _ = win.destroy();
         return Err("应用正在退出，已撤销新建的悬浮小地图窗口".into());
     }
@@ -246,7 +281,7 @@ fn ensure_minimap_window(app: &AppHandle, state: &Arc<MinimapState>, geom: Optio
             // 仅隐藏窗口而不销毁 WebView，保证后台定位照常运行且可瞬时重开。
             api.prevent_close();
             let is_win = {
-                let mut guard = lock_inner(&state_cb);
+                let mut guard = state_cb.settings();
                 guard.pinned_open = false;
                 guard.edit_mode = false;
                 guard.window_mode == "windowed"
@@ -324,10 +359,7 @@ fn auto_window(
 
 /// 启动全局唯一的轻量状态文件轮询协程（~100ms 仅检查 `modified + len`，空闲关闭零读盘）。
 pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
-    if state.app_exiting.load(Ordering::SeqCst) {
-        return;
-    }
-    if state.watcher_started.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+    if !state.start_watcher() {
         return;
     }
     let app_h = app.clone();
@@ -346,40 +378,47 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
         };
         loop {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            if st.app_exiting.load(Ordering::SeqCst) {
+            if st.exiting() {
                 break;
             }
             let visible = app_h.get_webview_window(MINIMAP_WINDOW_LABEL).and_then(|w| w.is_visible().ok()).unwrap_or(false);
-            if !visible && shown_task.is_none() && !lock_inner(&st).auto_show {
+            if !visible && shown_task.is_none() && !st.settings().auto_show {
                 continue;
             }
             let Ok(path) = state_json_path() else { continue };
-            if st.watcher_rescan.swap(false, Ordering::SeqCst) {
+            if st.take_rescan() {
                 last_sig = None;
             }
-            let Ok(meta) = std::fs::metadata(&path) else { continue };
-            let sig = (meta.modified().ok(), meta.len());
+            let sig = std::fs::metadata(&path).ok().map(|m| (m.modified().ok(), m.len()));
             let now = SystemTime::now();
-            if last_sig == Some(sig) && scan_until.is_none_or(|deadline| now < deadline) {
+            let expired = scan_until.is_some_and(|until| now >= until);
+            if last_sig == sig && !expired {
                 continue;
             }
-            let Ok(Some(mut val)) = read_json_limited(&path) else { continue };
-            scan_until = scan_deadline(&mut val, now);
+            let incoming = sig.and_then(|_| read_json_limited(&path).ok().flatten());
+            if incoming.is_none() && !expired {
+                continue;
+            }
+            let (snapshot, deadline) = st.updates().poll(incoming, now);
+            scan_until = deadline;
+            let Some(val) = snapshot else {
+                last_sig = sig;
+                continue;
+            };
             let active = val.get("active").and_then(Value::as_bool).unwrap_or(false);
-            let task_id = scan_until.and_then(|_| val["scan"]["id"].as_str())
-                .or_else(|| val["gps"]["run_id"].as_str()).filter(|id| !id.is_empty());
+            let task_id = task_id(&val);
             let already_shown = shown_task.is_some() && (!active || task_id == shown_task.as_deref());
             let action = if visible && val["scan"]["show_result"] == true {
                 AutoWindow::Keep
             } else {
-                auto_window(&lock_inner(&st), active, visible, already_shown)
+                auto_window(&st.settings(), active, visible, already_shown)
             };
             let mut commit_sig = true;
             if action == AutoWindow::Show {
                 match ensure_minimap_window(&app_h, &st, None) {
                     Ok(win) => {
                         let (window_mode, edit_mode, allow_capture) = {
-                            let g = lock_inner(&st);
+                            let g = st.settings();
                             (g.window_mode.clone(), g.edit_mode, g.allow_capture)
                         };
                         if let Err(err) = win.show() {
@@ -417,7 +456,7 @@ pub fn ensure_watcher_started(app: &AppHandle, state: &Arc<MinimapState>) {
                 } else {
                     None
                 };
-                last_sig = Some(sig);
+                last_sig = sig;
             }
             let _ = app_h.emit_to(MINIMAP_WINDOW_LABEL, "minimap:state", &val);
         }
@@ -439,14 +478,14 @@ pub async fn open_minimap_window(
     };
     let selected = island_id.as_deref().map(validate_island_id).transpose()?;
     if selected.is_some() {
-        lock_inner(state.inner()).preview_island = selected.clone();
+        state.settings().preview_island = selected.clone();
     }
     let win = ensure_minimap_window(&app, state.inner(), geom)?;
     if let Some(id) = selected {
         let _ = app.emit_to(MINIMAP_WINDOW_LABEL, "minimap:preview", id);
     }
     let (editing, window_mode, allow_capture) = {
-        let mut g = lock_inner(state.inner());
+        let mut g = state.settings();
         g.pinned_open = true;
         if let Some(em) = edit_mode { g.edit_mode = em; }
         (g.edit_mode, g.window_mode.clone(), g.allow_capture)
@@ -462,7 +501,7 @@ pub async fn open_minimap_window(
     let _ = app.emit_to("main", "minimap:visibility", true);
     let _ = app.emit_to("main", "minimap:edit-mode", editing);
     let _ = app.emit_to(MINIMAP_WINDOW_LABEL, "minimap:edit-mode", editing);
-    let rect = lock_inner(state.inner()).last_geom.unwrap_or(WindowRect { x: FALLBACK_MARGIN, y: FALLBACK_MARGIN, width: DEFAULT_W, height: DEFAULT_H });
+    let rect = state.settings().last_geom.unwrap_or(WindowRect { x: FALLBACK_MARGIN, y: FALLBACK_MARGIN, width: DEFAULT_W, height: DEFAULT_H });
     log::info!("悬浮小地图已显示: rect=({:.1}, {:.1}, {:.1}x{:.1}), mode={}, allow_capture={}, editing={}", rect.x, rect.y, rect.width, rect.height, window_mode, allow_capture, editing);
     Ok(rect)
 }
@@ -470,7 +509,7 @@ pub async fn open_minimap_window(
 #[tauri::command]
 pub async fn close_minimap_window(app: AppHandle, state: State<'_, Arc<MinimapState>>) -> Result<(), String> {
     let is_win = {
-        let mut g = lock_inner(state.inner());
+        let mut g = state.settings();
         g.pinned_open = false;
         g.edit_mode = false;
         g.window_mode == "windowed"
@@ -497,9 +536,9 @@ pub async fn close_minimap_window(app: AppHandle, state: State<'_, Arc<MinimapSt
 /// 「关闭时最小化到托盘」只 hide 主窗口、不触发 `Destroyed`，因此不会走到这里。
 pub fn shutdown(app: &AppHandle) {
     if let Some(state) = app.try_state::<Arc<MinimapState>>() {
-        state.app_exiting.store(true, Ordering::SeqCst);
+        state.begin_exit();
         {
-            let mut g = lock_inner(state.inner());
+            let mut g = state.settings();
             g.pinned_open = false;
             g.edit_mode = false;
         }
@@ -524,7 +563,7 @@ pub async fn set_minimap_edit_mode(app: AppHandle, state: State<'_, Arc<MinimapS
         // 首次直接按全局热键进入编辑态时按持久化几何自动建窗并显示，避免静默无响应。
         let win = ensure_minimap_window(&app, state.inner(), None)?;
         let (window_mode, allow_capture) = {
-            let mut g = lock_inner(state.inner());
+            let mut g = state.settings();
             g.edit_mode = true;
             g.pinned_open = true;
             (g.window_mode.clone(), g.allow_capture)
@@ -542,7 +581,7 @@ pub async fn set_minimap_edit_mode(app: AppHandle, state: State<'_, Arc<MinimapS
         }
     } else {
         let (window_mode, allow_capture) = {
-            let mut g = lock_inner(state.inner());
+            let mut g = state.settings();
             g.edit_mode = false;
             (g.window_mode.clone(), g.allow_capture)
         };
@@ -567,7 +606,7 @@ pub async fn set_minimap_window_mode(
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
     let (edit_mode, allow_capture, cfg) = {
-        let mut g = lock_inner(state.inner());
+        let mut g = state.settings();
         g.window_mode = mode.clone();
         if is_vis {
             g.pinned_open = true;
@@ -594,7 +633,7 @@ pub async fn set_minimap_allow_capture(
     allow_capture: bool,
 ) -> Result<bool, String> {
     let (window_mode, edit_mode, cfg) = {
-        let mut g = lock_inner(state.inner());
+        let mut g = state.settings();
         g.allow_capture = allow_capture;
         let cfg = json!({
             "opacity": g.opacity, "viewMode": g.view_mode, "zoom": g.zoom,
@@ -642,7 +681,7 @@ pub fn sync_minimap_settings(
     broadcast: Option<bool>,
 ) -> Result<(), String> {
     let (start_watcher, payload, appearance_update) = {
-        let mut g = lock_inner(state.inner());
+        let mut g = state.settings();
         let mut visual_changed = false;
         if let Some(enabled) = settings.auto_show {
             g.auto_show = enabled;
@@ -702,7 +741,7 @@ pub fn sync_minimap_settings(
         (g.auto_show, cfg, app_tuple)
     };
     if start_watcher {
-        state.inner().watcher_rescan.store(true, Ordering::SeqCst);
+        state.request_rescan();
         ensure_watcher_started(&app, state.inner());
     }
     if let Some((wm, em, ac)) = appearance_update {
@@ -723,7 +762,7 @@ pub fn sync_minimap_settings(
 pub fn get_minimap_settings(app: AppHandle, state: State<'_, Arc<MinimapState>>) -> MinimapSyncedSettings {
     let visible = app.get_webview_window(MINIMAP_WINDOW_LABEL)
         .and_then(|w| w.is_visible().ok()).unwrap_or(false);
-    let g = lock_inner(state.inner());
+    let g = state.settings();
     MinimapSyncedSettings {
         editing: Some(g.edit_mode),
         visible: Some(visible),
@@ -745,10 +784,13 @@ pub fn get_minimap_settings(app: AppHandle, state: State<'_, Arc<MinimapState>>)
 }
 
 #[tauri::command]
-pub fn get_minimap_snapshot() -> Result<Option<Value>, String> {
+pub fn get_minimap_snapshot(state: State<'_, Arc<MinimapState>>) -> Result<Option<Value>, String> {
     let mut value = read_json_limited(&state_json_path()?)?;
     if let Some(snapshot) = &mut value {
         scan_deadline(snapshot, SystemTime::now());
+        if !state.updates().accept(snapshot) {
+            return Ok(None);
+        }
     }
     Ok(value)
 }
@@ -834,7 +876,7 @@ pub fn clear_minimap_trail(app: AppHandle, state: State<'_, Arc<MinimapState>>) 
         let mut text = serde_json::to_string_pretty(&val).map_err(|e| format!("序列化快照失败: {e}"))?;
         text.push('\n');
         write_atomic(&path, text.as_bytes()).map_err(|e| format!("原子写入快照失败: {e}"))?;
-        state.inner().watcher_rescan.store(true, Ordering::SeqCst);
+        state.request_rescan();
         let _ = app.emit_to(MINIMAP_WINDOW_LABEL, "minimap:state", &val);
     }
     Ok(())
@@ -847,7 +889,20 @@ pub fn save_minimap_overrides(
     let dir = resolve_island_dir(&island_id)?;
     let path = dir.join("user_overrides.json");
     // Serialize the read/merge/replace operation for both webviews.
-    let _writer = state.annotation_writer.lock().unwrap_or_else(|err| err.into_inner());
+    let _writer = state.annotation_transaction();
+    // The scanner holds the same OS lock only for the final revision check
+    // and file swap. An edit made during image encoding wins over the scan.
+    let cache = dir.parent().and_then(Path::parent).ok_or("MapChanged")?;
+    let locks = cache.join("runtime").join("map-writers");
+    std::fs::create_dir_all(&locks).map_err(|e| e.to_string())?;
+    let publication = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(locks.join(format!("{island_id}.lock")))
+        .map_err(|e| e.to_string())?;
+    publication.try_lock().map_err(|_| "MapChanged".to_owned())?;
     let existing = read_json_limited(&path)?;
     let revision = existing.as_ref().and_then(|v| v["revision"].as_u64()).unwrap_or_default();
     let map = IslandSummary::load(&island_id)?;
@@ -897,7 +952,41 @@ mod tests {
                 assert!(owner.accept(&end)); // expiry is evaluated on the same snapshot
                 assert!(!owner.accept(&update(second, "B", 24, true)));
                 assert!(owner.accept(&update(first, "C", 26, true)));
+                assert!(!owner.accept(&update(first, "A", 27, true)));
+                assert!(!owner.accept(&update(second, "B", 28, false)));
+                assert!(owner.accept(&update(first, "C", 29, false)));
             }
+        }
+    }
+
+    #[test]
+    fn a_late_writer_cannot_cancel_the_new_scans_expiry() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(200);
+        for active in [true, false] {
+            let mut tasks = TaskUpdates::default();
+            let phase = if active { "stitching" } else { "ready" };
+            let a = json!({"active":true,"updated_at_ms":199999,"gps":{"run_id":"A"}});
+            let b = json!({"task_name":"island_map","active":active,"updated_at_ms":200000,
+                "phase":phase,"scan":{"id":"B"}});
+            let mut old = a.clone();
+            old["active"] = json!(false);
+            old["updated_at_ms"] = json!(200001);
+            assert!(tasks.accept(&a));
+            if !active {
+                let mut start = b.clone();
+                start["active"] = json!(true);
+                assert!(tasks.accept(&start));
+            }
+            let (_, deadline) = tasks.poll(Some(b), now);
+            let until = deadline.unwrap();
+            assert_eq!(tasks.poll(Some(old), now), (None, Some(until)));
+            let (last, next) = tasks.poll(None, until);
+            let last = last.unwrap();
+            assert_eq!(task_id(&last), Some("B"));
+            assert_eq!(last["active"], false);
+            assert_ne!(last["scan"]["show_result"], true);
+            assert!(next.is_none());
+            assert_eq!(tasks.poll(None, until), (None, None));
         }
     }
 

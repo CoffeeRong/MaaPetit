@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Generator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import copy
 from dataclasses import replace
 import datetime as _dt
@@ -19,6 +19,7 @@ import tempfile
 import time
 from typing import Any, Literal, Protocol
 from uuid import uuid4
+from zipfile import BadZipFile
 
 import cv2
 import numpy as np
@@ -276,6 +277,67 @@ def map_revision(meta: dict[str, Any]) -> str:
     return str(meta.get("map_revision") or meta.get("updated_at") or meta.get("built_at") or "legacy")
 
 
+@contextmanager
+def _map_writer(folder: Path) -> Generator[None]:
+    """Same non-blocking OS lock as desktop annotation edits. Closing releases it even on failure."""
+    # Review copies leave the source directory byte-for-byte intact.
+    locks = folder.parent.parent / "runtime" / "map-writers"
+    locks.mkdir(parents=True, exist_ok=True)
+    with (locks / f"{folder.name}.lock").open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("MapChanged") from exc
+        yield
+
+
+def _replace_map(ready: Path, folder: Path, final: dict[str, Any]) -> None:
+    """Keep unrelated files in place. The manifest is the commit record, always installed last."""
+    manifest = folder / "pano_meta.json"
+    backup = Path(tempfile.mkdtemp(prefix=".map-rollback-", dir=folder.parent.parent))
+    old = backup / manifest.name
+    installed: list[Path] = []
+    try:
+        if manifest.exists():
+            shutil.copyfile(manifest, old)
+        write_json(manifest, dict(final, updating=True))
+        try:
+            for src in sorted(ready.iterdir()):
+                if src.name == manifest.name:
+                    continue
+                dest = folder / src.name
+                if dest.exists():
+                    dest.replace(backup / src.name)
+                installed.append(dest)
+                src.replace(dest)
+            (ready / manifest.name).replace(manifest)
+        except BaseException:
+            for dest in reversed(installed):
+                original = backup / dest.name
+                if original.exists():
+                    original.replace(dest)
+                else:
+                    dest.unlink(missing_ok=True)
+            if old.exists():
+                old.replace(manifest)
+            else:
+                manifest.unlink(missing_ok=True)
+            raise
+    except BaseException:
+        # A second I/O failure during rollback must leave the backup and the
+        # updating marker intact. No reader can treat a partial map as ready.
+        if not any(backup.iterdir()):
+            backup.rmdir()
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
+
+
 class IslandCacheStore:
     """统一管理 `cache/islands/<island_id>/` 下的全部底图、栅格与 JSON 工件。"""
 
@@ -324,31 +386,52 @@ class IslandCacheStore:
         suffix = hashlib.sha256("/".join(current).encode()).hexdigest()[:12]
         return f"{candidate}_{suffix}"
 
+    def revisions(self, island_id: str) -> tuple[str, int]:
+        meta = self.load_meta(island_id) or {}
+        if meta.get("updating"):
+            raise ValueError("MapChanged")
+        return map_revision(meta), int(self.load_overrides(island_id)["revision"])
+
     def publish_map(
         self, island_id: str, pano: Frame, center: Frame, meta: dict[str, Any],
         grid: WeightedTraversableGrid, objects: MapObjectResult, overrides: dict[str, Any],
-        calibration: dict[str, Any] | None,
+        calibration: dict[str, Any] | None, *, expected: tuple[str, int] | None = None,
+        verify: Callable[[], None] | None = None,
     ) -> None:
-        """最后提交可用版本。更新中或中途失败的文件集不能被当成上一版继续导航。"""
-        revision = uuid4().hex
-        self.save_meta(island_id, {**meta, "map_revision": revision, "updating": True})
-        self.save_pano(island_id, pano, transparent_edges=bool(meta.get("scan_alignment")))
-        self.save_center_thumb(island_id, center)
-        self.save_grid(island_id, grid)
-        self.save_objects(island_id, objects)
-        self.save_overrides(island_id, overrides)
-        if calibration is not None:
-            self.save_calibration(island_id, calibration)
-        if save_cache_terrain_preview(self.island_dir(island_id), grid) is None:
-            raise OSError("生成岛屿地形预览失败，请重新更新地图")
+        """Encode first. Only a complete, current generation may supersede a working map."""
+        folder = self.island_dir(island_id)
+        prior = expected if expected is not None else self.revisions(island_id)
+        self.root.mkdir(parents=True, exist_ok=True)
         height, width = pano.shape[:2]
-        meta.update(
-            island_id=island_id, map_revision=revision, pano_w=width, pano_h=height,
-            tile_px=grid.resolution_px, has_terrain=grid.terrain is not None,
-        )
-        meta.pop("updating", None)
-        self.save_meta(island_id, meta)
-        # The last failed scan is obsolete only after a successful publication.
+        final = dict(meta, island_id=island_id, map_revision=uuid4().hex, pano_w=width, pano_h=height,
+                     tile_px=grid.resolution_px, has_terrain=grid.terrain is not None)
+        final.pop("updating", None)
+        with tempfile.TemporaryDirectory(dir=self.root.parent) as tmp:
+            pending = IslandCacheStore(Path(tmp))
+            pending.save_pano(island_id, pano, transparent_edges=bool(final.get("scan_alignment")))
+            pending.save_center_thumb(island_id, center)
+            final["grid_sha256"] = pending._stage_grid(island_id, grid)
+            pending.save_objects(island_id, objects)
+            pending.save_overrides(island_id, overrides)
+            if calibration is not None:
+                pending.save_calibration(island_id, calibration)
+            ready = pending.island_dir(island_id)
+            if save_cache_terrain_preview(ready, grid) is None:
+                raise OSError("生成岛屿地形预览失败，请重新更新地图")
+            pending.save_meta(island_id, final)
+            if not folder.exists() and prior == ("", 0):
+                if verify:
+                    verify()
+                ready.rename(folder)
+            else:
+                with _map_writer(folder):
+                    if verify:
+                        verify()
+                    if self.revisions(island_id) != prior:
+                        raise ValueError("MapChanged")
+                    _replace_map(ready, folder, final)
+        meta.clear()
+        meta.update(final)
         try:
             self.update_scan_preview(None)
         except OSError:
@@ -371,17 +454,23 @@ class IslandCacheStore:
         self, origin: str, target: str, revision: str, edits: int,
     ) -> Generator[IslandCacheStore]:
         """Expose a complete copy only if the source and its marks are still current."""
-        with self.stage_new(target) as staging:
+        # Do not lock during detection or encoding. Hold the origin lock
+        # across the final revision check and stage_new's atomic rename.
+        with ExitStack() as commit, self.stage_new(target) as staging:
             yield staging
-            if (map_revision(self.load_meta(origin) or {}) != revision
-                    or self.load_overrides(origin)["revision"] != edits):
+            if self.revisions(origin) != (revision, edits):
+                raise ValueError("MapChanged")
+            # Recheck after acquiring the writer lock. Only this second read
+            # and the subsequent rename form the publication transaction.
+            commit.enter_context(_map_writer(self.island_dir(origin)))
+            if self.revisions(origin) != (revision, edits):
                 raise ValueError("MapChanged")
 
     def save_terrain_map(self, target: str, grid: WeightedTraversableGrid, meta: dict[str, Any]) -> None:
         """A terrain preview has no camera image, thumbnail or recognized trees."""
         if grid.terrain is None or not np.isfinite(grid.cost).any():
             raise ValueError("TerrainUnavailable")
-        self.save_grid(target, grid)
+        digest = self._stage_grid(target, grid)
         self.save_objects(target, MapObjectResult(detector="game_cache"))
         self.save_overrides(target, default_overrides())
         meters = float(grid.terrain.cell_meters)
@@ -390,7 +479,7 @@ class IslandCacheStore:
         if save_cache_terrain_preview(self.island_dir(target), grid) is None:
             raise OSError("TerrainUnavailable")
         self.save_meta(target, dict(
-            meta, island_id=target, map_source="game_cache", map_revision=uuid4().hex,
+            meta, island_id=target, map_source="game_cache", map_revision=uuid4().hex, grid_sha256=digest,
             pano_w=grid.pano_w, pano_h=grid.pano_h, tile_px=grid.resolution_px,
             has_terrain=True, updated_at=_dt.datetime.now().isoformat(timespec="seconds"),
         ))
@@ -410,12 +499,12 @@ class IslandCacheStore:
                     if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
                         raise ValueError("InvalidScan")
                     shutil.copyfile(path, folder / name)
-            staging.save_grid(target, grid)
+            digest = staging._stage_grid(target, grid)
             staging.save_objects(target, objects)
             staging.save_overrides(target, overrides)
             if save_cache_terrain_preview(folder, grid) is None:
                 raise OSError("TerrainUnavailable")
-            staging.save_meta(target, dict(meta, island_id=target, map_revision=uuid4().hex,
+            staging.save_meta(target, dict(meta, island_id=target, map_revision=uuid4().hex, grid_sha256=digest,
                                            updated_at=_dt.datetime.now().isoformat(timespec="seconds")))
         return target
 
@@ -480,13 +569,23 @@ class IslandCacheStore:
     def save_grid(self, island_id: str, grid: WeightedTraversableGrid) -> Path:
         return grid.save(self.island_dir(island_id) / "grid.npz")
 
+    def _stage_grid(self, island_id: str, grid: WeightedTraversableGrid) -> str:
+        with self.save_grid(island_id, grid).open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
     def load_grid(self, island_id: str) -> WeightedTraversableGrid | None:
-        path = self.island_dir(island_id) / "grid.npz"
-        if not path.is_file():
+        # Validate and decode the same file descriptor. Older manifests have no digest.
+        meta = self.load_meta(island_id) or {}
+        if meta.get("updating"):
             return None
         try:
-            return WeightedTraversableGrid.load(path)
-        except (OSError, ValueError, KeyError):
+            with (self.island_dir(island_id) / "grid.npz").open("rb") as stream:
+                if "grid_sha256" in meta:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != meta["grid_sha256"]:
+                        return None
+                    stream.seek(0)
+                return WeightedTraversableGrid.load(stream)
+        except (OSError, ValueError, KeyError, BadZipFile):
             return None
 
     def save_objects(self, island_id: str, result: MapObjectResult) -> Path:

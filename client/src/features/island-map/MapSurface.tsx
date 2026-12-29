@@ -131,8 +131,9 @@ export default function MapSurface(props: SurfaceProps) {
   const [menu, setMenu] = useState<{ screen: Point; point: Point }>();
   const [hover, setHover] = useState<Point>();
   const scan = props.atlas.scan;
-  const bounds = useMemo(() => scan ? scanBounds(scan, island.pano_w, island.pano_h) : undefined,
-    [scan, island.pano_w, island.pano_h]);
+  // A thumbnail's maximal rectangle can omit verified tidal cells beside a transparent HUD notch.
+  const bounds = useMemo(() => scan ? island.display_bounds ?? scanBounds(scan, island.pano_w, island.pano_h) : undefined,
+    [scan, island.display_bounds, island.pano_w, island.pano_h]);
   const crop = props.layer === 'cache' ? undefined : bounds;
   const vp = viewport(frame, island, camera, crop);
   const inView = (point: Point) => contains(island, point, crop);

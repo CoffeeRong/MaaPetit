@@ -14,6 +14,8 @@ pub struct IslandSummary {
     pub tree_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_review_of: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_bounds: Option<[u32; 4]>,
     pub fruit_count: usize,
     pub plain_count: usize,
     pub updated_at: String,
@@ -162,7 +164,16 @@ impl IslandSummary {
             })
             .or(inferred_h)
             .unwrap_or(0);
+        let display_bounds = serde_json::from_value::<[u32; 4]>(
+            meta["scan_alignment"]["display_bounds"].clone(),
+        )
+        .ok()
+        .filter(|&[x, y, w, h]| {
+            w > 0 && h > 0 && x.checked_add(w).is_some_and(|r| r <= pano_w)
+                && y.checked_add(h).is_some_and(|b| b <= pano_h)
+        });
         Self {
+            display_bounds,
             island_id: name.to_string(),
             map_revision: revision(meta).to_owned(),
             map_source: meta["map_source"].as_str().unwrap_or("pano").to_owned(),
@@ -259,5 +270,17 @@ mod tests {
         );
         assert_eq!((map.pano_w, map.pano_h, map.tree_count), (300, 200, 5));
         assert!(!map.has_scan && !map.has_grid && !map.has_preview);
+    }
+
+    #[test]
+    fn display_extent_keeps_observed_tidal_edge_without_accepting_overflow() {
+        for (bounds, valid) in [
+            ([0_u32, 8, 208, 184], true), ([0, 0, 1, 0], false), ([0, 12, 208, 181], false),
+            ([u32::MAX, 8, 2, 184], false), ([2, 8, 208, 184], false),
+        ] {
+            let meta = json!({"pano_w":208, "pano_h":192, "scan_alignment":{"display_bounds":bounds}});
+            let map = IslandSummary::read("m", Path::new("absent"), &meta, 0, 0);
+            assert_eq!(map.display_bounds, valid.then_some(bounds));
+        }
     }
 }

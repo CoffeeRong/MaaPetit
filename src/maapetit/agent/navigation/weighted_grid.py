@@ -19,7 +19,7 @@ import math
 import os
 from pathlib import Path
 import tempfile
-from typing import Any
+from typing import Any, BinaryIO
 
 import numpy as np
 from numpy.typing import NDArray
@@ -208,8 +208,8 @@ class WeightedTraversableGrid:
         return target
 
     @classmethod
-    def load(cls, npz_path: Path | str) -> WeightedTraversableGrid:
-        with np.load(Path(npz_path), allow_pickle=False) as data:
+    def load(cls, npz_path: Path | str | BinaryIO) -> WeightedTraversableGrid:
+        with np.load(npz_path, allow_pickle=False) as data:
             cost = data["cost"].astype(np.float32)
             jump_mask = data["jump_mask"].astype(np.uint8)
             terrain_code = data["terrain_code"].astype(np.uint8)
@@ -442,13 +442,13 @@ def _reach_index(grid: WeightedTraversableGrid, cache: _SearchCache) -> "_ReachI
     v = np.concatenate(cols) if cols else np.empty(0, dtype=np.int32)
     labels = _tarjan_scc_csr(gh * gw, u, v)
     labels[~walk.reshape(-1)] = -1
-    # 缩点 DAG 的边极少（本图 51 条）；万一某张图不小心很它就只做分量内部判定，宁可漏判。
+    # 缩点预算耗尽时无法判定跨分量可达性，交回原始有向搜索。
     ca, cb = labels[u], labels[v]
     keep = ca != cb
     pairs = np.unique(np.stack([ca[keep], cb[keep]], axis=1), axis=0) if np.any(keep) else np.zeros((0, 2), np.int32)
     if len(pairs) > _REACH_MAX_COND_EDGES:
-        cache.reach = _ReachIndex(labels, {})
-        return cache.reach
+        cache.reach_failed = True
+        return None
     succ: dict[int, list[int]] = {}
     for a, b in pairs.tolist():
         succ.setdefault(int(a), []).append(int(b))
@@ -462,11 +462,12 @@ def _reach_index(grid: WeightedTraversableGrid, cache: _SearchCache) -> "_ReachI
             if n in seen:
                 continue
             seen.add(n)
+            if total + len(seen) > _REACH_MAX_CLOSURE:
+                cache.reach_failed = True
+                return None
             stack.extend(succ.get(n, ()))
         total += len(seen)
         closure[s] = frozenset(seen)
-    if total > _REACH_MAX_CLOSURE:
-        closure = {}
     cache.reach = _ReachIndex(labels, closure)
     return cache.reach
 

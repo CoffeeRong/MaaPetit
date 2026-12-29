@@ -371,7 +371,10 @@ class NavEventWriter:
         self.run_id = safe_id or make_run_id()
         self.enabled = bool(enabled)
         self._lock = threading.Lock()
-        self._replay = NavReplay(clock_ms or (lambda: time.monotonic_ns() // 1_000_000))
+        self._clock_ms = clock_ms or (lambda: time.perf_counter_ns() // 1_000_000)
+        self._replay = NavReplay(self._clock_ms)
+        self._ordinal = 0
+        self._last_event_ms = 0
         self._map_ms = 0
         self._error_samples: list[float] = []
         self._total_distance_m: float = 0.0
@@ -417,12 +420,28 @@ class NavEventWriter:
     def record_prediction(self, col: float, row: float) -> None:
         self._replay.position(col, row)
 
-    def write_map_observation(self, reason: str, elapsed_ms: int, *, located: bool, heading: float | None) -> None:
+    def write_map_observation(
+        self, reason: str, elapsed_ms: int, *, located: bool, heading: float | None, cause: str = "",
+        searches: Sequence[tuple[str, dict[str, int]]] = (),
+    ) -> None:
         duration = max(0, int(elapsed_ms))
+        phases: dict[str, int] = {}
+        invalid = False
+        for _, sample in searches:
+            for name, ms in sample.items():
+                invalid |= ms < 0
+                phases[name] = phases.get(name, 0) + ms
+        if invalid or sum(phases.values()) > duration:
+            # Different clocks must not turn a negative residual into zero.
+            phases.clear()
+            invalid = True
         self._map_ms += duration
         self._write_event({
             "run": self.run_id, "event": "MapObservation", "reason": reason,
             "elapsedMs": duration, "located": located, "yawDeg": heading,
+            "stageMs": phases, "unattributedMs": duration - sum(phases.values()),
+            "timingInvalid": invalid, "searchResults": [state for state, _ in searches],
+            "cause": cause or reason.lower(), "mandatory": reason != "LONG_DISTANCE",
         })
 
     def write_state_change(
@@ -725,8 +744,17 @@ class NavEventWriter:
                 self.diagnostics_incomplete = True
                 return
             try:
+                # Input, twin and planner sequences are local to their producers.
+                # Preserve their sample time even for a delayed result.
+                stamp = int(payload["monoMs"] if "monoMs" in payload else self._clock_ms())
+                if stamp < self._last_event_ms:
+                    payload["sampleMs"] = stamp
+                payload["monoMs"] = max(stamp, self._last_event_ms)
+                payload["ordinal"] = self._ordinal + 1
                 line = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
                 self._stream.write(line + "\n")
+                self._ordinal += 1
+                self._last_event_ms = payload["monoMs"]
                 self._stream.flush()
             except (OSError, TypeError, ValueError) as exc:
                 self._mark_incomplete(exc)

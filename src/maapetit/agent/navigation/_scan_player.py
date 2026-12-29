@@ -11,7 +11,7 @@ from ._player_adaptive import (
     AdaptivePlayerCandidate, AdaptivePlayerResult, clean_player_name_token, in_map_view, map_name_boxes,
 )
 from .nav_evidence import MarkerEvidence
-from ._zoom_marker import Box, Point, read_zoom_marker
+from ._zoom_marker import Box, Point, read_zoom_marker, shared_pointer_area
 
 
 def registered_name(name: str | None, planet: str | None) -> str | None:
@@ -120,6 +120,11 @@ class ScanPlayer:
         self._paired_hint = False
         self._evidence = MarkerEvidence()
 
+    def reset_detail(self) -> None:
+        """A discarded detail hypothesis must not train the following overview search."""
+        self._templates.pop(True, None)
+        self.unverified_plate = None
+
     def paired_hint(self) -> Point | None:
         """A unique, trusted full label may guide the lens, never the keyboard."""
         return self._hint_center if self._paired_hint else None
@@ -182,7 +187,7 @@ class ScanPlayer:
                 # player in this session. A cached name alone is insufficient.
                 choices.append(_candidate(name, box, None, detail, "name_only", .8))
 
-        if not choices and (recovered := self._from_template(frame, labels, detail)):
+        if not choices and len(eligible) <= 1 and (recovered := self._from_template(frame, labels, detail)):
             choices.append(recovered)
         phase = "detail" if detail else "overview"
         self.status = f"{phase}:plates={len(labels)},candidates={len(choices)},edges={len(guides)}"
@@ -191,6 +196,13 @@ class ScanPlayer:
         if len(choices) == 1:
             picked = choices[0]
             box = picked.name_bbox
+            if box and any(
+                (other != box or name != picked.name)
+                and (name.casefold() == picked.name.casefold() or shared_pointer_area(box, other, hs))
+                for name, other in labels
+            ):
+                self.status += ",reject=ambiguous"
+                return None
             if picked.source == "arrow" and box and len(picked.name) >= 2:
                 self.name = self.name or picked.name
                 x, y, w, h = box

@@ -425,6 +425,23 @@ def stitch_serpentine_rows(
     `tile_valid_mask` 允许屏蔽左下角固定「友邻/设施/房屋」页签条，从而安全向下扩展视口保留完整南界地图行。
     """
     _ = expected_step
+    result = _align_rows(rows, phase_response_min, tile_valid_mask, check_turn=False)
+    assert result is not None
+    return result
+
+
+def check_first_turn(
+    rows: Sequence[Sequence[Frame]], *, phase_response_min: float, tile_valid_mask: Frame | None,
+) -> None:
+    """Validate adjacent rows using the real search bounds before collecting the rest."""
+    if len(rows) != 2:
+        raise ValueError("First turn requires exactly two rows.")
+    _align_rows(rows, phase_response_min, tile_valid_mask, check_turn=True)
+
+
+def _align_rows(
+    rows: Sequence[Sequence[Frame]], phase_response_min: float, tile_valid_mask: Frame | None, *, check_turn: bool,
+) -> tuple[Frame, Frame, StitchSummary] | None:
     row_ids: list[list[int]] = []
     originals: list[Frame] = []
     for row in rows:
@@ -576,6 +593,8 @@ def stitch_serpentine_rows(
         if len(inliers) < min(2, len(trials)):
             raise ValueError(f"Vertical overlap in rows {r}/{r + 1} has no agreement.")
 
+        if check_turn:
+            return None
         dy = median([m[1] for m in inliers])
         med_score = median([m[2] for m in inliers])
         _add_edge(below[-1], above[0], 0.0, dy, med_score, 4.0, "turn")
@@ -675,6 +694,7 @@ def stitch_serpentine_rows(
 
 
 __all__ = [
+    "check_first_turn",
     "estimate_grid_projection",
     "extract_features",
     "infer_camera_increment",

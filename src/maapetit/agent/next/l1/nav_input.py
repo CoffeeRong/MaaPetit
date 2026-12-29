@@ -67,6 +67,7 @@ class NavInputLease(Protocol):
         self_name: str = "",
         planet_name: str = "",
         predicted_xy: tuple[float, float] | None = None,
+        motion_xy: tuple[float, float] | None = None,
         search_hint: tuple[float, float] | None = None,
         coord_mapper: Any = None,
     ) -> Any | None: ...
