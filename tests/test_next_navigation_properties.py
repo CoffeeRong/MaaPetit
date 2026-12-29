@@ -310,14 +310,16 @@ def test_unknown_direction_respects_forbidden_cell_extent_and_subcell_origin(pro
 
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
     allowed = _can_probe if probe else _can_face
-    p = GridPoint(7 + .38*sx, 5 + .38*sy)
+    cy = 5 if sy > 0 else 6  # Mirror around the middle of a 12-row map.
+    p = GridPoint(7 + .38*sx, cy + .38*sy)
     fix = PositionFix(p, 0, 0., None, .25, .9, 100)
+    assert allowed(grid, fix, frozenset())
     # At 0.6 m/cell the 2.4 m probe can reach a square whose centre
     # is outside four cells. A short turn can also touch the next cell.
     near = (3, 3) if probe and diagonal else (5, 0) if probe else (1, int(diagonal))
     far = (4, 4) if probe and diagonal else (6, 0) if probe else (2, int(diagonal))
     for (dx, dy), safe in ((near, False), (far, True)):
-        cell = CellId(7 + dx*sx, 5 + dy*sy)
+        cell = CellId(7 + dx*sx, cy + dy*sy)
         assert allowed(grid, fix, frozenset({cell})) == safe
 
 
@@ -332,3 +334,42 @@ def test_no_arrow_never_probes_towards_a_forbidden_diagonal(dx, dy):
         guard.reference(a, lambda: next(frames), frozenset({CellId(7+dx, 5+dy)}))
     camera.face_forward.assert_called_once_with()
     camera.align_north.assert_not_called()
+
+
+@pytest.mark.parametrize("y", [4.62, 6.38])
+def test_probe_excludes_tight_border_reached_only_by_position_uncertainty(y):
+    from maapetit.agent.next.l3.nav_heading import _can_probe
+
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
+    fix = PositionFix(GridPoint(7., y), 0, 0., None, .25, .9, 100)
+    assert _can_probe(grid, replace(fix, error_cells=.1), frozenset())
+    assert not _can_probe(grid, fix, frozenset())
+
+
+@pytest.mark.parametrize("dx,dy,arrow", [(3, 1.2, 112.), (2, 2., 135.)])
+@pytest.mark.parametrize("issue", ["clear", "weak_origin", "weak_end", "touch", "occupied", "forbidden"])
+def test_north_trim_requires_reliable_endpoints_and_a_clear_swept_path(dx, dy, arrow, issue):
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
+    camera = Mock()
+    a = PositionFix(GridPoint(7, 5), 0, 0., 90., .25, .9, 100)
+    b = replace(a, point=GridPoint(7+dx, 5+dy), body_yaw_deg=arrow, captured_ms=200)
+    if issue == "weak_origin":
+        a = replace(a, score=.65)
+    if issue == "weak_end":
+        b = replace(b, score=.65)
+    if issue in ("occupied", "touch"):
+        # The diagonal only touches (8, 5) at a corner, the shallower
+        # segment clips (8, 6) between regular half-cell samples.
+        obstacle = CellId(8, 5 if issue == "touch" else 6)
+        cells = dict(grid.cells)
+        cells[obstacle] = replace(cells[obstacle], surface=Surface.BLOCKED)
+        grid = replace(grid, cells=cells)
+    guard = HeadingGuard(grid, camera, None)
+    if issue == "clear":
+        assert guard.check(a, GridPoint(10., 5.), b, 0.)
+        camera.align_north.assert_called_once()
+    else:
+        blocked = frozenset({CellId(8, 6)}) if issue == "forbidden" else frozenset()
+        with pytest.raises(NavPlanError, match="Heading"):
+            guard.check(a, GridPoint(10., 5.), b, 0., blocked=blocked)
+        camera.align_north.assert_not_called()
