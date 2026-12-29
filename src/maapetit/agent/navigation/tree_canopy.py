@@ -261,6 +261,34 @@ def _pine_tip(hue: Frame, sat: Frame, value: Frame, r: int) -> bool:
                 and value[:r].mean() - value[r:].mean() >= 18)
 
 
+def _overlapping_foliage(species: TreeSpecies, reference: Frame, match: Frame) -> bool:
+    """Compare the canopy silhouette, independent of a neighbouring tree's cast shadow.
+
+    Only used for raw views that must agree with a second camera position.
+    A saturated tile, wall or rail alone has neither a textured centre nor a
+    compact foliage mask in both images.
+    """
+    if cv2.matchTemplate(match, reference, cv2.TM_CCOEFF_NORMED)[0, 0] < .74:
+        return False
+    margin = reference.shape[0] // 4
+    core = np.s_[margin:-margin, margin:-margin]
+
+    def silhouette(pixels: Frame) -> MaskBool | None:
+        hue, sat, value = cv2.split(cv2.cvtColor(pixels, cv2.COLOR_BGR2HSV))
+        if value.std() < 25 or value[core].std() < 12:
+            return None
+        if species == "plain":
+            mask = (hue >= 43) & (hue <= 85) & (sat >= 95)
+        else:
+            mask = (hue >= 26) & (hue <= 44) & (sat >= 110)
+        if not .20 <= mask.mean() <= .88 or mask[core].mean() < .55:
+            return None
+        return mask
+
+    old, new = silhouette(reference), silhouette(match)
+    return bool(old is not None and new is not None and (old & new).sum() >= .55 * (old | new).sum())
+
+
 def _repeat_crown(
     tree: TreeObject, previous: Frame, current: Frame, unit: int, *, independent: bool = False,
     expected: tuple[int, int] | None = None, confirmed: bool = False,
@@ -286,7 +314,9 @@ def _repeat_crown(
     if math.hypot(dx, dy) > search:
         return None
     match = patch[j:j+2*r, i:i+2*r]
-    if confidence < .90:
+    foliage = (independent and confidence >= .76 and math.hypot(dx, dy) <= unit
+               and _overlapping_foliage(tree.species, previous[y-r:y+r, x-r:x+r], match))
+    if not foliage and confidence < .90:
         # At dusk the cast shadow can dominate the outer ring. Require an
         # independent trunk, colour agreement and a strong inner crown.
         if not grounded or confidence < .72:
@@ -306,7 +336,7 @@ def _repeat_crown(
         return None
     # A human confirmed the tree on the old map, not its continued existence.
     # Keep it only if texture and colour still agree at the projected location.
-    repeat = (confirmed and confidence >= .94 and math.hypot(dx, dy) <= unit
+    repeat = foliage or (confirmed and confidence >= .94 and math.hypot(dx, dy) <= unit
               and cv2.matchTemplate(match, previous[y-r:y+r, x-r:x+r], cv2.TM_CCOEFF_NORMED)[0, 0] >= .90)
     if not repeat and tree.species == "plain":
         # A cliff cuts off the lower shadow. The weaker light gradient is

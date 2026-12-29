@@ -17,6 +17,7 @@ from functools import partial
 from pathlib import Path
 import shutil
 from typing import Any
+from uuid import uuid4
 
 import cv2
 import numpy as np
@@ -36,7 +37,7 @@ from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.navigation.island_cache import (
     IslandCacheStore, default_calibration, default_overrides, load_player_name,
-    reviewed_trees, save_player_name, shift_overrides_rects,
+    map_revision, reviewed_trees, save_player_name, shift_overrides_rects,
 )
 
 from maapetit.agent.navigation.map_nameplate import excluded_planet, nameplate
@@ -519,6 +520,8 @@ def _scan_rejected(
         "CacheAccessRequired": "未获准读取游戏地形缓存，可在「岛屿地图 → 建图设置」中选择",
         "PreviousAlignmentUnavailable": "旧图含有个人标记，无法可靠换算其位置",
         "MarkerOutsideMap": "个人标记超出新地图范围",
+        "CopyFailed": "无法保存待复核地图副本，原图已保留",
+        "MapChanged": "建图期间原地图或标记已更改，取消发布副本",
     }.get(reason, "无法确认新旧地图的坐标关系")
     if review:
         preview = review.preview
@@ -707,12 +710,22 @@ def _probe_game_cache_world(
 
 
 @dataclass(frozen=True)
+class _TreeReview:
+    revision: str
+    edits: int
+    before: int
+    lost: int
+    preview: Frame
+
+
+@dataclass(frozen=True)
 class _IslandScan:
     image: Frame
     objects: MapObjectResult
     grid: WeightedTraversableGrid
     overrides: dict[str, Any]
     meta: dict[str, Any]
+    review: _TreeReview | None = None
 
 
 def _assemble_island_scan(
@@ -770,6 +783,8 @@ def _assemble_island_scan(
     original_objects = store.load_objects(island_id) if preserve else None
     old_objects = original_objects
     overrides = store.load_overrides(island_id) if preserve else default_overrides()
+    edits = overrides["revision"]
+    review = None
     shift, confidence = (0.0, 0.0), 0.0
     beach = getattr(cache_world, "layers", {}).get("Beach")
     registration = None
@@ -847,10 +862,17 @@ def _assemble_island_scan(
         )
         if registration:
             if not allow_tree_loss:
-                check_tree_changes(
-                    replace(old_objects, trees=reviewed_trees(old_objects.trees, overrides)),
-                    replace(objects, trees=reviewed_trees(objects.trees, overrides)), image, resolution_px,
-                )
+                try:
+                    check_tree_changes(
+                        replace(old_objects, trees=reviewed_trees(old_objects.trees, overrides)),
+                        replace(objects, trees=reviewed_trees(objects.trees, overrides)), image, resolution_px,
+                    )
+                except TreeReviewRequired as change:
+                    # Tree turnover vetoes replacing an island. It cannot certify
+                    # or invalidate the new grid, which must still pass terrain checks.
+                    if not map_revision(old_meta):
+                        raise
+                    review = _TreeReview(map_revision(old_meta), edits, change.before, change.lost, change.preview)
             overrides = remap_tree_marks(old_objects, objects, overrides, resolution_px)
     px_mult = max(1.0, resolution_px / 10.0)
     if progress:
@@ -864,7 +886,8 @@ def _assemble_island_scan(
         if exact and chosen_cache is not None:
             attached = attach_terrain(
                 runtime, grid, cache_world, float(cache_world.grid.meters_per_cell),
-                store.island_dir(island_id) if cache_jumps else None, nav_path=chosen_cache.nav_path, fuse_exact_cells=True,
+                store.island_dir(island_id) if cache_jumps and review is None else None,
+                nav_path=chosen_cache.nav_path, fuse_exact_cells=True,
                 scan_valid=valid if registration else None,
             )
             if camera_scan and not attached:
@@ -879,7 +902,46 @@ def _assemble_island_scan(
         "west_x": 0.0, "east_x": float(pw), "north_y": 0.0, "south_y": float(ph),
         "align_shift_xy": [round(shift[0], 2), round(shift[1], 2)], "align_conf": round(float(confidence), 3),
     })
-    return _IslandScan(image, _refresh_approach_points(objects, grid), grid, overrides, meta)
+    return _IslandScan(image, _refresh_approach_points(objects, grid), grid, overrides, meta, review)
+
+
+def _save_review_copy(
+    runtime: Any, store: IslandCacheStore, origin: str, planet: str, center: Frame, scan: _IslandScan, *,
+    history: ScanHistory, ticket: str, progress: MapBuildProgress, diagnostics: IslandPanoramaCache | None,
+) -> IslandMapTaskResult:
+    """Publish a complete, separately selectable map only after registration and terrain validation."""
+    review = scan.review
+    assert review is not None
+    alignment = scan.meta.get("scan_alignment") or {}
+    if (scan.grid.terrain is None or alignment.get("beach_coverage", 0.) < .99
+            or not np.isfinite(scan.grid.cost).any()):
+        raise ScanRegistrationError("TerrainUnavailable")
+    target = f"{slugify_planet_name(planet)}_{uuid4().hex[:12]}"
+    meta = dict(scan.meta, island_id=target, planet_name=planet, center_dhash=compute_center_dhash(center),
+                updated_at=_dt.datetime.now().isoformat(timespec="seconds"), tree_review_of=origin,
+                tree_review_before=review.before, tree_review_lost=review.lost)
+    active = reviewed_trees(scan.objects.trees, scan.overrides)
+    calibration = store.load_calibration(origin)
+    progress.stage("saving")
+    try:
+        with store.stage_copy(origin, target, review.revision, review.edits) as staging:
+            staging.publish_map(target, scan.image, center, meta, scan.grid, scan.objects, scan.overrides, calibration)
+    except (OSError, ValueError, cv2.error) as exc:
+        raise ScanRegistrationError("MapChanged" if str(exc) == "MapChanged" else "CopyFailed") from exc
+    if ticket:
+        history.finish(ticket, "readyForReview")
+    progress.ready(target, meta, scan.image.shape[1], scan.image.shape[0], active, scan.overrides["revision"])
+    runtime.log(f"地形建图完成，已另存地图 {target[-6:]}。原图 {review.before} 棵树，新图 {len(active)} 棵，"
+                f"{review.lost} 个旧树标未匹配。请在「岛屿地图」选择新图核对树木，原图与标记已保留。")
+    try:
+        store.update_scan_preview(review.preview)
+    except (OSError, ValueError, cv2.error) as exc:
+        runtime.log(f"已另存地图，但无法保存树木差异预览（{exc}）。")
+    if diagnostics:
+        _export_scan_tiles(runtime, store.island_dir(target), diagnostics, meta)
+    fruit = sum(t.species == "fruit" for t in active)
+    return IslandMapTaskResult(True, target, planet, len(active), fruit, len(active)-fruit,
+                               len(scan.objects.buildings), bool(calibration.get("calibrated")), reason="readyForReview")
 
 
 def _save_island_artifacts(
@@ -1032,6 +1094,9 @@ def run_island_map_init(
                 detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
                 rect_cfg=rect_cfg, h_rect=h_rect, preserve=bool(existing_id and preserve_overrides),
             )
+            if scan.review:
+                return _save_review_copy(runtime, store, island_id, planet_name, center_rect, scan, history=history,
+                                         ticket=ticket, progress=progress, diagnostics=pano_cache if export_diagnostic else None)
         except ScanRegistrationError as exc:
             if ticket:
                 history.finish(ticket, str(exc))
@@ -1096,7 +1161,7 @@ def run_island_map_init(
             history.finish(ticket, "ready")
         if export_diagnostic:
             _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
-        active = [t for t in obj_result.trees if not t.removed]
+        active = reviewed_trees(obj_result.trees, overrides)
         fruit_n = sum(1 for t in active if t.species == "fruit")
         plain_n = len(active) - fruit_n
         ph, pw = clean_pano.shape[:2]
@@ -1203,6 +1268,9 @@ def run_island_map_update(
                 detector=det, resolution_px=resolution_px, cache_world=cache_world, chosen_cache=chosen_cache,
                 rect_cfg=rect_cfg, h_rect=h_rect, preserve=True, match_radius_px=match_radius_px,
             )
+            if scan.review:
+                return _save_review_copy(runtime, store, island_id, planet_name, center_rect, scan, history=history,
+                                         ticket=ticket, progress=progress, diagnostics=pano_cache if export_diagnostic else None)
         except ScanRegistrationError as exc:
             if ticket:
                 history.finish(ticket, str(exc))
@@ -1229,7 +1297,7 @@ def run_island_map_update(
             history.finish(ticket, "ready")
         if export_diagnostic:
             _export_scan_tiles(runtime, store.island_dir(island_id), pano_cache, meta)
-        active = [t for t in merged.trees if not t.removed]
+        active = reviewed_trees(merged.trees, updated_ov)
         fruit_n = sum(1 for t in active if t.species == "fruit")
         plain_n = len(active) - fruit_n
         ph, pw = clean_pano.shape[:2]

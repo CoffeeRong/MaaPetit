@@ -9,7 +9,7 @@ describe('unregistered scan preview', () => {
   let root: Root;
   let catalog: ReturnType<typeof useIslandCatalog>;
   let revision: string | null;
-  let islands: { island_id: string; map_revision: string }[];
+  let islands: { island_id: string; map_revision: string; tree_review_of?: string }[];
   let reads: unknown[];
 
   function Catalog() {
@@ -65,5 +65,19 @@ describe('unregistered scan preview', () => {
     await act(async () => catalog.refresh());
     expect(catalog.preview).toBeNull();
     expect(catalog.island?.map_revision).toBe('verified');
+  });
+
+  it('offers the registered copy without redirecting an active session away from its original', async () => {
+    islands = [{ island_id: 'home', map_revision: 'previous' }];
+    await act(async () => catalog.refresh());
+    const copy = { island_id: 'copy', map_revision: 'new', tree_review_of: 'home' };
+    islands = [copy, ...islands];
+    await act(async () => catalog.refresh());
+    expect(catalog.island?.island_id).toBe('home');
+    expect(catalog.islands?.[0].tree_review_of).toBe('home');
+    await act(async () => catalog.select(copy.island_id));
+    expect(catalog.island?.map_revision).toBe('new');
+    await act(async () => catalog.select('home'));
+    expect(catalog.island?.map_revision).toBe('previous');
   });
 });

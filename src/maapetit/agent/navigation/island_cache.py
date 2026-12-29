@@ -294,11 +294,13 @@ class IslandCacheStore:
             _write_png_atomic(path, image)
 
     def list_island_ids(self) -> list[str]:
+        """Candidates for automatic matching. Review copies require an explicit map choice."""
         if not self.root.is_dir():
             return []
         return sorted(
             p.name for p in self.root.iterdir()
             if p.is_dir() and (p / "pano_meta.json").is_file()
+            and not (self.load_meta(p.name) or {}).get("tree_review_of")
         )
 
     def resolve_import_id(

@@ -138,6 +138,12 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
         </div>
       </div>
       <aside className="atlas-side" aria-label={t('islandMap.route')}>
+        {island.tree_review_of && <section role="status" className="mb-2">
+          <h2><Trees />{t('islandMap.readyForReview')}</h2>
+          <p className="my-1 text-xs text-text-secondary">{t('islandMap.treeCopyHint', {
+            trees: island.tree_count, original: island.tree_review_of.slice(-6),
+          })}</p>
+        </section>}
         <div className="grid grid-cols-2 gap-1 mb-2" role="group" aria-label={t('islandMap.title')}>
           {(['route', 'treeReview', 'patrol', 'replay'] as const).map((item) =>
             <button key={item} disabled={saving || (editor.active && item !== 'route')}
@@ -204,6 +210,9 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
   const { t } = useTranslation();
   const { islands, island, preview, select, refresh, generation, error, changed } = useIslandCatalog();
   const ready = island && island.map_revision && island.pano_w && island.pano_h;
+  const related = island?.tree_review_of
+    ? islands?.find(entry => entry.island_id === island.tree_review_of)
+    : island && islands?.find(entry => entry.tree_review_of === island.island_id);
   return (
     <div className="atlas-page">
       <PageHeader
@@ -212,8 +221,13 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
         leading={<>
           <h1 className="mr-2 flex items-center gap-2 text-lg font-semibold"><Map className="text-accent" />{t('islandMap.title')}</h1>
           {island && <select className="min-w-0 max-w-[220px]" value={island.island_id} onChange={(event) => select(event.target.value)} aria-label={t('islandMap.activeMap')}>
-            {islands?.map((entry) => <option key={entry.island_id} value={entry.island_id}>{entry.planet_name} · {entry.island_id.slice(-6)}</option>)}
+            {islands?.map((entry) => <option key={entry.island_id} value={entry.island_id}>
+              {entry.tree_review_of ? t('islandMap.reviewCopy') + ' · ' : ''}{entry.planet_name} · {entry.island_id.slice(-6)}
+            </option>)}
           </select>}
+          {related && <button onClick={() => select(related.island_id)}>
+            {t(related.tree_review_of ? 'islandMap.reviewCopy' : 'islandMap.originalMap')} · {related.island_id.slice(-6)}
+          </button>}
           <button aria-label={t('islandMap.refresh')} title={t('islandMap.refresh')} onClick={refresh}><RefreshCw /></button>
         </>}
         actions={<>

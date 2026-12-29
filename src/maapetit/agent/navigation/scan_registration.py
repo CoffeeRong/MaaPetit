@@ -22,11 +22,12 @@ class ScanRegistrationError(ValueError):
 class TreeReviewRequired(ScanRegistrationError):
     """A count collapse is reviewable only against the last published map."""
 
-    def __init__(self, preview: Frame, before: int, after: int) -> None:
+    def __init__(self, preview: Frame, before: int, after: int, lost: int) -> None:
         super().__init__("TreeReviewRequired")
         self.preview = preview
         self.before = before
         self.after = after
+        self.lost = lost
 
 
 def check_tree_changes(old: MapObjectResult, merged: MapObjectResult, image: Frame, cell: int) -> None:
@@ -49,7 +50,7 @@ def check_tree_changes(old: MapObjectResult, merged: MapObjectResult, image: Fra
         if tree.id not in known:
             cv2.circle(preview, (round(tree.x), round(tree.y)), 2 * cell, (255, 105, 25),
                        max(2, cell // 2), cv2.LINE_AA)
-    raise TreeReviewRequired(preview, len(previous), len(current))
+    raise TreeReviewRequired(preview, len(previous), len(current), lost)
 
 
 def adjust_scan_geometry(meta: dict[str, Any], affine: Frame, *, resize: bool = False) -> None:

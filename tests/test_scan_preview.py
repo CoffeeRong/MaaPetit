@@ -7,9 +7,11 @@ import pytest
 
 from maapetit.agent.action import island_map as action
 from maapetit.agent.navigation.island_cache import IslandCacheStore, default_overrides
+from maapetit.agent.navigation.jump_edges import HeightTerrain
 from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject, merge_objects_incremental
 from maapetit.agent.navigation.map_panorama import StitchedPanorama
 from maapetit.agent.navigation.scan_registration import ScanRegistrationError, TreeReviewRequired, check_tree_changes
+from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
 
 
 def test_large_tree_loss_writes_only_a_difference_preview(tmp_path):
@@ -24,6 +26,7 @@ def test_large_tree_loss_writes_only_a_difference_preview(tmp_path):
     merged = merge_objects_incremental(old, MapObjectResult(trees=trees[:5] + trees[10:]))
     with pytest.raises(TreeReviewRequired) as caught:
         check_tree_changes(old, merged, image, 10)
+    assert caught.value.lost == 5
     messages = []
     result = action._scan_rejected(SimpleNamespace(log=messages.append), store, "home", "home",
                                    caught.value, None, preview=image)
@@ -33,6 +36,58 @@ def test_large_tree_loss_writes_only_a_difference_preview(tmp_path):
     assert preview[100, 270, 2] > 215 and preview[100, 515, 0] > 210
     np.testing.assert_array_equal(store.load_pano("home"), stored)
     assert "10" in messages[0] and "6" in messages[0]
+
+
+@pytest.mark.parametrize("problem", ["", "terrain", "shoreline", "blocked", "edits", "io"])
+def test_only_a_complete_grid_can_be_saved_as_a_review_copy(tmp_path, problem, monkeypatch):
+    store = IslandCacheStore(tmp_path / "islands")
+    store.save_meta("home", {"map_revision": "original", "planet_name": "home"})
+    edits = dict(default_overrides(), revision=4, tree_marks={"a": "fruit"})
+    store.save_overrides("home", edits)
+    image = np.full((160, 160, 3), 110, np.uint8)
+    mask = np.zeros((16, 16), np.uint8)
+    grid = WeightedTraversableGrid(np.ones(mask.shape, np.float32), mask.copy(), mask, resolution_px=10,
+                                   terrain=HeightTerrain(mask.astype(np.float32), .6))
+    if problem == "terrain":
+        grid.terrain = None
+    if problem == "blocked":
+        grid.cost[:] = np.inf
+    if problem == "edits":
+        store.save_overrides("home", dict(edits, revision=5))
+    if problem == "io":
+        def fail(*args, **kwargs):
+            raise OSError("write failed")
+        monkeypatch.setattr(IslandCacheStore, "save_objects", fail)
+    before = {f.name: f.read_bytes() for f in store.island_dir("home").iterdir()}
+    objects = MapObjectResult(trees=[TreeObject("a", 44, 50, 45, 70, "plain", False, .8, 1., (33, 38, 22, 24))])
+    meta = {"scan_alignment": {"beach_coverage": .7 if problem == "shoreline" else 1.}}
+    scan = action._IslandScan(image, objects, grid, edits, meta, action._TreeReview("original", 4, 11, 10, image))
+    ready, history = [], []
+    progress = SimpleNamespace(stage=lambda _: None, ready=lambda *args: ready.append(args))
+
+    def publish():
+        return action._save_review_copy(
+            SimpleNamespace(log=lambda _: None), store, "home", "home", image, scan,
+            history=SimpleNamespace(finish=lambda *args: history.append(args)), ticket="capture",
+            progress=progress, diagnostics=None,
+        )
+
+    if problem:
+        errors = {"edits": "MapChanged", "io": "CopyFailed"}
+        with pytest.raises(ScanRegistrationError, match=errors.get(problem, "TerrainUnavailable")):
+            publish()
+        assert not ready and not history and list(store.root.iterdir()) == [store.island_dir("home")]
+    else:
+        result = publish()
+        assert result.succeeded and result.reason == "readyForReview" and result.fruit_count == 1
+        assert result.island_id != "home" and ready[0][0] == result.island_id
+        assert history == [("capture", "readyForReview")]
+        assert store.load_meta(result.island_id)["tree_review_of"] == "home"
+        assert store.load_grid(result.island_id).terrain is not None
+        assert store.load_overrides(result.island_id) == edits
+        assert (store.root / "unregistered-preview.png").exists()
+    assert store.list_island_ids() == ["home"]
+    assert before == {f.name: f.read_bytes() for f in store.island_dir("home").iterdir()}
 
 
 @pytest.mark.parametrize("existing", [False, True])

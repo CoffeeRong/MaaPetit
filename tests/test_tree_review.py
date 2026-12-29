@@ -3,6 +3,7 @@ from dataclasses import replace
 import json
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -14,7 +15,7 @@ from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject
 from maapetit.agent.navigation.jump_edges import HeightTerrain, JumpTable
 from maapetit.agent.navigation.terrain_layers import add_tree_obstacles
 from maapetit.agent.navigation.tree_canopy import recheck_registered_trees
-from maapetit.agent.navigation.tree_review import merge_scan_trees, redetect_saved_trees
+from maapetit.agent.navigation.tree_review import _same_image, merge_scan_trees, redetect_saved_trees
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
 
 
@@ -47,6 +48,21 @@ def test_tree_marks_do_not_jump_to_neighbor_or_recycle_retired_id():
     assert new.id not in edits["tree_marks"] and new.species == "plain"
     moved = MapObjectResult(trees=[tree("detection", 74)])
     assert not reviewed_trees(merge_scan_trees(old, moved, edits, radius=16, cell=10).trees, edits)
+
+
+def test_same_pixels_retain_independent_crown_evidence_but_new_capture_requires_a_match():
+    prior = MapObjectResult(trees=[
+        replace(tree("a"), detector="overlap_crown"),
+        replace(tree("b", 110), detector="registered_crown"),
+        replace(tree("c", 150), detector="scan_crown_v2"),
+    ])
+    fresh = MapObjectResult(trees=[tree("near", 71), tree("new", 200)])
+    edits = dict(default_overrides(), tree_marks={"a": "ignore"})
+    saved = _same_image(prior, fresh, edits, 10)
+    assert [t.x for t in reviewed_trees(saved.trees, edits)] == [110, 200]
+    assert [t.x for t in reviewed_trees(saved.trees, {})] == [70, 110, 200]
+    recaptured = merge_scan_trees(prior, fresh, edits, radius=10, cell=10)
+    assert [t.x for t in reviewed_trees(recaptured.trees, edits)] == [200]
 
 
 def test_redetection_never_opens_terrain_or_leaves_a_jump_through_a_trunk(tmp_path):
@@ -83,6 +99,31 @@ def test_projected_crown_uses_old_template_and_requires_new_evidence():
     assert not recover(np.zeros_like(after), "plain")
     recovered, = recover(after, "fruit")
     assert (recovered.x, recovered.y) == (102, 70) and recovered.bbox == projected.trees[0].bbox
+
+
+def test_overlapping_views_support_a_pine_above_a_bright_neighbor_but_not_a_tile():
+    prior = MapObjectResult(trees=[tree("pine")])
+    world = SimpleNamespace(grid=None, polygons=(), clearance_polygons=())
+    before = np.full((140, 140, 3), 215, np.uint8)
+    # The lower half includes a second, brighter row. The usual pine
+    # light-to-shadow gradient cannot identify this tree on its own.
+    cv2.circle(before, (70, 67), 20, (40, 142, 34), -1)
+    cv2.circle(before, (69, 61), 13, (55, 192, 63), -1)
+    cv2.rectangle(before, (54, 84), (86, 105), (52, 238, 206), -1)
+
+    def run(image, offsets):
+        full = image[18:122, 18:122]
+        views = SimpleNamespace(patches=lambda *_: (np.roll(full, i, axis=1) for i in offsets))
+        return recheck_registered_trees(prior, MapObjectResult(), image, image, world, 16,
+                                        views=views, alignment=object()).trees
+
+    assert not run(before, [0])
+    assert not run(before, [-8, 8])
+    recovered, = run(before, [-1, 1])
+    assert recovered.detector == "overlap_crown" and recovered.x == 70
+    tile = np.full_like(before, 215)
+    cv2.rectangle(tile, (50, 50), (90, 90), (30, 180, 228), -1)
+    assert not run(tile, [-1, 1])
 
 
 def test_tree_history_is_scoped_and_never_grants_permission(tmp_path):

@@ -208,6 +208,7 @@ export interface MinimapOverridesPatch {
 
 export interface IslandSummary {
   island_id: string;
+  tree_review_of?: string;
   planet_name: string;
   pano_w: number;
   pano_h: number;

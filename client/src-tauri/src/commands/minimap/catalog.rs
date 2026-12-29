@@ -12,6 +12,8 @@ pub struct IslandSummary {
     pub pano_h: u32,
     pub tile_px: f64,
     pub tree_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree_review_of: Option<String>,
     pub fruit_count: usize,
     pub plain_count: usize,
     pub updated_at: String,
@@ -179,6 +181,7 @@ impl IslandSummary {
             pano_h,
             tile_px: res_px,
             tree_count: total,
+            tree_review_of: meta["tree_review_of"].as_str().filter(|s| !s.is_empty()).map(str::to_owned),
             fruit_count: fruit,
             plain_count: plain,
             updated_at: meta
@@ -195,6 +198,15 @@ impl IslandSummary {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn review_copies_keep_the_original_id_separate_from_the_navigation_target() {
+        let meta = json!({"tree_review_of":"origin", "map_revision":"v2","pano_w":48,"pano_h":32});
+        let copy = IslandSummary::read("copy", Path::new("absent"), &meta, 3, 4);
+        assert_eq!(copy.island_id, "copy");
+        assert_eq!(copy.tree_review_of.as_deref(), Some("origin"));
+        assert_eq!(copy.tree_count, 7);
+    }
 
     #[test]
     fn editing_tree_marks_requires_an_active_or_unchanged_id() {

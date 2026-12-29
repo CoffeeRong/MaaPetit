@@ -37,7 +37,11 @@ def _same_image(
     # Only the same pixels can carry a reviewed crown without new evidence.
     # A newly captured map always goes through the registration checks.
     marked = edits["tree_marks"]
-    fixed = [t for t in previous.trees if not t.removed and (t.id in marked or t.trunk is not None)]
+    # The flat PNG has lost the independent camera views and the earlier
+    # registered image. A single-image pass cannot invalidate their agreement.
+    fixed = [t for t in previous.trees if not t.removed and (
+        t.id in marked or t.trunk is not None or t.detector in ("overlap_crown", "registered_crown")
+    )]
     buildings = [b.bbox for b in previous.buildings]
     others = [t for t in detected.trees
               if not any(math.hypot(t.x-f.x, t.y-f.y) < 1.6 * unit for f in fixed)
