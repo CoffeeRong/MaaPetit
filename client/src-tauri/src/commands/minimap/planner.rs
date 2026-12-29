@@ -89,7 +89,7 @@ fn execute(request: Vec<u8>, engine: Planner) -> Result<Value, String> {
 #[tauri::command]
 pub async fn island_scan_workspace(mut request: Value) -> Result<Value, String> {
     match request["action"].as_str() {
-        Some("nameplate" | "cacheAccess" | "treeHistory" | "redetectTrees") => {
+        Some("nameplate" | "cacheAccess" | "treeHistory" | "redetectTrees" | "terrain") => {
             Planner::Scan.run(&request).await
         }
         Some("list" | "save" | "register") => {

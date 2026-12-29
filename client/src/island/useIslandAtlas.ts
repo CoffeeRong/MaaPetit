@@ -67,6 +67,7 @@ export function useIslandAtlas(
   const atlas = data?.key === key ? data : undefined;
   const live = snapshot?.island_id === islandId ? snapshot : null;
   const terrain = island?.has_preview || !!live?.gps?.base_layer_available?.includes('cache');
+  const scan = island?.has_scan;
   const edits = live?.overrides_revision;
 
   const accept = useCallback((overrides: MinimapOverrides) => {
@@ -104,11 +105,11 @@ export function useIslandAtlas(
       const image = await readLayer(islandId, mapRevision, layer, layer === 'scan' && fullSize);
       if (alive && image) setData((prev) => prev?.key === key ? { ...prev, [layer]: image } : prev);
     };
-    void Promise.all([load('scan'), terrain && load('cache')]).then(() => {
+    void Promise.all([scan && load('scan'), terrain && load('cache')]).then(() => {
       if (alive) setData((prev) => prev?.key === key ? { ...prev, imagesLoaded: true } : prev);
     });
     return () => { alive = false; };
-  }, [loaded, islandId, mapRevision, fullSize, key, terrain]);
+  }, [loaded, islandId, mapRevision, fullSize, key, scan, terrain]);
 
   const saveEdits = async (patch: MinimapOverridesPatch) => {
     if (!atlas || !islandId || !mapRevision) throw new Error('MapChanged');

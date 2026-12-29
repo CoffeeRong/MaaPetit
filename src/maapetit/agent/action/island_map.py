@@ -66,6 +66,7 @@ from maapetit.agent.navigation.scan_registration import (
 from ._island_flat import (
     attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, prepare_scan_canvas, try_flat_map_source,
 )
+from ._island_terrain import build_terrain_map
 from maapetit.agent.navigation.motion_calibration import (
     DEFAULT_DEG_PER_MOUSE_PX, DEG_PER_MOUSE_PX_MAX, DEG_PER_MOUSE_PX_MIN, find_open_calibration_corridor,
 )
@@ -978,6 +979,24 @@ def run_island_map_init(
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
     with MapBuildProgress(store.root) as progress:
+        if str(map_source).strip().lower() == "game_cache":
+            progress.stage("analysis")
+            try:
+                snapshot = ScanHistory(store.root).settings().snapshot
+                target = build_terrain_map(runtime, store, snapshot, game_cache_root)
+            except (OSError, ValueError, cv2.error) as exc:
+                reason = str(exc)
+                hint = {
+                    "CacheAccessRequired": "请先在「岛屿地图 → 建图设置」允许读取本机地形缓存。",
+                    "ChooseSnapshot": "发现多份缓存，请在建图设置中选择目标岛屿的快照并保存。",
+                    "SnapshotChanged": "原快照已变化，请刷新建图设置，重新选择快照。",
+                }.get(reason, "请检查游戏地形缓存是否完整。")
+                runtime.log(f"缓存建图未完成。{hint}")
+                return IslandMapTaskResult(False, reason=reason if reason.isidentifier() else "TerrainUnavailable")
+            meta = store.load_meta(target) or {}
+            progress.ready(target, meta, meta["pano_w"], meta["pano_h"], [], store.load_overrides(target)["revision"])
+            runtime.log(f"缓存地形图 {target[-6:]} 已就绪。可手选起点预演路线，实机定位和树木识别需要高清扫描。")
+            return IslandMapTaskResult(True, target, meta["planet_name"], reason="terrain_ready")
         flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=partial(_save_island_artifacts, progress=progress), result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
         if flat_result is not None: return flat_result
         history = ScanHistory(store.root)

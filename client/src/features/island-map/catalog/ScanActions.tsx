@@ -37,7 +37,9 @@ const bounds = { horizontal: [300, 460], vertical: [140, 220], settle: [250, 900
 const percent = (n: number | null) => n == null ? '—' : Math.round(n * 100) + '%';
 const when = (ms: number) => new Date(ms).toLocaleString();
 
-export default function ScanActions({ preview, refresh }: { preview: ScanPreview | null | undefined; refresh: () => void }) {
+export default function ScanActions({ preview, refresh, openMap }: {
+  preview: ScanPreview | null | undefined; refresh: () => void; openMap: (id: string) => void;
+}) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<Catalog>();
@@ -46,6 +48,8 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
   const [draft, setDraft] = useState<Settings | null>(null);
   const settings = draft ?? data?.settings;
   const dirty = !!draft;
+  const snapshotLabel = (c: Catalog['snapshots'][number]) =>
+    [c.map, when(c.time), c.layers + ' ' + t('islandMap.layers'), c.id.slice(-6)].join(' · ');
   const geometry = (plan: Geometry) => [
     t('islandMap.' + plan.preset), plan.native?.join(' × ') ?? '—', '×' + plan.squeeze,
     t('islandMap.gesture') + ' ' + plan.gesture.join(' × '),
@@ -64,11 +68,18 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
   const expired = allowed && settings?.snapshot && !data?.snapshots.some(c => c.id === settings.snapshot);
   const disabled = pending || !!expired || !settings || (Object.keys(bounds) as (keyof typeof bounds)[]).some(key =>
     !Number.isInteger(settings[key]) || settings[key] < bounds[key][0] || settings[key] > bounds[key][1]);
-  async function request(action: 'list' | 'save' | 'register' | CacheDecision, id?: string, next = settings) {
+  async function request(action: 'list' | 'save' | 'register' | 'terrain' | CacheDecision, id?: string, next = settings) {
     if (pending) return;
+    if (action === 'terrain' && (dirty || !allowed || !data.snapshots.some(c => c.id === id))) return;
     setPending(true);
     setMessage('');
     try {
+      if (action === 'terrain') {
+        const map = await invoke<{ island: string }>('island_scan_workspace', { request: { action, id } });
+        openMap(map.island);
+        dialog.current?.close();
+        return;
+      }
       const changingAccess = action === 'allowed' || action === 'denied';
       if (changingAccess) {
         await terrainAccess(action);
@@ -108,7 +119,7 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
   return <>
     <button aria-haspopup="dialog" title={t('islandMap.scanOptions')} aria-label={t('islandMap.scanOptions')}
       onClick={() => { dialog.current?.showModal(); void request('list'); }}>
-      <SlidersHorizontal /><span className="max-lg:hidden">{t('islandMap.scanOptions')}</span>
+      <SlidersHorizontal /><span>{t('islandMap.cacheAndScan')}</span>
     </button>
     <dialog ref={dialog} onCancel={e => { e.preventDefault(); close(); }} aria-labelledby="scan-options-title" className="atlas-scan-options">
       <header className="flex items-center gap-2">
@@ -129,6 +140,20 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
             {!allowed && <button disabled={pending} onClick={() => void request('allowed')}>{t('islandMap.cacheAllow')}</button>}
           </div>
         </section>
+        <section className="grid gap-2" aria-labelledby="terrain-title">
+          <h3 id="terrain-title">{t('islandMap.buildTerrain')}</h3>
+          <p>{t('islandMap.terrainHelp')}</p>
+          {allowed && !data.snapshots.length && <p>{t('islandMap.TerrainUnavailable')}</p>}
+          {allowed && <div className="grid max-h-48 gap-2 overflow-auto">
+            {data.snapshots.map(c => <div className="flex flex-wrap items-center gap-2" key={c.id}>
+              <span className="flex-1">{snapshotLabel(c)}</span>
+              <button className="atlas-primary" disabled={pending || dirty} onClick={() => void request('terrain', c.id)}>
+                {t('islandMap.buildTerrain')}
+              </button>
+            </div>)}
+          </div>}
+        </section>
+        <h3>{t('islandMap.optionalScan')}</h3>
         {data.preview && <p>{t('islandMap.appliedScan')} · {geometry(data.preview)}</p>}
         {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
         <fieldset disabled={pending} className="grid gap-2">
@@ -156,7 +181,7 @@ export default function ScanActions({ preview, refresh }: { preview: ScanPreview
             <select className="w-full" value={settings.snapshot} onChange={e => change({ snapshot: e.target.value })}>
               <option value="">{t('islandMap.autoCache')}</option>
               {expired && <option value={settings.snapshot} disabled>{t('islandMap.SnapshotChanged')}</option>}
-              {data.snapshots.map(c => <option key={c.id} value={c.id}>{c.map} · {when(c.time)} · {c.layers} {t('islandMap.layers')} · {c.id.slice(-6)}</option>)}
+              {data.snapshots.map(c => <option key={c.id} value={c.id}>{snapshotLabel(c)}</option>)}
             </select>
           </label>}
           {dirty && <button onClick={() => { setDraft(null); setMessage(''); }}>{t('islandMap.discardScan')}</button>}

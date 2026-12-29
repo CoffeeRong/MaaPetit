@@ -447,7 +447,6 @@ def run_flat_map_import[T](
     refresh_approach: Callable[[Any, Any], Any],
     save_artifacts: Callable[..., str],
     result_cls: Callable[..., T],
-    detect_objects: bool = True,
     nav_world: Any = None,
     nav_path: Path | str | None = None,
 ) -> T:
@@ -470,10 +469,7 @@ def run_flat_map_import[T](
         "chunk_grid": bundle.grid.to_dict() if bundle.grid is not None else None,
         "meters_per_pixel": bundle.meters_per_pixel,
     }
-    obj_result = (
-        detector.detect(clean_pano, meta=det_meta) if detect_objects
-        else MapObjectResult(detector="game_cache", meta={"source": "game_cache"})
-    )
+    obj_result = detector.detect(clean_pano, meta=det_meta)
     grid = build_weighted_grid_from_panorama(
         clean_pano, buildings=obj_result.buildings, trees=obj_result.trees,
         resolution_px=resolution_px, valid_mask=None,
@@ -531,27 +527,12 @@ def try_flat_map_source[T](
 ) -> T | None:
     """`map_source=flat*` 时读取平面图；非平面源返回 None 交给主流程。"""
     source = str(map_source or "pano").strip().lower()
-    if source not in ("flat", "flat_scan", "flat_map", "game_cache", "flat_cache"):
+    if source not in ("flat", "flat_scan", "flat_map", "flat_cache"):
         return None
     access = CacheAccess(store.root)
-    if source in ("game_cache", "flat_cache") and access.status() != "allowed":
+    if source == "flat_cache" and access.status() != "allowed":
         runtime.log("未获准读取游戏地形缓存，请先在「岛屿地图 → 建图设置」中选择。")
         return result_cls(succeeded=False, reason="CacheAccessRequired")
-    if source == "game_cache":
-        try:
-            from maapetit.agent.navigation.game_cache_map import build_cache_bundle
-            bundle, world, chosen = build_cache_bundle(game_cache_root, access=access)
-        except (OSError, ValueError) as exc:
-            runtime.log(f"游戏缓存 B 读取失败：{game_cache_root or '自动探测'}（{exc}）。")
-            return result_cls(succeeded=False, reason="game_cache_read_failed")
-        runtime.log(f"游戏缓存 B：{chosen.prefix}，图层 {sorted(world.layers)}，多边形 {world.polygon_count}。")
-        return run_flat_map_import(
-            runtime, store=store, detector=detector, bundle=bundle, planet_name="home",
-            resolution_px=resolution_px, export_diagnostic=export_diagnostic,
-            refresh_approach=refresh_approach, save_artifacts=save_artifacts,
-            result_cls=result_cls, detect_objects=False,
-            nav_world=world, nav_path=chosen.nav_path,
-        )
     flat_dir = resolve_flat_map_dir(store, flat_map_dir)
     try:
         bundle = FlatMapBundle.load(flat_dir)

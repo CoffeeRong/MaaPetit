@@ -488,7 +488,7 @@ def match_existing_island_id(
             meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
-        if not isinstance(meta, dict) or meta.get("tree_review_of"):
+        if not isinstance(meta, dict) or meta.get("tree_review_of") or meta.get("map_source") == "game_cache":
             continue
         same_name = slugify_planet_name(meta.get("planet_name")) == target_slug
         # 星球名有效时它是硬约束（按前缀 2 字比，容忍 OCR 抖动）：

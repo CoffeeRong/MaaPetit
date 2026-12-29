@@ -1,0 +1,83 @@
+"""Build an offline planning map directly from one authorized terrain snapshot."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from maapetit.agent.navigation.cache_access import CacheAccess
+from maapetit.agent.navigation.game_cache import GameCacheWorld
+from maapetit.agent.navigation.game_cache_map import world_grid_meta
+from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
+from maapetit.agent.navigation.scan_history import candidates, fingerprint
+from maapetit.agent.navigation.terrain_cost import TERRAIN_WATER_DEEP
+from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
+from ._island_flat import attach_terrain
+
+
+def _terrain_grid(runtime: Any, world: GameCacheWorld) -> WeightedTraversableGrid:
+    # One navigation cell per world cell. The display scale never determines
+    # coverage, walkability or the height of an edge.
+    rows, cols = world.grid.height, world.grid.width
+    shape = (rows, cols)
+    if (world.nav.height.shape != shape or world.nav.coverage.shape != shape
+            or not np.isfinite(world.grid.meters_per_cell) or world.grid.meters_per_cell <= 0
+            or not world.layers or any(layer.mask.shape != shape for layer in world.layers.values())):
+        raise ValueError("TerrainUnavailable")
+    pixels = 16
+    grid = WeightedTraversableGrid(
+        cost=np.full(shape, np.inf, np.float32), jump_mask=np.zeros(shape, np.uint8),
+        terrain_code=np.full(shape, TERRAIN_WATER_DEEP, np.uint8),
+        resolution_px=pixels, pano_w=cols * pixels, pano_h=rows * pixels,
+    )
+    # Start entirely blocked. Only observed, traversable terrain can open
+    # cells, using the same water, pier, obstruction and jump rules as scans.
+    if not attach_terrain(runtime, grid, world, world.grid.meters_per_cell, fuse_exact_cells=True):
+        raise ValueError("TerrainUnavailable")
+    return grid
+
+
+def build_terrain_map(
+    runtime: Any, store: IslandCacheStore, snapshot: str, root: Path | str | None = None,
+) -> str:
+    """The desktop and the cache-only task share selection and publication."""
+    access = CacheAccess(store.root)
+    if access.status() != "allowed":
+        raise ValueError("CacheAccessRequired")
+    choices = candidates(access, root)
+    if not snapshot:
+        if not choices:
+            raise ValueError("TerrainUnavailable")
+        if len(choices) != 1:
+            raise ValueError("ChooseSnapshot")
+        snapshot = next(iter(choices))
+    chosen = choices.get(snapshot)
+    if chosen is None:
+        raise ValueError("SnapshotChanged")
+    target = f"terrain_{snapshot}"
+    folder = store.island_dir(target)
+    if folder.exists():
+        meta = store.load_meta(target) or {}
+        grid = store.load_grid(target)
+        source = meta.get("game_cache")
+        if (meta.get("map_source") != "game_cache" or not map_revision(meta)
+                or not isinstance(source, dict) or source.get("snapshot") != snapshot
+                or meta.get("planet_name") != str(chosen.map_id) or grid is None or grid.terrain is None
+                or (meta.get("pano_w"), meta.get("pano_h")) != (grid.pano_w, grid.pano_h)
+                or not (folder / "cache_terrain.png").is_file()):
+            raise ValueError("MapChanged")
+        return target
+
+    # Clearance polygons only assist object recognition on a photographic scan.
+    world = chosen.to_world_grid(samples=4)
+    grid = _terrain_grid(runtime, world)
+    meta = dict(planet_name=str(chosen.map_id), world_grid=world_grid_meta(world.grid),
+                game_cache=dict(snapshot=snapshot, scene=chosen.scene, map_id=chosen.map_id, layers=sorted(world.layers)))
+    with store.stage_new(target) as staging:
+        staging.save_terrain_map(target, grid, meta)
+        if access.status() != "allowed":
+            raise ValueError("CacheAccessRequired")
+        if fingerprint(chosen) != snapshot:
+            raise ValueError("SnapshotChanged")
+    return target

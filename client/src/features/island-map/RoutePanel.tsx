@@ -70,7 +70,7 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
         <span className="flex items-center gap-1 text-text-secondary">
           {start ? t('islandMap.simulate') + ' · ' + cellLabel(start, island)
             : editor.liveStart ? t('islandMap.currentPos') + ' · ' + cellLabel(editor.liveStart, island)
-              : t('islandMap.autoOrigin')}
+              : t(island.has_scan ? 'islandMap.autoOrigin' : 'islandMap.origin')}
         </span>
       </div>
       {island.has_scan && !start && !active && !legacy && <div className="mb-2 text-xs">
@@ -89,17 +89,18 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
           {t('islandMap.searchHelp')}
         </p>}
       </div>}
-      <details className="my-2 text-xs text-text-secondary" onToggle={(e) => {
+      <details open={!island.has_scan} className="my-2 text-xs text-text-secondary" onToggle={(e) => {
         if (!e.currentTarget.open && tool === 'origin') setTool('point');
       }}>
-        <summary className="cursor-pointer">{t('islandMap.advancedPreview')}</summary>
-        <p className="my-1 text-text-muted">{t('islandMap.manualHint')}</p>
+        <summary className="cursor-pointer">{t(island.has_scan ? 'islandMap.advancedPreview' : 'islandMap.previewStart')}</summary>
+        {island.has_scan && <p className="my-1 text-text-muted">{t('islandMap.manualHint')}</p>}
         <button aria-pressed={tool === 'origin'} onClick={() => { setTool('origin'); setReplaceAt(null); }}>
           <Crosshair />{t('islandMap.origin')}
         </button>
       </details>
       {replaceAt != null && <p className="text-xs text-accent">{t('islandMap.editPoint', { number: replaceAt + 1 })}</p>}
-      {!goals.length && <div className="atlas-help">{t('islandMap.pickFirst')}</div>}
+      {!goals.length && <div className="atlas-help">{t(island.has_scan ? 'islandMap.pickFirst'
+        : start ? 'islandMap.addPoint' : 'islandMap.origin')}</div>}
       <ol className="atlas-stops" aria-label={t('islandMap.waypoints')}>
         {goals.map((point, i) => (
           <li key={i} className="flex items-center gap-1">
@@ -121,7 +122,7 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
           onClick={() => edit(optimizeOrder(draft))}><Shuffle />{t('islandMap.optimize')}</button>
         <button title={t('islandMap.undo')} disabled={!hasHistory} onClick={undo}><Undo2 /></button>
         <button title={t('islandMap.clear')} disabled={!goals.length && !start}
-          onClick={() => { editor.setSearchHint(null); setTool('point'); edit({ ...emptyDraft(), preferStairs: draft.preferStairs }); }}><Trash2 /></button>
+          onClick={() => { editor.setSearchHint(null); setTool(island.has_scan ? 'point' : 'origin'); edit({ ...emptyDraft(), preferStairs: draft.preferStairs }); }}><Trash2 /></button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
         <label className="flex items-center gap-1">{t('islandMap.passes')}
@@ -158,11 +159,11 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
       </div>}
       <div className="mt-2 grid gap-1.5">
         {(!editor.needsLocation || locate || !preview) && <button className={locate ? 'atlas-primary' : ''}
-          disabled={editor.stale || !goals.length || pending || !island.has_grid || (active && !changing)}
+          disabled={editor.stale || !goals.length || pending || !island.has_grid || (!island.has_scan && !start) || (active && !changing)}
           onClick={() => void rehearse()} title={t(locate ? 'islandMap.locateHelp' : 'islandMap.beforeMove')}>
           <Route />{t(pending ? 'islandMap.planning' : retry ? 'islandMap.retryFix' : locate && preview ? 'islandMap.locatePreview' : 'islandMap.preview')}
         </button>}
-        {start && <button onClick={usePlayer}>{t('islandMap.usePlayer')}</button>}
+        {island.has_scan && start && <button onClick={usePlayer}>{t('islandMap.usePlayer')}</button>}
         {island.has_scan && !start && !locate && <button className="atlas-primary" disabled={!canLaunch} onClick={() => void launch()}>
           <Play />{t(changing ? 'islandMap.replace' : adjusted ? 'islandMap.confirmLanding' : 'islandMap.begin')}
         </button>}

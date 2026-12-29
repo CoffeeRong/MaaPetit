@@ -90,6 +90,13 @@ def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
         if "decision" in request:
             access.decide(request["decision"])
         return {"cacheAccess": access.status()}
+    if request["action"] == "terrain":
+        from ._island_terrain import build_terrain_map
+
+        snapshot = request.get("id")
+        if not isinstance(snapshot, str) or len(snapshot) != 24:
+            raise ValueError("ChooseSnapshot")
+        return {"island": build_terrain_map(_Diagnostics(), IslandCacheStore(root), snapshot)}
     history = ScanHistory(root)
     if request["action"] in ("treeHistory", "redetectTrees"):
         island = request["island"]

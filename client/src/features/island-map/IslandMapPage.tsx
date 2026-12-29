@@ -30,7 +30,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
   const [mode, setMode] = useState<'route' | 'treeReview' | 'patrol' | 'replay'>('route');
   const [chosenTree, selectTree] = useState<string>();
   const [replay, setReplay] = useState<ReplayFrame>();
-  const [tool, setTool] = useState<MapTool>('point');
+  const [tool, setTool] = useState<MapTool>(island.has_scan ? 'point' : 'origin');
   const [showTrees, setShowTrees] = useState(true);
   const [showTrail, setShowTrail] = useState(true);
   const [showPlayer, setShowPlayer] = useState(true);
@@ -98,12 +98,12 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
               <button key={item} aria-pressed={layer === item} disabled={(item !== 'cache' && (!island.has_scan || !atlas.scan)) || (item !== 'scan' && !atlas.cache)}
                 onClick={() => setLayer(item)}>{item === 'blend' && <Layers3 />}{t('islandMap.' + item)}</button>)}
           </div>
-          {!reviewing && <button aria-pressed={showTrees} onClick={() => setShowTrees(!showTrees)}><Trees />{t('islandMap.trees')}</button>}
-          {activeMode !== 'replay' && <button aria-pressed={showTrail} onClick={() => setShowTrail(!showTrail)}><Waypoints />{t('islandMap.trail')}</button>}
+          {island.has_scan && !reviewing && <button aria-pressed={showTrees} onClick={() => setShowTrees(!showTrees)}><Trees />{t('islandMap.trees')}</button>}
+          {island.has_scan && activeMode !== 'replay' && <button aria-pressed={showTrail} onClick={() => setShowTrail(!showTrail)}><Waypoints />{t('islandMap.trail')}</button>}
           <details className="atlas-options">
             <summary>{t('islandMap.layers')}</summary>
             <div className="atlas-float">
-              <label><input type="checkbox" checked={showPlayer} onChange={() => setShowPlayer(!showPlayer)} />{t('islandMap.player')}</label>
+              {island.has_scan && <label><input type="checkbox" checked={showPlayer} onChange={() => setShowPlayer(!showPlayer)} />{t('islandMap.player')}</label>}
               <label><input type="checkbox" checked={showPath} onChange={() => setShowPath(!showPath)} />{t('islandMap.path')}</label>
               <label><input type="checkbox" checked={showObstacles} onChange={() => setShowObstacles(!showObstacles)} />{t('islandMap.obstacles')}</label>
               {elevations.length > 1 && <select aria-label={t('islandMap.elevation')} value={layerFilter ?? ''}
@@ -128,7 +128,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
               tool === 'searchHint' ? 'islandMap.searchHelp' : 'islandMap.legend')}</span>
           <span className="flex items-center gap-1"><Crosshair />
             {player?.source === 'nav_v2_estimate' && <span>{t('islandMap.predictedPosition')}</span>}
-            {snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :
+            {!island.has_scan || snapshot?.gps?.mode === 'rehearse' ? t('islandMap.previewOnly') :
               editor.liveStart ? cellLabel(editor.liveStart, island) : t('islandMap.notLocated')}
             {player && snapshot?.gps && <span>· L{snapshot.gps.display_layer}</span>}
             {player && Number.isFinite(player.z) && <span>· {player.z!.toFixed(1)} m</span>}
@@ -144,7 +144,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
             trees: island.tree_count, original: island.tree_review_of.slice(-6),
           })}</p>
         </section>}
-        <div className="grid grid-cols-2 gap-1 mb-2" role="group" aria-label={t('islandMap.title')}>
+        {island.has_scan ? <div className="grid grid-cols-2 gap-1 mb-2" role="group" aria-label={t('islandMap.title')}>
           {(['route', 'treeReview', 'patrol', 'replay'] as const).map((item) =>
             <button key={item} disabled={saving || (editor.active && item !== 'route')}
               aria-pressed={activeMode === item} onClick={() => {
@@ -154,7 +154,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
               }}>
               {t('islandMap.' + item)}
             </button>)}
-        </div>
+        </div> : <p role="status" className="mb-2 text-sm text-text-secondary">{t('islandMap.terrainHelp')}</p>}
         {activeMode === 'replay' && <ReplayPanel island={island} onFrame={setReplay} />}
         {reviewing && atlas && <TreeReviewPanel {...{ island, atlas, save, openCopy }}
           selected={chosenTree} select={selectTree} busy={saving} setBusy={setSaving} />}
@@ -209,6 +209,7 @@ function IslandWorkspace({ island, generation, onTasks, devMode, openCopy }: {
 export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: () => void; devMode?: boolean }) {
   const { t } = useTranslation();
   const { islands, island, preview, select, refresh, generation, error, changed } = useIslandCatalog();
+  const openMap = (id: string) => { select(id); refresh(); };
   const ready = island && island.map_revision && island.pano_w && island.pano_h;
   const related = island?.tree_review_of
     ? islands?.find(entry => entry.island_id === island.tree_review_of)
@@ -222,7 +223,7 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
           <h1 className="mr-2 flex items-center gap-2 text-lg font-semibold"><Map className="text-accent" />{t('islandMap.title')}</h1>
           {island && <select className="min-w-0 max-w-[220px]" value={island.island_id} onChange={(event) => select(event.target.value)} aria-label={t('islandMap.activeMap')}>
             {islands?.map((entry) => <option key={entry.island_id} value={entry.island_id}>
-              {entry.tree_review_of ? t('islandMap.reviewCopy') + ' · ' : ''}{entry.planet_name} · {entry.island_id.slice(-6)}
+              {entry.tree_review_of ? t('islandMap.reviewCopy') + ' · ' : entry.map_source === 'game_cache' ? t('islandMap.terrain') + ' · ' : ''}{entry.planet_name} · {entry.island_id.slice(-6)}
             </option>)}
           </select>}
           {related && <button onClick={() => select(related.island_id)}>
@@ -232,7 +233,7 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
         </>}
         actions={<>
           <PlayerNameplate />
-          <ScanActions refresh={refresh} preview={preview} />
+          <ScanActions refresh={refresh} preview={preview} openMap={openMap} />
           <button onClick={onTasks}><ScanLine />{t('islandMap.tasks')}</button>
           <button disabled={!ready} onClick={() => void invoke('open_minimap_window', { islandId: island?.island_id, editMode: false })
             .catch((err) => toast.error(String(err)))}><MonitorUp />{t('islandMap.overlay')}</button>
@@ -240,7 +241,7 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
       />
       {changed && ready && <p className="text-xs text-text-secondary" role="status">{t('islandMap.nextMap')}</p>}
       {ready && !error ? <IslandWorkspace key={island.island_id + ':' + island.map_revision} island={island} generation={generation}
-        onTasks={onTasks} devMode={devMode} openCopy={id => { select(id); refresh(); }} />
+        onTasks={onTasks} devMode={devMode} openCopy={openMap} />
         : <div className="m-auto flex max-w-sm flex-col items-center gap-4 p-4 text-center" role="status">
           <Compass className="text-accent" />
           <h2>{error || t(!islands ? 'islandMap.working' : island ? 'islandMap.' + mapState(island, null) : 'islandMap.empty')}</h2>

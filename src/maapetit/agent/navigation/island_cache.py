@@ -294,13 +294,14 @@ class IslandCacheStore:
             _write_png_atomic(path, image)
 
     def list_island_ids(self) -> list[str]:
-        """Candidates for automatic matching. Review copies require an explicit map choice."""
+        """Only real maps can serve as automatic localization candidates."""
         if not self.root.is_dir():
             return []
         return sorted(
             p.name for p in self.root.iterdir()
             if p.is_dir() and (p / "pano_meta.json").is_file()
-            and not (self.load_meta(p.name) or {}).get("tree_review_of")
+            and (meta := self.load_meta(p.name)) is not None
+            and not meta.get("tree_review_of") and meta.get("map_source") != "game_cache"
         )
 
     def resolve_import_id(
@@ -354,20 +355,45 @@ class IslandCacheStore:
             pass
 
     @contextmanager
-    def stage_copy(
-        self, origin: str, target: str, revision: str, edits: int,
-    ) -> Generator[IslandCacheStore]:
-        """Expose a complete copy only if the source and its marks are still current."""
+    def stage_new(self, target: str) -> Generator[IslandCacheStore]:
+        """Publish an independent map in one rename, without clearing the scan preview."""
         destination = self.island_dir(target)
+        self.root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=self.root.parent) as tmp:
             staging = IslandCacheStore(Path(tmp))
             folder = staging.island_dir(target)
             folder.mkdir()
             yield staging
+            folder.rename(destination)
+
+    @contextmanager
+    def stage_copy(
+        self, origin: str, target: str, revision: str, edits: int,
+    ) -> Generator[IslandCacheStore]:
+        """Expose a complete copy only if the source and its marks are still current."""
+        with self.stage_new(target) as staging:
+            yield staging
             if (map_revision(self.load_meta(origin) or {}) != revision
                     or self.load_overrides(origin)["revision"] != edits):
                 raise ValueError("MapChanged")
-            folder.rename(destination)
+
+    def save_terrain_map(self, target: str, grid: WeightedTraversableGrid, meta: dict[str, Any]) -> None:
+        """A terrain preview has no camera image, thumbnail or recognized trees."""
+        if grid.terrain is None or not np.isfinite(grid.cost).any():
+            raise ValueError("TerrainUnavailable")
+        self.save_grid(target, grid)
+        self.save_objects(target, MapObjectResult(detector="game_cache"))
+        self.save_overrides(target, default_overrides())
+        meters = float(grid.terrain.cell_meters)
+        self.save_calibration(target, dict(default_calibration(), cell_meters=meters,
+                                           meters_per_pixel=meters / grid.resolution_px))
+        if save_cache_terrain_preview(self.island_dir(target), grid) is None:
+            raise OSError("TerrainUnavailable")
+        self.save_meta(target, dict(
+            meta, island_id=target, map_source="game_cache", map_revision=uuid4().hex,
+            pano_w=grid.pano_w, pano_h=grid.pano_h, tile_px=grid.resolution_px,
+            has_terrain=True, updated_at=_dt.datetime.now().isoformat(timespec="seconds"),
+        ))
 
     def publish_tree_copy(
         self, origin: str, meta: dict[str, Any], grid: WeightedTraversableGrid,
