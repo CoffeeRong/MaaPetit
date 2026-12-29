@@ -339,13 +339,15 @@ def test_double_step_checks_actual_layer_before_arrival(tmp_path, landing):
             taps = lease.tapped_keys.count(KeyMask.SPACE)
             observations.append((taps, fix.point.col))
             if landing == "weak_approach":
-                return replace(fix, score=.64)
+                assert not taps, observations
+                return replace(fix, score=.64) if self.map_open_count > 2 else fix
             return replace(fix, layer=landing, elevation_m=landing * .6) if taps else fix
 
     driver = NavLiveDriver(bus, localizer=StepLocalizer(bus, GridPoint(2., 5.)))
     result = run_nav_v2_goto(driver, island_id=cid, target_x=168, target_y=88, cache_root=store.root)
     assert not lease.held and not result.owned_keys
     if landing == "weak_approach":
+        assert round(observations[-1][1]) in (4, 5), observations
         assert result.reason == "StepUnconfirmed" and KeyMask.SPACE not in lease.tapped_keys
         return
     assert lease.tapped_keys.count(KeyMask.SPACE) == 2
@@ -609,6 +611,8 @@ def test_only_a_reliable_fix_confirms_a_key_target(tmp_path, start_here, score):
 
 def test_moderate_start_needs_corroboration_before_an_open_stride(tmp_path):
     def observe(i, fix):
+        if i <= 3:
+            assert not lease.presses and not lease.alignments
         if i <= 2:
             return replace(fix, score=.64, error_cells=.65)
         return fix
@@ -674,3 +678,43 @@ def test_stairs_need_two_reliable_endpoints_before_next_hold(tmp_path, down, fau
     if fault != "none":
         assert not result.completed_goals
         assert len(lease.presses) == dict(observed)[6 if fault == "approach" else 7]
+
+
+@pytest.mark.parametrize("weak_from", [1, 2])
+@pytest.mark.parametrize("yaw", [None, 87.])
+@pytest.mark.parametrize("score,error", [(.6, .65), (.64, .65), (.69999, .25), (.95, .66)])
+def test_uncertain_reference_never_authorizes_probe_camera_or_stride(tmp_path, weak_from, yaw, score, error):
+    lease = TimedInputs()
+
+    def observe(i, fix):
+        return replace(fix, score=score, error_cells=error, body_yaw_deg=yaw) if i >= weak_from else fix
+
+    result, events = _live(tmp_path, lease, observe, start=GridPoint(6., 5.))
+    assert not result.succeeded and result.reason == "AnchorUnavailable"
+    assert result.map_opens <= 4
+    assert lease.alignments == ([(KeyMask.W, 60.)] if weak_from == 2 else [])
+    assert not lease.presses
+    assert not any(e["event"] == "CameraCheck" for e in events)
+
+
+@pytest.mark.parametrize("fault", ["none", "floor", "shift"])
+def test_stationary_confirmation_must_belong_to_the_same_start(tmp_path, fault):
+    lease = TimedInputs()
+    inputs = []
+
+    def observe(i, fix):
+        inputs.append((len(lease.alignments), len(lease.presses)))
+        if i == 1:
+            return replace(fix, score=.64, error_cells=.65)
+        if i == 2:
+            if fault == "shift":
+                return replace(fix, point=GridPoint(7.1, 5.))
+            if fault == "floor":
+                return replace(fix, layer=1)
+        return fix
+
+    result, _ = _live(tmp_path, lease, observe, start=GridPoint(6., 5.))
+    assert inputs[:2] == [(0, 0), (0, 0)]
+    assert result.succeeded == (fault == "none")
+    if fault != "none":
+        assert result.reason == "AnchorUnavailable" and not lease.alignments and not lease.presses
