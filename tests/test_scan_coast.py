@@ -36,6 +36,48 @@ def test_adaptive_sand_separates_snow_and_verifies_the_whole_dock():
         assert result.diagnostics[key] >= .95
 
 
+def _reflected_sea(*, mirror: bool, transition: float):
+    image, beach, terrain = _island()
+    # Successive rows were captured as the light changed. At the northern
+    # edge the sea and beach share the same hue and saturation range.
+    rows = np.arange(len(image)) / len(image)
+    weight = np.clip((rows - transition) * 5., 0., 1.)[:, None]
+    gradient = (1. - weight) * (56, 126, 129) + weight * (52, 91, 66)
+    sea = image[:, :, 0] == 46
+    image[sea] = gradient[np.nonzero(sea)[0]]
+    if mirror:
+        return np.fliplr(image).copy(), np.fliplr(beach).copy(), np.fliplr(terrain).copy()
+    return image, beach, terrain
+
+
+@pytest.mark.parametrize(("mirror", "transition"), [(False, .1), (True, .38)])
+def test_reflection_recovery_uses_observed_water_and_grid_on_either_shore(mirror, transition):
+    image, beach, terrain = _reflected_sea(mirror=mirror, transition=transition)
+    scan = register_scan(image, MapObjectResult(), beach, terrain=terrain, overrides=default_overrides())
+    assert scan is not None
+    coast = scan.alignment.describe()["coast"]
+    assert coast["ambiguous_land_fraction"] > 0.
+    assert coast["dock_flanks"] > .9 and coast["dock_beyond"] > .9
+    assert scan.shoreline_coverage(beach) == 1.
+    assert fit_coast(image, beach, np.fliplr(terrain)) is None
+
+
+@pytest.mark.parametrize("damage", ["blocked", "missing", "padding", "cut", "no_sand"])
+def test_reflections_cannot_replace_observed_pier_support_or_sand(damage):
+    image, beach, terrain = _reflected_sea(mirror=False, transition=.2)
+    if damage == "blocked":
+        image[75*8:87*8, 36*8:44*8] = (56, 126, 129)
+    elif damage == "missing":
+        image[75*8:] = (52, 91, 66)
+    elif damage == "padding":
+        image[87*8:] = 0
+    elif damage == "cut":
+        image = image[:85*8]
+    else:
+        image[image[:, :, 0] == 75] = (148, 235, 243)
+    assert fit_coast(image, beach, terrain) is None
+
+
 @pytest.mark.parametrize("mirror", [False, True])
 def test_sunlit_water_beside_the_dock_still_requires_a_visible_end_and_both_flanks(mirror):
     image, beach, terrain = _island()

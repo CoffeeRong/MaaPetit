@@ -95,6 +95,21 @@ class SeaModel:
 
     def connected_shallows(self, bgr: Frame) -> MaskBool:
         """Additional water evidence for a finished coast, never for swipe stops or gap filling."""
+        blue, green, red = cv2.split(bgr)
+        shelf = (cv2.subtract(green, red) >= 24) & (cv2.subtract(red, blue) <= 12)
+        return self._from_rim(bgr, shelf)
+
+    def coastal_ambiguity(self, bgr: Frame) -> MaskBool:
+        """Exclude continuous reflections from land fitting. These cannot certify navigable water."""
+        # At sunset a green sea can turn olive across successive camera rows.
+        # Allow weak red dominance along that gradient, but stop at warm sand,
+        # neutral snow, invalid pixels and sharp banks.
+        _, green, red = cv2.split(bgr)
+        _, saturation, value = cv2.split(cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV))
+        tint = (cv2.subtract(red, green) <= 12) & (saturation >= 48) & (value > 10)
+        return self._from_rim(bgr, tint)
+
+    def _from_rim(self, bgr: Frame, candidates: MaskBool) -> MaskBool:
         # Only measured sea at the outer rim can seed a shelf. An inland
         # pond or a patch with a similar colour cannot confirm its neighbours.
         seeds = self.matches(bgr)
@@ -104,12 +119,10 @@ class SeaModel:
 
         # Sunlit water can grade from blue to green. Break the path wherever
         # the local Lab step crosses a bank, pier, UI element or black edge.
-        blue, green, red = cv2.split(bgr)
-        shelf = (cv2.subtract(green, red) >= 24) & (cv2.subtract(red, blue) <= 12)
         lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
         cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
         step = cv2.max(cv2.dilate(lab, cross) - lab, lab - cv2.erode(lab, cross))
-        return _supported(shelf & (step.max(axis=2) <= 12), seeds, 64)
+        return _supported(candidates & (step.max(axis=2) <= 12), seeds, 64)
 
 
 def _supported(candidates: MaskBool, seeds: MaskBool, minimum: int) -> MaskBool:

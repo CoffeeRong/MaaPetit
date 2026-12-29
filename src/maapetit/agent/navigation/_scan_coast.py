@@ -30,10 +30,7 @@ def _island(mask: U8Array) -> U8Array:
     return result
 
 
-def _silhouette(image: Frame, *, verify_dock: bool) -> tuple[U8Array, U8Array, tuple[int, int]]:
-    # Sample sand just inside the outer contour. Inland snow changes colour at
-    # sunset, so estimating a threshold from the whole island is biased.
-    model = SeaModel.perimeter([image], [(0, 0)])
+def _silhouette(image: Frame, model: SeaModel | None, *, verify_dock: bool) -> tuple[U8Array, U8Array]:
     water = open_water(image, model=model, continuous_shore=True)
     hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
     shallows = (hue >= 38) & (hue <= 126) & (sat >= 48) & (value >= 10)
@@ -42,11 +39,18 @@ def _silhouette(image: Frame, *, verify_dock: bool) -> tuple[U8Array, U8Array, t
     # Supplemental water may confirm the pier, never reshape the fitted island.
     if verify_dock and model is not None:
         water |= model.connected_shallows(image) & (land == 0)
+    return land, water.astype(np.uint8)
+
+
+def _sand_band(image: Frame, land: U8Array) -> tuple[int, int]:
+    # Sample sand just inside the outer contour. Inland snow changes colour at
+    # sunset, so estimating a threshold from the whole island is biased.
+    hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
     width = max(5, 2 * (min(land.shape)//50) + 1)
     rim = land > cv2.erode(land, np.ones((width, width), np.uint8))
     support = rim & (hue >= 15) & (hue <= 29) & (value >= 120) & (sat >= 50) & (sat < 225)
     if np.count_nonzero(support) < max(64, int(rim.sum() * .3)):
-        return land, water.astype(np.uint8), _DEFAULT_SAND
+        return _DEFAULT_SAND
     # Pale sand can fall below 70 at night. A fixed upper bound also
     # connects a yellow pier to the ring through its narrow walkway.
     # Use the upper Tukey fence to reject saturated outliers even when
@@ -54,7 +58,7 @@ def _silhouette(image: Frame, *, verify_dock: bool) -> tuple[U8Array, U8Array, t
     q1, center, q3 = np.percentile(sat[support], (25, 50, 75))
     low = int(np.clip(center - 27, 50, 150))
     high = min(max(195, low + 55), int(q3 + max(10., 1.5 * (q3 - q1))))
-    return land, water.astype(np.uint8), (low, high)
+    return low, high
 
 
 def _dock(beach: MaskBool, terrain: Frame | None) -> U8Array | None:
@@ -199,7 +203,9 @@ def fit_coast(
     ref = as_grid(beach.astype(np.uint8))
     small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     pier = _dock(beach, terrain)
-    land, water, saturation = _silhouette(small, verify_dock=pier is not None)
+    model = SeaModel.perimeter([small], [(0, 0)])
+    land, water = _silhouette(small, model, verify_dock=pier is not None)
+    saturation = _sand_band(small, land)
     dock = as_grid(pier) if pier is not None else None
     reference = _island(ref)
     if dock is not None:
@@ -227,8 +233,22 @@ def fit_coast(
     # sand, water on both sides of the pier and a visible pier tip.
     if dock is None:
         return None
+    # The main island can merge with a reflection that runs out to the
+    # frame edge. Remove that ambiguity from both contour and sand before
+    # fitting. Keep the original observed water for all three pier tests.
+    exclusion = None
+    ambiguous = 0
+    if model and (land[[0, -1], :].any() or land[:, [0, -1]].any()):
+        tint = model.coastal_ambiguity(small)
+        ambiguous = int(np.count_nonzero(tint & (land > 0)))
+        if ambiguous:
+            exclusion = tint
+            land = _island(((land > 0) & ~tint).astype(np.uint8))
+            saturation = _sand_band(small, land)
     shape = _fit(land, reference)
     if shape is None:
+        if log_fn:
+            log_fn("岛屿外轮廓和海滩均未能与地形匹配。")
         return None
     matrix, _ = shape
     geometry = _verify_geometry(matrix, land, water, reference, dock, log_fn)
@@ -237,18 +257,28 @@ def fit_coast(
     # A good fit on the silhouette does not exempt the sand from the same
     # overlap and four directional checks. Keep large disconnected arcs.
     sand = _sand(small, saturation, 3)
+    if exclusion is not None:
+        sand[exclusion] = 0
     _, labels, stats, _ = cv2.connectedComponentsWithStats(sand)
     arcs = stats[:, cv2.CC_STAT_AREA] >= max(12., float(ref.sum()) * .01)
     arcs[0] = False
     sand = arcs[labels].astype(np.uint8)
     score = _coast_score(sand, ref, matrix)
     if score is None:
+        if log_fn:
+            log_fn("外轮廓已匹配，但沙滩重合度或四向覆盖不足。")
         return None
     aligned = cv2.warpAffine(sand, matrix, size, flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
     _, top, _, height = cv2.boundingRect(ref)
     band = slice(top + 4*height//5, top + height)
     south = float(np.count_nonzero(aligned[band] & (ref[band] > 0))) / max(1, int(ref[band].sum()))
     if south < .70:
+        if log_fn:
+            log_fn(f"南岸沙滩覆盖 {south:.1%}，未通过复核。")
         return None
+    if exclusion is not None:
+        geometry["ambiguous_land_fraction"] = round(ambiguous / land.size, 4)
+        if log_fn:
+            log_fn("已排除与外海连续的偏色区域，使用实测海面复核码头。")
     return CoastFit(matrix, score, dict(geometry, anchor="south_dock", south_cover=round(south, 4),
                                         sand_min=saturation[0], sand_max=saturation[1]))

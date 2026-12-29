@@ -26,6 +26,23 @@ def test_shelf_can_extend_measured_sea_only_on_the_finished_scan():
     assert model.connected_shallows(coast).all()
 
 
+def test_reflections_need_a_broad_path_to_the_rim_and_never_confirm_a_swipe_stop():
+    deep, olive = (52, 91, 66), (56, 126, 129)
+    model = SeaModel.northwest(tile(deep))
+    assert model is not None
+    coast = tile(olive)
+    coast[:, :90] = np.linspace(deep, olive, 90)
+    assert model.coastal_ambiguity(coast)[:, -60:].all()
+    assert not model.connected_shallows(coast)[:, -60:].any()
+    assert not open_water(coast, model=model, continuous_shore=True)[:, -60:].any()
+    assert border_land_ratio(coast, "right", model=model) == 1.
+    for barrier in ((0, 0, 0), (229, 232, 235), (75, 173, 232)):
+        blocked = coast.copy()
+        blocked[:, 92:104] = barrier
+        blocked[50:53] = coast[50:53]
+        assert not model.coastal_ambiguity(blocked)[:, -60:].any()
+
+
 @pytest.mark.parametrize("barrier", ["bank", "step", "bridge", "padding", "inland"])
 def test_green_patch_needs_a_smooth_broad_path_to_the_outer_sea(barrier):
     deep = (154, 159, 61)
