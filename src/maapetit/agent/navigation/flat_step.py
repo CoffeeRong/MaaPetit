@@ -85,33 +85,40 @@ def probe_steps(
 
 def vertical_correction(before: Frame, after: Frame, mask: Frame | None, pulse: float) -> float | None:
     """Independently bound the first northward step with two disjoint unobstructed strips."""
-    if (not math.isfinite(pulse) or pulse <= .04 or before.shape != after.shape or before.ndim != 3
+    if (not math.isfinite(pulse) or pulse <= .04 or before.shape != after.shape or before.ndim != 3 or before.shape[2] != 3
             or min(before.shape[:2]) < 96 or (mask is not None and mask.shape != before.shape[:2])):
         return None
     h, w = before.shape[:2]
-    # The first tile overlaps the bottom of the new tile. Search on the
-    # right of the fixed map tabs and reject periodic or conflicting peaks.
-    shifts = []
+    # A fixed pair can land on the same repeated landmark or miss contrary
+    # motion on the other side. Split clear columns into non-overlapping
+    # search regions, including the horizontal tolerance in each region.
     y, end, margin = round(.03*h), round(.15*h), max(3, round(.008*w))
-    for fraction in (.44, .76):
-        left, right = round(fraction*w), round((fraction+.16)*w)
-        patch = cv2.cvtColor(before[y:end, left:right], cv2.COLOR_BGR2GRAY)
-        if patch.std() < 3.:
-            return None
-        region = cv2.cvtColor(after[y:, left-margin:right+margin], cv2.COLOR_BGR2GRAY)
-        scores = cv2.matchTemplate(region, patch, cv2.TM_CCOEFF_NORMED)
-        _, best, _, (x, dy) = cv2.minMaxLoc(scores)
-        if best < .7 or not .57*h < dy <= .84*h or abs(x-margin) > margin//2:
-            return None
-        scores[dy-6:dy+7] = -1
-        if best - float(scores.max()) < .1:
-            return None
-        dx = x-margin
-        if mask is not None and (not mask[y:end, left:right].all()
-                                 or not mask[y+dy:end+dy, left+dx:right+dx].all()):
-            return None
-        shifts.append(dy)
-    if max(shifts)-min(shifts) > max(2, h*.01):
+    clear = np.ones(w, bool) if mask is None else mask[y:].all(axis=0)
+    bounds = np.flatnonzero(np.diff(np.pad(clear, 1))).reshape(-1, 2)
+    shifts: list[int] = []
+    for low, high in bounds:
+        width = int(high-low)
+        count = width // (math.ceil(.16*w) + 2*margin)
+        for i in range(count):
+            left = int(low) + width*i//count
+            right = int(low) + width*(i+1)//count
+            patch = extract_features(before[:end+margin, left:right])[y:end, margin:-margin]
+            if patch.std() < 3.:
+                continue
+            region = extract_features(after[:, left:right])[y:]
+            scores = cv2.matchTemplate(region, patch, cv2.TM_CCOEFF_NORMED)
+            _, best, _, (x, dy) = cv2.minMaxLoc(scores)
+            if best < .7:
+                continue
+            scores[max(0, dy-6):dy+7] = -1
+            if best - float(scores.max()) < .1:
+                continue
+            # Uninformative strips abstain. A distinct peak for a different
+            # motion vetoes a retry, even if two other strips agree.
+            if not .57*h < dy <= .84*h or abs(x-margin) > margin//2:
+                return None
+            shifts.append(dy)
+    if len(shifts) < 2 or max(shifts)-min(shifts) > max(2, h*.01):
         return None
     shorter = round(.45*h*pulse/max(shifts), 3)
     return shorter if .04 <= shorter < pulse else None
