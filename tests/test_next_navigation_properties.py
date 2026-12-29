@@ -300,3 +300,35 @@ def test_search_timing_is_local_and_never_counts_missing_phases_as_vision(tmp_pa
     assert rows[0]['searchResults'] == ['no_marker', 'ok']
     assert rows[1]['timingInvalid'] and rows[1]['unattributedMs'] == 606
     assert rows[2]['stageMs'] == {}
+
+
+@pytest.mark.parametrize("diagonal", [False, True])
+@pytest.mark.parametrize("sx,sy", list(product((-1, 1), repeat=2)))
+@pytest.mark.parametrize("probe", [False, True])
+def test_unknown_direction_respects_forbidden_cell_extent_and_subcell_origin(probe, sx, sy, diagonal):
+    from maapetit.agent.next.l3.nav_heading import _can_probe
+
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
+    allowed = _can_probe if probe else _can_face
+    p = GridPoint(7 + .38*sx, 5 + .38*sy)
+    fix = PositionFix(p, 0, 0., None, .25, .9, 100)
+    # At 0.6 m/cell the 2.4 m probe can reach a square whose centre
+    # is outside four cells. A short turn can also touch the next cell.
+    near = (3, 3) if probe and diagonal else (5, 0) if probe else (1, int(diagonal))
+    far = (4, 4) if probe and diagonal else (6, 0) if probe else (2, int(diagonal))
+    for (dx, dy), safe in ((near, False), (far, True)):
+        cell = CellId(7 + dx*sx, 5 + dy*sy)
+        assert allowed(grid, fix, frozenset({cell})) == safe
+
+
+@pytest.mark.parametrize("dx,dy", [(3, 3), (-3, 3), (-3, -3), (3, -3)])
+def test_no_arrow_never_probes_towards_a_forbidden_diagonal(dx, dy):
+    camera = Mock()
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
+    guard = HeadingGuard(grid, camera, None)
+    a = PositionFix(GridPoint(7, 5), 0, 0., None, .25, .9, 100)
+    frames = iter([replace(a, captured_ms=200), replace(a, point=GridPoint(9, 5), captured_ms=300)])
+    with pytest.raises(NavPlanError, match="HeadingUnconfirmed"):
+        guard.reference(a, lambda: next(frames), frozenset({CellId(7+dx, 5+dy)}))
+    camera.face_forward.assert_called_once_with()
+    camera.align_north.assert_not_called()
