@@ -192,3 +192,24 @@ def test_vertical_evidence_survives_local_ambiguity_but_not_a_contradiction(flip
         else:
             assert pulse is not None
             assert .35*h < dy * pulse / .14 < .55*h
+
+
+@pytest.mark.parametrize("inverted", [False, True])
+@pytest.mark.parametrize("shift", [.61, .74, .82])
+def test_soft_shading_cannot_hide_unique_texture_or_create_it(shift, inverted):
+    from maapetit.agent.navigation.flat_step import vertical_correction
+
+    for w, h in ((740, 300), (1310, 510)):
+        dy = round(shift*h)
+        band = 125 + 75*np.sin(np.linspace(0, 6*np.pi, w))
+        if inverted:
+            band = 255 - band
+        smooth = np.broadcast_to(band.astype(np.uint8)[None, :, None], (2*h, w, 3))
+        texture = np.random.default_rng(w).integers(0, 21, smooth.shape, dtype=np.uint8)
+        for source, unique in ((smooth, False), (smooth + texture, True)):
+            before, after = source[dy:dy+h].copy(), source[:h].copy()
+            pulse = vertical_correction(before, after, None, .14)
+            if unique:
+                assert pulse and .35*h < dy * pulse / .14 < .55*h
+            else:
+                assert pulse is None
