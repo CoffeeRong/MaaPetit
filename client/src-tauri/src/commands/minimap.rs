@@ -870,6 +870,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn late_progress_and_results_cannot_replace_the_current_owner() {
+        for first in ["scan", "gps"] {
+            for second in ["scan", "gps"] {
+                let update = |kind: &str, id: &str, time: u64, active: bool| {
+                    let mut v = json!({"updated_at_ms": time, "active": active});
+                    if kind == "scan" {
+                        v["task_name"] = json!("island_map");
+                        v["scan"] = json!({"id": id});
+                    } else {
+                        v["gps"] = json!({"run_id": id});
+                    }
+                    v
+                };
+                let mut owner = TaskUpdates::default();
+                let a = update(first, "A", 10, true);
+                let b = update(second, "B", 20, true);
+                assert!(owner.accept(&a));
+                assert!(owner.accept(&b));
+                assert!(!owner.accept(&a));
+                assert!(!owner.accept(&update(first, "A", 25, false)));
+                assert!(owner.accept(&b));
+                assert!(!owner.accept(&update(second, "B", 19, false)));
+                let end = update(second, "B", 23, false);
+                assert!(owner.accept(&end));
+                assert!(owner.accept(&end)); // expiry is evaluated on the same snapshot
+                assert!(!owner.accept(&update(second, "B", 24, true)));
+                assert!(owner.accept(&update(first, "C", 26, true)));
+            }
+        }
+    }
+
+    #[test]
     fn default_overlay_enables_capture_protection() {
         let inner = MinimapInner::default();
         assert_eq!(inner.window_mode, "overlay");

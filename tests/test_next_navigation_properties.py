@@ -1,0 +1,201 @@
+"""Executable contracts at the boundary between an observation and permission to move."""
+from __future__ import annotations
+
+from dataclasses import replace
+from itertools import product
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+
+from maapetit.agent.navigation.v2_contracts import (
+    CellId, FixReason, GridPoint, NavPlanError, Passage, RoutePolicy, Suppression, build_nav_grid_from_weighted,
+)
+from maapetit.agent.next.l2.nav_localizer import MapLocalizationContext, TwoStageMapLocalizer
+from maapetit.agent.next.l3.nav_twin import MotionProfile
+from maapetit.agent.next.l4.nav_executor import _trusted_fix
+from maapetit.agent.next.l4.nav_planner import AnchorPolicy, SessionObstacleOverlay, TimeCostSearch
+from tests.test_next_nav_v2_core import _make_sample_grid
+
+
+def test_permit_truth_table_and_single_consumption():
+    for safe, ready, known, goal, fault, far, opens in product((False, True), repeat=7):
+        for bits in range(128):
+            policy = AnchorPolicy(anchored=known, uses_map=opens)
+            permit = policy.evaluate(
+                1000 if far else 0, safe_stop=safe, north_and_pitch_ready=ready,
+                key_target=CellId(1, 1) if goal else None, suppressed=Suppression(bits), confirmed_fault=fault,
+            )
+            assert bool(permit) == (safe and ready and not bits and (not known or goal or fault or far))
+            if permit is None:
+                continue
+            with pytest.raises(RuntimeError):
+                policy.complete(replace(permit), accepted=True)
+            if opens:
+                policy.map_opened(permit)
+            with pytest.raises(RuntimeError):
+                policy.map_opened(permit)
+            policy.complete(permit, accepted=True)
+            assert policy.anchored and policy.map_opens == int(opens)
+            with pytest.raises(RuntimeError):
+                policy.complete(permit, accepted=True)
+
+
+def test_cannot_accept_unopened_map_but_can_cancel_it():
+    policy = AnchorPolicy(uses_map=True)
+    permit = policy.evaluate(0, safe_stop=True)
+    assert permit is not None
+    with pytest.raises(RuntimeError):
+        policy.complete(permit, accepted=True)
+    assert not policy.anchored and not policy.map_opens
+    policy.complete(permit, accepted=False)
+    assert policy.evaluate(0, safe_stop=True) is not None
+
+
+@pytest.mark.parametrize('steady', [True, False])
+def test_distance_debt_is_preserved_until_first_safe_stop(steady):
+    for terrain, fraction in product(Passage, (.1, .25, .5)):
+        p = AnchorPolicy(uses_map=True, anchored=True, steady_heading=steady)
+        threshold = p.interval(terrain)
+        assert p.evaluate(threshold * fraction, passage=terrain, safe_stop=False) is None
+        assert p.evaluate(threshold, passage=terrain, safe_stop=True, suppressed=Suppression(1)) is None
+        permit = p.evaluate(0, passage=terrain, safe_stop=True)
+        assert permit and permit.reason is FixReason.LONG_DISTANCE
+
+
+@pytest.fixture()
+def grid():
+    return build_nav_grid_from_weighted(_make_sample_grid(with_double_step=True), map_id='synthetic')
+
+
+@pytest.mark.parametrize('confirmed,read,advance', list(product((False, True), (False, True), (5., 500.))))
+def test_expiry_is_independent_of_polling(grid, confirmed, read, advance):
+    clock = [30.]
+    overlay = SessionObstacleOverlay(grid, lifetime_s=5, clock=lambda: clock[0])
+    a = CellId(4, 3)
+    assert a in overlay.report_contact(a, confirmed=confirmed).risk_seconds
+    clock[0] += advance
+    if read:
+        assert a not in overlay.snapshot().risk_seconds
+    assert a not in overlay.report_contact(a).blocked
+    assert a in overlay.report_contact(a).blocked
+    clock[0] += advance
+    assert a in overlay.report_contact(a).risk_seconds
+
+
+def test_replayed_contact_is_not_a_second_observation(grid):
+    cell = CellId(3, 4)
+    overlay = SessionObstacleOverlay(grid, clock=lambda: 0.)
+    for _ in range(3):
+        assert not overlay.report_contact(cell, evidence_id='attempt-a').blocked
+    assert cell in overlay.report_contact(cell, evidence_id='attempt-b').blocked
+
+
+def test_walk_through_clears_detours_and_contacts(grid):
+    a = CellId(3, 3)
+    for order in ('hit-first', 'avoid-first'):
+        overlay = SessionObstacleOverlay(grid, clock=lambda: 0.)
+        if order == 'hit-first':
+            overlay.report_contact(a)
+        overlay.avoid_temporarily(a)
+        if order == 'avoid-first':
+            overlay.report_contact(a)
+        overlay.crossed((a,))
+        assert not overlay.snapshot().risk_seconds
+        assert not overlay.report_contact(a).blocked
+
+
+def test_start_equals_goal_never_bypasses_validation(grid):
+    search = TimeCostSearch(MotionProfile())
+    view = SessionObstacleOverlay(grid).snapshot()
+    a = CellId(1, 2)
+    assert search.search(grid, view, RoutePolicy(), a, a) == ((), 0.)
+    for cell, blocked, policy in (
+        (CellId(-1, -1), view, RoutePolicy()), (a, replace(view, blocked=frozenset([a])), RoutePolicy()),
+        (a, view, RoutePolicy(forbidden=frozenset([a]))), (replace(a, layer=1), view, RoutePolicy()),
+    ):
+        with pytest.raises(NavPlanError) as exc:
+            search.search(grid, blocked, policy, cell, cell)
+        assert exc.value.code == 'UnsupportedStart'
+
+
+def test_nearest_uses_euclidean_distance_and_never_changes_known_layer(grid):
+    for c in grid.cells:
+        if c.layer == 0:
+            assert grid.nearest_walkable(GridPoint(c.col, c.row), 1, max_radius=0) is None
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id='plain')
+    point = GridPoint(3, 3)
+    for a, b in ((CellId(6, 6), CellId(7, 3)), (CellId(6, 6), CellId(3, 7))):
+        blocked = frozenset(grid.cells) - {a, b}
+        assert grid.nearest_walkable(point, blocked=blocked, max_radius=4) == b
+        assert grid.nearest_walkable(point, blocked=blocked, max_radius=3) is None
+
+
+def _driver(tmp_path, grid, col, stamp, *, source='arrow', name='Alice', ambiguous=False):
+    bus = Mock(stopped=False, focus_lost=False)
+    now = [2000]
+    bus.now_ms.side_effect = lambda: now[0]
+
+    def locate(*args, **kwargs):
+        now[0] += 800
+        x, y = grid.metadata.spec.cell_to_px(col, 5)
+        return SimpleNamespace(x=x, y=y, z=None, source=source, yaw_deg=359., yaw_known=True,
+                               discovered_name=name, ambiguous=ambiguous, confidence=.96, captured_ms=stamp)
+
+    bus.locate_via_lease.side_effect = locate
+    ctx = MapLocalizationContext(None, {}, tmp_path, 'test', 'Planet', self_name='Alice')
+    loc = TwoStageMapLocalizer(bus, ctx)
+    loc._pano_cache = Mock()
+    loc._h_rect = np.eye(3)
+    bus.locate.side_effect = loc.locate
+    return bus
+
+
+@pytest.mark.parametrize('stamp', [1000, 1999, 3900])
+def test_return_time_cannot_make_a_frame_fresh(tmp_path, grid, stamp):
+    bus = _driver(tmp_path, grid, 2., stamp)
+    policy = AnchorPolicy(uses_map=True)
+    perm = policy.evaluate(0, safe_stop=True)
+    assert perm
+    with pytest.raises(NavPlanError):
+        _trusted_fix(policy, bus, grid, perm, None)
+    assert not policy.anchored and 1 <= policy.map_opens <= 2
+
+
+@pytest.mark.parametrize('source,other,ambiguous', list(product(('name_only', 'arrow'), (False, True), (False, True))))
+def test_identity_and_heading_have_independent_evidence(tmp_path, grid, source, other, ambiguous):
+    bus = _driver(tmp_path, grid, 2., 2050, source=source,
+                  name='Bob' if other else 'Alice', ambiguous=ambiguous)
+    fix = bus.locate(grid, FixReason.START)
+    if other or ambiguous:
+        assert fix is None
+    else:
+        assert fix and fix.captured_ms == 2050
+        assert (fix.body_yaw_deg is None) == (source == 'name_only')
+
+
+@pytest.mark.parametrize('delta', [-.24, -.01, 0., .01, .24])
+def test_a_position_straddling_a_step_does_not_confirm_either_layer(tmp_path, grid, delta):
+    fix = _driver(tmp_path, grid, 5.5 + delta, 2140).locate(grid, FixReason.RECOVERY)
+    assert fix is None or fix.layer is None
+    for x, expected in ((5., 0), (6., 1), (7., 2)):
+        assert _driver(tmp_path, grid, x, 2140).locate(grid, FixReason.RECOVERY).layer == expected
+
+
+def test_file_order_and_observation_clock_are_independent_of_input_sequences(tmp_path):
+    import json
+
+    from maapetit.agent.navigation.nav_events import NavEventWriter
+
+    clock = [0]
+    with NavEventWriter('order', diagnostics_root=tmp_path, clock_ms=lambda: clock[0]) as writer:
+        for seq, now in [(8, 95), (5, 110), (5, 110), (2, 200)]:
+            clock[0] = now
+            writer.write_state_change(seq, now, 'Start', 'Stop')
+            writer.write_map_observation('RECOVERY', 5, located=False, heading=None, cause='landing')
+    rows = [json.loads(s) for s in (tmp_path / 'order' / 'events.jsonl').read_text('utf8').splitlines()]
+    assert [row['ordinal'] for row in rows] == list(range(1, 9))
+    assert [row['monoMs'] for row in rows] == [95, 95, 110, 110, 110, 110, 200, 200]
+    assert [row['seq'] for row in rows[::2]] == [8, 5, 5, 2]
+    assert {row['cause'] for row in rows[1::2]} == {'landing'}

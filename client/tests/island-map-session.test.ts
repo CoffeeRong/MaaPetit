@@ -78,12 +78,20 @@ describe('offline route review', () => {
     expect(mock.invoke.mock.calls.map(([, args]) => args.route)).toEqual([single, last]);
   });
 
-  it('keeps a reachable landing for saving even when the player cannot get there', async () => {
-    mock.invoke.mockRejectedValueOnce('NoPath').mockResolvedValueOnce({ goals: single.goals });
+  it.each(['NoPath', 'UnsupportedStart', 'goal_unreachable', 'ArrivalUnconfirmed'])(
+    'keeps only the landing from a single %s response', async (error) => {
+    mock.invoke.mockResolvedValueOnce({ goals: single.goals, routeError: error });
     const submit = createRouteReviewer();
     const result = await new Promise((resolve) => submit(single, resolve));
-    expect(result).toEqual({ request: single, preview: { goals: single.goals }, error: 'NoPath' });
-    expect(mock.invoke).toHaveBeenLastCalledWith('preview_island_route', { route: { ...single, start: null } });
+    expect(result).toEqual({ request: single, preview: { goals: single.goals }, error });
+    expect(mock.invoke).toHaveBeenCalledTimes(1);
+    expect(mock.invoke).toHaveBeenLastCalledWith('preview_island_route', { route: single });
+  });
+
+  it.each(['MapChanged', 'Unknown', 'NoPath'])('never turns a malformed %s response into a plan', async (routeError) => {
+    mock.invoke.mockResolvedValueOnce({ goals: single.goals, start: single.start, path: [], routeError });
+    const result = await new Promise((resolve) => createRouteReviewer()(single, resolve));
+    expect(result).toEqual({ request: single, error: 'InvalidRoute' });
   });
 
   it.each(['MapChanged', 'PlannerBusy', 'PlannerUnavailable'])('does not repeat a %s failure', async (error) => {

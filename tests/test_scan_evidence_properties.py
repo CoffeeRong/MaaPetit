@@ -1,0 +1,71 @@
+"""Synthetic counterexamples to using a crop, a confidence score or a pulse as geometry."""
+from itertools import product
+
+import numpy as np
+import pytest
+
+from maapetit.agent.navigation._panorama_overlap import supported_overlaps
+from maapetit.agent.navigation._panorama_south import SouthEdge
+
+
+@pytest.mark.parametrize('case', ['pair', 'one', 'same', 'missing', 'conflict', 'invalid', 'hud'])
+def test_raw_dock_water_needs_two_distinct_unobstructed_views(case):
+    south = SouthEdge((90, 72, 1120, 398), 1.)
+    frames = [np.full((720, 1280, 3), (190, 130, 38), np.uint8) for _ in range(3)]
+    if case == 'conflict':
+        frames[2][:] = (50, 130, 193)
+    if case == 'invalid':
+        frames[1][:] = 0
+    for index in range(1 if case == 'one' else 3 if case == 'conflict' else 2):
+        south.observe(index, 5, frames[index])
+    # Coordinates are in the final panorama. The last strip remains observation-only.
+    origins = {i: (0 if case == 'same' else i * 60, 0) for i in range(3)}
+    evidence = south.evidence(origins, np.eye(3))
+    xx, yy = np.meshgrid(np.arange(20), np.arange(8))
+    xx += 240 if case == 'hud' else 600
+    yy += 600 if case == 'missing' else 445
+    got = evidence.water_at(xx, yy)
+    assert got.shape == xx.shape
+    assert got.all() if case == 'pair' else not got.any()
+
+
+def test_replacement_must_close_both_axes_even_under_mirrored_displacements():
+    cells = [(0, 0), (0, 1), (1, 0), (1, 1)]
+    for dx, dy, slip in product((-180., 180.), (-90., 90.), (0., 26., -26.)):
+        edge = (0, 1, dx, slip, .8)
+        edges = [edge, (1, 3, 0., dy, .8), (0, 2, 0., dy, .8), (2, 3, dx, 0., .8)]
+        measured = [(0, 1, 48., 0., .99), *edges[1:]]
+        assert supported_overlaps(cells, measured, edges, {(0, 1): edge}, 9.) == (slip == 0)
+
+
+@pytest.mark.parametrize('fraction', [.12, .25, .51, .62])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_disjoint_flat_strips_detect_step_without_relaxing_bundle_bounds(fraction, reverse):
+    from maapetit.agent.navigation.flat_step import horizontal_shift
+
+    h, w = 232, 510
+    shift = int(fraction * w)
+    image = np.random.default_rng(214).integers(0, 255, (h, 2*w, 3), dtype=np.uint8)
+    a, b = image[:, :w], image[:, shift:w+shift].copy()
+    b[:20] = 0
+    if reverse:
+        a, b = b, a
+    found = horizontal_shift(a, b, reverse=reverse)
+    assert found == pytest.approx(shift, abs=2)
+    for tile in (np.zeros_like(a), np.tile(a[:, :15], (1, w//15, 1))):
+        assert horizontal_shift(tile, np.roll(tile, 59, axis=1), reverse=reverse) is None
+
+
+def test_adjustment_is_bounded_and_needs_agreement():
+    from maapetit.agent.navigation.flat_step import calibrated_pulses
+
+    for width in [640, 1070, 1320]:
+        for a, b in [(.12, .12), (.19, .51), (.41, .39), (.5, None), (None, None)]:
+            shifts = [int(x * width) if x else None for x in (a, b)]
+            assert calibrated_pulses(shifts, (width, width // 2), (.160, .140)) is None
+        for fraction in [.45, .51, .63]:
+            shift = round(width * fraction)
+            next_x, next_y = calibrated_pulses([shift, shift+2], (width, width//2), (.160, .140))
+            assert .04 <= next_x < .160 and .04 <= next_y < .140
+            assert .18 <= shift * next_x / .16 / width < .41
+            assert shift * next_y / .16 / (width//2) < .55

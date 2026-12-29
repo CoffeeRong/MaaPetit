@@ -149,3 +149,84 @@ def test_changing_islands_keeps_distinct_dimensions_and_barriers(cache):
     assert later.shape == shape
     np.testing.assert_array_equal(np.isfinite(later.cost), ~barrier)
     assert store.list_island_ids() == []
+
+
+@pytest.mark.parametrize('target', ['nav', 'layer'])
+def test_replaced_file_even_with_preserved_metadata_invalidates_selection(cache, target):
+    import os
+
+    root, source, _, read = cache
+    CacheAccess(root).decide('allowed')
+    before = fingerprint(source)
+    path = source.nav_path if target == 'nav' else source.btid_paths['OpenArea']
+    info = path.stat()
+    path.write_bytes(b'flip')
+    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+    assert path.stat().st_size == info.st_size
+    assert fingerprint(source) != before
+    with pytest.raises(ValueError, match='SnapshotChanged'):
+        handle(root, {'action': 'terrain', 'id': before})
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize('change,reason', [
+    ('revoke', 'CacheAccessRequired'), ('edit', 'SnapshotChanged'), ('replace', 'SnapshotChanged'),
+])
+def test_repeat_build_revalidates_its_source_before_reusing_a_map(cache, monkeypatch, change, reason):
+    root, source, discover, read = cache
+    access = CacheAccess(root)
+    access.decide('allowed')
+    request = {'action': 'terrain', 'id': fingerprint(source)}
+    uid = handle(root, request)['island']
+    store = IslandCacheStore(root)
+    original = store.load_meta(uid)
+    load = IslandCacheStore.load_grid
+
+    def intercepted(self, key):
+        result = load(self, key)
+        if change == 'revoke':
+            access.decide('denied')
+        elif change == 'edit':
+            source.nav_path.write_bytes(b'edited')
+        else:
+            discover.return_value = [_fixture(root.parent, 33)]
+        return result
+
+    monkeypatch.setattr(IslandCacheStore, 'load_grid', intercepted)
+    with pytest.raises(ValueError, match=reason):
+        handle(root, request)
+    assert store.load_meta(uid) == original
+    read.assert_called_once()
+
+
+@pytest.mark.parametrize('race', ['map', 'edits', 'none'])
+def test_single_landing_preview_rechecks_revision_after_route_failure(cache, monkeypatch, race):
+    from maapetit.agent.next.l4 import island_route as routes
+
+    root, source, _, _ = cache
+    CacheAccess(root).decide('allowed')
+    uid = handle(root, {'action': 'terrain', 'id': fingerprint(source)})['island']
+    store = IslandCacheStore(root)
+    original = store.load_meta(uid)
+    request = dict(island_id=uid, map_revision=original['map_revision'], overrides_revision=0,
+                   start={'x': 168, 'y': 168}, goals=[{'x': 328, 'y': 168}])
+
+    def fail(*args):
+        if race == 'map':
+            store.save_meta(uid, original | {'map_revision': 'new'})
+        elif race == 'edits':
+            store.save_overrides(uid, {'revision': 1})
+        raise routes.NavPlanError('NoPath')
+
+    monkeypatch.setattr(routes.RoutePreRehearsalPlanner, 'rehearse', fail)
+    if race != 'none':
+        with pytest.raises(routes.NavPlanError) as err:
+            preview_route(store, request, review=True)
+        assert err.value.code == 'MapChanged'
+        return
+    result = preview_route(store, request, review=True)
+    assert result == {'goals': request['goals'], 'routeError': 'NoPath'}
+    for review, goals in [(False, 1), (True, 2)]:
+        with pytest.raises(routes.NavPlanError) as err:
+            preview_route(store, request | {'goals': request['goals'] * goals}, review=review)
+        assert err.value.code == 'NoPath'
