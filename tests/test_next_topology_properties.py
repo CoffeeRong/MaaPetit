@@ -147,6 +147,7 @@ def test_neighborhood_evidence_respects_borders_unknown_heights_and_subcell_step
     from maapetit.agent.navigation.jump_edges import WALK_STEP_TOL
 
     rng = np.random.default_rng(713)
+    # The raster compares float32 values. A scalar against a Python float promotes to float64 in NumPy 1.x.
     cutoff = np.float32(WALK_STEP_TOL)
     levels = np.array([np.nan, np.inf, -np.inf, 0., .6, -.6, cutoff,
                        np.nextafter(cutoff, np.float32(0)), np.nextafter(cutoff, np.float32(1))], np.float32)
@@ -174,7 +175,7 @@ def test_neighborhood_evidence_respects_borders_unknown_heights_and_subcell_step
             finite = values[np.isfinite(values)]
             expected = (region(water, 1).any(), wide.size == 25 and wide.all(),
                         close.size < 9 or not close.all(),
-                        z is not None and finite.size > 0 and finite.max()-finite.min() > WALK_STEP_TOL)
+                        z is not None and finite.size > 0 and finite.max()-finite.min() > cutoff)
             assert tuple(m[y, x] for m in results) == expected, (shape, i, x, y)
 
 
