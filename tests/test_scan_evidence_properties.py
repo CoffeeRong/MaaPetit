@@ -159,3 +159,36 @@ def test_vertical_overshoot_needs_spatially_independent_strips(fault):
             assert .3*h < choice * dy / .14 < .57*h
         else:
             assert choice is None
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("mode", ["tabs", "periodic", "flat", "disagree", "isolated"])
+@pytest.mark.parametrize("amount", [.62, .78])
+def test_vertical_evidence_survives_local_ambiguity_but_not_a_contradiction(flip, mode, amount):
+    from maapetit.agent.navigation.flat_step import vertical_correction
+
+    for w, h in ((720, 300), (1024, 450), (1380, 540)):
+        dy = round(amount*h)
+        source = np.random.default_rng(w+h).integers(20, 200, (2*h, w, 3), np.uint8)
+        cut = 2*w//3
+        mask = np.full((h, w), 255, np.uint8)
+        if mode == "tabs":
+            mask[h//2:, cut:] = 0
+        elif mode == "periodic":
+            source[:, cut:] = source[np.arange(2*h) % 10, cut:]
+        elif mode == "flat":
+            source[:, cut:] = 140
+        elif mode == "isolated":
+            source[:, w//5:] = 140
+        before, after = source[dy:dy+h].copy(), source[:h].copy()
+        if mode == "disagree":
+            shift = dy - round(.19*h)
+            after[:, cut:] = source[shift:shift+h, cut:]
+        if flip:
+            before, after, mask = (np.ascontiguousarray(v[:, ::-1]) for v in (before, after, mask))
+        pulse = vertical_correction(before, after, mask, .14)
+        if mode in ("disagree", "isolated"):
+            assert pulse is None
+        else:
+            assert pulse is not None
+            assert .35*h < dy * pulse / .14 < .55*h
