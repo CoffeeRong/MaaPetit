@@ -174,10 +174,11 @@ def test_a_matching_outline_alone_cannot_explain_a_sunlit_shore(damage, reverse)
     assert fit_coast(image, beach, terrain) is None
 
 
+@pytest.mark.parametrize("rated", [True, False])
 @pytest.mark.parametrize("shift", [0, 4, -5])
 @pytest.mark.parametrize("unit", [16, 32])
 @pytest.mark.parametrize("camera_px", [8, 16])
-def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit, shift, camera_px):
+def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit, shift, camera_px, rated):
     from maapetit.agent.navigation.flat_map import ChunkGrid
 
     image, beach, terrain = _island()
@@ -199,6 +200,8 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
     cache = dict(uid="test", scene=2, map_id=7, snapshot="d" * 24, snapshot_version=2)
     old_meta = dict(flat_rectified=True, stitch_mode="flat_wasd_rows", tile_px=unit,
                     chunk_grid={**cg.to_dict(), "world_score": .84}, world_grid=world, game_cache=cache)
+    if not rated:
+        del old_meta["chunk_grid"]["world_score"]
     marks = dict(revision=2, nav_blocks=[[unit * 7, unit * 9, unit, unit]],
                  map_pins=[dict(name="a", x=16.25 * unit, y=53.5 * unit)])
     options = dict(previous=previous, previous_meta=old_meta, terrain=terrain,
@@ -214,6 +217,12 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
         assert registered.overrides["map_pins"] == [dict(name="a", x=16.25 * camera_px, y=53.5 * camera_px)]
         assert registered.overrides["revision"] == 2 + (unit != camera_px)
     assert marks["revision"] == 2 and marks["map_pins"][0]["x"] == 16.25 * unit
+    if not rated and not shift:
+        with pytest.raises(ScanRegistrationError, match="GridAlignmentUnavailable"):
+            register_scan(image, MapObjectResult(), beach, **{**options, "previous": np.zeros_like(previous)})
+        old_meta["game_cache"] = dict(cache, snapshot="e" * 24)
+        with pytest.raises(ScanRegistrationError, match="GridAlignmentUnavailable"):
+            register_scan(image, MapObjectResult(), beach, **options)
 
 
 @pytest.mark.parametrize("change", [
