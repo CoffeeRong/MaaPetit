@@ -9,7 +9,7 @@ from maapetit.agent.navigation.flat_map import ChunkGrid, rectify_to_square_chun
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 
 
-def scene(seed, slope, *, duplicate=False, plain=False):
+def scene(seed, slope, *, duplicate=False, plain=False, center=(640., 319.), scale=1.):
     rng = np.random.default_rng(seed)
     # The measured lines are intentionally not exactly equidistant.
     dx, dy = 196, 172
@@ -24,22 +24,25 @@ def scene(seed, slope, *, duplicate=False, plain=False):
     if duplicate:
         xs = np.r_[xs, xs[1:] + width]
     ys = np.arange(7) * dy + [0, 3, -4, 7, 2, -6, 0]
-    grid = ChunkGrid(tuple(xs), tuple(ys), dx, dy)
+    grid = ChunkGrid(tuple(xs * scale), tuple(ys * scale), dx * scale, dy * scale)
     bgr = cv2.cvtColor(native, cv2.COLOR_GRAY2BGR)
-    rendered, _ = rectify_to_square_chunks(bgr, grid, cell_px=16)
+    scaled = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    rendered, _ = rectify_to_square_chunks(scaled, grid, cell_px=16)
 
     origin = np.array([width * .52, height * .46])
 
     def plane(x, y):
         # Analytic forward camera model, independent of matching and interpolation.
-        ratio = 1. / (1. + slope * (y - 319.))
-        return origin[0] + (x - 640.) * ratio, origin[1] + (y - 319.) * ratio
+        ratio = 1. / (1. + slope * (y - center[1]))
+        return origin[0] + (x - center[0]) * ratio, origin[1] + (y - center[1]) * ratio
 
     yy, xx = np.indices((720, 1280), dtype=np.float32)
     uv = [a.astype(np.float32) for a in plane(xx, yy)]
     frame = cv2.remap(bgr, *uv, cv2.INTER_LINEAR)
-    meta = dict(stitch_mode="flat_wasd_rows", flat_rectified=True, scale=1.,
+    meta = dict(stitch_mode="flat_wasd_rows", flat_rectified=True, scale=scale,
                 stitch={"projection_slope": slope}, tile_px=16, chunk_grid=grid.to_dict())
+    if center != (640., 319.):
+        meta["camera_center"] = list(center)
 
     def expected(x, y):
         u, v = plane(x, y)
@@ -55,8 +58,9 @@ def project(cache, frame, pts, hint):
 
 
 @pytest.mark.parametrize("seed, slope", [(9, .00012), (51, .00018), (117, .00024)])
-def test_perspective_and_each_observed_chunk_are_inverted_for_every_landmark(tmp_path, seed, slope):
-    image, frame, meta, expected = scene(seed, slope)
+@pytest.mark.parametrize("center,scale", [((640., 319.), 1.), ((566., 310.), .75), ((718., 328.), 1.)])
+def test_perspective_and_each_observed_chunk_are_inverted_for_every_landmark(tmp_path, seed, slope, center, scale):
+    image, frame, meta, expected = scene(seed, slope, center=center, scale=scale)
     cache, _ = IslandPanoramaCache.from_memory(image, meta, cache_dir=tmp_path)
     points = [(412., 385.), (419., 378.), (1092., 117.), (215., 410.), (640., 319.)]
     truth = [expected(*p) for p in points]
@@ -68,6 +72,32 @@ def test_perspective_and_each_observed_chunk_are_inverted_for_every_landmark(tmp
         assert np.max(np.linalg.norm(mapped - truth, axis=1)) < 2.5
         assert math.dist(mapped[1] - mapped[0], np.subtract(truth[1], truth[0])) < .1
     np.testing.assert_array_equal(frame, original)
+
+
+@pytest.mark.parametrize("fault", ["slope", "nan", "center", "offscreen", "masked", "sparse", "wrong_unit"])
+def test_invalid_camera_and_insufficient_visible_texture_are_not_fixes(tmp_path, fault):
+    image, frame, meta, expected = scene(17, .00018)
+    if fault == "slope":
+        meta["stitch"]["projection_slope"] = -.001
+    if fault == "nan":
+        meta["stitch"]["projection_slope"] = float("nan")
+    if fault == "center":
+        meta["camera_center"] = [1e7, 3.]
+    if fault == "wrong_unit":
+        meta["tile_px"] = 64
+    cache, _ = IslandPanoramaCache.from_memory(image, meta, cache_dir=tmp_path)
+    point = (-12., 374.) if fault == "offscreen" else (640., 319.)
+
+    def mask(view):
+        m = np.zeros(view.shape[:2], np.uint8)
+        if fault in ("masked", "sparse"):
+            m[:] = 255
+            if fault == "sparse":
+                m[120:150, 600:700] = 0
+        return m
+
+    assert cache.match_landmarks(frame, [point], np.eye(3), min_conf=.5, player_mask_fn=mask,
+                                 hint_xy=expected(640., 319.)) is None
 
 
 @pytest.mark.parametrize("fault", ["twin", "empty", "foreign", "nonfinite", "inverted", "absurd", "shape"])
