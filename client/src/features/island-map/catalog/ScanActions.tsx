@@ -19,7 +19,7 @@ interface Settings {
 }
 interface Geometry {
   native: number[] | null;
-  step: number[];
+  capture?: number[] | null;
   gesture: number[];
   native_step: number[] | null;
   squeeze: number;
@@ -39,6 +39,29 @@ const bounds = { horizontal: [300, 460], vertical: [140, 220], settle: [250, 900
 const percent = (n: number | null) => n == null ? '—' : Math.round(n * 100) + '%';
 const when = (ms: number) => new Date(ms).toLocaleString();
 
+function pixels(size: number[] | null | undefined) {
+  return Array.isArray(size) && size.length === 2 && size.every(n => Number.isInteger(n) && n > 0)
+    ? size.join(' × ') : '—';
+}
+
+function ScanGeometry({ plan, preview = false }: { plan: Geometry; preview?: boolean }) {
+  const { t } = useTranslation();
+  // A window estimate has no captured frame. History must use its own recorded sizes.
+  return <>
+    <p>{preview && t('islandMap.appliedScan') + ' · '}{t('islandMap.' + plan.preset)}</p>
+    <p className="flex flex-wrap gap-x-4 tabular-nums">
+      <span>{t('islandMap.gameWindow')} {pixels(plan.native)}</span>
+      <span>{t('islandMap.captureFrame')} {preview ? t('islandMap.capturePending') : pixels(plan.capture)}</span>
+    </p>
+    <p className="flex flex-wrap gap-x-4 tabular-nums">
+      <span>{t('islandMap.gesture')} {pixels(plan.gesture)}</span>
+      <span>{t('islandMap.device')} {pixels(plan.native_step)}</span>
+      {plan.squeeze > 0 && plan.squeeze !== 1 && <span>{t('islandMap.horizontalRatio')} ×{plan.squeeze}</span>}
+      <span>{plan.settle} ms</span>
+    </p>
+  </>;
+}
+
 export default function ScanActions({ preview, refresh, openMap }: {
   preview: ScanPreview | null | undefined; refresh: () => void; openMap: (id: string) => void;
 }) {
@@ -53,12 +76,6 @@ export default function ScanActions({ preview, refresh, openMap }: {
   const dirty = !!draft;
   const snapshotLabel = (c: Catalog['snapshots'][number]) =>
     [c.map, when(c.time), c.layers + ' ' + t('islandMap.layers'), c.id.slice(-6)].join(' · ');
-  const geometry = (plan: Geometry) => [
-    t('islandMap.' + plan.preset), plan.native?.join(' × ') ?? '—', '×' + plan.squeeze,
-    t('islandMap.gesture') + ' ' + plan.gesture.join(' × '),
-    t('islandMap.device') + ' ' + (plan.native_step?.join(' × ') ?? '—'),
-    plan.settle + ' ms',
-  ].join(' · ');
   function close() {
     if (pending) return;
     if (dirty) {
@@ -167,7 +184,7 @@ export default function ScanActions({ preview, refresh, openMap }: {
         {page === 'scanOptions' && <>
           <h3>{t('islandMap.optionalScan')}</h3>
           <p>{t('islandMap.scanModeCopy')}</p>
-          {data.preview && <p>{t('islandMap.appliedScan')} · {geometry(data.preview)}</p>}
+          {data.preview && <ScanGeometry plan={data.preview} preview />}
           {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
           <fieldset disabled={pending} className="grid gap-2">
             <div className="flex flex-wrap gap-1">
@@ -210,7 +227,7 @@ export default function ScanActions({ preview, refresh, openMap }: {
           <p>{t(allowed ? 'islandMap.copyHint' : 'islandMap.CacheAccessRequired')}</p>
           {data.scans.map(scan => <article className="flex flex-wrap items-center gap-2" key={scan.id}>
             <div className="flex-1">{scan.island.slice(-6)} · {when(scan.time)} · {t('islandMap.' + scan.status, scan.status)}
-              {scan.geometry && <p>{geometry(scan.geometry)}</p>}
+              {scan.geometry && <ScanGeometry plan={scan.geometry} />}
               <p>{t('islandMap.actualOverlap', { count: scan.tiles })} {scan.overlap.map(percent).join(' × ')}</p></div>
             <button disabled={!allowed || disabled || dirty} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
           </article>)}
