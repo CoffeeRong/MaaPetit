@@ -534,36 +534,6 @@ class RoutePlan:
     cost_seconds: float
     calibrated: bool = True
 
-    def exit_after_progress(self, first: int, last: int, origin: CellId, current: CellId) -> NavEdge | None:
-        """Only an uninterrupted, level, straight walk identifies a possible blocked exit.
-
-        A change of speed can split a walk into several holds. Validate all
-        the completed holds since the last fix, including both endpoints.
-        """
-        if not 0 <= first <= last < len(self.segments) or current == origin:
-            return None
-        departure = self.segments[first].entry_edge()
-        if departure is None:
-            return None
-        dx, dy = departure.dst.col - origin.col, departure.dst.row - origin.row
-        if max(abs(dx), abs(dy)) != 1:
-            return None
-        kind = SegmentKind.DIAGONAL45 if dx and dy else SegmentKind.AXIS
-        expected = origin
-        contact = None
-        for i in range(first, last+1):
-            segment = self.segments[i]
-            if segment.kind != kind or not segment.edges:
-                return None
-            for edge in segment.edges:
-                if (edge.kind != kind or edge.src != expected or edge.dst.layer != origin.layer
-                        or edge.dst.col != expected.col + dx or edge.dst.row != expected.row + dy):
-                    return None
-                if expected == current:
-                    contact = edge
-                expected = edge.dst
-        return contact
-
 
 @dataclass(frozen=True)
 class RouteRequest:

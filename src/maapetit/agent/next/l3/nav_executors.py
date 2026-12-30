@@ -22,6 +22,7 @@ from maapetit.agent.navigation.v2_contracts import (
     MotionEvent,
     MotionEventKind,
     MotionPhase,
+    NavEdge,
     NavGridSnapshot,
     NavPlanError,
     PositionFix,
@@ -250,6 +251,58 @@ class GroundMotionResult:
     @property
     def overran(self) -> bool:
         return self.target_ms > 0 and self.held_ms - self.target_ms > 60
+
+
+class GroundTrace:
+    """Completed inputs since one measured fix. Only the next fix proves progress."""
+
+    def __init__(self) -> None:
+        self._edges: list[NavEdge] = []
+        self._continuous = True
+        self._normal_stride = True
+
+    def record(self, segment: RouteSegment, *, overran: bool = False) -> None:
+        if segment.kind not in (SegmentKind.AXIS, SegmentKind.DIAGONAL45, SegmentKind.STAIR):
+            if self._edges or segment.kind.changes_level:
+                self._continuous = False
+            return
+        if overran or not segment.edges or segment.kind is SegmentKind.STAIR:
+            self._continuous = False
+        if segment.passage.cautious or segment.keys.gait_only:
+            self._normal_stride = False
+        self._edges.extend(segment.edges)
+
+    def departure(self) -> NavEdge | None:
+        return self._edges[0] if self._edges else None
+
+    def can_calibrate(self) -> bool:
+        return bool(self._edges) and self._continuous and self._normal_stride
+
+    def approach(self) -> NavEdge | None:
+        """A landing or a multi-cell hold cannot substitute for the last dry step."""
+        if self._continuous and len(self._edges) == 1 and self._edges[0].kind is SegmentKind.AXIS:
+            return self._edges[0]
+        return None
+
+    def exit_after_progress(self, origin: CellId, current: CellId) -> NavEdge | None:
+        """A speed change can split a straight walk. Reject turns, gaps and repeated passages."""
+        if not self._continuous or not self._edges or origin == current:
+            return None
+        step = self._edges[0].dst
+        dx, dy = step.col - origin.col, step.row - origin.row
+        if max(abs(dx), abs(dy)) != 1:
+            return None
+        kind = SegmentKind.DIAGONAL45 if dx and dy else SegmentKind.AXIS
+        expected = origin
+        contact = None
+        for edge in self._edges:
+            if (edge.kind != kind or edge.src != expected or edge.dst.layer != origin.layer
+                    or edge.dst.col != expected.col + dx or edge.dst.row != expected.row + dy):
+                return None
+            if expected == current:
+                contact = edge
+            expected = edge.dst
+        return contact
 
 
 class GroundMotion:

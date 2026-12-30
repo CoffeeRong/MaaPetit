@@ -60,6 +60,7 @@ from maapetit.agent.navigation.v2_contracts import (
 )
 from maapetit.agent.next.l3.nav_executors import (
     GroundMotion,
+    GroundTrace,
     NavLiveDriver,
     ReversibleCamera,
     StepSequenceExecutor,
@@ -229,8 +230,7 @@ class RouteExecutor:
         step_replans = 0
         missed_targets = 0
         landing_layer: int | None = None
-        departure: NavEdge | None = None
-        clean_walk = False
+        walk = GroundTrace()
         retreat: CellId | None = None
         drift_replans: dict[CellId, int] = {}
         replan_limit = 0
@@ -351,7 +351,6 @@ class RouteExecutor:
                 }
                 next_local_goal = 0
                 need_replan = False
-                walk_from: int | None = None
 
                 for seg_idx, seg in enumerate(plan.segments):
                     if self._driver.stopped:
@@ -375,7 +374,7 @@ class RouteExecutor:
                     suppression = _suppression_for(seg.kind, bool(active_turns), seg.can_anchor_after)
 
                     if seg.kind.changes_level:
-                        if landing_layer is not None or not self._at_approach(seg.entry_edge(), last_fix, departure):
+                        if landing_layer is not None or not self._at_approach(seg.entry_edge(), last_fix, walk.approach()):
                             return fail("StepUnconfirmed")
 
                     if seg.kind is SegmentKind.TURN:
@@ -402,7 +401,6 @@ class RouteExecutor:
                             return fail("StepExecutorUnavailable")
                         entry_edge = seg.entry_edge()
                         assert entry_edge is not None  # validated by _at_approach
-                        clean_walk = False
                         self._anchor.reset_motion()
                         step_res = self._step.execute_segment(seg)
                         step_landing = seg.landing_cell()
@@ -453,16 +451,8 @@ class RouteExecutor:
                         landing_layer = step_landing.layer
                         seg_dist_m = 0.0
                     else:
-                        if departure is None:
-                            departure = seg.entry_edge()
-                            clean_walk = landing_layer is None
-                            walk_from = seg_idx if clean_walk else None
                         move_res = self._ground.execute_segment(seg)
                         overran = move_res.overran
-                        if overran:
-                            walk_from = None
-                        clean_walk = (clean_walk and not overran and not seg.passage.cautious
-                                      and not seg.keys.gait_only and seg.kind is not SegmentKind.STAIR)
                         if self._writer is not None:
                             self._writer.write_hold(
                                 seg_idx, seg.keys.name or str(seg.keys), move_res.target_ms,
@@ -476,7 +466,7 @@ class RouteExecutor:
                             last_fix, retreat = self._recover_ground(
                                 seg, move_res.assessment, goal_idx, seg_idx, last_fix, request.policy.forbidden,
                             )
-                            departure = None
+                            walk = GroundTrace()
                             measured = True
                             need_replan = True
                             break
@@ -484,6 +474,7 @@ class RouteExecutor:
                     if need_replan:
                         break
 
+                    walk.record(seg, overran=overran)
                     if self._writer is not None:
                         st = self._twin.current.state
                         self._writer.write_segment_done(
@@ -538,7 +529,8 @@ class RouteExecutor:
                         if fix is None and seg.kind is SegmentKind.STAIR:
                             return fail("StepUnconfirmed")
                         if fix is not None:
-                            entry, departure = departure, None
+                            completed_walk, walk = walk, GroundTrace()
+                            entry = completed_walk.departure()
                             if (retreat is not None and entry is not None and entry.dst == retreat
                                     and self._current_cell(self._twin.current) == entry.src):
                                 # A verified backstep failed at the same cell. Another
@@ -567,9 +559,9 @@ class RouteExecutor:
                             partial = False
                             if prior_fix is not None and (reached_goal is None or missed) and not stair_miss:
                                 if (seg.kind in (SegmentKind.AXIS, SegmentKind.DIAGONAL45)
-                                        and walk_from is not None and entry is not None
+                                        and entry is not None
                                         and self._short_progress(prior_fix, fix, before)):
-                                    contact = self._partial_contact(prior_fix, fix, plan, walk_from, seg_idx)
+                                    contact = self._partial_contact(prior_fix, fix, completed_walk)
                                     if contact is not None:
                                         entry = contact
                                         partial = True
@@ -610,7 +602,7 @@ class RouteExecutor:
                                     fix, before.state.camera_yaw_deg,
                                     blocked=ov_snap.blocked | request.policy.forbidden,
                                 )
-                                if not trimmed and clean_walk and not self._heading.needs_check:
+                                if not trimmed and completed_walk.can_calibrate() and not self._heading.needs_check:
                                     self._anchor.observe_walk(prior_fix, fix, before.state)
                                     self._twin.observe_stride(prior_fix, fix, before)
                                 anchor_changed = anchor_changed or trimmed
@@ -827,7 +819,7 @@ class RouteExecutor:
                     + fix.error_cells < .5)
 
     def _partial_contact(
-        self, start: PositionFix, fix: PositionFix, plan: RoutePlan, first: int, last: int,
+        self, start: PositionFix, fix: PositionFix, walk: GroundTrace,
     ) -> NavEdge | None:
         """A short, aligned displacement identifies a possible exit, never a permanent wall."""
         current = self._current_cell(self._twin.current)
@@ -837,7 +829,7 @@ class RouteExecutor:
                 or not self._grid.cells.get(current) or not self._grid.cells[current].safe_anchor):
             return None
         origin = self._grid.metadata.spec.clamp_cell(start.point.col, start.point.row, current.layer)
-        contact = plan.exit_after_progress(first, last, origin, current)
+        contact = walk.exit_after_progress(origin, current)
         if contact is None:
             return None
         dx, dy = fix.point.col - start.point.col, fix.point.row - start.point.row
