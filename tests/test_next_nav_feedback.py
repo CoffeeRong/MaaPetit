@@ -454,6 +454,8 @@ def test_short_progress_requires_independent_alignment_before_local_detour(
 
 @pytest.mark.parametrize("direction", [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)])
 def test_contact_exit_is_invariant_to_key_splits_and_rejects_broken_traces(direction):
+    from maapetit.agent.next.l3.nav_executors import GroundTrace
+
     plan = _plan(_make_sample_grid(), distance=9.)
     dx, dy = direction
     kind = SegmentKind.AXIS if not (dx and dy) else SegmentKind.DIAGONAL45
@@ -465,24 +467,36 @@ def test_contact_exit_is_invariant_to_key_splits_and_rejects_broken_traces(direc
 
     for cut in range(1, len(edges)):
         first, last = span(edges[:cut]), span(edges[cut:])
-        split = replace(plan, segments=(first, last))
+        trace = GroundTrace()
+        trace.record(first)
+        assert trace.exit_after_progress(points[0], points[cut]) is None
+        assert trace.approach() == (edges[0] if cut == 1 and kind is SegmentKind.AXIS else None)
+        trace.record(last)
+        assert trace.approach() is None
         for i, point in enumerate(points):
             expected = edges[i] if 0 < i < len(edges) else None
-            assert split.exit_after_progress(0, 1, points[0], point) == expected
-        assert split.exit_after_progress(0, 0, points[0], points[cut]) is None
-        assert split.exit_after_progress(0, 1, points[0], CellId(7+dy, 7-dx, 0)) is None
-        loop = replace(plan, segments=(first, first, last))
-        assert loop.exit_after_progress(0, 2, points[0], points[cut]) is None
-        assert loop.exit_after_progress(1, 2, points[0], points[cut]) == edges[cut]
-        for begin, end in [(-1, 1), (1, 0), (0, 2)]:
-            assert split.exit_after_progress(begin, end, points[0], points[cut]) is None
+            assert trace.exit_after_progress(points[0], point) == expected
+        assert trace.exit_after_progress(points[0], CellId(7+dy, 7-dx, 0)) is None
+        loop = GroundTrace()
+        loop.record(first)
+        loop.record(first)
+        loop.record(last)
+        assert loop.exit_after_progress(points[0], points[cut]) is None
+        late = GroundTrace()
+        late.record(first, overran=True)
+        assert late.approach() is None
+        late.record(last)
+        assert late.exit_after_progress(points[0], points[cut]) is None
+        assert not late.can_calibrate()
         # Missing holds, a turn, an unverified stair and a repeated passage
         # invalidate the evidence even if the reported point lies on the line.
         for invalid in (replace(first, kind=SegmentKind.STAIR), span(first.edges[:-1]),
                         span((replace(edges[0], dst=CellId(8, 9, 0)), *first.edges[1:])),
                         span((*first.edges, *first.edges))):
-            bad = replace(plan, segments=(invalid, last))
-            assert bad.exit_after_progress(0, 1, points[0], points[cut]) is None
+            bad = GroundTrace()
+            bad.record(invalid)
+            bad.record(last)
+            assert bad.exit_after_progress(points[0], points[cut]) is None
 
 
 def test_unreachable_goal_from_a_fresh_confirmed_cell_does_not_reopen_the_map(tmp_path):
