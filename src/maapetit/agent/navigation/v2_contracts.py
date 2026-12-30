@@ -491,14 +491,6 @@ class RouteSegment:
         """返回本航段入口边（用于无跳跃提示时精准封堵失败跳边）。"""
         return self.edges[0] if self.edges else None
 
-    def exit_after_progress(self, origin: CellId, current: CellId) -> NavEdge | None:
-        """Return the next directed edge only for unambiguous progress from this segment's origin."""
-        if current == origin or not self.edges or self.edges[0].src != origin:
-            return None
-        candidates = (edge for edge in self.edges if edge.src == current)
-        edge = next(candidates, None)
-        return edge if next(candidates, None) is None else None
-
     def contact_cell_near(self, col: float | None, row: float | None) -> CellId | None:
         """按当前估计位置反推最可能发生碰撞的前方格；位置未知时退回入口目标格。"""
         if not self.edges:
@@ -541,6 +533,36 @@ class RoutePlan:
     total_seconds: float
     cost_seconds: float
     calibrated: bool = True
+
+    def exit_after_progress(self, first: int, last: int, origin: CellId, current: CellId) -> NavEdge | None:
+        """Only an uninterrupted, level, straight walk identifies a possible blocked exit.
+
+        A change of speed can split a walk into several holds. Validate all
+        the completed holds since the last fix, including both endpoints.
+        """
+        if not 0 <= first <= last < len(self.segments) or current == origin:
+            return None
+        departure = self.segments[first].entry_edge()
+        if departure is None:
+            return None
+        dx, dy = departure.dst.col - origin.col, departure.dst.row - origin.row
+        if max(abs(dx), abs(dy)) != 1:
+            return None
+        kind = SegmentKind.DIAGONAL45 if dx and dy else SegmentKind.AXIS
+        expected = origin
+        contact = None
+        for i in range(first, last+1):
+            segment = self.segments[i]
+            if segment.kind != kind or not segment.edges:
+                return None
+            for edge in segment.edges:
+                if (edge.kind != kind or edge.src != expected or edge.dst.layer != origin.layer
+                        or edge.dst.col != expected.col + dx or edge.dst.row != expected.row + dy):
+                    return None
+                if expected == current:
+                    contact = edge
+                expected = edge.dst
+        return contact
 
 
 @dataclass(frozen=True)

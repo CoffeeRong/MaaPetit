@@ -351,6 +351,7 @@ class RouteExecutor:
                 }
                 next_local_goal = 0
                 need_replan = False
+                walk_from: int | None = None
 
                 for seg_idx, seg in enumerate(plan.segments):
                     if self._driver.stopped:
@@ -455,8 +456,11 @@ class RouteExecutor:
                         if departure is None:
                             departure = seg.entry_edge()
                             clean_walk = landing_layer is None
+                            walk_from = seg_idx if clean_walk else None
                         move_res = self._ground.execute_segment(seg)
                         overran = move_res.overran
+                        if overran:
+                            walk_from = None
                         clean_walk = (clean_walk and not overran and not seg.passage.cautious
                                       and not seg.keys.gait_only and seg.kind is not SegmentKind.STAIR)
                         if self._writer is not None:
@@ -563,9 +567,9 @@ class RouteExecutor:
                             partial = False
                             if prior_fix is not None and (reached_goal is None or missed) and not stair_miss:
                                 if (seg.kind in (SegmentKind.AXIS, SegmentKind.DIAGONAL45)
-                                        and not overran and entry == seg.entry_edge()
+                                        and walk_from is not None and entry is not None
                                         and self._short_progress(prior_fix, fix, before)):
-                                    contact = self._partial_contact(prior_fix, fix, seg)
+                                    contact = self._partial_contact(prior_fix, fix, plan, walk_from, seg_idx)
                                     if contact is not None:
                                         entry = contact
                                         partial = True
@@ -822,7 +826,9 @@ class RouteExecutor:
                     and fix.score >= .8 and max(abs(fix.point.col-cell.col), abs(fix.point.row-cell.row))
                     + fix.error_cells < .5)
 
-    def _partial_contact(self, start: PositionFix, fix: PositionFix, segment: RouteSegment) -> NavEdge | None:
+    def _partial_contact(
+        self, start: PositionFix, fix: PositionFix, plan: RoutePlan, first: int, last: int,
+    ) -> NavEdge | None:
         """A short, aligned displacement identifies a possible exit, never a permanent wall."""
         current = self._current_cell(self._twin.current)
         if (current is None or start.layer != current.layer or fix.layer != current.layer
@@ -831,8 +837,8 @@ class RouteExecutor:
                 or not self._grid.cells.get(current) or not self._grid.cells[current].safe_anchor):
             return None
         origin = self._grid.metadata.spec.clamp_cell(start.point.col, start.point.row, current.layer)
-        contact = segment.exit_after_progress(origin, current)
-        if contact is None or contact.dst.layer != current.layer:
+        contact = plan.exit_after_progress(first, last, origin, current)
+        if contact is None:
             return None
         dx, dy = fix.point.col - start.point.col, fix.point.row - start.point.row
         heading = bearing_deg(current.col, current.row, contact.dst.col, contact.dst.row)
