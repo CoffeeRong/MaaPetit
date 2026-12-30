@@ -468,16 +468,21 @@ def test_contact_exit_is_invariant_to_key_splits_and_rejects_broken_traces(direc
         split = replace(plan, segments=(first, last))
         for i, point in enumerate(points):
             expected = edges[i] if 0 < i < len(edges) else None
-            assert split.exit_after_progress(edges[0], 1, point) == expected
-        assert split.exit_after_progress(edges[0], 0, points[cut]) is None
-        assert split.exit_after_progress(edges[0], 1, CellId(7+dy, 7-dx, 0)) is None
+            assert split.exit_after_progress(0, 1, points[0], point) == expected
+        assert split.exit_after_progress(0, 0, points[0], points[cut]) is None
+        assert split.exit_after_progress(0, 1, points[0], CellId(7+dy, 7-dx, 0)) is None
+        loop = replace(plan, segments=(first, first, last))
+        assert loop.exit_after_progress(0, 2, points[0], points[cut]) is None
+        assert loop.exit_after_progress(1, 2, points[0], points[cut]) == edges[cut]
+        for begin, end in [(-1, 1), (1, 0), (0, 2)]:
+            assert split.exit_after_progress(begin, end, points[0], points[cut]) is None
         # Missing holds, a turn, an unverified stair and a repeated passage
         # invalidate the evidence even if the reported point lies on the line.
         for invalid in (replace(first, kind=SegmentKind.STAIR), span(first.edges[:-1]),
                         span((replace(edges[0], dst=CellId(8, 9, 0)), *first.edges[1:])),
                         span((*first.edges, *first.edges))):
             bad = replace(plan, segments=(invalid, last))
-            assert bad.exit_after_progress(edges[0], 1, points[cut]) is None
+            assert bad.exit_after_progress(0, 1, points[0], points[cut]) is None
 
 
 def test_unreachable_goal_from_a_fresh_confirmed_cell_does_not_reopen_the_map(tmp_path):
