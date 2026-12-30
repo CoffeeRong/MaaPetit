@@ -63,19 +63,29 @@ def estimate_vignette_ratio(img: Frame) -> float:
 
 def _highpass_map_feature(img: Frame, *, as_uint8: bool = True, sigma_ratio: float = 0.09) -> Frame:
     """对数同态高通预处理：抵消 `I = V * R` 乘性径向暗角与固定屏幕亮斑，保留地图局部纹理。"""
-    gray = _to_gray(img).astype(np.float32)
-    h, w = gray.shape[:2]
+    h, w = img.shape[:2]
     if h == 0 or w == 0:
         return np.zeros((h, w), dtype=np.uint8 if as_uint8 else np.float32)
-    smooth = cv2.GaussianBlur(gray, (0, 0), sigmaX=0.8) if min(h, w) >= 24 else gray
-    log_img = np.log(np.maximum(smooth, 0.0) + 10.0)
+    # Own the working plane even when the caller passes a shared float strip.
+    # Keep the full-image blur and variance so tiles never get separate scales.
+    signal = _to_gray(img).astype(np.float32)
+    if min(h, w) >= 24:
+        signal = cv2.GaussianBlur(signal, (0, 0), sigmaX=0.8)
+    np.maximum(signal, 0., out=signal)
+    np.add(signal, 10., out=signal)
+    np.log(signal, out=signal)
     sigma_big = max(7.0, min(28.0, float(min(h, w)) * float(sigma_ratio)))
-    hp = log_img - cv2.GaussianBlur(log_img, (0, 0), sigmaX=sigma_big, borderType=cv2.BORDER_REFLECT101)
+    np.subtract(signal, cv2.GaussianBlur(
+        signal, (0, 0), sigmaX=sigma_big, borderType=cv2.BORDER_REFLECT101,
+    ), out=signal)
     # 设标准差下限 0.04，防止纯色水面/无纹理暗角图把微弱噪点放大成假纹理。
-    norm = hp / max(float(np.std(hp)), 0.04)
+    np.divide(signal, max(float(np.std(signal)), 0.04), out=signal)
     if not as_uint8:
-        return norm.astype(np.float32)
-    return np.clip(128.0 + norm * 38.0, 0.0, 255.0).astype(np.uint8)
+        return signal
+    np.multiply(signal, 38., out=signal)
+    np.add(signal, 128., out=signal)
+    np.clip(signal, 0., 255., out=signal)
+    return signal.astype(np.uint8)
 
 
 def _dynamic_label_mask(img: Frame) -> MaskBool:

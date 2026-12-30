@@ -205,7 +205,8 @@ class IslandPanoramaCache:
         self._scan_view = None
         self._grid_view = None
         self.pano_bgr = img
-        self.pano_gray = _to_gray(img).copy()
+        # Colour conversion already allocates an independent grayscale plane.
+        self.pano_gray = img.copy() if img.ndim == 2 else _to_gray(img)
         # 已配准的导航只使用还原扫描图的特征，显示底图的高通特征按需计算。
         self._pano_hp = None
         self._pano_hp_src_id = 0
