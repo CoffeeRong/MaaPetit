@@ -82,10 +82,9 @@ def replay(root: Path, case: dict[str, Any]) -> dict[str, Any]:
             clean_scan_player(image, 1.), MapObjectResult(), beach,
             terrain=grid["height"], overrides=default_overrides(),
         )
-    if match is None or match.shoreline_coverage(beach) < .99:
+    if match is None:
         raise ValueError("Shoreline could not be verified")
-    count = match.check_coastal_cells(beach, tidal)
-    alignment = match.alignment.describe()
+    alignment = match.verified_geometry(beach, tidal)
     if case.get("requires_dock") and "dock_beyond" not in alignment.get("coast", {}):
         raise ValueError("Missing dock evidence")
     quality = meta["stitch_quality"]
@@ -95,7 +94,7 @@ def replay(root: Path, case: dict[str, Any]) -> dict[str, Any]:
         "max_error_px": quality["residual_max_px"], "retained": quality["retained"],
         "south_px": quality.get("south_extension_px", 0), "borders": borders,
         "coast": alignment.get("coast"), "beach_iou": alignment["beach_iou"],
-        "tidal_centers": count, "image_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
+        "tidal_centers": alignment["tidal_cells"], "image_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
     }
 
 

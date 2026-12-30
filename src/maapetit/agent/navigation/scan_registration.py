@@ -134,6 +134,26 @@ class RegisteredScan:
     alignment: ScanAlignment
     display_bounds: tuple[int, int, int, int] | None = None
 
+    def verified_geometry(
+        self, beach: MaskBool | None = None, tidal: MaskBool | None = None,
+    ) -> dict[str, Any]:
+        """Describe the published surface only after checking its final crop."""
+        geometry = self.alignment.describe()
+        if self.display_bounds is not None:
+            geometry["display_bounds"] = list(self.display_bounds)
+        if beach is None and tidal is None:
+            return geometry
+        cell = self.alignment.cell_px
+        if (beach is None or beach.ndim != 2 or self.valid.shape != (beach.shape[0]*cell, beach.shape[1]*cell)
+                or (tidal is not None and tidal.shape != beach.shape)):
+            raise ScanRegistrationError("WorldGridChanged")
+        # A close contour fit cannot establish coverage at the four edges.
+        coverage = self.shoreline_coverage(beach)
+        if coverage < .99:
+            raise ScanRegistrationError("ShorelineClipped")
+        geometry.update(beach_coverage=round(coverage, 4), tidal_cells=self.check_coastal_cells(beach, tidal))
+        return geometry
+
     def with_tidal_water(self, shore: MaskBool, tidal: MaskBool, south: Frame) -> RegisteredScan:
         """Extend only a measured southern tidal edge. Preserve visible pixels and alpha holes."""
         if shore.shape != tidal.shape:

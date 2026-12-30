@@ -381,6 +381,33 @@ def test_display_crop_checks_centres_even_after_the_beach_matches():
         partial.check_coastal_cells(beach, None)
 
 
+@pytest.mark.parametrize("failure", [None, "ShorelineClipped", "CoastClipped", "WorldGridChanged"])
+def test_replay_and_publication_share_one_coast_contract(failure):
+    from maapetit.agent.navigation.scan_alignment import ScanAlignment
+    from maapetit.agent.navigation.scan_registration import RegisteredScan
+
+    image = np.full((80, 96, 3), 127, np.uint8)
+    valid = np.ones(image.shape[:2], bool)
+    beach = np.zeros((10, 12), bool)
+    beach[2, 3] = True
+    tidal = np.zeros_like(beach)
+    tidal[7, 6:9] = True
+    bounds = (0, 0, 96, 56 if failure == "CoastClipped" else 80)
+    if failure == "ShorelineClipped":
+        valid[16:24, 24:32] = False
+    if failure == "WorldGridChanged":
+        beach = beach[:-1]
+    fit = ScanAlignment(np.eye(2, 3), (96, 80), (96, 80), .93, 8)
+    scan = RegisteredScan(image, MapObjectResult(), valid, None, {}, fit, bounds)
+    if failure:
+        with pytest.raises(ScanRegistrationError, match=failure):
+            scan.verified_geometry(beach, tidal)
+    else:
+        assert scan.verified_geometry(beach, tidal) == dict(
+            fit.describe(), display_bounds=list(bounds), beach_coverage=1., tidal_cells=3,
+        )
+
+
 @pytest.mark.parametrize("fault", ["clear", "dry", "unknown", "side", "shifted", "inland", "shore", "empty"])
 def test_raw_tide_recovery_keeps_display_and_validity_in_lockstep(fault):
     from maapetit.agent.navigation.scan_alignment import ScanAlignment

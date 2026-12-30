@@ -851,33 +851,27 @@ def _assemble_island_scan(
     if registration is not None:
         image, valid = registration.image, registration.valid
         old_objects, overrides = registration.old_objects, registration.overrides
+        tidal = cache_world.layers.get("SeaCatchingArea") if planar else None
+        geometry = registration.verified_geometry(
+            beach.mask if planar and beach is not None else None, tidal.mask if tidal is not None else None,
+        )
         resolution_px, exact = registration.alignment.cell_px, True
-        meta["scan_alignment"] = registration.alignment.describe()
-        if registration.display_bounds is not None:
-            meta["scan_alignment"]["display_bounds"] = list(registration.display_bounds)
+        meta["scan_alignment"] = geometry
+        if "display_bounds" in geometry:
             runtime.log("已使用南岸多视角原片恢复被裁切的赶海格心，保留未观测区域透明。")
-        if planar and beach is not None:
-            # 高重合度不能证明四边都扫全。用地形网格独立检查海滩的有效像素覆盖。
-            coverage = registration.shoreline_coverage(beach.mask)
-            if coverage < .99:
-                raise ScanRegistrationError("ShorelineClipped")
-            meta["scan_alignment"]["beach_coverage"] = round(coverage, 4)
-            tidal = cache_world.layers.get("SeaCatchingArea")
-            meta["scan_alignment"]["tidal_cells"] = registration.check_coastal_cells(
-                beach.mask, tidal.mask if tidal is not None else None,
-            )
-            check = meta["scan_alignment"].get("coast", {})
+        if planar:
+            check = geometry.get("coast", {})
             if "land_iou" in check:
                 mode = "南岸和码头辅助" if check["anchor"] == "south_dock" else "海滩环"
                 runtime.log(f"{mode}配准，海陆重合 {check['land_iou']:.1%}，码头覆盖 {check['dock_cover']:.1%}，"
                             f"两侧海面 {check['dock_flanks']:.1%}，末端外海面 {check['dock_beyond']:.1%}，"
-                            f"已检查 {meta['scan_alignment']['tidal_cells']} 个赶海格心。")
-        adjust_scan_geometry(meta, np.asarray(meta["scan_alignment"]["to_map"]))
-        if "relief_px" in meta["scan_alignment"]:
+                            f"已检查 {geometry['tidal_cells']} 个赶海格心。")
+        adjust_scan_geometry(meta, np.asarray(geometry["to_map"]))
+        if "relief_px" in geometry:
             runtime.log("已根据可见崖顶校正高差，底图、树木和定位共用同一份校正。")
         elif planar:
             runtime.log("可见崖顶不足或高差拟合不一致，仅完成海岸配准。请核对高地的树标与定位。")
-        confidence = meta["scan_alignment"]["beach_iou"]
+        confidence = geometry["beach_iou"]
         runtime.log(f"已校正方向与格距，海滩轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
     elif (switching and exact and beach is not None and height_map is not None):
         old_objects, overrides = camera_to_grid(
