@@ -20,6 +20,7 @@ import numpy as np
 from maapetit.agent.img_types import Frame, MaskBool, U8Array
 from ._scan_crowns import detect_scan_crowns
 from ._map_diagnostic import render_diagnostic_overlay
+from .flat_map import mask_chunk_lines
 from .weighted_grid import capture_building_mask, decode_building_mask, encode_building_mask
 
 TreeSpecies = Literal["plain", "fruit"]
@@ -481,22 +482,7 @@ class ClassicalVoxelObjectDetector:
         # 平面区块拉正图（含「区域负荷显示」荧光绿 16×16 网格线）：在区块交界邻域剔除纯荧光绿网格线，
         # 避免绿线被误检为树冠或长条形 green_roof 建筑（曾导致全岛被 16×16 假建筑墙切碎）。
         if bool(md.get("flat_rectified")) or isinstance(md.get("chunk_grid"), dict):
-            eff_cell_px = int(round(raw_tile_px)) if raw_tile_px >= 6.0 else 32
-            chunk_px = 16 * eff_cell_px
-            band = max(4, int(round(eff_cell_px * 0.45)))
-            img_f = pano_rect_bgr.astype(np.float32)
-            b_ch, g_ch, r_ch = img_f[:, :, 0], img_f[:, :, 1], img_f[:, :, 2]
-            g_enh = g_ch + 0.45 * r_ch - 1.45 * b_ch
-            g_blur = cv2.GaussianBlur(g_enh, (0, 0), 9.0)
-            g_line = ((g_enh - g_blur) > 8.0) & (g_ch > b_ch + 6.0) & (g_ch > r_ch + 4.0)
-            near_grid = np.zeros((h_img, w_img), dtype=bool)
-            for xk in range(0, w_img + 1, max(16, chunk_px)):
-                near_grid[:, max(0, xk - band) : min(w_img, xk + band + 1)] = True
-            for yk in range(0, h_img + 1, max(16, chunk_px)):
-                near_grid[max(0, yk - band) : min(h_img, yk + band + 1), :] = True
-            grid_hits = g_line & near_grid
-            if np.any(grid_hits):
-                valid_bool &= ~(cv2.dilate(grid_hits.astype(np.uint8), np.ones((5, 5), dtype=np.uint8)) > 0)
+            mask_chunk_lines(pano_rect_bgr, valid_bool, round(raw_tile_px) if raw_tile_px >= 6.0 else 32)
 
         # 高清区块拉正图（32 px/cell，6656×6144）下形态学核与树冠尺度基准是按 ~10 px/cell 标定的；
         # 统一先降采样至 10 px/cell 检测再无损映射回原图分辨率（既消除小雪影假建筑，也将耗时从 8.5s 降至 0.6s）。

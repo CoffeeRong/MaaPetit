@@ -22,7 +22,7 @@ from typing import Any, Callable, Iterable, Sequence
 import cv2
 import numpy as np
 
-from maapetit.agent.img_types import Frame
+from maapetit.agent.img_types import Frame, MaskBool
 from maapetit.agent.vision import read_image
 
 _DEFAULT_CHUNK_SIZE = 16
@@ -381,6 +381,27 @@ def _piecewise_axis_map(lines: Sequence[float], chunk_px: int) -> Frame:
     frac = (np.arange(out_len, dtype=np.float64) - idx * chunk_px) / float(chunk_px)
     arr = np.asarray(lines, dtype=np.float64)
     return (arr[idx] + frac * (arr[idx + 1] - arr[idx])).astype(np.float32)
+
+
+def mask_chunk_lines(image: Frame, valid: MaskBool, cell_px: int) -> None:
+    """Remove fluorescent grid lines from the object mask, leaving the source pixels untouched."""
+    band = max(4, round(.45 * cell_px))
+    # A float Gaussian with sigma 9 reads 36 pixels either side. Dilation
+    # distributes over the union of horizontal and vertical line detections.
+    radius = 36
+    kernel = np.ones((5, 5), np.uint8)
+    for axis, extent in enumerate(image.shape[:2]):
+        for pos in range(0, extent + 1, _DEFAULT_CHUNK_SIZE * cell_px):
+            start = max(0, pos - band - radius)
+            end = min(extent, pos + band + radius + 1)
+            window = (slice(start, end), slice(None)) if axis == 0 else (slice(None), slice(start, end))
+            blue, green, red = cv2.split(image[window].astype(np.float32))
+            excess = green + .45 * red - 1.45 * blue
+            line = (excess - cv2.GaussianBlur(excess, (0, 0), 9.) > 8) & (green > blue+6) & (green > red+4)
+            rows = line if axis == 0 else line.T
+            rows[:max(0, pos - band - start)] = False
+            rows[pos + band + 1 - start:] = False
+            valid[window] &= cv2.dilate(line.astype(np.uint8), kernel) == 0
 
 
 def remap_axes(
