@@ -698,6 +698,17 @@ def _verified_map(tmp_path, kind):
     return cache, rect
 
 
+@pytest.mark.parametrize("key,value", [
+    ("snapshot", "x"*24), ("snapshot", "bad"), ("uid", ""), ("scene", None),
+    ("map_id", None), ("world_score", True), ("world_score", 1.7), ("world_score", .25),
+])
+def test_damaged_grid_cannot_authorize_skipping_identity_search(tmp_path, key, value):
+    cache, _ = _verified_map(tmp_path, "flat")
+    assert cache.localization_bounds is not None
+    cache.meta["chunk_grid" if key == "world_score" else "game_cache"][key] = value
+    assert cache.localization_bounds is None
+
+
 @pytest.mark.parametrize("kind", ["flat", "hd"])
 def test_covered_projection_needs_a_real_prior_and_two_independent_positions(tmp_path, kind):
     from dataclasses import replace

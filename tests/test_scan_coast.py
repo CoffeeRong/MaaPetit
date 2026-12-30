@@ -1,5 +1,6 @@
 """Synthetic coastal geometry for the maximum-zoom registration gate."""
 from dataclasses import replace
+import math
 
 import cv2
 import numpy as np
@@ -197,7 +198,7 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
     world = dict(width=112, height=96, gx_min=-24, gz_min=80, meters_per_cell=.6)
     cache = dict(uid="test", scene=2, map_id=7, snapshot="d" * 24, snapshot_version=2)
     old_meta = dict(flat_rectified=True, stitch_mode="flat_wasd_rows", tile_px=unit,
-                    chunk_grid=cg.to_dict(), world_grid=world, game_cache=cache)
+                    chunk_grid={**cg.to_dict(), "world_score": .84}, world_grid=world, game_cache=cache)
     marks = dict(revision=2, nav_blocks=[[unit * 7, unit * 9, unit, unit]],
                  map_pins=[dict(name="a", x=16.25 * unit, y=53.5 * unit)])
     options = dict(previous=previous, previous_meta=old_meta, terrain=terrain,
@@ -215,7 +216,10 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
     assert marks["revision"] == 2 and marks["map_pins"][0]["x"] == 16.25 * unit
 
 
-@pytest.mark.parametrize("change", ["owner", "scene", "map", "origin", "spacing", "lines", "stale", "blank"])
+@pytest.mark.parametrize("change", [
+    "owner", "scene", "map", "origin", "spacing", "lines", "stale", "blank",
+    "weak", "infinite", "boolean", "unrated", "stamp",
+])
 def test_only_the_same_island_can_supply_grid_evidence(change):
     from maapetit.agent.navigation.flat_map import ChunkGrid
 
@@ -227,7 +231,7 @@ def test_only_the_same_island_can_supply_grid_evidence(change):
     world = dict(width=112, height=96, gx_min=0, gz_min=0, meters_per_cell=.6)
     cache = dict(uid="me", scene=2, map_id=5, snapshot="1" * 24, snapshot_version=2)
     old = dict(flat_rectified=True, stitch_mode="flat_wasd_rows", tile_px=8,
-               chunk_grid=grid.to_dict(), world_grid=world.copy(), game_cache=cache.copy())
+               chunk_grid={**grid.to_dict(), "world_score": .92}, world_grid=world.copy(), game_cache=cache.copy())
     previous = image.copy()
     if change in ("owner", "scene", "map"):
         old["game_cache"][{"owner": "uid", "scene": "scene", "map": "map_id"}[change]] = "other"
@@ -237,6 +241,12 @@ def test_only_the_same_island_can_supply_grid_evidence(change):
         old["chunk_grid"]["y_lines"][1] = -32
     elif change == "stale":
         old["game_cache"]["snapshot"] = "b" * 24
+    elif change in ("weak", "infinite", "boolean", "unrated"):
+        old["chunk_grid"]["world_score"] = {
+            "weak": .25, "infinite": math.inf, "boolean": True, "unrated": None,
+        }[change]
+    elif change == "stamp":
+        cache["snapshot"] = old["game_cache"]["snapshot"] = "z" * 24
     else:
         previous[:] = 125
     args = dict(previous=previous, previous_meta=old, current_meta=dict(world_grid=world, game_cache=cache),
@@ -247,6 +257,42 @@ def test_only_the_same_island_can_supply_grid_evidence(change):
     else:
         with pytest.raises(ScanRegistrationError, match="WorldGridChanged"):
             register_scan(image, MapObjectResult(), beach, **args)
+
+
+@pytest.mark.parametrize("unit", [8, 16, 32])
+def test_transfer_between_grid_and_camera_projects_only_visible_crowns(monkeypatch, unit):
+    from maapetit.agent.navigation._scan_relief import ScanRelief
+    from maapetit.agent.navigation.flat_map import ChunkGrid
+    from maapetit.agent.navigation.map_objects import TreeObject
+
+    raw, beach, heights = _island()
+    beach = np.pad(beach, ((0, 0), (0, 8)))
+    heights = np.pad(heights, ((0, 0), (0, 8)), constant_values=np.nan)
+    image = cv2.copyMakeBorder(raw, 0, 0, 0, 64, cv2.BORDER_REPLICATE)
+    old = cv2.resize(image, (112*unit, 96*unit))
+    grid = ChunkGrid(tuple(range(0, 897, 128)), tuple(range(0, 769, 128)), 128., 128.)
+    cache = dict(uid="map", scene=2, map_id=3, snapshot="a"*24, snapshot_version=2)
+    world = dict(width=112, height=96, gx_min=0, gz_min=0, meters_per_cell=.6)
+    meta = dict(flat_rectified=True, stitch_mode="flat_wasd_rows", tile_px=unit, world_grid=world,
+                chunk_grid={**grid.to_dict(), "world_score": .95}, game_cache=cache)
+    offsets = np.zeros((97, 113), np.int16)
+    offsets[1:-1] = 5
+    monkeypatch.setattr(ScanRelief, "measure", lambda plane, terrain, cell: ScanRelief(offsets, cell))
+    crown = TreeObject("oak", 50*unit, 35*unit, 48*unit, 39*unit, "plain", False, .9, 0.,
+                       (49*unit, 34*unit, 2*unit, 2*unit), trunk=(50*unit, 38*unit))
+    marks = dict(default_overrides(), map_pins=[dict(name="origin", x=50*unit, y=35*unit)])
+    result = register_scan(image, MapObjectResult(), beach, previous=old, previous_meta=meta,
+                           old_objects=MapObjectResult(trees=[crown]), current_meta=meta,
+                           terrain=heights, overrides=marks)
+    assert result and result.old_objects
+    tree, = result.old_objects.trees
+    assert result.alignment.cell_px == 8
+    assert (tree.x, tree.y) == (400., 285.)
+    assert tree.bbox[:2] == (392, 277)
+    assert tree.trunk == (400., 304.)
+    assert (tree.approach_x, tree.approach_y) == (384., 312.)
+    assert result.overrides["map_pins"] == [dict(name="origin", x=400., y=280.)]
+    assert crown.y == 35*unit
 
 
 def test_broken_beach_requires_the_silhouette_and_an_independent_dock():

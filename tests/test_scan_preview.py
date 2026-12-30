@@ -14,8 +14,9 @@ from maapetit.agent.navigation.scan_registration import ScanRegistrationError, T
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
 
 
-@pytest.mark.parametrize("score", [0., .25, float("nan"), float("inf"), .88])
-def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_path, monkeypatch, score):
+@pytest.mark.parametrize("score", [0., .25, float("nan"), float("inf"), True, 2., .88, 1.1])
+@pytest.mark.parametrize("changed", [False, True])
+def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_path, monkeypatch, score, changed):
     from maapetit.agent.navigation import flat_map, game_cache_map
 
     unit = action.RECT_CELL_PX
@@ -29,7 +30,10 @@ def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_
     image = np.random.default_rng(61).integers(50, 230, (512, 512, 3), dtype=np.uint8)
     store = IslandCacheStore(tmp_path)
     store.save_pano("home", cv2.resize(image, (unit*64, unit*64)))
-    store.save_meta("home", dict(meta, tile_px=unit, flat_rectified=True, chunk_grid=grid.to_dict()))
+    old = dict(meta, tile_px=unit, flat_rectified=True, chunk_grid={**grid.to_dict(), "world_score": .91})
+    if changed:
+        old["game_cache"] = dict(meta["game_cache"], snapshot="e" * 24)
+    store.save_meta("home", old)
     store.save_overrides("home", {**default_overrides(), "map_pins": [dict(x=96, y=80, name="gate")]})
     edits = store.load_overrides("home")
     monkeypatch.setattr(flat_map, "detect_chunk_grid", lambda _: grid)
@@ -47,10 +51,11 @@ def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_
             preserve=True,
         )
 
-    if np.isfinite(score) and score > .25:
+    if score in (.88, 1.1):
         scan = assemble()
         assert scan.meta["align_shift_xy"] == [0., 0.]
         assert scan.overrides == edits
+        assert ("grid_check" in scan.meta) != changed
     else:
         with pytest.raises(ScanRegistrationError, match="GridAlignmentUnavailable"):
             assemble()
