@@ -34,6 +34,13 @@ def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_
     if changed:
         old["game_cache"] = dict(meta["game_cache"], snapshot="e" * 24)
     store.save_meta("home", old)
+    # Across a repeated scan, evidence measured in cells must not depend
+    # on the saved pixel density. Two competing IDs must stay unresolved.
+    def tree(uid, x):
+        return TreeObject(uid, x, 96, x, 125, "plain", False, .95, 1., (int(x)-23, 70, 46, 51))
+
+    original = [tree(f"t{i}", i*128) for i in range(1, 12)]
+    store.save_objects("home", MapObjectResult(trees=original))
     store.save_overrides("home", {**default_overrides(), "map_pins": [dict(x=96, y=80, name="gate")]})
     edits = store.load_overrides("home")
     monkeypatch.setattr(flat_map, "detect_chunk_grid", lambda _: grid)
@@ -41,7 +48,8 @@ def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_
     monkeypatch.setattr(action, "filter_objects_by_nav_world", lambda objects, *a, **kw: objects)
     monkeypatch.setattr(action, "attach_terrain", lambda *a, **kw: True)
     monkeypatch.setattr(action, "_align_panorama_shift", lambda *a: (True, 20., -8., .95))
-    detector = SimpleNamespace(detect=lambda *a, **kw: MapObjectResult())
+    updated = [tree("one", 128 + .8*unit), tree("two", 250), tree("three", 262)]
+    detector = SimpleNamespace(detect=lambda *a, **kw: MapObjectResult(trees=updated))
 
     def assemble():
         return action._assemble_island_scan(
@@ -56,6 +64,9 @@ def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_
         assert scan.meta["align_shift_xy"] == [0., 0.]
         assert scan.overrides == edits
         assert ("grid_check" in scan.meta) != changed
+        assert scan.objects.trees[0].id == "t1"
+        assert "t2" not in {t.id for t in scan.objects.trees}
+        assert scan.review and scan.review.lost == 10
     else:
         with pytest.raises(ScanRegistrationError, match="GridAlignmentUnavailable"):
             assemble()
@@ -86,8 +97,9 @@ def test_large_tree_loss_writes_only_a_difference_preview(tmp_path):
     assert "10" in messages[0] and "6" in messages[0]
 
 
+@pytest.mark.parametrize("mode", ["camera", "flat"])
 @pytest.mark.parametrize("problem", ["", "terrain", "shoreline", "blocked", "edits", "io"])
-def test_only_a_complete_grid_can_be_saved_as_a_review_copy(tmp_path, problem, monkeypatch):
+def test_only_a_complete_grid_can_be_saved_as_a_review_copy(tmp_path, problem, mode, monkeypatch):
     store = IslandCacheStore(tmp_path / "islands")
     store.save_meta("home", {"map_revision": "original", "planet_name": "home"})
     edits = dict(default_overrides(), revision=4, tree_marks={"a": "fruit"})
@@ -109,6 +121,13 @@ def test_only_a_complete_grid_can_be_saved_as_a_review_copy(tmp_path, problem, m
     before = {f.name: f.read_bytes() for f in store.island_dir("home").iterdir()}
     objects = MapObjectResult(trees=[TreeObject("a", 44, 50, 45, 70, "plain", False, .8, 1., (33, 38, 22, 24))])
     meta = {"scan_alignment": {"beach_coverage": .7 if problem == "shoreline" else 1.}}
+    if mode == "flat":
+        from maapetit.agent.navigation.flat_map import ChunkGrid
+        grid_meta = ChunkGrid((0., 160.), (0., 160.), 160., 160.).to_dict()
+        grid_meta["world_score"] = .25 if problem == "shoreline" else .89
+        meta = dict(stitch_mode="flat_wasd_rows", tile_px=10., flat_rectified=True, chunk_grid=grid_meta,
+                    world_grid=dict(width=16, height=16), game_cache=dict(
+                        uid="test", scene=1, map_id=2, snapshot="d" * 24, snapshot_version=2))
     scan = action._IslandScan(image, objects, grid, edits, meta, action._TreeReview("original", 4, 11, 10, image))
     ready, history = [], []
     progress = SimpleNamespace(stage=lambda _: None, ready=lambda *args: ready.append(args))
