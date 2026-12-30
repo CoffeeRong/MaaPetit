@@ -864,6 +864,77 @@ def test_edge_hint_has_one_use_and_requires_nearby_prediction(tmp_path):
         assert bool(edge[0]) == (name == "Maple" and scale == 1. and dx == 5.)
         assert not any(cache.take_edge("Maple", 1., (100., 140.)))
 
+
+@pytest.mark.parametrize("case", [
+    "fresh", "different", "revised", "far", "no_prediction", "no_pointer", "stale", "lost",
+    "covered", "blurred", "weak", "other", "wrong_location", "duplicate", "conflicting_yaw",
+])
+def test_previous_overview_can_only_direct_a_new_independent_detail_check(tmp_path, monkeypatch, case):
+    from dataclasses import replace
+    from maapetit.agent.navigation._zoom_marker import ZoomMarker
+    from tests._map_hud import badge
+
+    class Lens(Map):
+        def __init__(self, first):
+            super().__init__(0)
+            self.first = first
+
+        def capture(self):
+            frame = super().capture()
+            self.label = badge(frame, 640, y=282, pointer=self.first or case != "no_pointer")
+            if not self.first and case == "duplicate":
+                badge(frame, 420, y=282)
+            return frame
+
+        def ocr(self, **kwargs):
+            return [self.label] if self.first else []
+
+    cache, rect = _verified_map(tmp_path, "camera")
+    cache.meta["map_revision"] = "initial"
+    marker = ZoomMarker((620, 282, 40, 20), (665., 324.), 90.)
+    valid = DetailedPanoLocate((300., 240.), 90., True, .88, marker.feet, "arrow", "Maple",
+                               zoom_marker=marker, candidates_pano=(("Maple", 300., 240.),))
+    checks = []
+
+    def locate(first, result, prediction=(300., 240.), name="Maple"):
+        runtime = Lens(first)
+
+        def probe(image):
+            assert runtime.level == 7
+            checks.append(first)
+            return result, None
+
+        fix, pans, _ = search.search_scan(
+            runtime, Session(), cache, runtime.capture(), rect, probe, predicted_xy=prediction,
+            horizontal_scale=1., h_swipe_px=340, v_swipe_px=160, max_directed_swipes=3,
+            max_arrow_swipes=16, player=search.ScanPlayer(name, None, 1.), clock=lambda: 0.,
+        )
+        assert pans <= search.MAX_PANS
+        return fix
+
+    assert locate(True, valid, None)
+    if case == "revised":
+        cache.meta["map_revision"] = "new"
+    if case == "conflicting_yaw":
+        monkeypatch.setattr(ZoomMarker, "confirmed_by", lambda *args: False)
+    if case == "stale":
+        assert not locate(False, None, None)
+    prediction = {"far": (600., 240.), "no_prediction": None}.get(case, (300., 240.))
+    observed = {
+        "lost": None, "covered": replace(valid, source="name_only", yaw_known=False, zoom_marker=None),
+        "weak": replace(valid, confidence=.59), "blurred": replace(valid, is_blurred=True),
+        "other": replace(valid, discovered_name="Birch"), "wrong_location": replace(valid, pano_xy=(666., 240.)),
+    }.get(case, valid)
+    fix = locate(False, observed, prediction, "Oak" if case == "different" else "Maple")
+    assert bool(fix) == (case == "fresh")
+    if case in ("different", "revised", "far", "no_prediction", "no_pointer", "stale", "duplicate"):
+        assert checks == [True]
+    else:
+        assert False in checks
+    # A recovered or failed view cannot perpetuate a previous visual match.
+    assert not locate(False, valid)
+
+
 def test_full_zoom_compensates_one_lost_tick_only_after_measured_progress():
     runtime = WheelMap(0)
     send = runtime.scroll
@@ -877,6 +948,21 @@ def test_full_zoom_compensates_one_lost_tick_only_after_measured_progress():
     assert seek_zoom(runtime, runtime.capture(), "max", lambda _: True) is not None
     assert calls == [4, 5]
     assert len(runtime.events) == 2 and runtime.level == 7
+
+
+@pytest.mark.parametrize("shape", [(360, 640), (720, 1280, 3), (200, 320, 4)])
+def test_settling_compares_the_center_only_and_never_wraps_uint8(shape):
+    from types import SimpleNamespace
+    from maapetit.agent.navigation.map_session import _settle_center_roi
+
+    start = np.full(shape, 255, np.uint8)
+    falling, rising = np.zeros_like(start), start.copy()
+    stable = rising.copy()
+    if shape[0] > 360:
+        stable[:180] = 0
+    frames = iter((falling, rising, stable))
+    runtime = SimpleNamespace(stopped=False, sleep=lambda _: None, capture=lambda: next(frames))
+    assert _settle_center_roi(runtime, start) is stable
 
 @pytest.mark.parametrize("confirmed", [True, False])
 def test_last_frame_occlusion_needs_another_arrow_on_same_plate(tmp_path, monkeypatch, confirmed):

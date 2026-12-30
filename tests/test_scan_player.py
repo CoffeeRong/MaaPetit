@@ -1,6 +1,5 @@
 """One identity across snow, bystanders, clamped panning and a zoom change."""
 from dataclasses import replace
-from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -11,22 +10,11 @@ from maapetit.agent.navigation.island_cache import load_player_name, save_player
 from maapetit.agent.navigation.map_nameplate import map_identity
 from maapetit.agent.navigation._scan_player import ScanPlayer
 from maapetit.agent.navigation._scan_search import _OverviewCenter
+from tests._map_hud import badge as _badge
 
 
 def _snow():
     return np.full((720, 1280, 3), (232, 248, 254), np.uint8)
-
-
-def _badge(frame, x, name="Maple", *, y=270, pointer=True, hs=1., score=.96):
-    label = frame[y:y+20, x-20:x+20].copy()
-    for thickness, color in ((4, (55, 55, 58)), (1, (248, 248, 248))):
-        cv2.putText(label, "AB", (4, 16), cv2.FONT_HERSHEY_SIMPLEX, .56, color, thickness, cv2.LINE_AA)
-    half = round(20 * hs)
-    frame[y:y+20, x-half:x+half] = cv2.resize(label, (half*2, 20))
-    if pointer:
-        corners = np.array([[35, 0], [20, -14], [20, 14]]) * (hs, 1.) + (x, y+42)
-        cv2.fillConvexPoly(frame, np.round(corners).astype(np.int32), (40, 162, 250))
-    return SimpleNamespace(text=name, score=score, box=(x-half, y, half*2, 20))
 
 
 def _read(player, frame, *hits, detail=False):
@@ -167,7 +155,7 @@ def test_stops_and_low_confidence_labels_do_not_seed_a_template(name, score):
 
 @pytest.mark.parametrize("name,score,extra,accepted", [
     ("Maple", .97, False, True), ("Maple", .80, False, False),
-    (None, .98, False, False), ("Maple", .98, True, False),
+    (None, .98, False, False), ("Maple", .98, True, True),
 ])
 def test_only_repeated_unique_saved_name_can_guide_magnification(name, score, extra, accepted):
     player = ScanPlayer(name, None, 1.)
@@ -179,6 +167,51 @@ def test_only_repeated_unique_saved_name_can_guide_magnification(name, score, ex
     assert not _read(player, frame, *labels)
     assert bool(player.paired_hint()) == accepted
     assert not _read(player, frame) and not player.paired_hint()
+
+
+@pytest.mark.parametrize("hs", [.76, 1.])
+@pytest.mark.parametrize("other,dx,guide", [
+    ("Shop", 220, True), ("Shop", 60, False), ("MAPLE", 220, False), ("Maple", 60, False),
+])
+def test_only_local_competitors_or_duplicate_names_veto_a_lens_hint(hs, other, dx, guide):
+    # OCR order, viewport offset and horizontal compression do not change who
+    # could own a pointer. The first OCR score need not be the player's score.
+    for x in (211, 640, 893):
+        player = ScanPlayer("Maple", None, hs)
+        frame = _snow()
+        own = _badge(frame, x, pointer=False, hs=hs)
+        label = _badge(frame, x + round(dx * hs), other, score=.78, pointer=False, hs=hs)
+        for i, hits in enumerate(((label, own), (own, label))):
+            assert _read(player, frame, *hits) is None
+            assert bool(player.unverified_plate) == guide
+            assert player.paired_hint() == ((float(x), 312.) if guide and i else None)
+        assert _read(player, frame, label) is None
+        assert player.paired_hint() is None
+
+
+@pytest.mark.parametrize("other,dx", [("Maple", 220), ("Shop", 60), ("Oak", 0)])
+def test_a_matching_template_never_wins_against_competing_ocr(other, dx):
+    player = ScanPlayer("Maple", None, 1.)
+    frame = _snow()
+    own = _badge(frame, 420)
+    assert _read(player, frame, own)
+    # The second reading need not look identical to the saved template.
+    other_hit = _badge(frame, 420 + dx, other, pointer=False)
+    if dx:
+        cv2.rectangle(frame, (403 + dx, 270), (418 + dx, 289), (70, 70, 70), -1)
+    assert not _read(player, frame, other_hit)
+    assert not player.paired_hint()
+
+
+@pytest.mark.parametrize("other", [(40, 162, 250), (40, 162, 231)])
+def test_a_second_geometric_arrow_is_not_an_occluded_player(other):
+    player = ScanPlayer("Maple", None, 1.)
+    frame = _snow()
+    plate = _badge(frame, 640)
+    cv2.fillConvexPoly(frame, np.array([[605, 312], [620, 298], [620, 326]]), other)
+    for detail in (False, False, True):
+        assert not _read(player, frame, plate, detail=detail)
+        assert not player.paired_hint() and not player.unverified_plate
 
 
 def test_sand_requires_a_pointer_and_repeated_full_identity_to_zoom_at_the_western_stop():
