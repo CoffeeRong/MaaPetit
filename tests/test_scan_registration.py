@@ -171,6 +171,30 @@ def test_grid_overlay_neither_hides_shaded_pines_nor_adds_a_row_of_trees(unit, l
         assert len(found) == 1 and found[0].species == "plain"
 
 
+@pytest.mark.parametrize("unit", [16, 32])
+@pytest.mark.parametrize("hue", [7, 15])
+def test_grid_supplement_needs_a_petalled_center_to_distinguish_paving(unit, hue):
+    hsv = np.full((240, 440, 3), (25, 12, 240), np.uint8)
+    for x in range(40, 440, 70):
+        cv2.ellipse(hsv, (x, 65), (15, 21), 0, 0, 360, (68, 158, 190), -1)
+    hsv[66:92, :, 2] = 105
+    # Sand scallops, two adjacent paved squares and a roof have the same
+    # apparent size as a real flowering crown, even when their hue shifts.
+    cv2.ellipse(hsv, (40, 169), (11, 11), 0, 0, 360, (hue, 73, 237), -1)
+    for y in (145, 171):
+        hsv[y:y+22, 100:121] = (hue, 63, 208)
+    hsv[156:181, 169:190] = (hue, 103, 206)
+    for x, core in ((240, 178), (360, 3)):
+        cv2.ellipse(hsv, (x, 166), (11, 10), 0, 0, 360, (12, 37, 234), -1)
+        cv2.circle(hsv, (x, 166), 6, (core, 82, 219), -1)
+    image = cv2.resize(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), None,
+                       fx=unit/10, fy=unit/10, interpolation=cv2.INTER_NEAREST)
+    result = ClassicalVoxelObjectDetector().detect(image, meta={"tile_px": unit, "chunk_grid": {}})
+    fruit = [t for t in result.trees if t.y/unit > 11]
+    assert sorted(round(t.x/unit) for t in fruit) == [24, 36]
+    assert all(t.species == "fruit" for t in fruit)
+
+
 def test_pitched_crowns_use_optical_width_and_ignore_grass_roofs_and_hidden_parts() -> None:
     hsv = np.zeros((280, 440, 3), np.uint8)
     hsv[:] = (25, 16, 244)
