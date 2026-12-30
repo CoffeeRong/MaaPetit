@@ -42,12 +42,16 @@ def _silhouette(image: Frame, model: SeaModel | None, *, verify_dock: bool) -> t
     return land, water.astype(np.uint8)
 
 
-def _sand_band(image: Frame, land: U8Array) -> tuple[int, int]:
+def _inner_rim(land: U8Array) -> MaskBool:
+    width = max(5, 2 * (min(land.shape)//50) + 1)
+    return land > cv2.erode(land, np.ones((width, width), np.uint8))
+
+
+def _sand_band(hsv: Frame, land: U8Array) -> tuple[int, int]:
     # Sample sand just inside the outer contour. Inland snow changes colour at
     # sunset, so estimating a threshold from the whole island is biased.
-    hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
-    width = max(5, 2 * (min(land.shape)//50) + 1)
-    rim = land > cv2.erode(land, np.ones((width, width), np.uint8))
+    hue, sat, value = cv2.split(hsv)
+    rim = _inner_rim(land)
     support = rim & (hue >= 15) & (hue <= 29) & (value >= 120) & (sat >= 50) & (sat < 225)
     if np.count_nonzero(support) < max(64, int(rim.sum() * .3)):
         return _DEFAULT_SAND
@@ -110,17 +114,49 @@ def _overlap(source: U8Array, reference: U8Array, matrix: Frame) -> float:
     return float(np.count_nonzero(mask & (reference > 0))) / max(1, np.count_nonzero(mask | (reference > 0)))
 
 
-def _sand(image: Frame, band: tuple[int, int], width: int) -> U8Array:
+def _sand(
+    hsv: Frame, band: tuple[int, int], width: int, *, hue: tuple[int, int] = (15, 29), floor: int = 105,
+) -> U8Array:
     low, high = band
-    hue, sat, value = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
-    sand = ((hue >= 15) & (hue <= 29) & (sat >= low) & (sat <= high) & (value >= 105))
+    sand = cv2.inRange(hsv, np.array([hue[0], low, floor], np.uint8), np.array([hue[1], high, 255], np.uint8))
     kernel = np.ones((width, width), np.uint8)
-    return cv2.morphologyEx(sand.astype(np.uint8), cv2.MORPH_CLOSE, kernel).astype(np.uint8, copy=False)
+    return cv2.morphologyEx(sand, cv2.MORPH_CLOSE, kernel).astype(np.uint8, copy=False)
+
+
+def _sunlit_sand(hsv: Frame, land: U8Array) -> tuple[U8Array, dict[str, float | str]] | None:
+    """Learn a single colour range from the visible rim, independently of the target mask."""
+    samples = hsv[_inner_rim(land)]
+    h, s, v = samples.T
+    # Snow is nearly achromatic. The pier and its reflections can be much more
+    # saturated than sand. Neither may supply most of the training samples.
+    warm = (h >= 6) & (h <= 34) & (s >= 25) & (s <= 150) & (v >= 120)
+    if np.count_nonzero(warm) < max(64, len(samples) * .5):
+        return None
+    q1, q3 = np.percentile(samples[warm], (25, 75), axis=0)
+    if q1[2] < 150 or q3[1] > 120:
+        return None
+    spread = 1.5 * np.maximum(q3 - q1, (2., 6., 8.))
+    low = np.floor(np.maximum(q1 - spread, (6., 25., 105.))).astype(int)
+    high = np.ceil(np.minimum(q3 + spread, (34., 150., 255.))).astype(int)
+    hue = int(low[0]), int(high[0])
+    sat = int(low[1]), int(high[1])
+    mask = _sand(hsv, sat, 3, hue=hue, floor=int(low[2]))
+    return mask, dict(sand_source="visible_rim", sand_min=sat[0], sand_max=sat[1],
+                      hue_min=hue[0], hue_max=hue[1], value_min=int(low[2]))
+
+
+def _large_arcs(sand: U8Array, area: int, exclusion: MaskBool | None) -> U8Array:
+    if exclusion is not None:
+        sand[exclusion] = 0
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(sand)
+    arcs = stats[:, cv2.CC_STAT_AREA] >= max(12., area * .01)
+    arcs[0] = False
+    return arcs[labels].astype(np.uint8)
 
 
 def _beach_mask(image: Frame, band: tuple[int, int]) -> U8Array | None:
     width = min(15, max(3, round(min(image.shape[:2]) / 500) * 2 + 1))
-    mask = _sand(image, band, width)
+    mask = _sand(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), band, width)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     if count < 2:
         return None
@@ -221,7 +257,8 @@ def fit_coast(
     pier = _dock(beach, terrain)
     model = SeaModel.perimeter([small], [(0, 0)])
     land, water = _silhouette(small, model, verify_dock=pier is not None)
-    saturation = _sand_band(small, land)
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    saturation = _sand_band(hsv, land)
     dock = as_grid(pier) if pier is not None else None
     reference = _island(ref)
     if dock is not None:
@@ -260,7 +297,7 @@ def fit_coast(
         if ambiguous:
             exclusion = tint
             land = _island(((land > 0) & ~tint).astype(np.uint8))
-            saturation = _sand_band(small, land)
+            saturation = _sand_band(hsv, land)
     shape = _fit(land, reference)
     if shape is None:
         if log_fn:
@@ -272,14 +309,18 @@ def fit_coast(
         return None
     # A good fit on the silhouette does not exempt the sand from the same
     # overlap and four directional checks. Keep large disconnected arcs.
-    sand = _sand(small, saturation, 3)
-    if exclusion is not None:
-        sand[exclusion] = 0
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(sand)
-    arcs = stats[:, cv2.CC_STAT_AREA] >= max(12., float(ref.sum()) * .01)
-    arcs[0] = False
-    sand = arcs[labels].astype(np.uint8)
+    area = int(ref.sum())
+    sand = _large_arcs(_sand(hsv, saturation, 3), area, exclusion)
+    geometry.update(sand_min=saturation[0], sand_max=saturation[1])
     score = _coast_score(sand, ref, matrix)
+    # Freeze the already verified geometry before trying a different colour
+    # model. A matching contour alone can never replace four-sided sand.
+    if score is None and (sample := _sunlit_sand(hsv, land)) is not None:
+        sand = _large_arcs(sample[0], area, exclusion)
+        geometry.update(sample[1])
+        score = _coast_score(sand, ref, matrix)
+        if score is not None and log_fn:
+            log_fn(f"已按本次岸边取色复核四向沙滩，重合度 {score:.1%}。")
     if score is None:
         if log_fn:
             log_fn("外轮廓已匹配，但沙滩重合度或四向覆盖不足。")
@@ -296,5 +337,4 @@ def fit_coast(
         geometry["ambiguous_land_fraction"] = round(ambiguous / land.size, 4)
         if log_fn:
             log_fn("已排除与外海连续的偏色区域，使用实测海面复核码头。")
-    return CoastFit(matrix, score, dict(geometry, anchor="south_dock", south_cover=round(coverage, 4),
-                                        sand_min=saturation[0], sand_max=saturation[1]))
+    return CoastFit(matrix, score, dict(geometry, anchor="south_dock", south_cover=round(coverage, 4)))
