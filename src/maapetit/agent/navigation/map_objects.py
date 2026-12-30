@@ -95,6 +95,17 @@ class BuildingObject:
     mask: U8Array | None = field(default=None, repr=False, compare=False)
     polygon: tuple[tuple[float, float], ...] | None = None
 
+    def covers(self, x: float, y: float) -> bool:
+        """Sample the saved footprint in its own box, including after map rescaling."""
+        left, top, width, height = self.bbox
+        if not (left <= x < left+width and top <= y < top+height):
+            return False
+        mask = self.mask
+        if mask is None or mask.ndim != 2 or not mask.size:
+            return True
+        rows, cols = mask.shape
+        return bool(mask[min(rows-1, int((y-top)*rows/height)), min(cols-1, int((x-left)*cols/width))])
+
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "id": str(self.id), "x": round(float(self.x), 2), "y": round(float(self.y), 2),

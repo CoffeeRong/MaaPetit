@@ -233,7 +233,7 @@ def _same_scan_pines(
         x, y = int(left)+r, int(top)+r
         if any(math.hypot(x-t.x, y-t.y) < 2*unit for t in trees):
             continue
-        if any(bx <= x < bx+w and by <= y < by+h for bx, by, w, h in (b.bbox for b in result.buildings)):
+        if any(b.covers(x, y) for b in result.buildings):
             continue
         roi = image[y-r:y+r, x-r:x+r]
         hue, sat, value = cv2.split(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV))
@@ -412,7 +412,7 @@ def recheck_registered_trees(
         if candidate is None:
             continue
         x, y = candidate.x, candidate.y
-        if any(bx <= x < bx+w and by <= y < by+h for bx, by, w, h in (b.bbox for b in result.buildings)):
+        if any(b.covers(x, y) for b in result.buildings):
             continue
         trunk = None
         if tree.trunk is not None:
@@ -475,7 +475,7 @@ def confirm_scan_trees(
         if any(math.hypot(x-t.x, y-t.y) < 2 * cell_px or math.dist(point, t.trunk_xy) < 1.6 * cell_px
                for t in trees):
             continue
-        if any(bx <= x < bx + w and by <= y < by + h for bx, by, w, h in (b.bbox for b in result.buildings)):
+        if any(b.covers(x, y) for b in result.buildings):
             continue
         trees.append(TreeObject(
             id=f"anchor_{j:04d}", x=x, y=y, approach_x=point[0], approach_y=point[1],

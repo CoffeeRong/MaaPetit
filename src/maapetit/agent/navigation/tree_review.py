@@ -42,10 +42,9 @@ def _same_image(
     fixed = [t for t in previous.trees if not t.removed and (
         t.id in marked or t.trunk is not None or t.detector in ("overlap_crown", "registered_crown")
     )]
-    buildings = [b.bbox for b in previous.buildings]
     others = [t for t in detected.trees
               if not any(math.hypot(t.x-f.x, t.y-f.y) < 1.6 * unit for f in fixed)
-              and not any(x <= t.x < x+w and y <= t.y < y+h for x, y, w, h in buildings)]
+              and not any(b.covers(t.x, t.y) for b in previous.buildings)]
     fresh = replace(detected, trees=[*fixed, *others], buildings=previous.buildings)
     return merge_scan_trees(previous, fresh, edits, radius=unit, cell=unit)
 

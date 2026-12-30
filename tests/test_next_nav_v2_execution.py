@@ -189,7 +189,8 @@ def _setup_island_cache(tmp_path: Path) -> tuple[Path, str]:
     return cache_root, island_id
 
 
-def test_map_publication_versions_static_layers_without_losing_edits(tmp_path: Path) -> None:
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_map_publication_versions_static_layers_without_losing_edits(tmp_path: Path, confirmed: bool) -> None:
     root, cid = _setup_island_cache(tmp_path)
     store = IslandCacheStore(root / "islands")
     meta = store.load_meta(cid)
@@ -198,6 +199,8 @@ def test_map_publication_versions_static_layers_without_losing_edits(tmp_path: P
     pano = store.load_pano(cid)
     assert grid is not None and pano is not None
     meta["game_cache"] = {"uid": 123, "scene": 1, "map_id": 9}
+    if confirmed:
+        meta["terrain_evidence"] = {"confirmed": True}
     overrides = {**store.load_overrides(cid), "excluded_ids": ["tree-1"]}
     store.save_calibration(cid, {**store.load_calibration(cid), "deg_per_mouse_px": 0.06})
     versions = set()
@@ -210,7 +213,7 @@ def test_map_publication_versions_static_layers_without_losing_edits(tmp_path: P
         assert store.load_overrides(cid)["excluded_ids"] == ["tree-1"]
         assert store.load_calibration(cid)["deg_per_mouse_px"] == 0.06
     assert len(versions) == 2
-    assert store.resolve_import_id(cid, meta) == cid
+    assert (store.resolve_import_id(cid, meta) == cid) is confirmed
     assert store.resolve_import_id(cid, {"game_cache": {**meta["game_cache"], "uid": 456}}) != cid
     assert not map_revision({**meta, "updating": True})
     edited = shift_overrides_rects({

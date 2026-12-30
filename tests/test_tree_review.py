@@ -11,7 +11,7 @@ from maapetit.agent.action.island_workspace import handle
 from maapetit.agent.navigation.island_cache import (
     IslandCacheStore, default_overrides, filter_target_trees, reviewed_trees,
 )
-from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject
+from maapetit.agent.navigation.map_objects import BuildingObject, MapObjectResult, TreeObject
 from maapetit.agent.navigation.jump_edges import HeightTerrain, JumpTable
 from maapetit.agent.navigation.terrain_layers import add_tree_obstacles
 from maapetit.agent.navigation.tree_canopy import recheck_registered_trees
@@ -63,6 +63,31 @@ def test_same_pixels_retain_independent_crown_evidence_but_new_capture_requires_
     assert [t.x for t in reviewed_trees(saved.trees, {})] == [70, 110, 200]
     recaptured = merge_scan_trees(prior, fresh, edits, radius=10, cell=10)
     assert [t.x for t in reviewed_trees(recaptured.trees, edits)] == [200]
+
+
+@pytest.mark.parametrize("unit", [6, 11, 16, 24])
+@pytest.mark.parametrize("count", [4, 7, 27])
+@pytest.mark.parametrize("horizontal", [True, False])
+def test_same_image_rechecks_roof_pixels_without_losing_crowns_in_empty_corners(unit, count, horizontal):
+    # Adjacent crowns can share a roof's bounding box but not its footprint.
+    # The footprint is stored in a different resolution and survives a file round trip.
+    mask = np.ones((count, 2*count), np.uint8)
+    mask[count//2:, count:] = 0
+    if not horizontal:
+        mask = mask.T
+    x, y = 9*unit, 4*unit
+    w, h = (12*unit, 6*unit) if horizontal else (6*unit, 12*unit)
+    building = BuildingObject("roof", x+w/2, y+h/2, (x, y, w, h), .75*w*h, mask=mask)
+    vacant = replace(tree("prior"), x=x+.84*w, y=y+.78*h)
+    filled = replace(tree("roof-hit"), x=x+.25*w, y=y+.25*h)
+    fresh = MapObjectResult(trees=[filled, replace(vacant, id="current")])
+    edits = default_overrides()
+    for saved, expected in ((BuildingObject.from_dict(building.to_dict()), [vacant.id]),
+                            (replace(building, mask=None), [])):
+        prior = MapObjectResult(trees=[vacant], buildings=[saved])
+        for _ in range(2):
+            prior = _same_image(prior, fresh, edits, unit)
+            assert [t.id for t in reviewed_trees(prior.trees, edits)] == expected
 
 
 def test_redetection_never_opens_terrain_or_leaves_a_jump_through_a_trunk(tmp_path):
