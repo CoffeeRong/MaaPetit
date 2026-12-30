@@ -235,9 +235,17 @@ class _OverviewSweep:
                 self._first = (cx, cy, cx - sx, cy - sy)
         side = -1 if x <= 0 else 1
         row = 1 if y >= 0 else -1
+        vertical = (0, row, dx, dy)
+        diagonal = (side, row, dx, 2 * dy)
+        # At overview zoom the expected displacement is roughly half of
+        # the camera offset. Reorder only when the diagonal is closer on
+        # both axes. The second endpoint and all later pans stay unchanged.
+        bounds = cache.localization_bounds if predicted is not None else None
+        corner = (bounds is not None and predicted is not None and bounds.includes(*predicted)
+                  and abs(x) > dx and abs(y) > 3 * dy)
+        first, second = (diagonal, vertical) if corner else (vertical, diagonal)
         self._steps = iter((
-            (0, row, dx, dy),
-            (side, row, dx, 2 * dy),
+            first, second,
             (0, row, dx, 2 * dy),
             (-side, 0, 2 * dx, dy),
             (0, -row, dx, 2 * dy),
