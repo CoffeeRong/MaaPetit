@@ -25,6 +25,28 @@ _PATTERNS = tuple(
 )
 
 
+def terrain_neighborhood(
+    walkable: Mask, clear: Mask, water: Mask, height: NDArray[np.float32] | None,
+) -> tuple[Mask, Mask, Mask, Mask]:
+    """Bank, open ground, nearby obstacles and relief on the original raster."""
+    if not walkable.size:
+        return water, clear, ~walkable, np.zeros_like(walkable)
+    near = np.ones((3, 3), np.uint8)
+    wide = np.ones((5, 5), np.uint8)
+    # A border is neither water nor a continuation of traversable ground.
+    bank = cv2.dilate(water.astype(np.uint8), near) > 0
+    open_area = cv2.erode(clear.astype(np.uint8), wide, borderType=cv2.BORDER_CONSTANT, borderValue=(0.,)) > 0
+    obstacle = cv2.erode(walkable.astype(np.uint8), near, borderType=cv2.BORDER_CONSTANT, borderValue=(0.,)) == 0
+    if height is None:
+        return bank, open_area, obstacle, np.zeros_like(walkable)
+    # Finite samples beyond the walkable graph still identify ledges. Give
+    # missing values the identity of each reduction, including at the border.
+    known = np.isfinite(height)
+    high = cv2.dilate(np.where(known, height, -np.inf), wide, borderValue=(-math.inf,))
+    low = cv2.erode(np.where(known, height, np.inf), wide, borderValue=(math.inf,))
+    return bank, open_area, obstacle, (high - low) > WALK_STEP_TOL
+
+
 def _axial(z: NDArray[np.float64], valid: Mask, layers: NDArray[np.float64],
            terrain: TerrainTransitions, dx: int, dy: int) -> Mask:
     h, w = valid.shape

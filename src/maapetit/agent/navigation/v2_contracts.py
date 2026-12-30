@@ -16,9 +16,8 @@ import math
 from typing import Any
 
 import numpy as np
-from numpy.typing import NDArray
 
-from ._grid_topology import TerrainIndex
+from ._grid_topology import TerrainIndex, terrain_neighborhood
 from .jump_edges import LEVEL_M, WALK_STEP_TOL
 from .terrain_transitions import TerrainTransitions
 from .terrain_cost import (
@@ -777,23 +776,7 @@ def build_nav_grid_from_weighted(
     water = np.isin(codes, (TERRAIN_WATER_DEEP, TERRAIN_RIVER_NARROW))
     clear = (codes == TERRAIN_FLAT) & (cost <= 1.25) & (seams == 0)
 
-    def neighbourhood(mask: NDArray[np.bool_], size: int) -> NDArray[np.bool_]:
-        return np.lib.stride_tricks.sliding_window_view(np.pad(mask, size // 2), (size, size))
-
-    bank = neighbourhood(water, 3).any(axis=(-2, -1))
-    open_area = neighbourhood(clear, 5).all(axis=(-2, -1))
-    close_obstacle = ~neighbourhood(walkable_mask, 3).all(axis=(-2, -1))
-    # A flat centre line can still graze a ledge under sub-cell yaw drift.
-    # Include height samples on both sides, even outside the walkable graph.
-    relief = np.zeros((gh, gw), dtype=bool)
-    if height is not None:
-        levels = np.where(np.isfinite(height), height, np.nan)
-        areas = np.lib.stride_tricks.sliding_window_view(
-            np.pad(levels, 2, constant_values=np.nan), (5, 5),
-        )
-        high = np.fmax.reduce(areas, axis=(-2, -1))
-        low = np.fmin.reduce(areas, axis=(-2, -1))
-        relief = (high - low) > WALK_STEP_TOL
+    bank, open_area, close_obstacle, relief = terrain_neighborhood(walkable_mask, clear, water, height)
 
     terrain = TerrainTransitions(height, walkable_mask & ~water & (codes != TERRAIN_BRIDGE))
     topology = TerrainIndex(walkable_mask, height, spec.meters_per_cell, terrain, jump_table)
