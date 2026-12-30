@@ -147,8 +147,8 @@ def _trusted_fix(
             finally:
                 if writer and permit.uses_map:
                     writer.write_map_observation(
-                        permit.reason.name, driver.now_ms() - began, located=fix is not None, searches=searches,
-                        heading=fix.body_yaw_deg if fix else None, cause="weak_retry" if attempt else cause,
+                        permit.reason.name, driver.now_ms() - began, fix=fix,
+                        searches=searches, cause="weak_retry" if attempt else cause,
                     )
             if driver.stopped:
                 raise TaskStopped("任务已停止")

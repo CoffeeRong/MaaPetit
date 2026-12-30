@@ -22,7 +22,7 @@ from pathlib import Path
 import shutil
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import uuid
 
 import cv2
@@ -42,6 +42,9 @@ from .terrain_cost import (
     TERRAIN_WATER_DEEP,
 )
 from .weighted_grid import WeightedTraversableGrid
+
+if TYPE_CHECKING:
+    from .v2_contracts import PositionFix
 
 MAX_RETAINED_RUNS: int = 15
 DEFAULT_MAX_TRAIL_POINTS: int = 600
@@ -421,8 +424,8 @@ class NavEventWriter:
         self._replay.position(col, row)
 
     def write_map_observation(
-        self, reason: str, elapsed_ms: int, *, located: bool, heading: float | None, cause: str = "",
-        searches: Sequence[tuple[str, dict[str, int]]] = (),
+        self, reason: str, elapsed_ms: int, *, located: bool = False, heading: float | None = None, cause: str = "",
+        searches: Sequence[tuple[str, dict[str, int]]] = (), fix: PositionFix | None = None,
     ) -> None:
         duration = max(0, int(elapsed_ms))
         phases: dict[str, int] = {}
@@ -436,9 +439,20 @@ class NavEventWriter:
             phases.clear()
             invalid = True
         self._map_ms += duration
+        # FixApplied only contains accepted observations. Keep the numerical
+        # evidence from both attempts, including a rejected heading check.
+        quality: dict[str, Any] = {}
+        if fix is not None:
+            located, heading = True, fix.body_yaw_deg
+            quality = {
+                "score": fix.score if math.isfinite(fix.score) else None,
+                "errorCells": fix.error_cells if math.isfinite(fix.error_cells) else None,
+                "layer": fix.layer, "reliable": fix.reliable,
+            }
         self._write_event({
             "run": self.run_id, "event": "MapObservation", "reason": reason,
-            "elapsedMs": duration, "located": located, "yawDeg": heading,
+            "elapsedMs": duration, "located": located, **quality,
+            "yawDeg": heading if heading is not None and math.isfinite(heading) else None,
             "stageMs": phases, "unattributedMs": duration - sum(phases.values()),
             "timingInvalid": invalid, "searchResults": [state for state, _ in searches],
             "cause": cause or reason.lower(), "mandatory": reason != "LONG_DISTANCE",
