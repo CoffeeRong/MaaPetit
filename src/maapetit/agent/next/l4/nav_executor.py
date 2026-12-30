@@ -73,6 +73,7 @@ from maapetit.agent.next.l4.nav_planner import (
     RecoveryPolicy,
     RoutePreRehearsalPlanner,
     SessionObstacleOverlay,
+    dry_approach,
 )
 from maapetit.agent.next.l4.patrol.route import PatrolRoute, StationJob
 from maapetit.agent.task_control import TaskStopped
@@ -812,8 +813,8 @@ class RouteExecutor:
         if cell == edge.src:
             return True
         return bool(not self._grid.cells[edge.src].safe_anchor and departure
-                    and departure.kind is SegmentKind.AXIS and departure.src == cell
-                    and departure.dst == edge.src and self._grid.cells[cell].safe_anchor)
+                    and departure.src == cell and departure.dst == edge.src
+                    and dry_approach(self._grid, departure))
 
     def _confirmed_origin(self, fix: PositionFix | None, frame: TwinFrame) -> bool:
         cell = self._current_cell(frame)

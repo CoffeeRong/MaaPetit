@@ -345,33 +345,69 @@ class SessionObstacleOverlay:
             pass
 
 
+def dry_approach(grid: NavGridSnapshot, edge: NavEdge) -> bool:
+    """The last measured dry cell can authorize just one axial move onto a lip."""
+    a, b = edge.src, edge.dst
+    return (edge.kind is SegmentKind.AXIS and a.layer == b.layer
+            and abs(a.col-b.col) + abs(a.row-b.row) == 1 and grid.cells[a].safe_anchor)
+
+
+@dataclass(frozen=True, slots=True)
+class _Crossing:
+    """The cell can be crossed but there was no measured takeoff on this path."""
+    cell: CellId
+    second_step: tuple[int, int] | None = None
+
+
+type _Visit = CellId | _Crossing
+
+
+def _cell(visit: _Visit) -> CellId:
+    return visit.cell if isinstance(visit, _Crossing) else visit
+
+
 def _available_edges(
     grid: NavGridSnapshot, overlay: ObstacleView, policy: RoutePolicy,
-) -> Callable[[CellId], Iterator[NavEdge]]:
+) -> Callable[[_Visit], Iterator[tuple[NavEdge, _Visit, Passage]]]:
     """One movement rule for reachability and time-cost search."""
     blocked = policy.forbidden | overlay.blocked
     blocked_xy = {(cell.col, cell.row) for cell in blocked}
+    closed = overlay.blocked_steps
 
-    def neighbors(cur: CellId) -> Iterator[NavEdge]:
+    def neighbors(visit: _Visit) -> Iterator[tuple[NavEdge, _Visit, Passage]]:
+        cur = _cell(visit)
         for edge in grid.edges_by_src.get(cur, ()):
             nxt = edge.dst
-            if nxt in blocked or (edge.src, nxt) in overlay.blocked_steps:
+            if (blocked and nxt in blocked) or (closed and (edge.src, nxt) in closed):
                 continue
+            if isinstance(visit, _Crossing) and edge.kind.changes_level:
+                if (edge.kind is not SegmentKind.SINGLE_STEP
+                        or visit.second_step != (nxt.col-cur.col, nxt.row-cur.row)):
+                    continue
             if edge.kind is SegmentKind.DIAGONAL45:
                 if not policy.allow_diagonal or cur.layer != nxt.layer:
                     continue
-                if (cur.col, nxt.row) in blocked_xy or (nxt.col, cur.row) in blocked_xy:
+                if blocked_xy and ((cur.col, nxt.row) in blocked_xy or (nxt.col, cur.row) in blocked_xy):
                     continue
-                if overlay.blocked_steps:
+                if closed:
                     sides = (CellId(cur.col, nxt.row, cur.layer), CellId(nxt.col, cur.row, cur.layer))
-                    if any((cur, p) in overlay.blocked_steps or (p, nxt) in overlay.blocked_steps for p in sides):
+                    if any((cur, p) in closed or (p, nxt) in closed for p in sides):
                         continue
             if blocked_xy and edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP):
                 span = max(abs(nxt.col - cur.col), abs(nxt.row - cur.row))
                 if any((round(cur.col + (nxt.col - cur.col) * i / span),
                         round(cur.row + (nxt.row - cur.row) * i / span)) in blocked_xy for i in range(1, span)):
                     continue
-            yield edge
+            # A cheaper diagonal or a walk along the lip must not dominate
+            # the axial arrival that makes a later jump executable.
+            cell = grid.cells[nxt]
+            if cell.step_seam and not dry_approach(grid, edge):
+                second = None
+                if edge.kind is SegmentKind.SINGLE_STEP and not isinstance(visit, _Crossing):
+                    second = nxt.col-cur.col, nxt.row-cur.row
+                yield edge, _Crossing(nxt, second), cell.passage
+            else:
+                yield edge, nxt, cell.passage
 
     return neighbors
 
@@ -383,27 +419,27 @@ def patrol_reachability(
     if not grid.has_walkable(start) or start in overlay.blocked or start in policy.forbidden:
         raise NavPlanError("UnsupportedStart")
     neighbors = _available_edges(grid, overlay, policy)
-    reached = {start}
-    incoming: dict[CellId, list[CellId]] = {}
-    pending = [start]
+    reached: set[_Visit] = {start}
+    incoming: dict[_Visit, list[_Visit]] = {}
+    pending: list[_Visit] = [start]
     while pending:
         src = pending.pop()
-        for edge in neighbors(src):
-            incoming.setdefault(edge.dst, []).append(src)
-            if edge.dst not in reached:
-                pending.append(edge.dst)
-                reached.add(edge.dst)
+        for _, dst, _ in neighbors(src):
+            incoming.setdefault(dst, []).append(src)
+            if dst not in reached:
+                pending.append(dst)
+                reached.add(dst)
 
     # Only reverse edges that were actually allowed on the outward search. A drop
     # or a blocked step may be passable in just one direction.
-    returning = {start}
-    pending.append(start)
+    returning = {v for v in reached if _cell(v) == start}
+    pending.extend(returning)
     while pending:
         for src in incoming.get(pending.pop(), ()):
             if src not in returning:
                 pending.append(src)
                 returning.add(src)
-    return frozenset(reached), frozenset(returning)
+    return frozenset(map(_cell, reached)), frozenset(map(_cell, returning))
 
 
 class TimeCostSearch:
@@ -445,22 +481,23 @@ class TimeCostSearch:
             return d * inv_speed
 
         # Arrival direction and a forced stop affect the next key transition.
-        # A cheaper arrival dominates all headings. At equal travel cost keep
-        # alternate headings until the continuation is known.
+        # Only arrivals with the same legal continuations can dominate one
+        # another. At equal cost keep alternate headings until the next turn.
         Heading = tuple[int, int, bool]
-        State = tuple[CellId, Heading | None]
+        State = tuple[_Visit, Heading | None]
         origin: State = (start, None)
         seq = 0
         queue: list[tuple[float, int, int, int, float, int, State]] = [(heuristic(start), 0, 0, 0, 0., seq, origin)]
-        best = {start: 0.}
+        best: dict[_Visit, float] = {start: 0.}
         scores: dict[State, tuple[float, int, int, int]] = {origin: (0., 0, 0, 0)}
         previous: dict[State, tuple[State, NavEdge]] = {}
 
         while queue:
             _, caution, turns, breaks, cost, _, state = heapq.heappop(queue)
-            cur, incoming = state
-            if cost > best[cur] or scores[state] != (cost, caution, turns, breaks):
+            visit, incoming = state
+            if cost > best[visit] or scores[state] != (cost, caution, turns, breaks):
                 continue
+            cur = _cell(visit)
             if cur == goal:
                 edges: list[NavEdge] = []
                 while state != origin:
@@ -469,23 +506,24 @@ class TimeCostSearch:
                 edges.reverse()
                 return tuple(edges), sum(self._edge_seconds(e, inv_speed, overlay, policy) for e in edges)
 
-            for edge in neighbors(cur):
+            passage = grid.cells[cur].passage
+            for edge, arrival, destination in neighbors(visit):
                 nxt = edge.dst
                 weight = self._edge_seconds(edge, inv_speed, overlay, policy)
                 if edge.kind is SegmentKind.STAIR and (nxt.layer - cur.layer) * climb > 0:
                     weight += stair_bias
                 seconds = round(cost + weight, 9)
-                if seconds > best.get(nxt, math.inf):
+                if seconds > best.get(arrival, math.inf):
                     continue
                 stop = edge.kind in (SegmentKind.SINGLE_STEP, SegmentKind.DOUBLE_STEP, SegmentKind.STAIR)
                 heading = (nxt.col - cur.col, nxt.row - cur.row, stop)
                 changes = turns + int(incoming is not None and (incoming != heading or incoming[2]))
-                dest = (nxt, heading)
-                exposure = caution + int(grid.cells[nxt].passage.cautious)
-                splits = breaks + int(grid.cells[cur].passage != grid.cells[nxt].passage)
+                dest = (arrival, heading)
+                exposure = caution + int(destination.cautious)
+                splits = breaks + int(passage != destination)
                 if dest in scores and (seconds, exposure, changes, splits) >= scores[dest]:
                     continue
-                best[nxt] = seconds
+                best[arrival] = seconds
                 scores[dest] = seconds, exposure, changes, splits
                 previous[dest] = state, edge
                 seq += 1
@@ -509,7 +547,9 @@ class TimeCostSearch:
             base = edge.length_m * inv_speed
             if edge.kind is SegmentKind.DIAGONAL45:
                 base += self.profile.diagonal_penalty_seconds
-        risk = overlay.risk_seconds.get(edge.dst, 0.0) + policy.risk_seconds.get(edge.dst, 0.0)
+        risk = overlay.risk_seconds.get(edge.dst, 0.0) if overlay.risk_seconds else 0.0
+        if policy.risk_seconds:
+            risk += policy.risk_seconds.get(edge.dst, 0.0)
         return max(0.01, base + edge.extra_cost_s + risk)
 
 

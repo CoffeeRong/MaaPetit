@@ -72,8 +72,8 @@ def test_a_snapshot_is_read_only_and_detached_from_the_source():
     terrain.cost.fill(np.inf)
     terrain.terrain_code.fill(nav.TERRAIN_WATER_DEEP)
     for view in (other.cells, other.edges_by_src):
-        with pytest.raises(TypeError):
-            view[keys[0]] = None
+        assert not hasattr(type(view), "__setitem__")
+        assert not hasattr(type(view), "__delitem__")
     assert (dict(other.cells), dict(other.edges_by_src)) == expected
 
 
