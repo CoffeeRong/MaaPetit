@@ -35,6 +35,7 @@ from ._panorama_water import SeaModel
 from .models import GameWindowClosed, MapPose
 from .scan_alignment import ScanAlignment
 from ._scan_views import ScanViews
+from ._viewport_match import GridViewport, PlaneSearch
 from ._panorama_graph import (
     blend_translation_tiles, compute_outer_border_land_ratios, solve_tile_positions_graph,
     solve_tile_transforms_rigid_graph, sweep_2d_grid_adaptive,
@@ -156,7 +157,8 @@ class IslandPanoramaCache:
         self.pano_gray: Frame | None = None
         self._pano_hp: Frame | None = None
         self._pano_hp_src_id: int = 0
-        self._scan_view: tuple[ScanAlignment, Frame, Frame] | None = None
+        self._scan_view: tuple[ScanAlignment, Frame, Frame | PlaneSearch] | None = None
+        self._grid_view: GridViewport | None = None
         self._clamp: tuple[str, float, tuple[float, float], tuple[float, float]] | None = None
         self.meta: dict[str, Any] = {}
         self.last_stitch_rejections: list[tuple[int, str, float]] = []
@@ -172,7 +174,7 @@ class IslandPanoramaCache:
     def take_edge(self, name: str, hs: float, prediction: tuple[float, float] | None) -> tuple[float, float]:
         saved, self._clamp = self._clamp, None
         if saved and prediction and saved[:2] == (name.casefold(), hs):
-            alignment = self.scan_alignment
+            alignment = self.localization_bounds
             if alignment and math.dist(saved[2], prediction) <= 4 * alignment.cell_px:
                 return saved[3]
         return 0., 0.
@@ -180,6 +182,7 @@ class IslandPanoramaCache:
     def _set_pano_images(self, img: Frame) -> None:
         self._clamp = None
         self._scan_view = None
+        self._grid_view = None
         self.pano_bgr = img
         self.pano_gray = _to_gray(img).copy()
         # 已配准的导航只使用还原扫描图的特征，显示底图的高通特征按需计算。
@@ -285,6 +288,8 @@ class IslandPanoramaCache:
         self, target: tuple[float, float], viewport: tuple[float, float] | None,
     ) -> tuple[tuple[float, float], tuple[float, float]]:
         """Return the drag offset and viewport dimensions in the original scan's pixels."""
+        if (camera := self._camera_grid()) is not None:
+            return camera.reprobe(target, viewport)
         tw, th = self._scaled_tile_size()
         if viewport is None:
             if self.pano_gray is not None:
@@ -318,9 +323,16 @@ class IslandPanoramaCache:
             return eff_r, eff_c, ("max",)
         if self.scan_alignment is not None:
             return (eff_r, eff_c, ("min",))
-        is_flat_max = bool(md.get("flat_rectified")) or md.get("stitch_mode") == "flat_wasd_rows"
-        zoom_modes: tuple[str, ...] = ("max",) if is_flat_max else ("max", "min")
+        zoom_modes: tuple[str, ...] = ("max",) if md.get("flat_rectified") else ("max", "min")
         return (eff_r, eff_c, zoom_modes)
+
+    @property
+    def localization_bounds(self) -> ScanAlignment | GridViewport | None:
+        """Only a registered surface can corroborate a named, occluded or already magnified fix."""
+        if self._has_camera_grid():
+            camera = self._camera_grid()
+            return camera if camera and camera.registered(self.meta) else None
+        return self.scan_alignment
 
     @property
     def scan_alignment(self) -> ScanAlignment | None:
@@ -331,7 +343,7 @@ class IslandPanoramaCache:
         h, w = self.pano_gray.shape[:2]
         return ScanAlignment.restore(self.meta, w, h)
 
-    def _native_scan(self, gray: Frame) -> tuple[ScanAlignment, Frame, Frame] | None:
+    def _native_scan(self, gray: Frame) -> tuple[ScanAlignment, Frame, Frame | PlaneSearch] | None:
         # Matching a pitched viewport directly against the world-grid image
         # distorts its aspect ratio. Restore the original sampling once and
         # project only successful matches back to the grid.
@@ -340,7 +352,10 @@ class IslandPanoramaCache:
             if alignment is None:
                 return None
             raw = alignment.restore_scan(gray)
-            self._scan_view = (alignment, raw, _highpass_map_feature(raw, as_uint8=False))
+            if self.meta.get("stitch_mode") == "planar_grid":
+                self._scan_view = alignment, raw, PlaneSearch(raw)
+            else:
+                self._scan_view = alignment, raw, _highpass_map_feature(raw, as_uint8=False)
         return self._scan_view
 
     def _get_pano_hp(self) -> Frame | None:
@@ -812,14 +827,52 @@ class IslandPanoramaCache:
 
     def match_landmarks(
         self, frame: Frame, strip_points: Sequence[tuple[float, float]], h_rect: Frame | None, *,
-        min_conf: float, player_mask_fn: Callable[[Frame], Frame | None], hint_xy: tuple[float, float] | None,
+        min_conf: float, player_mask_fn: Callable[[Frame], Frame | None] | None, hint_xy: tuple[float, float] | None,
         has_heading: bool = False,
     ) -> tuple[list[tuple[float, float]], float] | None:
         """把同一视口的锚点、朝向和候选点一次投影到全景。提示和覆盖检查以首点为准。"""
         gray = self.pano_gray
-        if gray is None or not gray.size or not strip_points:
+        if gray is None or not gray.size or not strip_points or frame is None or not frame.size:
             return None
-        height, width = gray.shape[:2]
+        if self._has_camera_grid():
+            camera = self._camera_grid()
+            if camera is None:
+                return None
+            result = camera.project(
+                self.crop_map_strip(frame), np.asarray(strip_points, dtype=np.float64) - self.viewport_roi[:2],
+                self._strip_center_offset(self.runtime_hs), player_mask_fn, min_conf,
+            )
+        else:
+            result = self._project_landmarks(frame, strip_points, h_rect, min_conf, player_mask_fn, hint_xy, has_heading)
+        if result is None:
+            return None
+        mapped, confidence = result
+        x, y = mapped[0]
+        if not (0 <= x < gray.shape[1] and 0 <= y < gray.shape[0]):
+            return None
+        ix, iy = round(float(x)), round(float(y))
+        patch = gray[max(0, iy - 1):iy + 2, max(0, ix - 1):ix + 2]
+        if not patch.size or patch.max() <= 4:
+            return None
+        return [(float(x), float(y)) for x, y in mapped], confidence
+
+    def _has_camera_grid(self) -> bool:
+        return bool(self.meta.get("stitch_mode") == "flat_wasd_rows" and self.meta.get("flat_rectified"))
+
+    def _camera_grid(self) -> GridViewport | None:
+        if not self._has_camera_grid() or self.pano_gray is None:
+            return None
+        if self._grid_view is None:
+            self._grid_view = GridViewport.prepare(self.pano_gray, self.meta, self.viewport_roi, self.horizontal_scale)
+        return self._grid_view
+
+    def _project_landmarks(
+        self, frame: Frame, strip_points: Sequence[tuple[float, float]], h_rect: Frame | None,
+        min_conf: float, player_mask_fn: Callable[[Frame], Frame | None] | None, hint_xy: tuple[float, float] | None,
+        has_heading: bool,
+    ) -> tuple[Frame, float] | None:
+        assert self.pano_gray is not None
+        height, width = self.pano_gray.shape[:2]
         roi = self.viewport_roi
         if (spec := coerce_unwarp_spec(self.meta.get("unwarp"))) is not None:
             points = np.asarray([project_frame_pt_to_unwarped(x, y, roi, spec) for x, y in strip_points], dtype=np.float64)
@@ -834,7 +887,7 @@ class IslandPanoramaCache:
 
         # 搜索窗以视口中心定位，预测点却是玩家脚底。校正后的偏移也需先转为地图像素。
         alignment = self.scan_alignment
-        if hint_xy is not None:
+        if hint_xy is not None and self.meta.get("stitch_mode") != "planar_grid":
             tw, th = self._scaled_tile_size()
             dx, dy = tw * 0.5 - points[0, 0], th * 0.5 - points[0, 1]
             if alignment is not None:
@@ -860,14 +913,7 @@ class IslandPanoramaCache:
             mapped = np.asarray([alignment.surface(x, y) for x, y in mapped])
             if vector is not None:
                 mapped[1] = mapped[0] + vector
-        x, y = mapped[0]
-        if not (0 <= x < width and 0 <= y < height):
-            return None
-        ix, iy = round(float(x)), round(float(y))
-        patch = gray[max(0, iy - 1):iy + 2, max(0, ix - 1):ix + 2]
-        if not patch.size or patch.max() <= 4:
-            return None
-        return [(float(x), float(y)) for x, y in mapped], confidence
+        return mapped, confidence
 
     def match_frame_transform(
         self, frame: Frame, *, min_conf: float = 0.45, max_angle_deg: float | None = None,
@@ -877,6 +923,9 @@ class IslandPanoramaCache:
     ) -> tuple[bool, Frame, float]:
         """单帧匹配当前地图视口，返回 `(matched, M_2x3_strip_to_pano, confidence)`；`hint_xy` 走 ±680px/±3° 局部窗限搜峰，峰弱则无损回退全图 ±14° 粗到精。"""
         eye = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64)
+        # No single affine matrix represents the piecewise camera grid.
+        if self._has_camera_grid():
+            return False, eye, 0.
         if not self.ready or self.pano_gray is None or frame is None or getattr(frame, "size", 0) == 0:
             return (False, eye, 0.0)
         eff_ang = 14.0 if (max_angle_deg is None and self.meta.get("stitch_mode") == "rigid_3dof") else float(max_angle_deg or 0.0)
@@ -887,6 +936,13 @@ class IslandPanoramaCache:
             if native is None:
                 return (False, eye, 0.0)
             alignment, source, highpass = native
+            if isinstance(highpass, PlaneSearch):
+                match = highpass.locate(strip_s, q_vm, player_mask_fn, min_conf)
+                if match is None:
+                    return False, eye, 0.
+                u, v, confidence = match
+                eye[:, 2] = u, v
+                return True, alignment.map_transform(eye), confidence
             hint_xy = alignment.to_scan(hint_xy)
         elif eff_ang > 0:
             source, highpass = self.pano_gray, self._get_pano_hp()
@@ -960,6 +1016,16 @@ class IslandPanoramaCache:
         """在缓存全景图中单帧匹配当前地图视口，返回 `(matched, vp_x, vp_y, confidence)`。"""
         if not self.ready or self.pano_gray is None or frame is None or getattr(frame, "size", 0) == 0:
             return (False, 0.0, 0.0, 0.0)
+        if self._has_camera_grid():
+            x, y, w, h = self.viewport_roi
+            hit = self.match_landmarks(
+                frame, [(x+w*.5, y+h*.5)], None, min_conf=min_conf,
+                player_mask_fn=player_mask_fn, hint_xy=None,
+            )
+            if hit is None:
+                return False, 0., 0., 0.
+            u, v = hit[0][0]
+            return True, u-w*.5, v-h*.5, hit[1]
         eff_ang = 14.0 if (max_angle_deg is None and self.meta.get("stitch_mode") == "rigid_3dof") else float(max_angle_deg or 0.0)
         strip_s = self._prep_strip_scaled(frame, tile_preprocessor)
         if eff_ang <= 0.0 and not self.meta.get("scan_alignment"):
@@ -1086,6 +1152,16 @@ class IslandPanoramaCache:
         min_conf: float = 0.45, mode_hint: str = "pano",
     ) -> MapPose:
         """输出统一 `MapPose`（含 2D `north_up_pano_px`、东西滩位 `t` 与离屏方向）。"""
+        if self._has_camera_grid() and player_frame_xy is not None:
+            hit = self.match_landmarks(
+                frame, [self.frame_xy_to_strip_xy(*player_frame_xy)], None,
+                min_conf=min_conf, player_mask_fn=None, hint_xy=None,
+            )
+            if hit is None:
+                return MapPose(zone=self.config.zone, confidence=0., mode="null")
+            px, py = hit[0][0]
+            return MapPose(x=round(px, 2), y=round(py, 2), t=self.pano_x_to_t(px), zone=self.config.zone,
+                           confidence=hit[1], mode=mode_hint)
         matched, vp_x, vp_y, conf = self.match_frame(frame, min_conf=min_conf)
         off_dir = (
             self.detect_offscreen_player_side(runtime, frame, player_name=player_name)

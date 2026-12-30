@@ -524,10 +524,12 @@ def stitch_wasd(rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any =
         _log(runtime, f"平面拼接失败：{LAST_STITCH_ERROR[0]}")
         return False
 
+    left, top, _, _ = _crop_rect(round(1280 / hs), 720, hs)
     meta = {
         "version": 1,
         "scale": 1.0,
         "stitch_mode": "flat_wasd_rows",
+        "camera_center": [left + summary["projection_cx"], top + (rows[0][0].shape[0] - 1) / 2],
         "already_cropped_valid": True,
         "tile_count": int(summary["tile_count"]),
         "raw_tile_count": int(summary["raw_tile_count"]),

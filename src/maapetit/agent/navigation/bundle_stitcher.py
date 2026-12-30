@@ -186,23 +186,24 @@ def rectify_tiles(
     tile_valid_mask: Frame | None = None, *, observations: GridObservations | None = None,
 ) -> tuple[list[Frame], float] | tuple[list[Frame], float, Frame | None]:
     """对所有瓦片做统一消失点逆映射，消除上窄下宽的透视收缩。"""
+    images, valid, _, slope = _rectified_planes(tiles, tile_valid_mask, observations)
+    return (images, slope, valid) if tile_valid_mask is not None else (images, slope)
+
+
+def _rectified_planes(
+    tiles: Sequence[Frame], tile_valid_mask: Frame | None, observations: GridObservations | None,
+) -> tuple[list[Frame], Frame | None, float, float]:
+    """Keep the exact camera fit that generated these pixels, including its principal point."""
     h, w = tiles[0].shape[:2]
     use_vm = tile_valid_mask if (tile_valid_mask is not None and tile_valid_mask.shape[:2] == (h, w)) else None
     cx, k = (observations or GridObservations()).estimate(tiles, use_vm)
-    if k == 0.0:
-        if tile_valid_mask is not None:
-            return [t.copy() for t in tiles], 0.0, (None if use_vm is None else use_vm.copy())
-        return [t.copy() for t in tiles], 0.0
-
     cy = (h - 1) / 2.0
     margin_x = int(np.ceil(max(cx, w - cx) * k * cy)) + 2
     margin_y = int(np.ceil(cy * cy * k)) + 2
     out_w = ((w - 2 * margin_x) // 2) * 2
     out_h = ((h - 2 * margin_y) // 2) * 2
-    if out_w <= 8 or out_h <= 8:
-        if tile_valid_mask is not None:
-            return [t.copy() for t in tiles], 0.0, (None if use_vm is None else use_vm.copy())
-        return [t.copy() for t in tiles], 0.0
+    if k == 0.0 or out_w <= 8 or out_h <= 8:
+        return [t.copy() for t in tiles], None if use_vm is None else use_vm.copy(), cx, 0.0
 
     yy = (np.arange(out_h, dtype=np.float64) + margin_y)[:, None]
     xx = (np.arange(out_w, dtype=np.float64) + margin_x)[None, :]
@@ -211,13 +212,8 @@ def rectify_tiles(
     map_y = np.ascontiguousarray(np.broadcast_to((cy + (yy - cy) * inv_scale).astype(np.float32), (out_h, out_w)))
 
     out = [cv2.remap(t, map_x, map_y, interpolation=cv2.INTER_CUBIC) for t in tiles]
-    if tile_valid_mask is not None:
-        out_vm = (
-            cv2.remap(use_vm, map_x, map_y, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT)
-            if use_vm is not None else None
-        )
-        return out, k, out_vm
-    return out, k
+    out_vm = cv2.remap(use_vm, map_x, map_y, cv2.INTER_NEAREST) if use_vm is not None else None
+    return out, out_vm, cx, k
 
 
 def extract_features(image: Frame) -> Frame:
@@ -446,6 +442,7 @@ class StitchSummary(TypedDict):
     edge_count: int
     median_residual_px: float
     projection_slope: float
+    projection_cx: float
     tile_w: int
     tile_h: int
     crop_box: list[int]
@@ -506,11 +503,7 @@ def _align_rows(
         raise ValueError("Game viewport size changed while capturing the map.")
 
     observations = rows.observations if isinstance(rows, CapturedRows) else None
-    rect_vm: Frame | None = None
-    if tile_valid_mask is not None:
-        images, projection, rect_vm = rectify_tiles(originals, tile_valid_mask=tile_valid_mask, observations=observations)
-    else:
-        images, projection = rectify_tiles(originals, observations=observations)
+    images, rect_vm, center_x, projection = _rectified_planes(originals, tile_valid_mask, observations)
     features = [extract_features(im) for im in images]
     half = [cv2.pyrDown(f.astype(np.float32)) for f in features]
     vm_full: Frame | None = None
@@ -725,6 +718,7 @@ def _align_rows(
         "edge_count": len(edges),
         "median_residual_px": round(float(np.median(residuals)) if len(residuals) else 0.0, 3),
         "projection_slope": float(projection),
+        "projection_cx": float(center_x),
         "tile_w": int(w),
         "tile_h": int(h),
         "crop_box": [int(x1), int(y1), int(x2), int(y2)],

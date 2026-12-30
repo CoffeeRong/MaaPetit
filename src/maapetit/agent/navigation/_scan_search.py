@@ -273,7 +273,7 @@ def _covered_position(
     prediction: Direction | None, cache: IslandPanoramaCache, hs: float,
 ) -> DetailedPanoLocate | None:
     """A covered arrow can confirm a position, never a heading or an initial identity."""
-    alignment = cache.scan_alignment
+    alignment = cache.localization_bounds
     if not prediction or not alignment or not reference or not name:
         return None
     for sample in (hit, reference):
@@ -296,7 +296,7 @@ def _verified_detail(
     probe: Probe, hs: float,
 ) -> DetailedPanoLocate | None:
     """An already magnified map can skip zooming only with a new, corroborated named pointer."""
-    alignment = cache.scan_alignment
+    alignment = cache.localization_bounds
     if (alignment is None or not at_zoom(zoom_fraction(current, hs), "max")
             or not stable_pair(frame, current)):
         return None
@@ -341,7 +341,7 @@ def search_scan(
     def visible(view: Frame) -> bool:
         return session.is_visible(view, runtime=runtime)
 
-    if (wide and predicted_xy and player.name and len(player.name) >= 2 and cache.scan_alignment
+    if (wide and predicted_xy and player.name and len(player.name) >= 2 and cache.localization_bounds
             and captured_ms(frame) is not None and at_zoom(zoom_fraction(frame, horizontal_scale), "max")
             and not runtime.stopped and getattr(runtime, "focus_lost", False) is not True
             and clock() < budget.deadline and visible(frame)):
@@ -427,7 +427,7 @@ def search_scan(
             if last_hint and marker and (marker.discovered_name or "").casefold() != last_hint:
                 return finish(None, used, "player_changed")
             if marker is None and plate is not None and name and player.name:
-                alignment = cache.scan_alignment
+                alignment = cache.localization_bounds
                 if alignment and (not predicted_xy or alignment.includes(*predicted_xy)):
                     point = player.paired_hint()
                     if point and not hint_pan and not centered(point, horizontal_scale):
@@ -517,7 +517,7 @@ def search_scan(
                         log("指针被遮挡，双帧名牌、角色图标和地图配准一致，仅确认位置。", detail=True)
                     return finish(position, used, "covered_position")
                 if hint_zoom:
-                    alignment = cache.scan_alignment
+                    alignment = cache.localization_bounds
                     if (not alignment or not hit.pano_xy
                             or not alignment.includes(*hit.pano_xy)
                             or (predicted_xy and math.dist(hit.pano_xy, predicted_xy) > 12 * alignment.cell_px)
@@ -564,7 +564,7 @@ def search_scan(
                         second, _ = probe(check)
                         if runtime.stopped or clock() >= budget.deadline:
                             return finish(None, used, "stopped" if runtime.stopped else "timeout")
-                        alignment = cache.scan_alignment
+                        alignment = cache.localization_bounds
                         if (not name or len(name) < 2 or not alignment or not hit.pano_xy or not second
                                 or not second.pano_xy or second.ambiguous or second.offscreen
                                 or second.discovered_name.casefold() != name.casefold()

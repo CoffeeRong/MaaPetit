@@ -741,9 +741,12 @@ def _assemble_island_scan(
         # 最大倍率按海滩在整岛范围配准，局部围栏、地砖等直线不能作为区块网格再次拉伸。
         chunks, chunk_valid = None, None
     else:
+        grid_source_size = [image.shape[1], image.shape[0]]
         image, chunk_valid, chunks = _rectify_pano_by_chunk_grid(
             runtime, image, RECT_CELL_PX, valid_mask=valid_mask, cache_world=cache_world,
         )
+        if chunks is not None:
+            meta["grid_source_size"] = grid_source_size
     if chunks is not None:
         meta.update(chunk_grid=chunks, flat_rectified=True)
         h_rect = np.eye(3, dtype=np.float64)
