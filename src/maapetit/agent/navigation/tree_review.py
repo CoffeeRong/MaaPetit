@@ -65,6 +65,7 @@ def redetect_saved_trees(
     detected = ClassicalVoxelObjectDetector().detect(image, meta={
         "tile_px": unit, "scale": unit / 10., "valid_mask": image.max(axis=2) > 6,
         "planar_grid": meta.get("stitch_mode") == "planar_grid", "unwarp": meta.get("unwarp"),
+        "flat_rectified": meta.get("flat_rectified", False), "chunk_grid": meta.get("chunk_grid"),
     })
     merged = _same_image(old, detected, edits, unit)
     before = {t.id for t in reviewed_trees(old.trees, edits)}

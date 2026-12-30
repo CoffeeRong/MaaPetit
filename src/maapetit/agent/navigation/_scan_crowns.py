@@ -129,10 +129,13 @@ def detect_scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: b
     return crowns, width
 
 
-def _blossoms(hsv: Frame, valid: MaskBool, scale: float, *, planar: bool) -> Iterator[tuple[Box, MaskBool]]:
+def _blossoms(
+    hsv: Frame, valid: MaskBool, scale: float, *, planar: bool, require_core: bool,
+) -> Iterator[tuple[Box, MaskBool]]:
     hue, sat, val = hsv.transpose(2, 0, 1)
     lit = valid & (sat <= 168) & (val >= 149)
-    yield from _components(lit & (hue >= 3) & (hue <= 21) & (sat >= 50), scale)
+    if not require_core:
+        yield from _components(lit & (hue >= 3) & (hue <= 21) & (sat >= 50), scale)
     if not planar:
         return
     # Highlights can wash out the petals. Admit the paler silhouette only
@@ -166,9 +169,23 @@ def _lawn_hue(hue: Frame, leaves: MaskBool, valid: MaskBool) -> float | None:
     return center if np.median(np.abs(grass - center)) <= 3 else None
 
 
-def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = False) -> tuple[list[Crown], float]:
-    """Use repeated mature crowns to recover the optical scale on a 3-D scan.
-    Flat maps and scans without a clear population keep the general detector.
+def _gold(hsv: Frame, valid: MaskBool, scale: float, *, planar: bool, width: float) -> Iterator[tuple[Box, MaskBool]]:
+    # Close the shadow between lobes. The median still has to be bright.
+    hue, sat, val = hsv.transpose(2, 0, 1)
+    mask = valid & (hue >= 23) & (hue <= 30) & (sat >= 194) & (val >= (180 if planar else 206))
+    if planar:
+        diameter = 2 * max(1, round(.1 * width)) + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
+        mask = valid & (cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, kernel) > 0)
+    yield from _components(mask, scale)
+
+
+def scan_crowns(
+    image: Frame, valid: MaskBool, scale: float, *, planar: bool = False, supplement: bool = False,
+) -> tuple[list[Crown], float]:
+    """Learn optical scale from mature crowns. On a grid the general detector
+    already covers square crowns. Only supplement it with independent shading
+    or a flower center, never a uniform patch of paving, sand or rooftop.
     """
     if not math.isfinite(scale) or scale <= 0:
         return [], 0
@@ -190,16 +207,10 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = F
     width, pine_hue = profile
     # Bright square crowns and warm blossom crowns can appear with a much
     # smaller width than a conifer. The latter sit next to similarly warm sand.
-    pink = _blossoms(hsv, valid, scale, planar=planar)
-    # The shadow between lobes of a yellow crown is darker than its sunlit tips.
-    # Keep it connected for shape measurement. The median still has to be bright.
-    gold = valid & (hue >= 23) & (hue <= 30) & (sat >= 194) & (val >= (180 if planar else 206))
-    if planar:
-        diameter = 2 * max(1, round(.1 * width)) + 1
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
-        gold = valid & (cv2.morphologyEx(gold.astype(np.uint8), cv2.MORPH_CLOSE, kernel) > 0)
+    pink = _blossoms(hsv, valid, scale, planar=planar, require_core=supplement)
+    gold = () if supplement else _gold(hsv, valid, scale, planar=planar, width=width)
     crowns: list[Crown] = []
-    for group, parts in (("leaf", green), ("blossom", pink), ("gold", _components(gold, scale))):
+    for group, parts in (("leaf", green), ("blossom", pink), ("gold", gold)):
         for (x, y, _, h), mask in parts:
             # On a seam the same conifer can have two overlapping tips.
             # A full, narrow silhouette still belongs to a single trunk.
@@ -228,7 +239,7 @@ def scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: bool = F
                     if color >= pine_hue:
                         if not _shaded(pixels, filled):
                             continue
-                    elif light < 148 or saturation > 197:
+                    elif supplement or light < 148 or saturation > 197:
                         continue
                 elif group == "blossom":
                     if saturation > 132 or light < 182 or w > width or h < round(.82 * w):

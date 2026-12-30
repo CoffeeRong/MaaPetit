@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool, U8Array
-from ._scan_crowns import detect_scan_crowns
+from ._scan_crowns import detect_scan_crowns, scan_crowns
 from ._map_diagnostic import render_diagnostic_overlay
 from .flat_map import mask_chunk_lines
 from .weighted_grid import capture_building_mask, decode_building_mask, encode_building_mask
@@ -481,7 +481,8 @@ class ClassicalVoxelObjectDetector:
         raw_tile_px = float(md.get("tile_px") or 0.0)
         # 平面区块拉正图（含「区域负荷显示」荧光绿 16×16 网格线）：在区块交界邻域剔除纯荧光绿网格线，
         # 避免绿线被误检为树冠或长条形 green_roof 建筑（曾导致全岛被 16×16 假建筑墙切碎）。
-        if bool(md.get("flat_rectified")) or isinstance(md.get("chunk_grid"), dict):
+        flat = bool(md.get("flat_rectified")) or isinstance(md.get("chunk_grid"), dict)
+        if flat:
             mask_chunk_lines(pano_rect_bgr, valid_bool, round(raw_tile_px) if raw_tile_px >= 6.0 else 32)
 
         # 高清区块拉正图（32 px/cell，6656×6144）下形态学核与树冠尺度基准是按 ~10 px/cell 标定的；
@@ -491,14 +492,8 @@ class ClassicalVoxelObjectDetector:
             sw = max(64, int(round(w_img * ds_ratio)))
             sh = max(64, int(round(h_img * ds_ratio)))
             small_bgr = cv2.resize(pano_rect_bgr, (sw, sh), interpolation=cv2.INTER_AREA)
-            small_vm = cv2.resize(valid_bool.astype(np.uint8) * 255, (sw, sh), interpolation=cv2.INTER_NEAREST)
-            sub_meta = dict(md)
-            sub_meta["tile_px"] = 10.0
-            sub_meta["scale"] = 1.0
-            sub_meta["flat_rectified"] = False
-            sub_meta.pop("chunk_grid", None)
-            sub_meta["valid_mask"] = small_vm
-            sub_res = self.detect(small_bgr, meta=sub_meta)
+            small_vm = cv2.resize(valid_bool.view(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
+            sub_res = self._classify(small_bgr, small_vm > 0, dict(md, tile_px=10., scale=1.), flat)
             inv_x = float(w_img) / float(sw)
             inv_y = float(h_img) / float(sh)
             inv_a = inv_x * inv_y
@@ -543,8 +538,12 @@ class ClassicalVoxelObjectDetector:
             out_meta["downsampled_from_tile_px"] = round(raw_tile_px, 2)
             return MapObjectResult(trees=scaled_trees, buildings=scaled_bldgs, detector=self.name, meta=out_meta)
 
+        return self._classify(pano_rect_bgr, valid_bool, md, flat)
+
+    def _classify(self, pano_rect_bgr: Frame, valid_bool: MaskBool, md: dict[str, Any], flat: bool) -> MapObjectResult:
+        h_img, w_img = pano_rect_bgr.shape[:2]
         wb_img, wb_meta = _normalize_map_white_balance(pano_rect_bgr, valid_bool)
-        ys_comp = _unwarp_y_stretch(meta)
+        ys_comp = _unwarp_y_stretch(md)
 
         hsv = cv2.cvtColor(wb_img, cv2.COLOR_BGR2HSV)
         lab_u8 = cv2.cvtColor(wb_img, cv2.COLOR_BGR2LAB)
@@ -584,11 +583,11 @@ class ClassicalVoxelObjectDetector:
         unwarp = md.get("unwarp")
         planar = bool(md.get("planar_grid"))
         pitched = isinstance(unwarp, dict) and unwarp.get("model") == "spherical_pinhole_v2"
-        if (planar or pitched) and not md.get("flat_rectified") and "canopy_px" not in md:
+        if (planar or pitched) and not flat and "canopy_px" not in md:
             crowns, optical = detect_scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)), planar=planar)
         else:
             crowns, optical = [], 0.
-        canopy_px = optical or self._estimate_canopy_scale(canopy_mask, meta)
+        canopy_px = optical or self._estimate_canopy_scale(canopy_mask, md)
         a_ref = canopy_px * canopy_px
 
         n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(canopy_mask, connectivity=8)
@@ -732,6 +731,12 @@ class ClassicalVoxelObjectDetector:
 
         self._append_non_green_buildings(buildings, hsv, dc_bg, valid_bool, water_mask, canopy_bool, a_ref, lab_u8=lab_u8)
 
+        if flat and "canopy_px" not in md:
+            # A square grid measures the ground. The shaded crown silhouettes
+            # also visible in the HD scan can be much wider than its tree trunks.
+            unit = float(md.get("tile_px") or 10.)
+            silhouettes, _ = scan_crowns(pano_rect_bgr, valid_bool, unit / 10., planar=True, supplement=True)
+            crowns = [c for c in silhouettes if not any(c.overlaps(t.bbox) for t in trees)]
         if crowns:
             buildings = [b for b in buildings if not any(c.overlaps(b.bbox) for c in crowns)]
             for crown in crowns:
