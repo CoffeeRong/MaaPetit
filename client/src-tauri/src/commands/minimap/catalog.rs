@@ -250,6 +250,18 @@ mod tests {
     }
 
     #[test]
+    fn visual_photos_never_inherit_a_route_from_stale_sidecars() {
+        let temp = tempfile::tempdir().unwrap();
+        for name in ["pano_rect.png", "cache_terrain.png", "grid.npz"] {
+            std::fs::write(temp.path().join(name), [1]).unwrap();
+        }
+        let meta = json!({"map_source":"visual", "has_terrain":true, "game_cache":{}});
+        let map = IslandSummary::read("island", temp.path(), &meta, 3, 2);
+        assert!(map.has_scan && map.tree_count == 5);
+        assert!(!map.has_preview && !map.has_terrain && !map.has_grid);
+    }
+
+    #[test]
     fn maps_are_versioned_and_incomplete_updates_are_not_ready() {
         assert_eq!(
             revision(&json!({"updating":true, "map_revision":"new"})),

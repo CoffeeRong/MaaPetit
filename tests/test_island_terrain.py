@@ -86,8 +86,9 @@ def test_rewritten_single_cache_is_still_only_a_preview_candidate(cache):
     assert only["id"] != first and only["map"] == source.map_id
     assert "planet_name" not in only
     _, selected = history.settings_for_scan(None)
-    assert selected is not None and not selected.explicit
-    assert selected.stamp == only["id"]
+    assert selected is None
+    result = run_island_map_init(Mock(), cache_root=root, map_source="game_cache")
+    assert not result.succeeded and result.reason == "ChooseSnapshot"
     with pytest.raises(ValueError, match="SnapshotChanged"):
         handle(root, {"action": "terrain", "id": first})
     uid = handle(root, {"action": "terrain", "id": only["id"]})["island"]
@@ -117,6 +118,7 @@ def test_native_grid_is_preview_only_and_repeat_build_keeps_marks(cache):
     assert preview_route(store, request)["meters"] == pytest.approx(10 * WorldGrid().meters_per_cell)
     store.save_overrides(uid, {"revision": 7, "map_pins": [{"x": 88, "y": 72, "name": "keep"}]})
     runtime = Mock()
+    handle(root, {"action": "save", "settings": {"snapshot": fingerprint(source)}})
     result = run_island_map_init(runtime, cache_root=root, map_source="game_cache")
     assert result.succeeded and result.island_id == uid
     assert store.load_overrides(uid)["map_pins"][0]["name"] == "keep"
@@ -257,7 +259,7 @@ def test_single_landing_preview_rechecks_revision_after_route_failure(cache, mon
         assert err.value.code == 'NoPath'
 
 
-@pytest.mark.parametrize('source', ['pano', 'flat_scan', 'flat_cache'])
+@pytest.mark.parametrize('source', ['game_cache', 'flat_cache'])
 def test_no_implicit_latest_island_even_before_first_input(cache, source):
     root, _, discover, read = cache
     CacheAccess(root).decide('allowed')
@@ -273,8 +275,10 @@ def test_no_implicit_latest_island_even_before_first_input(cache, source):
 def test_external_flat_fallback_binds_exactly_one_snapshot_before_entering_the_game(cache):
     from contextlib import nullcontext
 
-    root, _, discover, read = cache
+    root, first, discover, read = cache
     CacheAccess(root).decide('allowed')
+    handle(root, {"action": "save", "settings": {"snapshot": fingerprint(first)}})
+    discover.reset_mock()
     runtime = Mock(stopped=True)
     session = Mock()
     session.open.return_value = nullcontext(None)
@@ -296,6 +300,7 @@ def test_incremental_sweep_preflights_binding_before_any_tiles(cache, monkeypatc
     access.decide("allowed")
     cache_meta = dict(uid=source.uid, scene=source.scene, map_id=source.map_id, snapshot_version=2,
                       snapshot=fingerprint(source))
+    handle(root, {"action": "save", "settings": {"snapshot": fingerprint(source)}})
     if change in ("uid", "snapshot"):
         cache_meta[change] = "d" * 24
     if change == "revoked":
@@ -465,7 +470,7 @@ def test_cache_admission_matrix_includes_hit_rebuild_and_revocation(tmp_path, mo
                 discovery.reset_mock()
                 m.setattr(GameCacheSet, "to_world_grid", fetch)
             access.decide("allowed" if initial else "denied")
-            ready = initial and count > 0 and (choice == "valid" or (count == 1 and not choice))
+            ready = initial and count > 0 and choice == "valid"
             if ready and not revoke and not changed:
                 assert build_terrain_map(Mock(), store, selected) == "terrain_" + digest
             else:
@@ -491,7 +496,7 @@ def test_copy_cannot_take_ownership_while_source_writer_holds_lock(tmp_path):
 @pytest.mark.parametrize("explicit", [False, True])
 @pytest.mark.parametrize("hit", [False, True])
 @pytest.mark.parametrize("reverse", [False, True])
-def test_implicit_snapshot_must_stay_unambiguous_at_publication(cache, hit, explicit, reverse):
+def test_only_explicit_snapshot_can_reach_publication_even_if_candidates_change(cache, hit, explicit, reverse):
     root, source, discover, _ = cache
     CacheAccess(root).decide("allowed")
     from maapetit.agent.action._island_terrain import build_terrain_map
@@ -500,7 +505,7 @@ def test_implicit_snapshot_must_stay_unambiguous_at_publication(cache, hit, expl
         return build_terrain_map(Mock(), IslandCacheStore(root), fingerprint(source) if explicit else "")
 
     if hit:
-        build()
+        build_terrain_map(Mock(), IslandCacheStore(root), fingerprint(source))
     both = [source, _fixture(root.parent, 91)]
     if reverse:
         both.reverse()
@@ -510,7 +515,7 @@ def test_implicit_snapshot_must_stay_unambiguous_at_publication(cache, hit, expl
     else:
         with pytest.raises(ValueError, match="ChooseSnapshot"):
             build()
-    assert discover.call_count == 2 + 2 * int(hit)
+    assert discover.call_count == 2 * (int(explicit) + int(hit))
     assert len(list(root.glob("*/pano_meta.json"))) == int(hit or explicit)
 
 
@@ -548,7 +553,8 @@ def test_scan_never_upgrades_an_implicit_choice_to_user_confirmation(cache, pres
     access.decide("allowed")
     discover.return_value = [first] if present else []
     settings, selected = ScanHistory(root).settings_for_scan(None)
-    assert not settings.snapshot and bool(selected) == present
+    assert not settings.snapshot and selected is None
+    discover.assert_not_called()
     discover.return_value.append(_fixture(root.parent, 28))
     meta = {}
     assert _probe_game_cache_world(
@@ -556,3 +562,70 @@ def test_scan_never_upgrades_an_implicit_choice_to_user_confirmation(cache, pres
     ) == (None, None)
     assert not meta
     read.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["height", "flags", "layer", "account", "auxiliary"])
+def test_file_revision_is_not_an_island_and_terrain_is_scoped_to_an_account(cache, change):
+    """Identical terrain may arrive in different envelopes after each visit."""
+    from dataclasses import replace
+    from tests.test_game_cache import build_nvdb, build_tile, poly_bytes
+
+    root, source, discover, read = cache
+    CacheAccess(root).decide("allowed")
+    store = IslandCacheStore(root)
+
+    def write_mesh(version, mutation=""):
+        def tile(aux):
+            lift = int(mutation == ("auxiliary" if aux else "height"))
+            vertices = [(0., 0., 0.), (1., float(lift), 0.), (0., 0., 1.)]
+            poly = poly_bytes((0, 1, 2), flags=int(mutation == "flags"))
+            return build_tile(vertices, [poly], trailer=bytes([version]) * 16)
+
+        data = bytearray(build_nvdb([tile(False)], map_id=source.map_id, extra_surfaces=((b"aux", [tile(True)]),)))
+        data[8:16] = version.to_bytes(8, "little")
+        source.nav_path.write_bytes(data)
+        return fingerprint(source)
+
+    def preview(stamp):
+        return handle(root, {"action": "terrain", "id": stamp})["island"]
+
+    stamp = write_mesh(1)
+    first = preview(stamp)
+    store.save_overrides(first, {"revision": 8, "map_pins": [{"name": "keep", "x": 1, "y": 2}]})
+    before = store.load_meta(first)
+    for version in (2, 7, 42):
+        updated = write_mesh(version)
+        assert stamp != updated
+        with pytest.raises(ValueError, match="SnapshotChanged"):
+            preview(stamp)
+        assert preview(updated) == first
+        assert store.load_meta(first) == before
+        assert store.load_overrides(first)["revision"] == 8
+        stamp = updated
+    read.assert_called_once()
+    if change == "account":
+        source = replace(source, uid="second")
+        discover.return_value.append(source)
+    elif change == "layer":
+        source.btid_paths["OpenArea"].write_bytes(b"barricade")
+    else:
+        write_mesh(42, change)
+    second = preview(fingerprint(source))
+    assert second != first and not store.load_overrides(second)["map_pins"]
+    assert read.call_count == 2
+
+
+def test_candidate_labels_distinguish_accounts_without_exposing_player_ids(cache):
+    from dataclasses import replace
+    import json
+
+    root, first, discover, _ = cache
+    CacheAccess(root).decide("allowed")
+    discover.return_value = [replace(first, uid=str(uid)) for uid in (983526453, 103988221)]
+    snapshots = ScanHistory(root).catalog()["snapshots"]
+    assert len({item["account"] for item in snapshots}) == 2
+    assert all(item.uid not in json.dumps(snapshots) for item in discover.return_value)
+    discover.return_value.reverse()
+    assert sorted(snapshots, key=lambda x: x["id"]) == sorted(
+        ScanHistory(root).catalog()["snapshots"], key=lambda x: x["id"],
+    )
