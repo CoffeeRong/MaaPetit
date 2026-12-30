@@ -14,6 +14,49 @@ from maapetit.agent.navigation.scan_registration import ScanRegistrationError, T
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
 
 
+@pytest.mark.parametrize("score", [0., .25, float("nan"), float("inf"), .88])
+def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_path, monkeypatch, score):
+    from maapetit.agent.navigation import flat_map, game_cache_map
+
+    unit = action.RECT_CELL_PX
+    lines = (0., 128., 256., 384., 512.)
+    grid = flat_map.ChunkGrid(lines, lines, 128., 128.)
+    world = SimpleNamespace(grid=SimpleNamespace(width=64, height=64, gx_min=16, gz_min=32, meters_per_cell=.6),
+                            nav=SimpleNamespace(height=np.ones((64, 64))),
+                            layers={"Beach": SimpleNamespace(mask=np.zeros((64, 64), bool))})
+    meta = dict(stitch_mode="flat_wasd_rows", scale=1., game_cache=dict(
+        uid="a", scene=2, map_id=3, snapshot="f" * 24, snapshot_version=2), world_grid=vars(world.grid))
+    image = np.random.default_rng(61).integers(50, 230, (512, 512, 3), dtype=np.uint8)
+    store = IslandCacheStore(tmp_path)
+    store.save_pano("home", cv2.resize(image, (unit*64, unit*64)))
+    store.save_meta("home", dict(meta, tile_px=unit, flat_rectified=True, chunk_grid=grid.to_dict()))
+    store.save_overrides("home", {**default_overrides(), "map_pins": [dict(x=96, y=80, name="gate")]})
+    edits = store.load_overrides("home")
+    monkeypatch.setattr(flat_map, "detect_chunk_grid", lambda _: grid)
+    monkeypatch.setattr(game_cache_map, "align_chunk_grid_to_world", lambda *a, **kw: (grid, (-3, 4), score))
+    monkeypatch.setattr(action, "filter_objects_by_nav_world", lambda objects, *a, **kw: objects)
+    monkeypatch.setattr(action, "attach_terrain", lambda *a, **kw: True)
+    monkeypatch.setattr(action, "_align_panorama_shift", lambda *a: (True, 20., -8., .95))
+    detector = SimpleNamespace(detect=lambda *a, **kw: MapObjectResult())
+
+    def assemble():
+        return action._assemble_island_scan(
+            SimpleNamespace(log=lambda *a, **kw: None), store=store, island_id="home",
+            source=StitchedPanorama(image, meta, None), detector=detector, resolution_px=6,
+            cache_world=world, chosen_cache=object(), rect_cfg=action.RectifyConfig(), h_rect=np.eye(3),
+            preserve=True,
+        )
+
+    if np.isfinite(score) and score > .25:
+        scan = assemble()
+        assert scan.meta["align_shift_xy"] == [0., 0.]
+        assert scan.overrides == edits
+    else:
+        with pytest.raises(ScanRegistrationError, match="GridAlignmentUnavailable"):
+            assemble()
+    assert store.load_overrides("home") == edits
+
+
 def test_large_tree_loss_writes_only_a_difference_preview(tmp_path):
     store = IslandCacheStore(tmp_path)
     stored = np.full((360, 640, 3), 100, np.uint8)
