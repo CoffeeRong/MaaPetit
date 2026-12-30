@@ -1,0 +1,98 @@
+"""A gridded scan is displayed on square cells, but the camera still sees perspective."""
+import math
+
+import cv2
+import numpy as np
+import pytest
+
+from maapetit.agent.navigation.flat_map import ChunkGrid, rectify_to_square_chunks
+from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
+
+
+def scene(seed, slope, *, duplicate=False, plain=False):
+    rng = np.random.default_rng(seed)
+    # The measured lines are intentionally not exactly equidistant.
+    dx, dy = 196, 172
+    width, height = dx * 8, dy * 6
+    native = rng.integers(25, 215, (height // 6, width // 6), dtype=np.uint8)
+    native = cv2.resize(native, (width, height), interpolation=cv2.INTER_CUBIC)
+    if plain:
+        native[:] = 142
+    if duplicate:
+        native = np.tile(native, (1, 2))
+    xs = np.arange(9) * dx + [0, -2, 5, 9, -6, 4, 0, 2, 0]
+    if duplicate:
+        xs = np.r_[xs, xs[1:] + width]
+    ys = np.arange(7) * dy + [0, 3, -4, 7, 2, -6, 0]
+    grid = ChunkGrid(tuple(xs), tuple(ys), dx, dy)
+    bgr = cv2.cvtColor(native, cv2.COLOR_GRAY2BGR)
+    rendered, _ = rectify_to_square_chunks(bgr, grid, cell_px=16)
+
+    origin = np.array([width * .52, height * .46])
+
+    def plane(x, y):
+        # Analytic forward camera model, independent of matching and interpolation.
+        ratio = 1. / (1. + slope * (y - 319.))
+        return origin[0] + (x - 640.) * ratio, origin[1] + (y - 319.) * ratio
+
+    yy, xx = np.indices((720, 1280), dtype=np.float32)
+    uv = [a.astype(np.float32) for a in plane(xx, yy)]
+    frame = cv2.remap(bgr, *uv, cv2.INTER_LINEAR)
+    meta = dict(stitch_mode="flat_wasd_rows", flat_rectified=True, scale=1.,
+                stitch={"projection_slope": slope}, tile_px=16, chunk_grid=grid.to_dict())
+
+    def expected(x, y):
+        u, v = plane(x, y)
+        return (16 * np.interp(u, xs, np.arange(len(xs)) * 16),
+                16 * np.interp(v, ys, np.arange(len(ys)) * 16))
+
+    return rendered, frame, meta, expected
+
+
+def project(cache, frame, pts, hint):
+    return cache.match_landmarks(frame, pts, np.eye(3), min_conf=.5,
+                                 player_mask_fn=lambda _: None, hint_xy=hint, has_heading=True)
+
+
+@pytest.mark.parametrize("seed, slope", [(9, .00012), (51, .00018), (117, .00024)])
+def test_perspective_and_each_observed_chunk_are_inverted_for_every_landmark(tmp_path, seed, slope):
+    image, frame, meta, expected = scene(seed, slope)
+    cache, _ = IslandPanoramaCache.from_memory(image, meta, cache_dir=tmp_path)
+    points = [(412., 385.), (419., 378.), (1092., 117.), (215., 410.), (640., 319.)]
+    truth = [expected(*p) for p in points]
+    original = frame.copy()
+    for hint in (None, (22., 17.), truth[0]):
+        hit = project(cache, frame, points, hint)
+        assert hit and .7 <= hit[1] <= 1.
+        mapped = np.asarray(hit[0])
+        assert np.max(np.linalg.norm(mapped - truth, axis=1)) < 2.5
+        assert math.dist(mapped[1] - mapped[0], np.subtract(truth[1], truth[0])) < .1
+    np.testing.assert_array_equal(frame, original)
+
+
+@pytest.mark.parametrize("fault", ["twin", "empty", "foreign", "nonfinite", "inverted", "absurd", "shape"])
+def test_a_hint_cannot_license_a_false_or_unverifiable_grid_fix(tmp_path, fault):
+    image, frame, meta, expected = scene(37, .00018, duplicate=fault == "twin", plain=fault == "empty")
+    if fault == "foreign":
+        frame = scene(91, .00018)[1]
+    elif fault == "nonfinite":
+        meta["chunk_grid"]["y_lines"][2] = float("nan")
+    elif fault == "inverted":
+        meta["chunk_grid"]["x_lines"][2] = 0.
+    elif fault == "absurd":
+        meta["chunk_grid"]["x_lines"][-1] = 1e9
+    elif fault == "shape":
+        image = image[:-1]
+    cache, _ = IslandPanoramaCache.from_memory(image, meta, cache_dir=tmp_path)
+    assert project(cache, frame, [(640., 319.)], expected(640., 319.)) is None
+
+
+def test_changing_the_panorama_discards_prepared_grid_features(tmp_path):
+    image, frame, meta, expected = scene(13, .00018)
+    other, new_frame, _, _ = scene(14, .00018)
+    cache, _ = IslandPanoramaCache.from_memory(image, meta, cache_dir=tmp_path)
+    hint = expected(640., 319.)
+    assert project(cache, frame, [(640., 319.)], hint)
+    cache._set_pano_images(other)
+    assert project(cache, frame, [(640., 319.)], hint) is None
+    assert project(cache, new_frame, [(640., 319.)], hint)

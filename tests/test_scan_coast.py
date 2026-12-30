@@ -117,6 +117,100 @@ def test_pale_sand_and_yellow_deck_are_separate_observations():
     assert fit_coast(image[:85*8], beach, terrain) is None
 
 
+def _sunlit_shore(axis, reverse, light, damage=None):
+    _, beach, terrain = _island()
+    yy, xx = np.indices(beach.shape)
+    phase = (xx / (beach.shape[1] - 1), yy / (beach.shape[0] - 1))[axis]
+    if reverse:
+        phase = 1 - phase
+    # A view can span warm reflected light and cool snow in the same exposure.
+    hsv = np.full((*beach.shape, 3), (96, 185, 171), np.uint8)
+    snow = (19, 12, 249)
+    hsv[terrain == 1] = snow
+    hsv[terrain == .6] = (23, 147, 220)
+    sand = np.stack((9 + 16 * phase, light + 16 * phase, 255 - 15 * phase), axis=2)
+    hsv[beach] = sand[beach]
+    if damage == "missing_side":
+        hsv[beach & (phase < .48)] = snow
+    elif damage == "snow":
+        hsv[beach] = snow
+    elif damage == "one_color":
+        hsv[beach | (terrain == 1)] = (19, 59, 240)
+    elif damage == "water":
+        hsv[beach] = (94, 73, 231)
+    elif damage == "missing_dock":
+        hsv[terrain == .6] = hsv[0, 0]
+    elif damage == "wrong_dock":
+        terrain = np.fliplr(terrain)
+    elif damage == "occluded":
+        hsv[75:87, 36:44] = (14, 63, 242)
+    elif damage == "no_sea":
+        hsv[87:] = 0
+    return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), beach, terrain
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("light, scale", [(36, 5), (46, 8), (59, 11)])
+def test_sand_geometry_is_independent_of_the_lighting_gradient(axis, reverse, light, scale):
+    raw, beach, terrain = _sunlit_shore(axis, reverse, light)
+    image = cv2.resize(raw, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+    original = image.copy()
+    fit = fit_coast(image, beach, terrain)
+    assert fit and fit.beach_iou > .90
+    assert fit.diagnostics["dock_flanks"] > .9 and fit.diagnostics["dock_beyond"] > .9
+    np.testing.assert_allclose(fit.matrix, np.eye(2, 3), atol=.35)
+    np.testing.assert_array_equal(image, original)
+
+
+@pytest.mark.parametrize("damage", [
+    "missing_side", "snow", "one_color", "water", "missing_dock", "wrong_dock", "occluded", "no_sea",
+])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_matching_outline_alone_cannot_explain_a_sunlit_shore(damage, reverse):
+    raw, beach, terrain = _sunlit_shore(0, reverse, 46, damage)
+    image = cv2.resize(raw, None, fx=6, fy=6, interpolation=cv2.INTER_NEAREST)
+    assert fit_coast(image, beach, terrain) is None
+
+
+@pytest.mark.parametrize("shift", [0, 4, -5])
+@pytest.mark.parametrize("unit", [16, 32])
+def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit, shift):
+    from maapetit.agent.navigation.flat_map import ChunkGrid
+
+    image, beach, terrain = _island()
+    beach = np.pad(beach, ((0, 0), (0, 8)))
+    terrain = np.pad(terrain, ((0, 0), (0, 8)), constant_values=np.nan)
+    image = cv2.copyMakeBorder(image, 0, 0, 0, 64, cv2.BORDER_REPLICATE)
+    # Grain inside the ground identifies the area independently of its perimeter.
+    rng = np.random.default_rng(172)
+    value = rng.integers(125, 230, beach.shape, dtype=np.uint8)
+    ground = cv2.resize(value, None, fx=8, fy=8, interpolation=cv2.INTER_LINEAR)
+    interior = np.repeat(np.repeat(terrain == 1, 8, axis=0), 8, axis=1)
+    image[interior] = ground[interior, None]
+    old = image.copy()
+    old[interior] = np.roll(ground, shift * 8, axis=1)[interior, None]
+    previous = cv2.resize(old, None, fx=unit / 8, fy=unit / 8)
+    cg = ChunkGrid(tuple(range(0, 897, 128)), tuple(range(0, 769, 128)), 128., 128.)
+    world = dict(width=112, height=96, gx_min=-24, gz_min=80, meters_per_cell=.6)
+    cache = dict(uid="test", scene=2, map_id=7, snapshot="d" * 24, snapshot_version=2)
+    old_meta = dict(flat_rectified=True, stitch_mode="flat_wasd_rows", tile_px=unit,
+                    chunk_grid=cg.to_dict(), world_grid=world, game_cache=cache)
+    marks = dict(revision=2, nav_blocks=[[unit * 7, unit * 9, unit, unit]],
+                 map_pins=[dict(name="a", x=16.25 * unit, y=53.5 * unit)])
+    options = dict(previous=previous, previous_meta=old_meta, terrain=terrain,
+                   current_meta=dict(world_grid=world, game_cache=cache), overrides=marks)
+    if shift:
+        with pytest.raises(ScanRegistrationError, match="GridAlignmentConflict"):
+            register_scan(image, MapObjectResult(), beach, **options)
+    else:
+        registered = register_scan(image, MapObjectResult(), beach, **options)
+        assert registered and registered.alignment.describe()["coast"]["grid_samples"] >= 6
+        assert registered.overrides["nav_blocks"] == [[112, 144, 16, 16]]
+        assert registered.overrides["map_pins"] == [dict(name="a", x=260., y=856.)]
+    assert marks["revision"] == 2 and marks["map_pins"][0]["x"] == 16.25 * unit
+
+
 def test_broken_beach_requires_the_silhouette_and_an_independent_dock():
     image, beach, terrain = _island()
     # Two breaks remove any single large matching beach component.
