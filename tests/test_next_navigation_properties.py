@@ -165,6 +165,42 @@ def test_return_time_cannot_make_a_frame_fresh(tmp_path, grid, stamp):
     assert not policy.anchored and 1 <= policy.map_opens <= 2
 
 
+@pytest.mark.parametrize("score,layer,error", [
+    (.687, 0, .65), (.696, 0, .65), (.70, 0, .65), (.99, None, .25), (.93, 1, .66),
+    (float("nan"), 0, .25), (.98, 0, float("inf")),
+])
+def test_weak_map_observations_leave_evidence_without_authorizing_motion(tmp_path, grid, score, layer, error):
+    import json
+    import math
+    from maapetit.agent.navigation.nav_events import NavEventWriter
+
+    bus = Mock(stopped=False, focus_lost=False)
+    bus.now_ms.return_value = 1200
+    candidate = PositionFix(GridPoint(2., 5.), layer, 0., 90., error, score, 1200)
+    bus.locate.return_value = candidate
+    policy = AnchorPolicy(uses_map=True)
+    permit = policy.evaluate(0, safe_stop=True)
+    assert permit
+    with NavEventWriter("attempt", diagnostics_root=tmp_path, clock_ms=bus.now_ms) as writer:
+        def observe():
+            return _trusted_fix(policy, bus, grid, permit, None, writer, "heading", require_reliable=True)
+        if candidate.reliable:
+            assert observe() == candidate
+        else:
+            with pytest.raises(NavPlanError, match="AnchorUnavailable"):
+                observe()
+    rows = [json.loads(s) for s in (tmp_path / "attempt" / "events.jsonl").read_text("utf8").splitlines()]
+    assert len(rows) == policy.map_opens == (1 if candidate.reliable else 2)
+    assert policy.anchored == candidate.reliable
+    for attempt, row in enumerate(rows):
+        assert row["cause"] == ("weak_retry" if attempt else "heading")
+        assert row["located"] and row["reliable"] == candidate.reliable
+        assert row["score"] == (score if math.isfinite(score) else None)
+        assert row["errorCells"] == (error if math.isfinite(error) else None)
+        assert row["layer"] == layer
+        assert row["yawDeg"] == 90.
+
+
 @pytest.mark.parametrize('source,other,ambiguous', list(product(('name_only', 'arrow'), (False, True), (False, True))))
 def test_identity_and_heading_have_independent_evidence(tmp_path, grid, source, other, ambiguous):
     bus = _driver(tmp_path, grid, 2., 2050, source=source,
