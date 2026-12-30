@@ -12,7 +12,7 @@ import numpy as np
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_water import open_water
 from .bundle_stitcher import largest_valid_rect
-from .flat_map import ChunkGrid
+from .flat_map import ChunkGrid, valid_world_score
 from .map_objects import MapObjectResult, TreeObject
 from .scan_alignment import ScanAlignment, ScanRegistrationError as ScanRegistrationError, verify_grid
 
@@ -226,6 +226,7 @@ def remap_tree_marks(
 class _SquareReference:
     cell: int
     same_snapshot: bool
+    needs_confirmation: bool
 
 
 def _square_reference(
@@ -251,10 +252,18 @@ def _square_reference(
     if source.get("snapshot_version") != 2:
         return None
     grid = ChunkGrid.from_canvas(before, previous.shape[1], previous.shape[0])
-    if not grid or not grid.registered(before):
+    if not grid or not grid.has_terrain_identity(before):
         raise ScanRegistrationError("WorldGridChanged")
     same = current.get("snapshot_version") == 2 and source["snapshot"] == current.get("snapshot")
-    return _SquareReference(previous.shape[1] // grid.cells_x, same)
+    # Legacy captures computed a score but never wrote the field. They need
+    # independent agreement on the current surface before migrating any marks.
+    raw = before["chunk_grid"]
+    legacy = "world_score" not in raw
+    if not legacy and not valid_world_score(raw["world_score"]):
+        raise ScanRegistrationError("WorldGridChanged")
+    if legacy and not same:
+        raise ScanRegistrationError("GridAlignmentUnavailable")
+    return _SquareReference(previous.shape[1] // grid.cells_x, same, legacy)
 
 
 def reuse_square_grid(
@@ -269,6 +278,8 @@ def reuse_square_grid(
         raise ScanRegistrationError("WorldGridChanged")
     if ref.same_snapshot:
         now["grid_check"] = verify_grid(image, previous, beach, terrain, log_fn)
+        if ref.needs_confirmation and not now["grid_check"].get("grid_supported"):
+            raise ScanRegistrationError("GridAlignmentUnavailable")
     return True
 
 
@@ -304,6 +315,8 @@ def register_scan(
         if existing:
             raise ScanRegistrationError("ScanAlignmentLost")
         return None
+    if ref and ref.needs_confirmation and not alignment.supports_grid:
+        raise ScanRegistrationError("GridAlignmentUnavailable")
     if previous is not None:
         if old:
             if previous.shape[:2] != (beach.shape[0] * old.cell_px, beach.shape[1] * old.cell_px):

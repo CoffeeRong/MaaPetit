@@ -185,12 +185,12 @@ class ChunkGrid:
         px = max(1, int(cell_px))
         return (self.cells_x * px, self.cells_y * px)
 
-    def registered(self, meta: dict[str, Any]) -> bool:
+    def has_terrain_identity(self, meta: dict[str, Any]) -> bool:
         """A rendered lattice alone does not establish ownership or a terrain binding."""
-        world, cache, raw = meta.get("world_grid"), meta.get("game_cache"), meta.get("chunk_grid")
-        if (not isinstance(world, dict) or not isinstance(cache, dict) or not isinstance(raw, dict)
+        world, cache = meta.get("world_grid"), meta.get("game_cache")
+        if (not isinstance(world, dict) or not isinstance(cache, dict)
                 or (world.get("width"), world.get("height")) != (self.cells_x, self.cells_y)
-                or not valid_world_score(raw.get("world_score")) or cache.get("snapshot_version") != 2
+                or cache.get("snapshot_version") != 2
                 or any(cache.get(k) in (None, "") for k in ("uid", "scene", "map_id"))):
             return False
         stamp = cache.get("snapshot")

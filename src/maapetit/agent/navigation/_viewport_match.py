@@ -10,7 +10,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_reg import _dynamic_label_mask, _highpass_map_feature, _ncc_2d, subpixel_offset
-from .flat_map import ChunkGrid, remap_axes
+from .flat_map import ChunkGrid, remap_axes, valid_world_score
 from .map_rectify import transform_points
 
 
@@ -152,7 +152,9 @@ class GridViewport:
         return 0 <= x < w and 0 <= y < h
 
     def registered(self, meta: dict[str, Any]) -> bool:
-        return self._grid.registered(meta)
+        raw = meta.get("chunk_grid")
+        return (isinstance(raw, dict) and valid_world_score(raw.get("world_score"))
+                and self._grid.has_terrain_identity(meta))
 
     def reprobe(
         self, target: tuple[float, float], viewport: tuple[float, float] | None,

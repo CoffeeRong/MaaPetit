@@ -60,4 +60,5 @@ def check_grid(
     info.update(grid_dx=round(float(median[0]), 3), grid_dy=round(float(median[1]), 3),
                 grid_error=round(float(np.median(distance)), 3), grid_votes=len(votes))
     coherent = len(votes) >= max(6, .6 * len(pairs)) and np.min(np.ptp(votes, axis=0)) >= 32
+    info["grid_supported"] = bool(coherent and np.median(distance) <= 1.)
     return info, bool(coherent and np.linalg.norm(median) >= 2.)

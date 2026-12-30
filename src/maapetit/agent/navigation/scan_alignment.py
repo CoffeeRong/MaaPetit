@@ -48,6 +48,10 @@ class ScanAlignment:
     _relief: ScanRelief | None = None
     _coast: dict[str, float | str] | None = None
 
+    @property
+    def supports_grid(self) -> bool:
+        return self._coast is not None and self._coast.get("grid_supported") is True
+
     def from_grid(self, old_cell: int) -> ScanAlignment:
         """Migrate square grid pixels by cell size alone, without applying camera relief."""
         ratio = self.cell_px / old_cell
