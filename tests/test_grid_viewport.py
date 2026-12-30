@@ -143,3 +143,36 @@ def test_grid_view_and_directed_reprobe_use_the_same_units_as_the_player(tmp_pat
     delta, window = cache.reprobe_geometry(target, (x, y))
     assert math.hypot(*delta) < 2.5
     assert window == (w, h)
+
+
+@pytest.mark.parametrize("scene_type", ["unique", "identical", "wrong_hint", "missing", "foreign", "occlusion"])
+def test_registered_high_resolution_scans_need_unique_visible_landmarks(tmp_path, scene_type):
+    from maapetit.agent.navigation.scan_alignment import ScanAlignment
+
+    rng = np.random.default_rng(82)
+    texture = rng.integers(45, 180, (150, 285), dtype=np.uint8)
+    plane = cv2.resize(texture, (1710, 900), interpolation=cv2.INTER_CUBIC)
+    frame = cv2.cvtColor(plane[91:811, 217:1497], cv2.COLOR_GRAY2BGR)
+    hint = (857., 410.)
+    if scene_type == "identical":
+        plane = np.tile(plane, (1, 2))
+    if scene_type == "wrong_hint":
+        hint = (20., 40.)
+    if scene_type == "foreign":
+        plane = np.flipud(plane)
+    if scene_type == "missing":
+        plane[120:710, 200:1600] = 0
+    image = cv2.cvtColor(plane, cv2.COLOR_GRAY2BGR)
+    size = plane.shape[::-1]
+    geometry = ScanAlignment(np.eye(2, 3), size, size, .95, 16)
+    meta = dict(stitch_mode="planar_grid", zoom="max", scan_alignment=geometry.describe(),
+                H_rect=np.eye(3).tolist(), tile_px=16, scale=1.)
+    cache, _ = IslandPanoramaCache.from_memory(image, meta, cache_dir=tmp_path)
+    if scene_type == "occlusion":
+        frame[160:415, 480:681] = 110
+    hit = project(cache, frame, [(640., 319.), (649., 321.)], hint)
+    if scene_type in ("unique", "wrong_hint", "occlusion"):
+        assert hit and hit[1] >= .70
+        assert math.dist(hit[0][0], (857., 410.)) < 1.
+    else:
+        assert hit is None
