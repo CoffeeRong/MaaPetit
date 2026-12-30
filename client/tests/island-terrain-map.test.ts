@@ -13,6 +13,18 @@ const close = vi.fn();
 const openMap = vi.fn();
 const requests: unknown[] = [];
 const snapshots = [11, 22].map(map => ({ id: String(map).repeat(12), time: 123, map, layers: 3 }));
+const preview = {
+  preset: 'dense', native: [1600, 900], capture: null, squeeze: 1,
+  step: [340, 160], gesture: [340, 160], native_step: [425, 200], settle: 350,
+};
+const readings = [
+  { native: [1600, 900], capture: [1280, 720], game: '1600 × 900', frame: '1280 × 720' },
+  { native: [1920, 1080], capture: [1280, 720], game: '1920 × 1080', frame: '1280 × 720' },
+  { native: [1280, 720], capture: [1280, 720], game: '1280 × 720', frame: '1280 × 720' },
+  { native: null, capture: [1280, 720], game: '—', frame: '1280 × 720' },
+  { native: [2560, 1440], capture: undefined, game: '2560 × 1440', frame: '—' },
+  { native: [0, 900], capture: [720], game: '—', frame: '—' },
+];
 const buttons = (key: string) => box.elements('button').filter(el => el.textContent === 'islandMap.' + key);
 const click = (key: string, index = 0) => act(async () => buttons(key)[index].click());
 
@@ -36,7 +48,11 @@ beforeEach(async () => {
     if (request.action === 'terrain') return { island: 'terrain_' + request.id };
     return {
       settings: { preset: 'standard', horizontal: 440, vertical: 215, settle: 280, snapshot: '', adaptive: true },
-      snapshots: access === 'allowed' ? snapshots : [], cacheAccess: access, scans: [], events: [],
+      snapshots: access === 'allowed' ? snapshots : [], cacheAccess: access, preview, events: [],
+      scans: readings.map(({ native, capture }, index) => ({
+        id: String(index), time: 123, island: 'demo', status: 'ready', tiles: 8,
+        overlap: [0.5, 0.5], geometry: { ...preview, native, capture },
+      })),
     };
   });
   await act(async () => root.render(createElement(ScanActions, { preview: null, refresh: vi.fn(), openMap })));
@@ -59,6 +75,26 @@ it('waits for permission and opens only the selected terrain map without startin
   expect(requests.at(-1)).toEqual({ action: 'terrain', id: snapshots[1].id });
   expect(openMap).toHaveBeenCalledWith('terrain_' + snapshots[1].id);
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('keeps the window estimate separate from a capture that has not happened', async () => {
+  await click('scanOptions');
+  expect(box.textContent).toContain('islandMap.gameWindow 1600 × 900');
+  expect(box.textContent).toContain('islandMap.captureFrame islandMap.capturePending');
+  expect(box.textContent).not.toContain('islandMap.captureFrame 1600 × 900');
+  expect(requests).toHaveLength(1);
+});
+
+it('uses each scan’s two independent measurements without inferring either one', async () => {
+  await click('scanHistory');
+  const articles = box.elements('article');
+  expect(articles).toHaveLength(readings.length);
+  readings.forEach(({ game, frame }, index) => {
+    expect(articles[index].textContent).toContain('islandMap.gameWindow ' + game);
+    expect(articles[index].textContent).toContain('islandMap.captureFrame ' + frame);
+    expect(articles[index].textContent).not.toContain('islandMap.capturePending');
+  });
+  expect(requests).toHaveLength(1);
 });
 
 it('requires saving or discarding edits before switching, then removes choices on revocation', async () => {
