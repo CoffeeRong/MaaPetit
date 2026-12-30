@@ -513,6 +513,7 @@ def _scan_rejected(
     reason = str(reason)
     detail = {
         "ShorelineMismatch": "扫描图与游戏地形的海岸或码头未能可靠对齐",
+        "GridAlignmentConflict": "多处地标与同岛区域负荷网格存在一致错位，已保留原图",
         "WorldGridChanged": "新旧地形网格不一致",
         "ShorelineClipped": "裁边后海滩覆盖不完整",
         "CoastClipped": "裁切后海滩或赶海区域超出显示范围",
@@ -792,7 +793,7 @@ def _assemble_island_scan(
         south = source.south if planar and image.shape == source.image.shape else None
         registration = register_scan(
             image, objects, beach.mask, previous=previous, previous_meta=old_meta,
-            old_objects=old_objects, overrides=overrides,
+            current_meta=meta, old_objects=old_objects, overrides=overrides,
             terrain=height_map if planar else None, log_fn=runtime.log,
             south=south,
         )

@@ -175,7 +175,8 @@ def test_a_matching_outline_alone_cannot_explain_a_sunlit_shore(damage, reverse)
 
 @pytest.mark.parametrize("shift", [0, 4, -5])
 @pytest.mark.parametrize("unit", [16, 32])
-def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit, shift):
+@pytest.mark.parametrize("camera_px", [8, 16])
+def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit, shift, camera_px):
     from maapetit.agent.navigation.flat_map import ChunkGrid
 
     image, beach, terrain = _island()
@@ -191,6 +192,7 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
     old = image.copy()
     old[interior] = np.roll(ground, shift * 8, axis=1)[interior, None]
     previous = cv2.resize(old, None, fx=unit / 8, fy=unit / 8)
+    image = cv2.resize(image, None, fx=camera_px / 8, fy=camera_px / 8)
     cg = ChunkGrid(tuple(range(0, 897, 128)), tuple(range(0, 769, 128)), 128., 128.)
     world = dict(width=112, height=96, gx_min=-24, gz_min=80, meters_per_cell=.6)
     cache = dict(uid="test", scene=2, map_id=7, snapshot="d" * 24, snapshot_version=2)
@@ -206,8 +208,10 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
     else:
         registered = register_scan(image, MapObjectResult(), beach, **options)
         assert registered and registered.alignment.describe()["coast"]["grid_samples"] >= 6
-        assert registered.overrides["nav_blocks"] == [[112, 144, 16, 16]]
-        assert registered.overrides["map_pins"] == [dict(name="a", x=260., y=856.)]
+        assert registered.alignment.cell_px == camera_px
+        assert registered.overrides["nav_blocks"] == [[7 * camera_px, 9 * camera_px, camera_px, camera_px]]
+        assert registered.overrides["map_pins"] == [dict(name="a", x=16.25 * camera_px, y=53.5 * camera_px)]
+        assert registered.overrides["revision"] == 2 + (unit != camera_px)
     assert marks["revision"] == 2 and marks["map_pins"][0]["x"] == 16.25 * unit
 
 

@@ -12,12 +12,9 @@ import numpy as np
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_water import open_water
 from .bundle_stitcher import largest_valid_rect
+from .flat_map import ChunkGrid
 from .map_objects import MapObjectResult, TreeObject
-from .scan_alignment import ScanAlignment
-
-
-class ScanRegistrationError(ValueError):
-    """Publishing a scan would invalidate existing map coordinates."""
+from .scan_alignment import ScanAlignment, ScanRegistrationError as ScanRegistrationError
 
 
 class TreeReviewRequired(ScanRegistrationError):
@@ -225,13 +222,44 @@ def remap_tree_marks(
     return result
 
 
+def _reference_cell(
+    previous: Frame, before: dict[str, Any], now: dict[str, Any], beach: MaskBool,
+) -> int | None:
+    """Dimensions alone cannot tell two islands apart. Never reuse a stale camera calibration."""
+    if before.get("stitch_mode") != "flat_wasd_rows" or not before.get("flat_rectified"):
+        return None
+    source, current = before.get("game_cache"), now.get("game_cache")
+    if source is None or current is None:
+        return None
+    if not isinstance(source, dict) or not isinstance(current, dict) or any(
+        source.get(k) is None or source[k] != current.get(k) for k in ("uid", "scene", "map_id")
+    ):
+        raise ScanRegistrationError("WorldGridChanged")
+    world, target = before.get("world_grid"), now.get("world_grid")
+    if (not isinstance(world, dict) or not isinstance(target, dict)
+            or (world.get("height"), world.get("width")) != beach.shape
+            or any(world.get(k) is None or world[k] != target.get(k)
+                   for k in ("gx_min", "gz_min", "width", "height", "meters_per_cell"))
+            or any(world.get(k) != target.get(k) for k in ("origin_gx", "origin_gz"))):
+        raise ScanRegistrationError("WorldGridChanged")
+    stamp = source.get("snapshot")
+    if (source.get("snapshot_version") != 2 or current.get("snapshot_version") != 2
+            or not isinstance(stamp, str) or len(stamp) != 24 or stamp != current.get("snapshot")):
+        return None
+    grid = ChunkGrid.from_canvas(before, previous.shape[1], previous.shape[0])
+    if not grid or (grid.cells_y, grid.cells_x) != beach.shape:
+        raise ScanRegistrationError("WorldGridChanged")
+    return previous.shape[1] // grid.cells_x
+
+
 def register_scan(
     image: Frame, objects: MapObjectResult, beach: MaskBool, *,
     previous: Frame | None = None, previous_meta: dict[str, Any] | None = None,
+    current_meta: dict[str, Any] | None = None,
     old_objects: MapObjectResult | None = None, overrides: dict[str, Any], terrain: Frame | None = None,
     log_fn: Callable[[str], None] | None = None, south: Frame | None = None,
 ) -> RegisteredScan | None:
-    """Migrate from the old geometry using its own shoreline, not the new one.
+    """Preserve an existing world grid. Fit legacy scans using their own shorelines.
 
     Return None for an unregistered first map. Reject an unsafe geometry change
     before publishing anything to a previously registered map.
@@ -239,13 +267,19 @@ def register_scan(
     old_meta = previous_meta or {}
     existing = old_meta.get("scan_alignment")
     old = None
+    unit = None
     if previous is None and existing:
         raise ScanRegistrationError("MissingSourceMap")
     if previous is not None and existing:
         old = ScanAlignment.restore(old_meta, previous.shape[1], previous.shape[0])
         if old is None:
             raise ScanRegistrationError("InvalidScanAlignment")
-    alignment = ScanAlignment.fit(image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn, south=south)
+    elif previous is not None and current_meta is not None:
+        unit = _reference_cell(previous, old_meta, current_meta, beach)
+    alignment = ScanAlignment.fit(
+        image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn,
+        south=south, grid_reference=previous if unit else None,
+    )
     if not alignment:
         if existing:
             raise ScanRegistrationError("ScanAlignmentLost")
@@ -263,11 +297,12 @@ def register_scan(
 
                 old_objects = replace(old_objects, trees=[reproject(t) for t in old_objects.trees])
         else:
-            migration = ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
+            migration = alignment.from_grid(unit) if unit else ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
             if migration:
                 if old_objects:
                     old_objects = _project_objects(old_objects, migration)
-                overrides = _project_marks(overrides, migration)
+                if unit != alignment.cell_px:
+                    overrides = _project_marks(overrides, migration)
             elif any(value for key, value in overrides.items() if key != "revision"):
                 raise ScanRegistrationError("PreviousAlignmentUnavailable")
             else:

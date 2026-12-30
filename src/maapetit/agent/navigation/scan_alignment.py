@@ -16,7 +16,12 @@ import numpy as np
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_water import open_water
 from ._scan_coast import fit_coast
+from ._scan_grid import check_grid
 from ._scan_relief import ScanRelief
+
+
+class ScanRegistrationError(ValueError):
+    """Publishing a scan would invalidate existing map coordinates."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,10 +36,18 @@ class ScanAlignment:
     _relief: ScanRelief | None = None
     _coast: dict[str, float | str] | None = None
 
+    def from_grid(self, old_cell: int) -> ScanAlignment:
+        """Migrate square grid pixels by cell size alone, without applying camera relief."""
+        ratio = self.cell_px / old_cell
+        width, height = self._map_size
+        old_size = (width // self.cell_px * old_cell, height // self.cell_px * old_cell)
+        return ScanAlignment(np.eye(2, 3) * ratio, old_size, self._map_size, 1., self.cell_px)
+
     @classmethod
     def fit(
         cls, image: Frame, beach: MaskBool, *, cell_px: int | None = None, terrain: Frame | None = None,
         log_fn: Callable[[str], None] | None = None, south: Frame | None = None,
+        grid_reference: Frame | None = None,
     ) -> ScanAlignment | None:
         if image.ndim != 3 or beach.ndim != 2 or min(beach.shape) < 32 or max(beach.shape) > 512:
             return None
@@ -68,9 +81,21 @@ class ScanAlignment:
         affine = cv2.invertAffineTransform(matrix)
         size = gw * cell, gh * cell
         relief = None
+        diagnostics = dict(coast.diagnostics)
         if terrain is not None and terrain.shape == beach.shape:
-            relief = ScanRelief.measure(cv2.warpAffine(image, affine, size), terrain, cell)
-        return cls(affine, (w, h), size, coast.beach_iou, cell, relief, coast.diagnostics)
+            plane = cv2.warpAffine(image, affine, size)
+            if grid_reference is not None:
+                # The old square grid still contains camera parallax. Compare
+                # the same surface before attempting any elevation correction.
+                check, conflict = check_grid(plane, grid_reference, np.isfinite(terrain) & ~beach)
+                diagnostics.update(check)
+                if log_fn:
+                    error = f"，中位偏差 {check['grid_error']} 格" if check["grid_samples"] else ""
+                    log_fn(f"区域负荷网格交叉复核：{check['grid_samples']} 个独立区块{error}。")
+                if conflict:
+                    raise ScanRegistrationError("GridAlignmentConflict")
+            relief = ScanRelief.measure(plane, terrain, cell)
+        return cls(affine, (w, h), size, coast.beach_iou, cell, relief, diagnostics)
 
     def describe(self) -> dict[str, Any]:
         result: dict[str, Any] = {

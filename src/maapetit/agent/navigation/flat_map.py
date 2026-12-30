@@ -37,7 +37,7 @@ _MAX_CHUNK_PERIOD_PX = 750.0
 def _finite_float(raw: Any, default: float = 0.0) -> float:
     try:
         val = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return float(default)
     return val if math.isfinite(val) else float(default)
 
@@ -179,6 +179,29 @@ class ChunkGrid:
     def rectified_size(self, cell_px: int = 32) -> tuple[int, int]:
         px = max(1, int(cell_px))
         return (self.cells_x * px, self.cells_y * px)
+
+    @classmethod
+    def from_canvas(cls, meta: dict[str, Any], width: int, height: int) -> ChunkGrid | None:
+        """Validate a saved camera calibration without repairing, sorting or extrapolating knots."""
+        raw = meta.get("chunk_grid")
+        unit = _finite_float(meta.get("tile_px"))
+        if (not isinstance(raw, dict) or raw.get("chunk_size") != _DEFAULT_CHUNK_SIZE
+                or not unit.is_integer() or not 4 <= unit <= 64):
+            return None
+        for axis, extent, side in (("x", width, "width"), ("y", height, "height")):
+            lines = raw.get(f"{axis}_lines")
+            if not isinstance(lines, (list, tuple)) or not 2 <= len(lines) <= 33:
+                return None
+            count = len(lines) - 1
+            period = _finite_float(raw.get(f"chunk_{side}_px"))
+            if (extent != count * _DEFAULT_CHUNK_SIZE * unit or not 8 <= period <= _MAX_CHUNK_PERIOD_PX
+                    or raw.get(f"chunks_{axis}") != count or raw.get(f"cells_{axis}") != count * _DEFAULT_CHUNK_SIZE):
+                return None
+            coords = [_finite_float(x, math.nan) for x in lines]
+            if (not abs(coords[0]) <= 2 * period or not coords[-1] - coords[0] <= 8192
+                    or not all(.5 * period < b - a < 1.5 * period for a, b in zip(coords, coords[1:]))):
+                return None
+        return cls.from_dict(raw)
 
 
 def _prominent_peaks(profile: Frame, min_dist: int, min_strength: float = 0.12) -> list[tuple[float, float]]:
