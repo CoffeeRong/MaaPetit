@@ -17,7 +17,7 @@ import numpy as np
 
 from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.navigation.bundle_stitcher import check_first_turn, stitch_serpentine_rows
+from maapetit.agent.navigation.bundle_stitcher import CapturedRows, check_first_turn, stitch_serpentine_rows
 from maapetit.agent.navigation.flat_step import probe_steps, vertical_correction
 from maapetit.agent.navigation.map_zoom import ZOOM_CLICKS, at_zoom, seek_zoom, zoom_fraction
 
@@ -370,6 +370,7 @@ def _scan_rows(
     _log(runtime, "平面扫描：已确认左下角锚点，开始蛇形采集。")
 
     hs = horizontal_scale_of(runtime)
+    rows = CapturedRows()
     first = [_crop(corner, hs)]
     side = False
     manual = hold_x is not None or hold_y is not None
@@ -383,7 +384,7 @@ def _scan_rows(
                 side = True
                 break
             first.append(step)
-        adjusted = probe_steps(first, _scan_mask(first[0], hs), (hx, hy))
+        adjusted = probe_steps(first, _scan_mask(first[0], hs), (hx, hy), observations=rows.observations)
         if adjusted is not None:
             if on_stage:
                 on_stage("reanchoring")
@@ -394,9 +395,9 @@ def _scan_rows(
             if west is None or not _unchanged(first[0], _crop(west, hs)):
                 _log(runtime, "平面扫描中止：校准后无法重新确认左下角锚点。")
                 return []
+            rows = CapturedRows()
             first = [_crop(west, hs)]
     current = first[-1]
-    rows: list[list[Frame]] = []
     reached_top = False
     col = 0
 
@@ -430,7 +431,7 @@ def _scan_rows(
             if on_stage:
                 on_stage("preflight")
             mask = _scan_mask(first[0], hs)
-            if probe_steps(first[:3], mask, (hx, hy)) is not None:
+            if probe_steps(first[:3], mask, (hx, hy), observations=rows.observations) is not None:
                 try:
                     check_first_turn(rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=mask)
                 except (ValueError, cv2.error) as exc:

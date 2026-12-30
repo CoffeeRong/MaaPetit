@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
-from .bundle_stitcher import extract_features, rectify_tiles
+from .bundle_stitcher import GridObservations, extract_features, rectify_tiles
 
 
 def horizontal_shift(a: Frame, b: Frame, *, reverse: bool, valid: Frame | None = None) -> float | None:
@@ -66,14 +66,14 @@ def calibrated_pulses(
 
 
 def probe_steps(
-    tiles: Sequence[Frame], mask: Frame | None, pulses: tuple[float, float],
+    tiles: Sequence[Frame], mask: Frame | None, pulses: tuple[float, float], *, observations: GridObservations | None = None,
 ) -> tuple[float, float] | None:
     if len(tiles) != 3 or any(t.shape != tiles[0].shape for t in tiles) or min(tiles[0].shape[:2]) < 96:
         return None
     if mask is not None:
-        images, _, valid = rectify_tiles(tiles, tile_valid_mask=mask)
+        images, _, valid = rectify_tiles(tiles, tile_valid_mask=mask, observations=observations)
     else:
-        images, _ = rectify_tiles(tiles)
+        images, _ = rectify_tiles(tiles, observations=observations)
         valid = None
     h, w = images[0].shape[:2]
     if min(w, h) < 96:

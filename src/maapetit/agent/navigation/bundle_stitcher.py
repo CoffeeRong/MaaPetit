@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import Sequence, TypedDict, overload
 
 import cv2
@@ -59,41 +60,84 @@ def _green_line_mask(image: Frame, diff_thresh: float, gb: float, gr: float) -> 
     return (mask.astype(np.uint8)) * 255
 
 
+type GridLine = tuple[float, float]
+
+
+def _grid_lines(image: Frame, use_vm: Frame | None) -> tuple[GridLine, ...]:
+    h = image.shape[0]
+    cy = (h - 1) / 2.0
+    lines: list[GridLine] = []
+    mask = _green_line_mask(image, 12.0, 10.0, 9.0)
+    if use_vm is not None:
+        mask = np.where(use_vm > 0, mask, np.uint8(0))
+    # 必须显式传关键字参数：OpenCV-Python 第 5 位置参数是 lines，误传会把 maxLineGap 置 0。
+    found = cv2.HoughLinesP(
+        mask,
+        1.0,
+        np.pi / 1800.0,
+        50,
+        minLineLength=h * 0.46,
+        maxLineGap=h * 0.09,
+    )
+    if found is None:
+        return ()
+    for seg in found[:, 0]:
+        x1, y1, x2, y2 = (float(v) for v in seg)
+        dy = y2 - y1
+        if abs(dy) < h * 0.46:
+            continue
+        slope = (x2 - x1) / dy
+        if abs(slope) < 0.18:
+            mid_x = (x1 + x2) * 0.5 - slope * ((y1 + y2) * 0.5 - cy)
+            lines.append((mid_x, slope))
+
+    return tuple(lines)
+
+
+class GridObservations:
+    """Reusable line detections for one scan. Always refit the actual ordered prefix."""
+
+    def __init__(self) -> None:
+        self._samples: dict[bytes, tuple[GridLine, ...]] = {}
+
+    def estimate(self, tiles: Sequence[Frame], tile_valid_mask: Frame | None = None) -> tuple[float, float]:
+        h, w = tiles[0].shape[:2]
+        valid = tile_valid_mask if tile_valid_mask is not None and tile_valid_mask.shape[:2] == (h, w) else None
+        context = sha256()
+        if valid is not None:
+            context.update(np.ascontiguousarray(valid > 0))
+        samples: dict[bytes, tuple[GridLine, ...]] = {}
+        lines: list[GridLine] = []
+        for image in tiles[:8]:
+            digest = context.copy()
+            digest.update(f"{image.shape}/{image.dtype}".encode())
+            digest.update(np.ascontiguousarray(image))
+            key = digest.digest()
+            if key not in samples:
+                known = self._samples.get(key)
+                samples[key] = _grid_lines(image, valid) if known is None else known
+            lines.extend(samples[key])
+        self._samples = samples
+        return _fit_projection(lines, w, h)
+
+
+class CapturedRows(list[list[Frame]]):
+    """The capture owns the short-lived observations shared by calibration and stitching."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.observations = GridObservations()
+
+
 def estimate_grid_projection(
     tiles: Sequence[Frame],
     tile_valid_mask: Frame | None = None,
 ) -> tuple[float, float]:
-    """用 HoughLinesP 检测纵向网格线，三轮 IRLS 拟合消失点斜率，返回 `(cx, k)`。"""
-    h, w = tiles[0].shape[:2]
-    cy = (h - 1) / 2.0
-    lines: list[tuple[float, float]] = []
-    use_vm = tile_valid_mask if (tile_valid_mask is not None and tile_valid_mask.shape[:2] == (h, w)) else None
+    return GridObservations().estimate(tiles, tile_valid_mask)
 
-    for image in list(tiles)[: min(8, len(tiles))]:
-        mask = _green_line_mask(image, 12.0, 10.0, 9.0)
-        if use_vm is not None:
-            mask = np.where(use_vm > 0, mask, np.uint8(0))
-        # 必须显式传关键字参数：OpenCV-Python 第 5 位置参数是 lines，误传会把 maxLineGap 置 0。
-        found = cv2.HoughLinesP(
-            mask,
-            1.0,
-            np.pi / 1800.0,
-            50,
-            minLineLength=h * 0.46,
-            maxLineGap=h * 0.09,
-        )
-        if found is None:
-            continue
-        for seg in found[:, 0]:
-            x1, y1, x2, y2 = (float(v) for v in seg)
-            dy = y2 - y1
-            if abs(dy) < h * 0.46:
-                continue
-            slope = (x2 - x1) / dy
-            if abs(slope) < 0.18:
-                mid_x = (x1 + x2) * 0.5 - slope * ((y1 + y2) * 0.5 - cy)
-                lines.append((mid_x, slope))
 
+def _fit_projection(lines: list[GridLine], w: int, h: int) -> tuple[float, float]:
+    """用三轮 IRLS 拟合消失点斜率，返回 (cx, k)。"""
     if len(lines) < 6:
         return ((w - 1) / 2.0, 0.0)
     min_x = min(p[0] for p in lines)
@@ -126,21 +170,25 @@ def estimate_grid_projection(
 
 
 @overload
-def rectify_tiles(tiles: Sequence[Frame], tile_valid_mask: None = None) -> tuple[list[Frame], float]: ...
+def rectify_tiles(
+    tiles: Sequence[Frame], tile_valid_mask: None = None, *, observations: GridObservations | None = None,
+) -> tuple[list[Frame], float]: ...
 
 
 @overload
-def rectify_tiles(tiles: Sequence[Frame], tile_valid_mask: Frame) -> tuple[list[Frame], float, Frame | None]: ...
+def rectify_tiles(
+    tiles: Sequence[Frame], tile_valid_mask: Frame, *, observations: GridObservations | None = None,
+) -> tuple[list[Frame], float, Frame | None]: ...
 
 
 def rectify_tiles(
     tiles: Sequence[Frame],
-    tile_valid_mask: Frame | None = None,
+    tile_valid_mask: Frame | None = None, *, observations: GridObservations | None = None,
 ) -> tuple[list[Frame], float] | tuple[list[Frame], float, Frame | None]:
     """对所有瓦片做统一消失点逆映射，消除上窄下宽的透视收缩。"""
     h, w = tiles[0].shape[:2]
     use_vm = tile_valid_mask if (tile_valid_mask is not None and tile_valid_mask.shape[:2] == (h, w)) else None
-    cx, k = estimate_grid_projection(tiles, tile_valid_mask=use_vm)
+    cx, k = (observations or GridObservations()).estimate(tiles, use_vm)
     if k == 0.0:
         if tile_valid_mask is not None:
             return [t.copy() for t in tiles], 0.0, (None if use_vm is None else use_vm.copy())
@@ -457,11 +505,12 @@ def _align_rows(
     if any(t.shape != first_shape for t in originals):
         raise ValueError("Game viewport size changed while capturing the map.")
 
+    observations = rows.observations if isinstance(rows, CapturedRows) else None
     rect_vm: Frame | None = None
     if tile_valid_mask is not None:
-        images, projection, rect_vm = rectify_tiles(originals, tile_valid_mask=tile_valid_mask)
+        images, projection, rect_vm = rectify_tiles(originals, tile_valid_mask=tile_valid_mask, observations=observations)
     else:
-        images, projection = rectify_tiles(originals)
+        images, projection = rectify_tiles(originals, observations=observations)
     features = [extract_features(im) for im in images]
     half = [cv2.pyrDown(f.astype(np.float32)) for f in features]
     vm_full: Frame | None = None
@@ -694,6 +743,7 @@ def _align_rows(
 
 
 __all__ = [
+    "CapturedRows", "GridObservations",
     "check_first_turn",
     "estimate_grid_projection",
     "extract_features",
