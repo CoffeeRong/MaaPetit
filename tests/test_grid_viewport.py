@@ -211,3 +211,43 @@ def test_grid_resampling_keeps_each_observed_pixel_and_every_hole(unit, edges):
     image, valid = rectify_to_square_chunks(source, grid, cell_px=unit, valid_mask=mask)
     np.testing.assert_array_equal(valid, observed.astype(np.uint8)*255)
     np.testing.assert_array_equal(image[observed], expected[observed])
+
+
+@pytest.mark.parametrize("unit", [6, 10, 16, 32])
+@pytest.mark.parametrize("tail", [-1, 0, 7])
+def test_grid_mask_matches_full_image_even_at_intersections_and_cropped_edges(unit, tail):
+    from maapetit.agent.navigation.flat_map import mask_chunk_lines
+
+    side = unit * 16
+    h, w = 2 * side + tail, 3 * side - tail
+    rng = np.random.default_rng(unit)
+    image = rng.integers(0, 256, (h, w, 3), dtype=np.uint8)
+    valid = rng.random((h, w)) > .1
+    prior = valid.copy()
+    b, g, r = image.astype(np.float32).transpose(2, 0, 1)
+    excess = g + .45 * r - 1.45 * b
+    green = (excess - cv2.GaussianBlur(excess, (0, 0), 9.) > 8) & (g > b+6) & (g > r+4)
+    y, x = np.ogrid[:h, :w]
+    band = max(4, round(.45 * unit))
+    vertical = np.logical_or.reduce([abs(x-i) <= band for i in range(0, w+1, side)])
+    horizontal = np.logical_or.reduce([abs(y-i) <= band for i in range(0, h+1, side)])
+    hidden = cv2.dilate((green & (vertical | horizontal)).astype(np.uint8), np.ones((5, 5), np.uint8))
+    image.setflags(write=False)
+    mask_chunk_lines(image, valid, unit)
+    np.testing.assert_array_equal(valid, prior & (hidden == 0))
+
+
+def test_tree_detection_never_blurs_an_entire_high_resolution_grid(monkeypatch):
+    from maapetit.agent.navigation.map_objects import ClassicalVoxelObjectDetector
+
+    image = np.full((1024, 1536, 3), 90, np.uint8)
+    image[::512] = image[:, ::512] = (0, 220, 0)
+    blur = cv2.GaussianBlur
+
+    def bounded(plane, *args, **kwargs):
+        assert plane.shape[:2] != image.shape[:2]
+        return blur(plane, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, "GaussianBlur", bounded)
+    result = ClassicalVoxelObjectDetector().detect(image, meta={"flat_rectified": True, "tile_px": 32})
+    assert not result.trees and not result.buildings
