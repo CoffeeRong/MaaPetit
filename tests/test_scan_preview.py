@@ -97,6 +97,18 @@ def test_large_tree_loss_writes_only_a_difference_preview(tmp_path):
     assert "10" in messages[0] and "6" in messages[0]
 
 
+@pytest.mark.parametrize("coverage", [None, "1.0", True, float("nan"), float("inf"), 1.001, .989])
+def test_review_copy_requires_measured_shoreline_fraction(coverage):
+    mask = np.zeros((16, 16), np.uint8)
+    grid = WeightedTraversableGrid(np.ones(mask.shape, np.float32), mask.copy(), mask, resolution_px=10,
+                                   terrain=HeightTerrain(mask.astype(np.float32), .6))
+    scan = action._IslandScan(
+        np.full((160, 160, 3), 110, np.uint8), MapObjectResult(), grid, default_overrides(),
+        {"scan_alignment": {"beach_coverage": coverage}},
+    )
+    assert not scan.can_publish_review()
+
+
 @pytest.mark.parametrize("mode", ["camera", "flat"])
 @pytest.mark.parametrize("problem", ["", "terrain", "shoreline", "blocked", "edits", "io"])
 def test_only_a_complete_grid_can_be_saved_as_a_review_copy(tmp_path, problem, mode, monkeypatch):
