@@ -723,6 +723,21 @@ class _IslandScan:
     review: _TreeReview | None = None
     expected: tuple[str, int] | None = None
 
+    def can_publish_review(self) -> bool:
+        """Each capture mode must establish its own registration before publishing a copy."""
+        if self.grid.terrain is None or not np.isfinite(self.grid.cost).any():
+            return False
+        if self.meta.get("stitch_mode") != "flat_wasd_rows":
+            camera = self.meta.get("scan_alignment")
+            coverage: object = camera.get("beach_coverage") if isinstance(camera, dict) else None
+            return isinstance(coverage, (int, float)) and not isinstance(coverage, bool) and .99 <= coverage <= 1.
+        from maapetit.agent.navigation.flat_map import ChunkGrid
+        h, w = self.image.shape[:2]
+        chunks = ChunkGrid.from_canvas(self.meta, w, h)
+        return bool(chunks and self.meta.get("flat_rectified") and chunks.registered(self.meta)
+                    and self.grid.shape == (chunks.cells_y, chunks.cells_x)
+                    and self.grid.resolution_px == self.meta.get("tile_px"))
+
 
 def _assemble_island_scan(
     runtime: Any, *, store: IslandCacheStore, island_id: str, source: StitchedPanorama,
@@ -790,6 +805,7 @@ def _assemble_island_scan(
     shift, confidence = (0.0, 0.0), 0.0
     beach = getattr(cache_world, "layers", {}).get("Beach")
     registration = None
+    same_grid = False
     if old_meta.get("scan_alignment"):
         bounds = ("gx_min", "gz_min", "width", "height", "meters_per_cell")
         before, now = old_meta.get("world_grid") or {}, meta.get("world_grid") or {}
@@ -845,6 +861,7 @@ def _assemble_island_scan(
         raise ScanRegistrationError("ScanAlignmentLost")
     elif (exact and previous is not None and beach is not None and height_map is not None
           and reuse_square_grid(previous, old_meta, image, meta, beach.mask, height_map, resolution_px, runtime.log)):
+        same_grid = True
         confidence = meta["chunk_grid"]["world_score"]
     elif previous is not None:
         ok, dx, dy, confidence = _align_panorama_shift(previous, image)
@@ -869,10 +886,12 @@ def _assemble_island_scan(
             )
             if count := objects.meta.get("multi_view_recovered"):
                 runtime.log(f"已用重叠原图交叉复核，补回 {count} 个树标。")
+        cell = resolution_px if registration or same_grid else 0
         objects = merge_scan_trees(
-            old_objects, objects, overrides, shift=shift, radius=match_radius_px, cell=resolution_px if registration else 0,
+            old_objects, objects, overrides, shift=shift,
+            radius=max(match_radius_px, cell) if same_grid else match_radius_px, cell=cell,
         )
-        if registration:
+        if cell:
             if not allow_tree_loss:
                 try:
                     check_tree_changes(
@@ -925,9 +944,7 @@ def _save_review_copy(
     """Publish a complete, separately selectable map only after registration and terrain validation."""
     review = scan.review
     assert review is not None
-    alignment = scan.meta.get("scan_alignment") or {}
-    if (scan.grid.terrain is None or alignment.get("beach_coverage", 0.) < .99
-            or not np.isfinite(scan.grid.cost).any()):
+    if not scan.can_publish_review():
         raise ScanRegistrationError("TerrainUnavailable")
     target = f"{slugify_planet_name(planet)}_{uuid4().hex[:12]}"
     meta = dict(scan.meta, island_id=target, planet_name=planet, center_dhash=compute_center_dhash(center),

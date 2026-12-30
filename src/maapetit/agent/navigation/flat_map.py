@@ -196,6 +196,11 @@ class ChunkGrid:
         stamp = cache.get("snapshot")
         return isinstance(stamp, str) and len(stamp) == 24 and all(c in "0123456789abcdef" for c in stamp)
 
+    def registered(self, meta: dict[str, Any]) -> bool:
+        raw = meta.get("chunk_grid")
+        return (isinstance(raw, dict) and valid_world_score(raw.get("world_score"))
+                and self.has_terrain_identity(meta))
+
     @classmethod
     def from_canvas(cls, meta: dict[str, Any], width: int, height: int) -> ChunkGrid | None:
         """Validate a saved camera calibration without repairing, sorting or extrapolating knots."""
