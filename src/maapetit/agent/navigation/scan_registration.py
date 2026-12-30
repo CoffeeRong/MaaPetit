@@ -14,7 +14,7 @@ from ._panorama_water import open_water
 from .bundle_stitcher import largest_valid_rect
 from .flat_map import ChunkGrid
 from .map_objects import MapObjectResult, TreeObject
-from .scan_alignment import ScanAlignment, ScanRegistrationError as ScanRegistrationError
+from .scan_alignment import ScanAlignment, ScanRegistrationError as ScanRegistrationError, verify_grid
 
 
 class TreeReviewRequired(ScanRegistrationError):
@@ -250,6 +250,20 @@ def _reference_cell(
     if not grid or (grid.cells_y, grid.cells_x) != beach.shape:
         raise ScanRegistrationError("WorldGridChanged")
     return previous.shape[1] // grid.cells_x
+
+
+def reuse_square_grid(
+    previous: Frame, before: dict[str, Any], image: Frame, now: dict[str, Any], beach: MaskBool,
+    terrain: Frame, cell: int, log_fn: Callable[[str], None],
+) -> bool:
+    """Two verified square canvases already share coordinates. Never move marks by texture drift."""
+    unit = _reference_cell(previous, before, now, beach)
+    if unit is None:
+        return False
+    if unit != cell or previous.shape != image.shape or terrain.shape != beach.shape:
+        raise ScanRegistrationError("WorldGridChanged")
+    now["grid_check"] = verify_grid(image, previous, beach, terrain, log_fn)
+    return True
 
 
 def register_scan(

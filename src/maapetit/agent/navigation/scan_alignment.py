@@ -24,6 +24,18 @@ class ScanRegistrationError(ValueError):
     """Publishing a scan would invalidate existing map coordinates."""
 
 
+def verify_grid(
+    plane: Frame, previous: Frame, beach: MaskBool, terrain: Frame, log_fn: Callable[[str], None] | None,
+) -> dict[str, float | str]:
+    check, conflict = check_grid(plane, previous, np.isfinite(terrain) & ~beach)
+    if log_fn:
+        error = f"，中位偏差 {check['grid_error']} 格" if check["grid_samples"] else ""
+        log_fn(f"区域负荷网格交叉复核：{check['grid_samples']} 个独立区块{error}。")
+    if conflict:
+        raise ScanRegistrationError("GridAlignmentConflict")
+    return check
+
+
 @dataclass(frozen=True, slots=True)
 class ScanAlignment:
     """Register the camera plane first, then apply the same relief to every point."""
@@ -87,13 +99,7 @@ class ScanAlignment:
             if grid_reference is not None:
                 # The old square grid still contains camera parallax. Compare
                 # the same surface before attempting any elevation correction.
-                check, conflict = check_grid(plane, grid_reference, np.isfinite(terrain) & ~beach)
-                diagnostics.update(check)
-                if log_fn:
-                    error = f"，中位偏差 {check['grid_error']} 格" if check["grid_samples"] else ""
-                    log_fn(f"区域负荷网格交叉复核：{check['grid_samples']} 个独立区块{error}。")
-                if conflict:
-                    raise ScanRegistrationError("GridAlignmentConflict")
+                diagnostics.update(verify_grid(plane, grid_reference, beach, terrain, log_fn))
             relief = ScanRelief.measure(plane, terrain, cell)
         return cls(affine, (w, h), size, coast.beach_iou, cell, relief, diagnostics)
 

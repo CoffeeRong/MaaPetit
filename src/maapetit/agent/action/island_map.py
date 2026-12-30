@@ -62,6 +62,7 @@ from maapetit.agent.navigation.map_rectify import (
 from maapetit.agent.navigation.map_session import MapViewSession
 from maapetit.agent.navigation.scan_registration import (
     ScanRegistrationError, TreeReviewRequired, adjust_scan_geometry, check_tree_changes, register_scan, remap_tree_marks,
+    reuse_square_grid,
 )
 from ._island_flat import (
     attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, prepare_scan_canvas, try_flat_map_source,
@@ -514,6 +515,7 @@ def _scan_rejected(
     detail = {
         "ShorelineMismatch": "扫描图与游戏地形的海岸或码头未能可靠对齐",
         "GridAlignmentConflict": "多处地标与同岛区域负荷网格存在一致错位，已保留原图",
+        "GridAlignmentUnavailable": "区域负荷网格未能与地形可靠对齐，请确认网格清晰可见或改用高清扫描",
         "WorldGridChanged": "新旧地形网格不一致",
         "ShorelineClipped": "裁边后海滩覆盖不完整",
         "CoastClipped": "裁切后海滩或赶海区域超出显示范围",
@@ -625,39 +627,41 @@ def _rectify_pano_by_chunk_grid(
         )
         return pano, None, None
 
-    aligned_with_cache = False
+    metrics = {}
     if cache_world is not None:
         try:
             from maapetit.agent.navigation.game_cache_map import align_chunk_grid_to_world
             aligned_grid, (res_dc, res_dr), align_score = align_chunk_grid_to_world(
                 pano, grid, cache_world, valid_mask=valid_mask,
             )
-            if align_score > 0.25:
+            if math.isfinite(align_score) and align_score > 0.25:
                 grid = aligned_grid
-                aligned_with_cache = True
+                metrics = {"world_score": float(align_score), "contrast_offset": [int(res_dc), int(res_dr)]}
                 wg_c = cache_world.grid
                 runtime.log(
                     f"区块与游戏缓存逐格对齐：{grid.chunks_x}×{grid.chunks_y} 区块 = {grid.cells_x}×{grid.cells_y} 格"
                     f"（gx={wg_c.gx_min}..{wg_c.gx_min + wg_c.width}, gz={wg_c.gz_min}..{wg_c.gz_min + wg_c.height}，"
-                    f"逐格核验偏差=({res_dc:+d},{res_dr:+d}) 格，匹配分={align_score:.3f}）"
+                    f"局部对比峰=({res_dc:+d},{res_dr:+d}) 格，未平移，匹配分={align_score:.3f}）"
                 )
         except (TaskStopped, GameWindowClosed):
             raise
         except Exception as exc:
-            runtime.log(f"[警告] 区块与游戏缓存对齐回退纯视觉网格（{exc}）。")
+            runtime.log(f"[警告] 区块与游戏缓存对齐失败（{exc}）。")
+        if not metrics:
+            raise ScanRegistrationError("GridAlignmentUnavailable")
 
     rect, valid = rectify_to_square_chunks(pano, grid, cell_px=int(resolution_px), valid_mask=valid_mask)
     rect, holes = _repair_black_holes(rect)
     if holes:
         runtime.log(f"已填补 {holes} 个未覆盖像素。")
     # 已与游戏缓存逐格 1:1 锁定时，可行走域由 NVDB 精确接管，不因相机边缘视口止点误封北端/南端海角。
-    out_valid = None if aligned_with_cache else valid
+    out_valid = None if metrics else valid
     runtime.log(
         f"区块网格已拉正：{grid.chunks_x}×{grid.chunks_y} 区块 = {grid.cells_x}×{grid.cells_y} 格，"
         f"{pano.shape[1]}×{pano.shape[0]} px → {rect.shape[1]}×{rect.shape[0]} px"
         f"（区块 {grid.chunk_width_px:.1f}×{grid.chunk_height_px:.1f} px）"
     )
-    return rect, out_valid, grid.to_dict()
+    return rect, out_valid, {**grid.to_dict(), **metrics}
 
 
 def _probe_game_cache_world(
@@ -745,8 +749,10 @@ def _assemble_island_scan(
         h_rect = np.eye(3, dtype=np.float64)
         rect_cfg = RectifyConfig(top_width_ratio=1.0, source="flat_chunk_grid")
         resolution_px = RECT_CELL_PX
-    exact = (cache_world is not None and chunks is not None and image.shape[:2] ==
+    exact = (cache_world is not None and chunks is not None and "world_score" in chunks and image.shape[:2] ==
              (cache_world.grid.height * resolution_px, cache_world.grid.width * resolution_px))
+    if cache_world is not None and meta.get("stitch_mode") == "flat_wasd_rows" and not exact:
+        raise ScanRegistrationError("GridAlignmentUnavailable")
     camera_scan = planar or (chunks is None and meta.get("stitch_mode") == "rigid_3dof"
                              and (meta.get("unwarp") or {}).get("model") == "spherical_pinhole_v2")
     valid: MaskBool | None = None
@@ -834,6 +840,9 @@ def _assemble_island_scan(
         runtime.log(f"已校正方向与格距，海滩轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
     elif old_meta.get("scan_alignment"):
         raise ScanRegistrationError("ScanAlignmentLost")
+    elif (exact and previous is not None and beach is not None and height_map is not None
+          and reuse_square_grid(previous, old_meta, image, meta, beach.mask, height_map, resolution_px, runtime.log)):
+        confidence = meta["chunk_grid"]["world_score"]
     elif previous is not None:
         ok, dx, dy, confidence = _align_panorama_shift(previous, image)
         if ok:
