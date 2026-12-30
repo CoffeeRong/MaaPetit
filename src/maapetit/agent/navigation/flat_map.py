@@ -34,6 +34,11 @@ _MIN_CHUNK_PERIOD_PX = 220.0
 _MAX_CHUNK_PERIOD_PX = 750.0
 
 
+def valid_world_score(score: object) -> bool:
+    # Land IoU + .35 * gradient contrast (clipped at 1.5) + .15 * coverage.
+    return isinstance(score, (int, float)) and not isinstance(score, bool) and .25 < score <= 1.675
+
+
 def _finite_float(raw: Any, default: float = 0.0) -> float:
     try:
         val = float(raw)
@@ -179,6 +184,17 @@ class ChunkGrid:
     def rectified_size(self, cell_px: int = 32) -> tuple[int, int]:
         px = max(1, int(cell_px))
         return (self.cells_x * px, self.cells_y * px)
+
+    def registered(self, meta: dict[str, Any]) -> bool:
+        """A rendered lattice alone does not establish ownership or a terrain binding."""
+        world, cache, raw = meta.get("world_grid"), meta.get("game_cache"), meta.get("chunk_grid")
+        if (not isinstance(world, dict) or not isinstance(cache, dict) or not isinstance(raw, dict)
+                or (world.get("width"), world.get("height")) != (self.cells_x, self.cells_y)
+                or not valid_world_score(raw.get("world_score")) or cache.get("snapshot_version") != 2
+                or any(cache.get(k) in (None, "") for k in ("uid", "scene", "map_id"))):
+            return False
+        stamp = cache.get("snapshot")
+        return isinstance(stamp, str) and len(stamp) == 24 and all(c in "0123456789abcdef" for c in stamp)
 
     @classmethod
     def from_canvas(cls, meta: dict[str, Any], width: int, height: int) -> ChunkGrid | None:

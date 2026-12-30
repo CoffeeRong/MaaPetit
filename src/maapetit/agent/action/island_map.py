@@ -613,7 +613,7 @@ def _rectify_pano_by_chunk_grid(
     cache_world: Any = None,
 ) -> tuple[Frame, Frame | None, dict[str, Any] | None]:
     """裁黑边 → 检测 16×16 区块网格（有游戏缓存时逐区块/逐格锁定全岛范围，含北部扩建区块）→ 分段线性拉正 → 填黑块。"""
-    from maapetit.agent.navigation.flat_map import detect_chunk_grid, rectify_to_square_chunks
+    from maapetit.agent.navigation.flat_map import detect_chunk_grid, rectify_to_square_chunks, valid_world_score
     from ._island_flat import _repair_black_holes
 
     grid = detect_chunk_grid(pano)
@@ -634,7 +634,7 @@ def _rectify_pano_by_chunk_grid(
             aligned_grid, (res_dc, res_dr), align_score = align_chunk_grid_to_world(
                 pano, grid, cache_world, valid_mask=valid_mask,
             )
-            if math.isfinite(align_score) and align_score > 0.25:
+            if valid_world_score(align_score):
                 grid = aligned_grid
                 metrics = {"world_score": float(align_score), "contrast_offset": [int(res_dc), int(res_dr)]}
                 wg_c = cache_world.grid

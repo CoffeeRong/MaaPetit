@@ -222,9 +222,15 @@ def remap_tree_marks(
     return result
 
 
-def _reference_cell(
+@dataclass(frozen=True, slots=True)
+class _SquareReference:
+    cell: int
+    same_snapshot: bool
+
+
+def _square_reference(
     previous: Frame, before: dict[str, Any], now: dict[str, Any], beach: MaskBool,
-) -> int | None:
+) -> _SquareReference | None:
     """Dimensions alone cannot tell two islands apart. Never reuse a stale camera calibration."""
     if before.get("stitch_mode") != "flat_wasd_rows" or not before.get("flat_rectified"):
         return None
@@ -242,14 +248,13 @@ def _reference_cell(
                    for k in ("gx_min", "gz_min", "width", "height", "meters_per_cell"))
             or any(world.get(k) != target.get(k) for k in ("origin_gx", "origin_gz"))):
         raise ScanRegistrationError("WorldGridChanged")
-    stamp = source.get("snapshot")
-    if (source.get("snapshot_version") != 2 or current.get("snapshot_version") != 2
-            or not isinstance(stamp, str) or len(stamp) != 24 or stamp != current.get("snapshot")):
+    if source.get("snapshot_version") != 2:
         return None
     grid = ChunkGrid.from_canvas(before, previous.shape[1], previous.shape[0])
-    if not grid or (grid.cells_y, grid.cells_x) != beach.shape:
+    if not grid or not grid.registered(before):
         raise ScanRegistrationError("WorldGridChanged")
-    return previous.shape[1] // grid.cells_x
+    same = current.get("snapshot_version") == 2 and source["snapshot"] == current.get("snapshot")
+    return _SquareReference(previous.shape[1] // grid.cells_x, same)
 
 
 def reuse_square_grid(
@@ -257,12 +262,13 @@ def reuse_square_grid(
     terrain: Frame, cell: int, log_fn: Callable[[str], None],
 ) -> bool:
     """Two verified square canvases already share coordinates. Never move marks by texture drift."""
-    unit = _reference_cell(previous, before, now, beach)
-    if unit is None:
+    ref = _square_reference(previous, before, now, beach)
+    if ref is None:
         return False
-    if unit != cell or previous.shape != image.shape or terrain.shape != beach.shape:
+    if ref.cell != cell or previous.shape != image.shape or terrain.shape != beach.shape:
         raise ScanRegistrationError("WorldGridChanged")
-    now["grid_check"] = verify_grid(image, previous, beach, terrain, log_fn)
+    if ref.same_snapshot:
+        now["grid_check"] = verify_grid(image, previous, beach, terrain, log_fn)
     return True
 
 
@@ -281,7 +287,7 @@ def register_scan(
     old_meta = previous_meta or {}
     existing = old_meta.get("scan_alignment")
     old = None
-    unit = None
+    ref = None
     if previous is None and existing:
         raise ScanRegistrationError("MissingSourceMap")
     if previous is not None and existing:
@@ -289,10 +295,10 @@ def register_scan(
         if old is None:
             raise ScanRegistrationError("InvalidScanAlignment")
     elif previous is not None and current_meta is not None:
-        unit = _reference_cell(previous, old_meta, current_meta, beach)
+        ref = _square_reference(previous, old_meta, current_meta, beach)
     alignment = ScanAlignment.fit(
         image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn,
-        south=south, grid_reference=previous if unit else None,
+        south=south, grid_reference=previous if ref and ref.same_snapshot else None,
     )
     if not alignment:
         if existing:
@@ -302,26 +308,28 @@ def register_scan(
         if old:
             if previous.shape[:2] != (beach.shape[0] * old.cell_px, beach.shape[1] * old.cell_px):
                 raise ScanRegistrationError("WorldGridChanged")
-            if old_objects and old_meta.get("stitch_mode") == "planar_grid":
-                # Match the old visible crowns on the new surface. Pins, trunk
-                # anchors and forbidden zones are already in world coordinates.
-                def reproject(tree: TreeObject) -> TreeObject:
-                    x, y = alignment.surface(*old.surface(tree.x, tree.y, inverse=True))
-                    return replace(tree, x=x, y=y)
-
-                old_objects = replace(old_objects, trees=[reproject(t) for t in old_objects.trees])
         else:
-            migration = alignment.from_grid(unit) if unit else ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
+            migration = alignment.from_grid(ref.cell) if ref else ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
             if migration:
                 if old_objects:
                     old_objects = _project_objects(old_objects, migration)
-                if unit != alignment.cell_px:
+                if not ref or ref.cell != alignment.cell_px:
                     overrides = _project_marks(overrides, migration)
             elif any(value for key, value in overrides.items() if key != "revision"):
                 raise ScanRegistrationError("PreviousAlignmentUnavailable")
             else:
                 # 旧错位图只有自动检测结果时允许重建，不能沿用其错误的树木坐标或编号。
                 old_objects = None
+        if old_objects and (ref or (old and old_meta.get("stitch_mode") == "planar_grid")):
+            # Only the visible crown follows the camera surface. Trunks, pins,
+            # approach points and forbidden zones are in world coordinates.
+            def reproject(tree: TreeObject) -> TreeObject:
+                point = old.surface(tree.x, tree.y, inverse=True) if old else (tree.x, tree.y)
+                x, y = alignment.surface(*point)
+                left, top, w, h = tree.bbox
+                return replace(tree, x=x, y=y, bbox=(left, top+round(y-tree.y), w, h))
+
+            old_objects = replace(old_objects, trees=[reproject(t) for t in old_objects.trees])
     warped = alignment.render(image)
     valid = cv2.erode((warped.max(axis=2) > 6).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     return RegisteredScan(warped, _project_objects(objects, alignment), valid, old_objects, overrides, alignment)

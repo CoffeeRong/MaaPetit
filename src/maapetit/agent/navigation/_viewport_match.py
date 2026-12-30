@@ -152,13 +152,7 @@ class GridViewport:
         return 0 <= x < w and 0 <= y < h
 
     def registered(self, meta: dict[str, Any]) -> bool:
-        """Size alone cannot authorize skipping the identity search at minimum zoom."""
-        world, source = meta.get("world_grid"), meta.get("game_cache")
-        score = meta["chunk_grid"].get("world_score")
-        return bool(isinstance(score, (float, int)) and math.isfinite(score) and score > .25
-                    and isinstance(world, dict) and isinstance(source, dict) and source.get("snapshot_version") == 2
-                    and source.get("snapshot") and world.get("width") == self._grid.cells_x
-                    and world.get("height") == self._grid.cells_y)
+        return self._grid.registered(meta)
 
     def reprobe(
         self, target: tuple[float, float], viewport: tuple[float, float] | None,
