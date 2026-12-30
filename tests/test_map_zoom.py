@@ -680,14 +680,29 @@ def test_two_matching_overview_labels_only_guide_verified_detail(tmp_path, monke
     assert state == ("min_to_max" if accepted else "pointer_unconfirmed")
 
 
-def test_covered_projection_needs_a_real_prior_and_two_independent_positions(tmp_path):
-    from dataclasses import replace
+def _verified_map(tmp_path, kind):
+    if kind == "flat":
+        from maapetit.agent.navigation.flat_map import ChunkGrid
 
-    cache, _ = reference(tmp_path)
+        grid = ChunkGrid((0., 192., 384., 576., 768.), (0., 162., 324.), 192., 162.)
+        meta = dict(stitch_mode="flat_wasd_rows", flat_rectified=True, tile_px=16,
+                    stitch=dict(projection_slope=.00018), world_grid=dict(width=64, height=32),
+                    chunk_grid={**grid.to_dict(), "world_score": .86},
+                    game_cache=dict(uid="test", scene=2, map_id=1, snapshot="d" * 24, snapshot_version=2))
+        return IslandPanoramaCache.from_memory(np.full((512, 1024, 3), 120, np.uint8), meta, cache_dir=tmp_path)
+    cache, rect = reference(tmp_path)
     cache.meta["scan_alignment"] = {
         "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
         "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
     }
+    return cache, rect
+
+
+@pytest.mark.parametrize("kind", ["flat", "hd"])
+def test_covered_projection_needs_a_real_prior_and_two_independent_positions(tmp_path, kind):
+    from dataclasses import replace
+
+    cache, _ = _verified_map(tmp_path, kind)
     hit = DetailedPanoLocate((300., 240.), 180., False, .85, (640., 300.), "covered", "Maple",
                              candidates_pano=(("Maple", 300., 240.),))
     earlier = replace(hit, pano_xy=(301., 237.), confidence=.72)
@@ -701,6 +716,9 @@ def test_covered_projection_needs_a_real_prior_and_two_independent_positions(tmp
         assert not check(hit, sample, "maple", (290., 245.), cache, 1.)
     assert not check(hit, earlier, "maple", None, cache, 1.)
     assert not check(hit, earlier, "maple", (500., 245.), cache, 1.)
+    if kind == "flat":
+        cache.meta["chunk_grid"].pop("world_score")
+        assert not check(hit, earlier, "maple", (290., 245.), cache, 1.)
 
 
 def test_hint_directs_first_pan_then_keeps_bounded_fallback(tmp_path):
@@ -866,17 +884,14 @@ def test_two_plausible_names_cannot_be_disambiguated_by_one_visible_pointer(monk
     "ok", "same_stamp", "no_stamp", "other", "one_letter", "weak", "edge", "covered",
     "no_arrow", "far", "unsettled", "template", "stopped", "changed",
 ])
-def test_reuse_maximum_requires_a_fresh_unchanged_named_view(tmp_path, monkeypatch, fault):
+@pytest.mark.parametrize("kind", ["flat", "hd"])
+def test_reuse_maximum_requires_a_fresh_unchanged_named_view(tmp_path, monkeypatch, fault, kind):
     from dataclasses import replace
     from maapetit.agent.frame_clock import capture_window, remember_capture, captured_ms
     from maapetit.agent.navigation._zoom_marker import ZoomMarker
 
     runtime = Map(7)
-    cache, rect = reference(tmp_path)
-    cache.meta["scan_alignment"] = {
-        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
-        "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
-    }
+    cache, rect = _verified_map(tmp_path, kind)
     pointer = ZoomMarker((620, 250, 40, 20), (650., 285.), 0.)
     monkeypatch.setattr(ZoomMarker, "confirmed_by", lambda *a: fault != "no_arrow")
     hit = DetailedPanoLocate((300., 240.), 0., True, .95, pointer.feet, "arrow", "Maple",

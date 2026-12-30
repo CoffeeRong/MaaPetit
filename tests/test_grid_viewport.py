@@ -126,3 +126,20 @@ def test_changing_the_panorama_discards_prepared_grid_features(tmp_path):
     cache._set_pano_images(other)
     assert project(cache, frame, [(640., 319.)], hint) is None
     assert project(cache, new_frame, [(640., 319.)], hint)
+
+
+@pytest.mark.parametrize("center", [(640., 319.), (582., 310.)])
+def test_grid_view_and_directed_reprobe_use_the_same_units_as_the_player(tmp_path, center):
+    image, frame, meta, expected = scene(81, .00018, center=center)
+    meta.update(tile_w=1068, tile_h=472)
+    cache, _ = IslandPanoramaCache.from_memory(image, meta, cache_dir=tmp_path)
+    foot = 412., 350.
+    pose = cache.locate_pose(frame, player_frame_xy=foot)
+    assert pose.confidence >= .70 and math.dist((pose.x, pose.y), expected(*foot)) < 2.5
+    ok, x, y, confidence = cache.match_frame(frame, min_conf=.50)
+    assert ok and confidence >= .70
+    left, top, w, h = cache.viewport_roi
+    target = expected(left + w/2, top + h/2)
+    delta, window = cache.reprobe_geometry(target, (x, y))
+    assert math.hypot(*delta) < 2.5
+    assert window == (w, h)
