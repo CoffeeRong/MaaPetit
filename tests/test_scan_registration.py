@@ -147,6 +147,30 @@ def test_planar_lawn_separates_shaded_pines_and_short_square_fruit():
     assert sum(p.species == "fruit" for p in crowns) == 1
 
 
+@pytest.mark.parametrize("unit", [16, 32])
+@pytest.mark.parametrize("lawn", [True, False])
+def test_grid_overlay_neither_hides_shaded_pines_nor_adds_a_row_of_trees(unit, lawn):
+    background = (53, 195, 160) if lawn else (28, 7, 248)
+    hsv = np.full((320, 480, 3), background, np.uint8)
+    centers = [(x, y) for y in (78, 230) for x in (50, 110, 214, 270, 372, 428)]
+    for x, y in centers:
+        cv2.ellipse(hsv, (x, y), (14, 21), 0, 0, 360, (64, 170, 198), -1)
+        hsv[y+1:y+22, x-15:x+16, 2] = 110
+    hsv[115:152, 220:246] = (64, 170, 190)  # unshaded roof
+    original = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    image = cv2.resize(original, None, fx=unit/10, fy=unit/10, interpolation=cv2.INTER_NEAREST)
+    image[::16*unit] = image[:, ::16*unit] = (10, 255, 30)
+    valid = np.ones(image.shape[:2], bool)
+    valid[:16*unit, :8*unit] = False
+    result = ClassicalVoxelObjectDetector().detect(image, meta={
+        "tile_px": unit, "scale": unit/10, "flat_rectified": True, "valid_mask": valid,
+    })
+    assert len(result.trees) == len(centers)-1
+    for x, y in centers[1:]:
+        found = [tree for tree in result.trees if np.hypot(tree.x/unit-x/10, tree.y/unit-y/10) < .5]
+        assert len(found) == 1 and found[0].species == "plain"
+
+
 def test_pitched_crowns_use_optical_width_and_ignore_grass_roofs_and_hidden_parts() -> None:
     hsv = np.zeros((280, 440, 3), np.uint8)
     hsv[:] = (25, 16, 244)
