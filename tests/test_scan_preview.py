@@ -59,11 +59,18 @@ def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_
             preserve=True,
         )
 
-    if score in (.88, 1.1):
+    if changed:
+        # A verified square grid cannot transfer edits to a new terrain snapshot.
+        target = store.resolve_import_id("home", meta)
+        assert target != "home" and store.load_overrides(target) == default_overrides()
+        with pytest.raises(ScanRegistrationError, match="WorldGridChanged"):
+            assemble()
+        assert store.load_meta("home") == old
+    elif score in (.88, 1.1):
         scan = assemble()
         assert scan.meta["align_shift_xy"] == [0., 0.]
         assert scan.overrides == edits
-        assert ("grid_check" in scan.meta) != changed
+        assert "grid_check" in scan.meta
         assert scan.objects.trees[0].id == "t1"
         assert "t2" not in {t.id for t in scan.objects.trees}
         assert scan.review and scan.review.lost == 10

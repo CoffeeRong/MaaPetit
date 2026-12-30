@@ -5,6 +5,27 @@ import pytest
 from maapetit.agent.navigation.terrain_layers import _detect_cliffs_relative, _downsample_ratio
 
 
+@pytest.mark.parametrize("limit", [0, 1, 3, 16, 64])
+def test_constrained_water_growth_matches_eight_neighbour_reachability(limit):
+    from maapetit.agent.navigation.terrain_layers import _grow_water
+
+    rng = np.random.default_rng(394)
+    for h, w in [(1, 23), (13, 1), (19, 29)]:
+        for density in (0., .17, .58, 1.):
+            allowed = (rng.random((h, w)) < density).astype(np.uint8)
+            seed = (rng.random((h, w)) < .04).astype(np.uint8)
+            seed[0, 0] = 1
+            allowed[:, w // 2] = 0
+            expected = seed.copy()
+            for _ in range(limit):
+                border = np.pad(expected, 1)
+                step = np.maximum.reduce([border[y:y+h, x:x+w] for y in range(3) for x in range(3)])
+                expected |= step & allowed
+            origin = seed.copy(), allowed.copy()
+            np.testing.assert_array_equal(_grow_water(seed, allowed, limit), expected)
+            np.testing.assert_array_equal(origin, (seed, allowed))
+
+
 @pytest.mark.parametrize("res", [4, 6, 8, 16, 32])
 @pytest.mark.parametrize("truncated", [False, True])
 def test_grid_fractions_count_every_pixel_including_unobserved_cell_edges(res, truncated):

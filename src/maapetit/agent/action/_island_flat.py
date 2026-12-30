@@ -477,7 +477,8 @@ def run_flat_map_import[T](
     obj_result = refresh_approach(obj_result, grid)
     existing_id = match_existing_island_id(store.root, planet_name, center_rect)
     island_id = store.resolve_import_id(
-        existing_id or build_island_id(planet_name, center_rect), bundle.registration,
+        existing_id or build_island_id(planet_name, center_rect),
+        {"map_source": "flat", "game_cache": bundle.registration.get("game_cache")},
     )
     existing_id = island_id if store.load_meta(island_id) else None
     expected = store.revisions(island_id)
@@ -529,25 +530,17 @@ def try_flat_map_source[T](
     map_source: str, flat_map_dir: str | Path | None, resolution_px: int,
     export_diagnostic: bool, refresh_approach: Callable[[Any, Any], Any],
     save_artifacts: Callable[..., str], result_cls: Callable[..., T],
-    game_cache_root: str | Path | None = None,
+    game_cache_root: str | Path | None = None, selection: CacheSnapshot | None = None,
 ) -> T | None:
     """`map_source=flat*` 时读取平面图；非平面源返回 None 交给主流程。"""
     source = str(map_source or "pano").strip().lower()
     if source not in ("flat", "flat_scan", "flat_map", "flat_cache"):
         return None
     access = CacheAccess(store.root)
-    if source == "flat_cache" and access.status() != "allowed":
-        runtime.log("未获准读取游戏地形缓存，请先在「岛屿地图 → 建图设置」中选择。")
-        return result_cls(succeeded=False, reason="CacheAccessRequired")
-    selection = None
-    if source == "flat_cache":
-        from maapetit.agent.navigation.scan_history import ScanHistory
-
-        try:
-            selection = access.select(game_cache_root, ScanHistory(store.root).settings().snapshot)
-        except (OSError, ValueError) as exc:
-            reason = str(exc) if isinstance(exc, ValueError) else "TerrainUnavailable"
-            return result_cls(succeeded=False, reason=reason)
+    if source == "flat_cache" and selection is None:
+        runtime.log("请先在「岛屿地图 → 建图设置」确认读取权限和本次岛屿的地形快照。")
+        reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
+        return result_cls(succeeded=False, reason=reason)
     flat_dir = resolve_flat_map_dir(store, flat_map_dir)
     try:
         bundle = FlatMapBundle.load(flat_dir)

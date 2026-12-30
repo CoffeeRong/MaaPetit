@@ -83,6 +83,26 @@ def capture_building_mask(mask_local: MaskBool | Frame, x: int, y: int) -> tuple
     return small, tuple((float(x + px), float(y + py)) for px, py in approx[:12])
 
 
+def _grow_water(seed: U8Array, allowed: U8Array, steps: int) -> U8Array:
+    """Spread one pixel per step, preserving seeds outside the candidate mask."""
+    grown = seed.copy()
+    count = cv2.countNonZero(grown)
+    if not count or not cv2.countNonZero(allowed):
+        return grown
+    reachable = cv2.bitwise_or(seed, allowed)
+    kernel = np.ones((3, 3), np.uint8)
+    for _ in range(steps):
+        cv2.dilate(grown, kernel, dst=grown)
+        cv2.bitwise_and(grown, reachable, dst=grown)
+        # Dilation contains the centre. Pixels can only be added, so an
+        # unchanged count proves convergence without a second full-size mask.
+        size = cv2.countNonZero(grown)
+        if size == count:
+            break
+        count = size
+    return grown
+
+
 def _extract_water_and_bridge(
     hsv: Frame,
     lab_u8: Frame,
@@ -138,13 +158,7 @@ def _extract_water_and_bridge(
     grown = ((water_raw > 0) & (~bridge_mask)).astype(np.uint8)
     cand_w = (val_ok & non_bldg & (~bridge_mask) & (hh >= 90) & (hh <= 116) & (ss >= 65) & (vv >= 20)
               & (ll <= 185) & (aa <= 123)).astype(np.uint8)
-    if np.any(grown) and np.any(cand_w):
-        for _ in range(16):
-            nxt = grown | (cv2.dilate(grown, k3).astype(np.uint8, copy=False) & cand_w)
-            if np.array_equal(nxt, grown):
-                break
-            grown = nxt
-    return ((grown > 0) & (~bridge_mask), bridge_mask)
+    return _grow_water(grown, cand_w, 16) > 0, bridge_mask
 
 
 def _split_narrow_and_wide_water(
@@ -168,31 +182,16 @@ def _split_narrow_and_wide_water(
     k3 = np.ones((3, 3), dtype=np.uint8)
 
     # 在 ~valid_mask 边界外延贴边水域，避免梯形拉正斜边截断宽河产生假窄河。
-    dt_src = wu8.copy()
+    dt_src = wu8
     if valid_mask is not None and valid_mask.shape == water_mask.shape:
-        invalid = (~valid_mask).astype(np.uint8)
-        if np.any(invalid):
-            ext = wu8.copy()
-            for _ in range(pad):
-                nxt = ext | (cv2.dilate(ext, k3).astype(np.uint8, copy=False) & invalid)
-                if np.array_equal(nxt, ext):
-                    break
-                ext = nxt
-            dt_src = ext
+        dt_src = _grow_water(wu8, (~valid_mask).view(np.uint8), pad)
 
     padded = cv2.copyMakeBorder(dt_src, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
     dist_full = cv2.distanceTransform(padded, cv2.DIST_L2, 5)
     dist = dist_full[pad : pad + water_mask.shape[0], pad : pad + water_mask.shape[1]]
     deep_core = (dist > half_w) & water_mask
 
-    wide = deep_core.astype(np.uint8)
-    if np.any(wide):
-        for _ in range(max(2, int(math.ceil(half_w * 1.35)))):
-            nxt = cv2.dilate(wide, k3).astype(np.uint8, copy=False) & wu8
-            if np.array_equal(nxt, wide):
-                break
-            wide = nxt
-    wide_bool = wide > 0
+    wide_bool = _grow_water(deep_core.view(np.uint8), wu8, max(2, math.ceil(half_w * 1.35))) > 0
 
     # 紧贴悬崖线的水域属于瀑布落差区，严禁标为可跳窄河。
     if cliff_mask is not None and np.any(cliff_mask):
@@ -236,11 +235,11 @@ def _measure_vertical_run_heights(mask: MaskBool) -> Frame:
     return out
 
 
-def _detect_cliffs_relative(
-    lab_u8: Frame, hsv: Frame, exclude_mask: MaskBool,
-    *, single_tier_px: float = 9.0, cliff_dl_thresh: float = 24.0,
+def _cliff_candidates(
+    lab_u8: Frame, hsv: Frame, exclude_mask: MaskBool, tier: float, thr: float,
+    bands: tuple[tuple[int, int], tuple[int, int]],
 ) -> tuple[MaskBool, MaskBool]:
-    """四向相对亮度骤降检测：垂直 1 层矮崖 / 2 层+ 陡崖 + 水平冷蓝/亮蓝竖直侧崖（免疫暗角与暖米广场）。"""
+    """Local contrast only. Keep the floating-point buffers within one strip."""
     h, w = lab_u8.shape[:2]
     hh, ss = hsv[:, :, 0], hsv[:, :, 1]
     ll, aa, bb = lab_u8[:, :, 0], lab_u8[:, :, 1], lab_u8[:, :, 2]
@@ -248,58 +247,80 @@ def _detect_cliffs_relative(
     # 排除暖米灰亮广场平地面（如 F 区广场北沿），防浅色地砖阴影/接缝误标陡崖。
     warm_flat = (hh <= 26) & (bb >= 130) & (ll >= 115)
 
-    def _refs(shift_px: int, band: int) -> tuple[Frame, Frame]:
-        sh = max(1, min(h - 1, int(shift_px)))
+    # At either edge the original pixel is its own missing reference.
+    dl_up, dl_dn = np.empty_like(l_f), np.empty_like(l_f)
+    for i, (shift_px, band) in enumerate(bands):
+        sh = max(1, min(h - 1, shift_px))
         vavg = cv2.blur(l_f, (1, max(1, int(band))))
-        abv, bel = l_f.copy(), l_f.copy()
-        abv[sh:, :] = vavg[: h - sh, :]
-        bel[: h - sh, :] = vavg[sh:, :]
-        return (abv, bel)
-
-    d1 = max(2, int(round(single_tier_px * 0.45)))
-    d2 = max(d1 + 2, int(round(single_tier_px * 1.35)))
-    abv_s, bel_s = _refs((d1 + d2) // 2, d2 - d1 + 1)
-    abv_l, bel_l = _refs(int(round(single_tier_px * 2.1)), max(3, int(round(single_tier_px * 0.8))))
-    dl_up = np.maximum(abv_s, abv_l) - l_f
-    dl_dn = np.maximum(bel_s, bel_l) - l_f
-
-    thr = float(cliff_dl_thresh)
+        if not i:
+            dl_up[:sh], dl_up[sh:] = l_f[:sh], vavg[:-sh]
+            dl_dn[:-sh], dl_dn[-sh:] = vavg[sh:], l_f[-sh:]
+        else:
+            np.maximum(dl_up[:sh], l_f[:sh], out=dl_up[:sh])
+            np.maximum(dl_up[sh:], vavg[:-sh], out=dl_up[sh:])
+            np.maximum(dl_dn[:-sh], vavg[sh:], out=dl_dn[:-sh])
+            np.maximum(dl_dn[-sh:], l_f[-sh:], out=dl_dn[-sh:])
+    np.subtract(dl_up, l_f, out=dl_up)
+    np.subtract(dl_dn, l_f, out=dl_dn)
     dark_band = (
         (~exclude_mask) & (~warm_flat) & (ss <= 68)
         & (((dl_up >= thr) & (dl_dn >= thr * 0.38)) | ((dl_dn >= thr) & (dl_up >= thr * 0.38)) | (dl_up >= thr * 1.55))
     )
-    n_cc, lbl, st, _ = cv2.connectedComponentsWithStats(dark_band.astype(np.uint8), connectivity=8)
-    min_cc = max(10, int(round(single_tier_px * 1.5)))
-    keep_cc = np.zeros(n_cc, dtype=bool)
-    if n_cc > 1:
-        keep_cc[1:] = st[1:, cv2.CC_STAT_AREA] >= min_cc
-    cleaned = keep_cc[lbl]
-
     # 水平相对降亮侧崖分支：捕获朝东/朝西高饱和亮蓝/灰蓝竖直侧崖（实测 S=72..168，严格免疫暗角 dl_horz<=9）。
     l_v5 = cv2.blur(ll.astype(np.float32), (1, 5))
-    sh_h = max(4, min(max(1, w - 1), int(round(single_tier_px * 1.33))))
+    sh_h = max(4, min(max(1, w - 1), int(round(tier * 1.33))))
     havg = cv2.blur(l_v5, (9, 1))
-    l_ref, r_ref = l_v5.copy(), l_v5.copy()
+    # The side test needs only positive differences, so a missing neighbour
+    # contributes the same as the pixel itself.
+    dl_horz = l_v5.copy()
     if w > sh_h:
-        l_ref[:, sh_h:] = havg[:, :-sh_h]
-        r_ref[:, :-sh_h] = havg[:, sh_h:]
-    dl_horz = np.maximum(l_ref - l_v5, r_ref - l_v5)
+        np.maximum(dl_horz[:, sh_h:], havg[:, :-sh_h], out=dl_horz[:, sh_h:])
+        np.maximum(dl_horz[:, :-sh_h], havg[:, sh_h:], out=dl_horz[:, :-sh_h])
+    np.subtract(dl_horz, l_v5, out=dl_horz)
     side_raw = ((~exclude_mask) & (~warm_flat) & (dl_horz >= 20.0) & (ll < 200)
                 & (hh >= 102) & (hh <= 136) & (ss >= 68) & (aa >= 124) & (bb <= 116))
-    side_clean = np.zeros_like(side_raw, dtype=bool)
-    if np.any(side_raw):
-        ns, ls, sst, _ = cv2.connectedComponentsWithStats(side_raw.astype(np.uint8), connectivity=8)
-        if ns > 1:
-            keep_s = np.zeros(ns, dtype=bool)
-            keep_s[1:] = (
-                (sst[1:, cv2.CC_STAT_AREA] >= 80)
-                & (sst[1:, cv2.CC_STAT_WIDTH] >= 7)
-                & (sst[1:, cv2.CC_STAT_HEIGHT] >= 14)
-            )
-            side_clean = keep_s[ls]
+    return dark_band, side_raw
+
+
+def _connected_cliffs(raw: MaskBool, area: int, width: int = 1, height: int = 1) -> MaskBool:
+    if not np.any(raw):
+        return raw
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(raw.view(np.uint8), connectivity=8)
+    keep = np.zeros(count, dtype=bool)
+    keep[1:] = ((stats[1:, cv2.CC_STAT_AREA] >= area) & (stats[1:, cv2.CC_STAT_WIDTH] >= width)
+                & (stats[1:, cv2.CC_STAT_HEIGHT] >= height))
+    return keep[labels]
+
+
+def _detect_cliffs_relative(
+    lab_u8: Frame, hsv: Frame, exclude_mask: MaskBool,
+    *, single_tier_px: float = 9.0, cliff_dl_thresh: float = 24.0,
+) -> tuple[MaskBool, MaskBool]:
+    """Compute local slopes in overlapping strips, then classify connected features globally."""
+    h, w = lab_u8.shape[:2]
+    d1 = max(2, round(single_tier_px * .45))
+    d2 = max(d1 + 2, round(single_tier_px * 1.35))
+    bands = (((d1 + d2) // 2, d2 - d1 + 1), (round(single_tier_px * 2.1), max(3, round(single_tier_px * .8))))
+    # Include all neighbours used by both vertical box filters and the
+    # five-row side filter. Never introduce an artificial border at a seam.
+    margin = max(2, *(max(1, shift) + band // 2 for shift, band in bands))
+    dark = np.empty((h, w), bool)
+    side = np.empty_like(dark)
+    rows = max(256, (1 << 20) // w)
+    for top in range(0, h, rows):
+        end = min(h, top + rows)
+        start = max(0, top - margin)
+        window = slice(start, end + margin)
+        interior = slice(top - start, end - start)
+        front, lateral = _cliff_candidates(
+            lab_u8[window], hsv[window], exclude_mask[window], single_tier_px, float(cliff_dl_thresh), bands,
+        )
+        dark[top:end], side[top:end] = front[interior], lateral[interior]
+    cleaned = _connected_cliffs(dark, max(10, round(single_tier_px * 1.5)))
+    side_clean = _connected_cliffs(side, 80, 7, 14)
 
     if not np.any(cleaned) and not np.any(side_clean):
-        return (np.zeros_like(dark_band, dtype=bool), np.zeros_like(dark_band, dtype=bool))
+        return cleaned, side_clean
     # single_tier_px=9.0 时阈值 ≈11px：保住 1 层矮崖 (A 区 vrun p50=3/p90=8)，将 2 层+ 陡崖 (U 形南面/E/C) 升为 CliffH。
     v_thr = max(3.0, float(single_tier_px) * 1.225)
     cliff_high = (cleaned & (_measure_vertical_run_heights(cleaned) > v_thr)) | side_clean
@@ -308,10 +329,10 @@ def _detect_cliffs_relative(
 
 def _downsample_ratio(mask: MaskBool, gh: int, gw: int, res: int) -> Frame:
     h, w = mask.shape
-    arr = mask.astype(np.float32)
+    arr = mask
     if gh * res > h or gw * res > w:
         arr = np.pad(arr, ((0, gh * res - h), (0, gw * res - w)), mode="constant", constant_values=0.0)
-    return arr.reshape(gh, res, gw, res).mean(axis=(1, 3))
+    return arr.reshape(gh, res, gw, res).mean(axis=(1, 3), dtype=np.float32)
 
 
 
@@ -400,6 +421,7 @@ def build_weighted_grid_from_panorama(
         cliff_exclude = cliff_exclude | (~valid_bool)
     cliff_1, cliff_high = _detect_cliffs_relative(
         lab_u8, hsv, cliff_exclude, single_tier_px=single_tier_px, cliff_dl_thresh=cliff_dl_thresh)
+    del hsv, lab_u8, obj_exclude, cliff_exclude
     narrow_water, wide_water = _split_narrow_and_wide_water(
         water_clean, max_jump_river_px, cliff_mask=(cliff_1 | cliff_high),
         single_tier_px=single_tier_px, valid_mask=valid_bool)

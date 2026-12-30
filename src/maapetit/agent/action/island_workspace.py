@@ -16,6 +16,7 @@ from maapetit.agent.navigation.map_nameplate import nameplate, save_nameplate
 from maapetit.agent.navigation.map_objects import ClassicalVoxelObjectDetector
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings
+from maapetit.agent.navigation.scan_identity import incompatible
 from maapetit.agent.navigation.scan_registration import ScanRegistrationError
 from maapetit.agent.navigation.tree_review import redetect_saved_trees
 
@@ -60,7 +61,9 @@ def register_copy(
     cache, world = _probe_game_cache_world(runtime, access, source.metadata, None, settings.snapshot)
     if not cache or not world:
         raise ValueError("SnapshotChanged" if settings.snapshot else "TerrainUnavailable")
-    if store.resolve_import_id(origin, source.metadata) != origin:
+    # The history slot names its own source. Resolving a new automatic
+    # import here could redirect the user's edits to a newer sibling.
+    if incompatible(before, source.metadata):
         raise ValueError("MapChanged")
     pano = IslandPanoramaCache(cache_dir=store.root)
     pano.bind_horizontal_scale(float(source.metadata.get("capture_horizontal_scale", 1.)))
@@ -78,7 +81,7 @@ def register_copy(
                      updated_at=dt.datetime.now().isoformat(timespec="seconds"))
     with store.stage_copy(origin, target, revision, edits) as staging:
         staging.publish_map(target, scan.image, center, scan.meta, scan.grid, scan.objects,
-                            scan.overrides, store.load_calibration(origin))
+                            scan.overrides, scan.copy_calibration(store, origin))
         cache.verify()
     current = {t.id for t in reviewed_trees(scan.objects.trees, scan.overrides)}
     result = dict(island=target, trees=len(current), coverage=scan.meta["scan_alignment"]["beach_coverage"])

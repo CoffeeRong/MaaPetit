@@ -145,6 +145,85 @@ def test_unbound_external_flat_import_cannot_overwrite_registered_hd(tmp_path, m
     assert store.resolve_import_id("home", dict(map_source="flat")) != "home"
 
 
+@pytest.mark.parametrize("field,value", [
+    ("snapshot_version", 3), ("snapshot_version", 2.0), ("snapshot", None),
+    ("snapshot", "xyz"), ("uid", ""), ("scene", False),
+])
+def test_damaged_identity_reserves_the_old_slot_even_on_same_mode(tmp_path, monkeypatch, field, value):
+    store, _, incoming, _ = _camera(tmp_path, monkeypatch)
+    existing = store.load_meta("home")
+    incoming["stitch_mode"] = existing["stitch_mode"]
+    existing["game_cache"][field] = value
+    store.save_meta("home", existing)
+    target = store.resolve_import_id("home", incoming)
+    assert target != "home"
+    store.save_meta(target, incoming)
+    assert store.resolve_import_id("home", incoming) == target
+
+
+@pytest.mark.parametrize("conflict", ["foreign", "unreadable", "review", "external"])
+def test_derived_import_name_is_never_proof_of_identity(tmp_path, monkeypatch, conflict):
+    store, _, incoming, _ = _camera(tmp_path, monkeypatch)
+    incoming["game_cache"]["snapshot"] = "b" * 24
+    first = store.resolve_import_id("home", incoming)
+    other = deepcopy(incoming)
+    if conflict == "foreign":
+        other["game_cache"]["snapshot"] = "c" * 24
+    elif conflict == "review":
+        other["tree_review_of"] = "another"
+    elif conflict == "external":
+        other.pop("stitch_mode")
+        other["map_source"] = "flat_cache"
+    store.save_meta(first, other)
+    if conflict == "unreadable":
+        (store.island_dir(first) / "pano_meta.json").write_bytes(b"{")
+    target = store.resolve_import_id("home", incoming)
+    assert target not in ("home", first)
+    store.save_meta(target, incoming)
+    assert store.resolve_import_id("home", incoming) == target
+
+
+@pytest.mark.parametrize("mode", ["flat_wasd_rows", "planar_grid"])
+def test_recheck_target_before_decoding_or_detection_even_on_same_mode(tmp_path, monkeypatch, mode):
+    store, assemble, incoming, _ = _camera(tmp_path, monkeypatch)
+    incoming.update(stitch_mode=mode)
+    meta = store.load_meta("home")
+    meta.update(stitch_mode=mode)
+    store.save_meta("home", meta)
+    incoming["game_cache"]["snapshot"] = "b" * 24
+    monkeypatch.setattr(action, "_clean_residual_player", lambda *a, **kw: pytest.fail("unbound scan"))
+    with pytest.raises(ScanRegistrationError, match="WorldGridChanged"):
+        assemble()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("meters_per_cell", False), ("meters_per_cell", 0.), ("origin_gx", float("inf")),
+    ("origin_gz", None), ("gx_min", True), ("gz_min", 1.1), ("width", -1), ("height", "48"),
+])
+def test_equal_but_invalid_grid_metadata_cannot_certify_a_switch(tmp_path, monkeypatch, field, value):
+    from maapetit.agent.navigation.scan_identity import same_world
+
+    store, _, incoming, _ = _camera(tmp_path, monkeypatch)
+    old = store.load_meta("home")
+    assert same_world(old, incoming)
+    old["world_grid"][field] = incoming["world_grid"][field] = value
+    assert not same_world(old, incoming)
+
+
+def test_repeat_scan_of_a_verified_sibling_keeps_its_own_edits(tmp_path, monkeypatch):
+    store, _, incoming, _ = _camera(tmp_path, monkeypatch)
+    sibling = store.mode_copy_id("home", incoming)
+    other = dict(deepcopy(incoming), tree_review_of="stranger")
+    store.save_meta(sibling, other)
+    safe = store.mode_copy_id("home", incoming)
+    assert safe not in ("home", sibling)
+    store.save_meta(safe, dict(incoming, tree_review_of="home"))
+    assert store.resolve_import_id("home", incoming) == safe
+    # A manual history action already names the verified sibling explicitly.
+    assert store.resolve_import_id(safe, incoming) == safe
+    assert store.load_meta(sibling) == other
+
+
 @pytest.mark.parametrize("problem", ["missing", "singular", "outside", "coverage"])
 def test_a_verified_flat_grid_does_not_repair_invalid_source_geometry(tmp_path, monkeypatch, problem):
     store, assemble, _, _ = _camera(tmp_path, monkeypatch)

@@ -32,6 +32,7 @@ from maapetit.agent.navigation.tree_canopy import recheck_registered_trees
 from maapetit.agent.navigation.tree_review import merge_scan_trees, refresh_approach_points as _refresh_approach_points
 from maapetit.agent.navigation.cache_access import CacheAccess, CacheSnapshot
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings
+from maapetit.agent.navigation.scan_identity import incompatible, same_world, switched_mode, terrain_stamp
 from maapetit.agent.game_view import click_hud, horizontal_scale_of, ocr_roi
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
@@ -62,7 +63,7 @@ from maapetit.agent.navigation.map_rectify import (
 from maapetit.agent.navigation.map_session import MapViewSession
 from maapetit.agent.navigation.scan_registration import (
     ScanRegistrationError, TreeReviewRequired, adjust_scan_geometry, check_tree_changes, register_scan, remap_tree_marks,
-    reuse_square_grid,
+    camera_to_grid, reuse_square_grid,
 )
 from ._island_flat import (
     attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, prepare_scan_canvas, try_flat_map_source,
@@ -710,7 +711,8 @@ class _TreeReview:
     edits: int
     before: int
     lost: int
-    preview: Frame
+    preview: Frame | None
+    source_cell: int = 0
 
 
 @dataclass(frozen=True)
@@ -722,6 +724,20 @@ class _IslandScan:
     meta: dict[str, Any]
     review: _TreeReview | None = None
     expected: tuple[str, int] | None = None
+
+    def copy_calibration(self, store: IslandCacheStore, origin: str) -> dict[str, Any]:
+        calibration = store.load_calibration(origin)
+        if self.review and self.review.source_cell:
+            # Map pixels per second change with density. Angles per mouse
+            # pixel and other machine settings are independent of the map.
+            cell = self.grid.resolution_px
+            for key in ("v_walk_px_s", "v_sprint_px_s", "v_slow_walk_px_s"):
+                value = calibration.get(key)
+                if isinstance(value, (int, float)) and math.isfinite(value):
+                    calibration[key] = value * cell / self.review.source_cell
+            meters = self.meta["world_grid"]["meters_per_cell"]
+            calibration.update(cell_meters=meters, meters_per_pixel=meters / cell)
+        return calibration
 
     def can_publish_review(self) -> bool:
         """Each capture mode must establish its own registration before publishing a copy."""
@@ -748,6 +764,17 @@ def _assemble_island_scan(
     """检测在原生扫描分辨率进行。树木、标记、导航栅格和定位统一在最终底图坐标系发布。"""
     meta = source.metadata
     planar = meta.get("stitch_mode") == "planar_grid"
+    expected = store.revisions(island_id)
+    old_meta = store.load_meta(island_id) or {}
+    switching = switched_mode(old_meta, meta)
+    if incompatible(old_meta, meta):
+        raise ScanRegistrationError("WorldGridChanged")
+    if switching:
+        if (not same_world(old_meta, meta) or not terrain_stamp(old_meta)
+                or not (old_meta.get("scan_alignment") if not planar else old_meta.get("flat_rectified"))):
+            raise ScanRegistrationError("WorldGridChanged")
+    elif not preserve:
+        old_meta = {}
     image = _clean_residual_player(source.image, scan_scale=meta["scale"] if planar else None)
     image, valid_mask = prepare_scan_canvas(
         image, meta, runtime.log, valid_mask=source.valid_mask, max_dim=PANO_MAX_DIM,
@@ -763,7 +790,7 @@ def _assemble_island_scan(
         if chunks is not None:
             meta["grid_source_size"] = grid_source_size
     if chunks is not None:
-        meta.update(chunk_grid=chunks, flat_rectified=True)
+        meta.update(chunk_grid=chunks, flat_rectified=True, tile_px=RECT_CELL_PX)
         h_rect = np.eye(3, dtype=np.float64)
         rect_cfg = RectifyConfig(top_width_ratio=1.0, source="flat_chunk_grid")
         resolution_px = RECT_CELL_PX
@@ -794,12 +821,13 @@ def _assemble_island_scan(
     })
     if progress:
         progress.stage("registration")
-    expected = store.revisions(island_id)
-    previous = store.load_pano(island_id) if preserve else None
-    old_meta = (store.load_meta(island_id) or {}) if preserve else {}
-    original_objects = store.load_objects(island_id) if preserve else None
-    old_objects = original_objects
-    overrides = store.load_overrides(island_id) if preserve else default_overrides()
+    previous = store.load_pano(island_id) if preserve or switching else None
+    if switching and previous is None:
+        raise ScanRegistrationError("MissingSourceMap")
+    original_objects = store.load_objects(island_id) if preserve or switching else None
+    old_objects = original_objects if preserve else None
+    original_edits = store.load_overrides(island_id) if preserve or switching else default_overrides()
+    overrides = original_edits if preserve else default_overrides()
     edits = overrides["revision"]
     review = None
     shift, confidence = (0.0, 0.0), 0.0
@@ -857,6 +885,12 @@ def _assemble_island_scan(
             runtime.log("可见崖顶不足或高差拟合不一致，仅完成海岸配准。请核对高地的树标与定位。")
         confidence = meta["scan_alignment"]["beach_iou"]
         runtime.log(f"已校正方向与格距，海滩轮廓重合度 {confidence:.1%}，每格 {resolution_px} 像素。")
+    elif (switching and exact and beach is not None and height_map is not None):
+        old_objects, overrides = camera_to_grid(
+            previous, old_meta, image, meta, beach.mask, height_map, resolution_px, runtime.log, old_objects, overrides,
+        )
+        same_grid = True
+        confidence = meta["chunk_grid"]["world_score"]
     elif old_meta.get("scan_alignment"):
         raise ScanRegistrationError("ScanAlignmentLost")
     elif (exact and previous is not None and beach is not None and height_map is not None
@@ -892,7 +926,7 @@ def _assemble_island_scan(
             radius=max(match_radius_px, cell) if same_grid else match_radius_px, cell=cell,
         )
         if cell:
-            if not allow_tree_loss:
+            if not switching and not allow_tree_loss:
                 try:
                     check_tree_changes(
                         replace(old_objects, trees=reviewed_trees(old_objects.trees, overrides)),
@@ -905,6 +939,12 @@ def _assemble_island_scan(
                         raise
                     review = _TreeReview(map_revision(old_meta), edits, change.before, change.lost, change.preview)
             overrides = remap_tree_marks(old_objects, objects, overrides, resolution_px)
+    if switching:
+        before_ids = {t.id for t in reviewed_trees(original_objects.trees, original_edits)} if original_objects else set()
+        active_ids = {t.id for t in reviewed_trees(objects.trees, overrides)}
+        review = _TreeReview(*expected, len(before_ids), len(before_ids - active_ids), None, int(old_meta["tile_px"]))
+    elif old_meta.get("tree_review_of"):
+        meta["tree_review_of"] = old_meta["tree_review_of"]
     px_mult = max(1.0, resolution_px / 10.0)
     if progress:
         progress.stage("terrain")
@@ -921,7 +961,7 @@ def _assemble_island_scan(
                 fuse_exact_cells=True,
                 scan_valid=valid if registration else None,
             )
-            if camera_scan and not attached:
+            if (camera_scan or same_grid) and not attached:
                 raise ScanRegistrationError("TerrainUnavailable")
         else:
             attach_terrain_from_meta(runtime, grid, meta, islands=store.root)
@@ -946,12 +986,13 @@ def _save_review_copy(
     assert review is not None
     if not scan.can_publish_review():
         raise ScanRegistrationError("TerrainUnavailable")
-    target = f"{slugify_planet_name(planet)}_{uuid4().hex[:12]}"
+    target = (store.mode_copy_id(origin, scan.meta) if review.source_cell
+              else f"{slugify_planet_name(planet)}_{uuid4().hex[:12]}")
     meta = dict(scan.meta, island_id=target, planet_name=planet, center_dhash=compute_center_dhash(center),
                 updated_at=_dt.datetime.now().isoformat(timespec="seconds"), tree_review_of=origin,
                 tree_review_before=review.before, tree_review_lost=review.lost)
     active = reviewed_trees(scan.objects.trees, scan.overrides)
-    calibration = store.load_calibration(origin)
+    calibration = scan.copy_calibration(store, origin)
     progress.stage("saving")
     try:
         with store.stage_copy(origin, target, review.revision, review.edits) as staging:
@@ -1041,15 +1082,27 @@ def run_island_map_init(
             progress.ready(target, meta, meta["pano_w"], meta["pano_h"], [], store.load_overrides(target)["revision"])
             runtime.log(f"缓存地形图 {target[-6:]} 已就绪。可手选起点预演路线，实机定位和树木识别需要高清扫描。")
             return IslandMapTaskResult(True, target, meta["planet_name"], reason="terrain_ready")
-        flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=partial(_save_island_artifacts, progress=progress), result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
-        if flat_result is not None:
-            if not flat_result.succeeded:
-                progress.failed(flat_result.reason)
-            return flat_result
         history = ScanHistory(store.root)
         access = CacheAccess(store.root)
+        is_flat_src = mode in ("flat", "flat_scan", "flat_map", "flat_cache")
         try:
-            settings, captured = history.settings_for_scan(game_cache_root)
+            # Plain external imports need no terrain permission. For A+B, bind
+            # once before import and keep that exact selection on fallback.
+            selected = history.settings_for_scan(game_cache_root) if mode == "flat_cache" else None
+            if is_flat_src:
+                flat_result = try_flat_map_source(
+                    runtime, store=store, detector=det, map_source=mode, flat_map_dir=flat_map_dir,
+                    resolution_px=resolution_px, export_diagnostic=export_diagnostic,
+                    refresh_approach=_refresh_approach_points,
+                    save_artifacts=partial(_save_island_artifacts, progress=progress),
+                    result_cls=IslandMapTaskResult, game_cache_root=game_cache_root,
+                    selection=selected[1] if selected else None,
+                )
+                if flat_result is not None:
+                    if not flat_result.succeeded:
+                        progress.failed(flat_result.reason)
+                    return flat_result
+            settings, captured = selected or history.settings_for_scan(game_cache_root)
         except (OSError, ValueError) as exc:
             reason = str(exc) if str(exc) in ("ChooseSnapshot", "CacheAccessRequired") else "SnapshotChanged"
             runtime.log(f"请在建图设置确认授权和本次岛屿的地形快照（{reason}）。")
@@ -1058,7 +1111,10 @@ def run_island_map_init(
         session = map_session if map_session is not None else MapViewSession()
         tmp_dir = store.root / "_tmp_stitch"
         pano_cache = IslandPanoramaCache(cache_dir=tmp_dir, config=ISLAND_2D_CONFIG, scale=scale)
-        is_flat_src = str(map_source or "pano").strip().lower() in ("flat", "flat_scan", "flat_map", "flat_cache")
+        if captured:
+            runtime.log("切换高清和平面扫描时会另存复核副本。仅同一地形快照、网格与配准均通过时迁移标记。")
+        else:
+            runtime.log("当前没有绑定地形快照，实景扫描可留作预览，无法据此覆盖已配准的地图。")
         use_rigid = bool(rigid_mode) and not bool(auto_estimate_rectify) and not is_flat_src
         rect_cfg = (
             RectifyConfig(top_width_ratio=1.0, source="flat_chunk_grid") if is_flat_src
@@ -1326,11 +1382,25 @@ def run_island_map_update(
                     runtime.log(f"未找到星球「{planet_name}」的既有地图缓存，请先执行「岛屿地图初始化」。")
                     progress.failed("cache_not_found")
                     return IslandMapTaskResult(succeeded=False, planet_name=planet_name, reason="cache_not_found")
+                existing = store.load_meta(island_id) or {}
+                if existing.get("game_cache"):
+                    try:
+                        if not captured:
+                            access.require()
+                            raise ValueError("TerrainUnavailable")
+                        captured.bound_grid(existing, legacy_choice=captured.explicit)
+                    except (OSError, ValueError) as exc:
+                        reason = str(exc) if str(exc) in ("CacheAccessRequired", "TerrainUnavailable") else "island_changed"
+                        runtime.log("未开始采集。请核对原岛的地形快照与读取权限，换岛请重新初始化。")
+                        progress.failed(reason)
+                        return IslandMapTaskResult(False, island_id, planet_name, reason=reason)
+                    if existing.get("stitch_mode") == "flat_wasd_rows":
+                        runtime.log("本次只更新同一快照的高清副本，保留平面图与标记。")
                 if rigid_mode:
                     rect_cfg, h_rect = pano_cache.max_zoom_rectification()
                 else:
                     sh, sw = pano_cache.crop_map_strip(center_frame).shape[:2]
-                    rect_cfg = RectifyConfig.from_dict((store.load_meta(island_id) or {}).get("rectify"))
+                    rect_cfg = RectifyConfig.from_dict(existing.get("rectify"))
                     h_rect = _build_homography(sw, sh, rect_cfg)
                 if not _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, progress=progress, rigid_mode=bool(rigid_mode)):
                     if export_diagnostic and pano_cache.last_raw_tiles:
@@ -1352,10 +1422,13 @@ def run_island_map_update(
         )
         if cache_world is not None and (beach := cache_world.layers.get("Beach")) is not None:
             source = pano_cache.with_south_water(source, beach.mask.shape)
-        if store.resolve_import_id(island_id, source.metadata) != island_id:
-            runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
-            progress.failed("island_changed")
-            return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
+        target = store.resolve_import_id(island_id, source.metadata)
+        if target != island_id:
+            if (store.load_meta(target) or {}).get("tree_review_of") != island_id:
+                runtime.log("当前游戏缓存与原岛屿身份不一致，已取消增量更新。请回到原岛或重新初始化。")
+                progress.failed("island_changed")
+                return IslandMapTaskResult(False, island_id, planet_name, reason="island_changed")
+            island_id = target
         try:
             ticket = history.remember(source, center_rect, island_id, planet_name)
         except (OSError, ValueError, TypeError, cv2.error) as exc:

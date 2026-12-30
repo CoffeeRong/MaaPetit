@@ -221,8 +221,9 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
         with pytest.raises(ScanRegistrationError, match="GridAlignmentUnavailable"):
             register_scan(image, MapObjectResult(), beach, **{**options, "previous": np.zeros_like(previous)})
         old_meta["game_cache"] = dict(cache, snapshot="e" * 24)
-        with pytest.raises(ScanRegistrationError, match="GridAlignmentUnavailable"):
+        with pytest.raises(ScanRegistrationError, match="WorldGridChanged"):
             register_scan(image, MapObjectResult(), beach, **options)
+        assert marks["map_pins"][0]["x"] == 16.25 * unit
 
 
 @pytest.mark.parametrize("change", [
@@ -260,6 +261,12 @@ def test_only_the_same_island_can_supply_grid_evidence(change):
         previous[:] = 125
     args = dict(previous=previous, previous_meta=old, current_meta=dict(world_grid=world, game_cache=cache),
                 terrain=terrain, overrides=default_overrides())
+    if change == "stale":
+        # A new snapshot gets its own island. A retry at the old target must
+        # fail even when there are no pins and both shorelines happen to fit.
+        with pytest.raises(ScanRegistrationError, match="WorldGridChanged"):
+            register_scan(image, MapObjectResult(), beach, **args)
+        args.update(previous=None, previous_meta=None)
     if change in ("stale", "blank"):
         fit = register_scan(image, MapObjectResult(), beach, **args)
         assert fit and not fit.alignment.describe()["coast"].get("grid_samples")

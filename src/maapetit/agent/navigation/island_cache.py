@@ -31,6 +31,7 @@ from maapetit.agent.file_io import read_json, write_json
 from .map_objects import MapObjectResult, TreeObject
 from .nav_events import save_cache_terrain_preview
 from .player_locator import clean_player_name_token
+from .scan_identity import incompatible, same_world, separate_id, switched_mode, terrain_stamp
 from .weighted_grid import WeightedTraversableGrid
 
 WoodcutMode = Literal["plain_only", "fruit_only", "all_chop", "shake_then_chop", "shake_only"]
@@ -297,10 +298,31 @@ def _map_writer(folder: Path) -> Generator[None]:
         yield
 
 
+def _new_workspace(parent: Path, purpose: str) -> Path:
+    # A Windows rename keeps the source DACL. tempfile's private 0700
+    # would strand the published files under a different desktop token.
+    # Inherit the destination's policy without granting any new principals.
+    path = parent / f"_map-{purpose}-{uuid4().hex}"
+    if os.name == "nt":
+        path.mkdir()
+    else:
+        path.mkdir(mode=0o700)
+    return path
+
+
+@contextmanager
+def _staging(parent: Path) -> Generator[IslandCacheStore]:
+    work = _new_workspace(parent, "pending")
+    try:
+        yield IslandCacheStore(work / "islands")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def _replace_map(ready: Path, folder: Path, final: dict[str, Any]) -> None:
     """Keep unrelated files in place. The manifest is the commit record, always installed last."""
     manifest = folder / "pano_meta.json"
-    backup = Path(tempfile.mkdtemp(prefix=".map-rollback-", dir=folder.parent.parent))
+    backup = _new_workspace(folder, "rollback")
     old = backup / manifest.name
     installed: list[Path] = []
     try:
@@ -370,21 +392,38 @@ class IslandCacheStore:
         self, candidate: str, source: dict[str, Any],
     ) -> str:
         """同名、相似图像也可能来自另一存档。已有缓存身份冲突时分开保存。"""
-        def identity(meta: dict[str, Any]) -> tuple[str, ...] | None:
-            cache = meta.get("game_cache")
-            if not isinstance(cache, dict):
-                return None
-            key = tuple(str(cache.get(k, "")) for k in ("uid", "scene", "map_id"))
-            return key if all(key) else None
+        seed = candidate
+        attempt = 0
+        while self.island_dir(candidate).exists():
+            before = self.load_meta(candidate)
+            origin = before and before.get("tree_review_of")
+            if (isinstance(origin, str) and candidate == seed and terrain_stamp(source)
+                    and source.get("stitch_mode") in ("planar_grid", "flat_wasd_rows")
+                    and self.mode_copy_id(origin, source) == candidate):
+                return candidate
+            if before and not before.get("tree_review_of") and not incompatible(before, source):
+                if (switched_mode(before, source) and terrain_stamp(before)
+                        and same_world(before, source)):
+                    target = self.mode_copy_id(candidate, source)
+                    if self.island_dir(target).exists():
+                        return target
+                break
+            candidate = separate_id(seed, source, attempt=attempt)
+            attempt += 1
+        return candidate
 
-        current = identity(source)
-        if current is None:
-            return candidate
-        previous = identity(self.load_meta(candidate) or {})
-        if previous is None or previous == current:
-            return candidate
-        suffix = hashlib.sha256("/".join(current).encode()).hexdigest()[:12]
-        return f"{candidate}_{suffix}"
+    def mode_copy_id(self, origin: str, source: dict[str, Any]) -> str:
+        """Only a verified sibling may receive another scan of its own mode."""
+        attempt = 0
+        while True:
+            target = separate_id(origin, source, mode_copy=True, attempt=attempt)
+            if not self.island_dir(target).exists():
+                return target
+            copy = self.load_meta(target) or {}
+            if (copy.get("tree_review_of") == origin and copy.get("stitch_mode") == source.get("stitch_mode")
+                    and terrain_stamp(copy) == terrain_stamp(source) and same_world(copy, source)):
+                return target
+            attempt += 1
 
     def revisions(self, island_id: str) -> tuple[str, int]:
         meta = self.load_meta(island_id) or {}
@@ -406,8 +445,7 @@ class IslandCacheStore:
         final = dict(meta, island_id=island_id, map_revision=uuid4().hex, pano_w=width, pano_h=height,
                      tile_px=grid.resolution_px, has_terrain=grid.terrain is not None)
         final.pop("updating", None)
-        with tempfile.TemporaryDirectory(dir=self.root.parent) as tmp:
-            pending = IslandCacheStore(Path(tmp))
+        with _staging(folder if folder.is_dir() else self.root) as pending:
             pending.save_pano(island_id, pano, transparent_edges=bool(final.get("scan_alignment")))
             pending.save_center_thumb(island_id, center)
             final["grid_sha256"] = pending._stage_grid(island_id, grid)
@@ -442,11 +480,12 @@ class IslandCacheStore:
         """Publish an independent map in one rename, without clearing the scan preview."""
         destination = self.island_dir(target)
         self.root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=self.root.parent) as tmp:
-            staging = IslandCacheStore(Path(tmp))
+        with _staging(self.root) as staging:
             folder = staging.island_dir(target)
-            folder.mkdir()
+            folder.mkdir(parents=True)
             yield staging
+            if destination.exists():
+                raise ValueError("MapChanged")
             folder.rename(destination)
 
     @contextmanager

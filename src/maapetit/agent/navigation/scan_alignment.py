@@ -54,10 +54,15 @@ class ScanAlignment:
 
     def from_grid(self, old_cell: int) -> ScanAlignment:
         """Migrate square grid pixels by cell size alone, without applying camera relief."""
-        ratio = self.cell_px / old_cell
-        width, height = self._map_size
-        old_size = (width // self.cell_px * old_cell, height // self.cell_px * old_cell)
-        return ScanAlignment(np.eye(2, 3) * ratio, old_size, self._map_size, 1., self.cell_px)
+        return self._grid_scale(old_cell, self.cell_px)
+
+    def to_grid(self, new_cell: int) -> ScanAlignment:
+        return self._grid_scale(self.cell_px, new_cell)
+
+    def _grid_scale(self, source: int, target: int) -> ScanAlignment:
+        width, height = (side // self.cell_px for side in self._map_size)
+        return ScanAlignment(np.eye(2, 3) * (target / source), (width * source, height * source),
+                             (width * target, height * target), 1., target)
 
     @classmethod
     def fit(

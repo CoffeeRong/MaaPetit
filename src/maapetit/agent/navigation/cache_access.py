@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 import hashlib
 import os
 from pathlib import Path
@@ -101,6 +102,12 @@ class CacheSnapshot:
     cache: GameCacheSet
     explicit: bool
 
+    @cached_property
+    def _grid(self) -> WorldGrid:
+        # Preflight and registration share the geometry of this fingerprint.
+        # Permission and the live fingerprint are still checked independently.
+        return self.cache.infer_world_grid()
+
     def bound_grid(
         self, meta: dict[str, Any], *, legacy_choice: bool = False, fresh_scan: bool = False,
     ) -> WorldGrid:
@@ -120,7 +127,7 @@ class CacheSnapshot:
                 (version == 2 and old.get("snapshot") != self.stamp) or (version == 1 and not legacy_choice)
             )):
                 raise ValueError("SnapshotChanged")
-        inferred = source.infer_world_grid()
+        inferred = self._grid
         if "world_grid" in meta and WorldGrid.from_meta(meta["world_grid"]) != inferred:
             raise ValueError("SnapshotChanged")
         return inferred

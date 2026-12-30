@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import tempfile
 from zipfile import BadZipFile
@@ -339,12 +340,18 @@ def load_or_build_jump_edges(cache_path: Path | str | None, key: str, builder: C
         try:
             path = Path(cache_path)
             path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=path.parent) as stage:
-                tmp = Path(stage) / path.name
-                with tmp.open("wb") as stream:
+            # A file born in a private temporary directory can retain that
+            # directory's ACL after a Windows move. Create a sibling instead.
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "wb") as stream:
                     np.savez_compressed(stream, key=np.frombuffer(str(key).encode("utf-8"), dtype=np.uint8),
                                         u=edges.u, v=edges.v, kind=edges.kind, dh=edges.dh)
-                tmp.replace(path)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp, path)
+            finally:
+                Path(tmp).unlink(missing_ok=True)
         except OSError:
             pass
     return edges

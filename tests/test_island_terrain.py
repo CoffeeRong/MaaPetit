@@ -245,6 +245,56 @@ def test_no_implicit_latest_island_even_before_first_input(cache, source):
     runtime.key_down.assert_not_called()
 
 
+def test_external_flat_fallback_binds_exactly_one_snapshot_before_entering_the_game(cache):
+    from contextlib import nullcontext
+
+    root, _, discover, read = cache
+    CacheAccess(root).decide('allowed')
+    runtime = Mock(stopped=True)
+    session = Mock()
+    session.open.return_value = nullcontext(None)
+    result = run_island_map_init(runtime, cache_root=root, map_source="flat_cache",
+                                 flat_map_dir=root.parent / "missing", map_session=session)
+    assert not result.succeeded
+    session.open.assert_called_once()
+    discover.assert_called_once()
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["uid", "snapshot", "world", "revoked"])
+def test_incremental_sweep_preflights_binding_before_any_tiles(cache, monkeypatch, change):
+    from contextlib import nullcontext
+    from maapetit.agent.action import island_map as action
+
+    root, source, _, read = cache
+    access = CacheAccess(root)
+    access.decide("allowed")
+    cache_meta = dict(uid=source.uid, scene=source.scene, map_id=source.map_id, snapshot_version=2,
+                      snapshot=fingerprint(source))
+    if change in ("uid", "snapshot"):
+        cache_meta[change] = "d" * 24
+    if change == "revoked":
+        access.decide("denied")
+    store = IslandCacheStore(root)
+    meta = dict(planet_name="home", game_cache=cache_meta, stitch_mode="planar_grid")
+    if change == "world":
+        meta["world_grid"] = {"gx_min": -50}
+    store.save_meta("home_aabbccdd", meta)
+    runtime, session = Mock(stopped=False), Mock()
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    session.open.return_value = nullcontext(frame)
+    monkeypatch.setattr(action, "horizontal_scale_of", lambda *_: 1.)
+    monkeypatch.setattr(action, "read_planet_name", lambda *_: "home")
+    monkeypatch.setattr(action, "_scan_views", lambda *_: (frame, frame))
+    monkeypatch.setattr(action, "match_existing_island_id", lambda *_: "home_aabbccdd")
+    monkeypatch.setattr(action, "_sweep_2d_rectified", lambda *a, **kw: pytest.fail("stale sweep"))
+    result = action.run_island_map_update(runtime, cache_root=root, map_session=session)
+    assert not result.succeeded
+    assert result.reason == ("CacheAccessRequired" if change == "revoked" else "island_changed")
+    read.assert_not_called()
+    assert store.load_meta("home_aabbccdd") == meta
+
+
 @pytest.mark.parametrize('interrupt', ['encode', 'revoke', 'edit', 'replace'])
 def test_incomplete_publication_cannot_overwrite_a_complete_revision(cache, monkeypatch, interrupt):
     from maapetit.agent.navigation import island_cache as storage

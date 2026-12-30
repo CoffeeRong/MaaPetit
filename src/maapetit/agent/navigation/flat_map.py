@@ -24,6 +24,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from maapetit.agent.vision import read_image
+from .scan_identity import terrain_stamp
 
 _DEFAULT_CHUNK_SIZE = 16
 _DEFAULT_CELL_METERS = 0.6
@@ -187,14 +188,9 @@ class ChunkGrid:
 
     def has_terrain_identity(self, meta: dict[str, Any]) -> bool:
         """A rendered lattice alone does not establish ownership or a terrain binding."""
-        world, cache = meta.get("world_grid"), meta.get("game_cache")
-        if (not isinstance(world, dict) or not isinstance(cache, dict)
-                or (world.get("width"), world.get("height")) != (self.cells_x, self.cells_y)
-                or cache.get("snapshot_version") != 2
-                or any(cache.get(k) in (None, "") for k in ("uid", "scene", "map_id"))):
-            return False
-        stamp = cache.get("snapshot")
-        return isinstance(stamp, str) and len(stamp) == 24 and all(c in "0123456789abcdef" for c in stamp)
+        world = meta.get("world_grid")
+        return (isinstance(world, dict) and (world.get("width"), world.get("height")) == (self.cells_x, self.cells_y)
+                and terrain_stamp(meta) is not None)
 
     def registered(self, meta: dict[str, Any]) -> bool:
         raw = meta.get("chunk_grid")

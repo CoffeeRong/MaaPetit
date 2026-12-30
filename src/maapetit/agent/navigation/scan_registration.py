@@ -15,6 +15,7 @@ from .bundle_stitcher import largest_valid_rect
 from .flat_map import ChunkGrid, valid_world_score
 from .map_objects import MapObjectResult, TreeObject
 from .scan_alignment import ScanAlignment, ScanRegistrationError as ScanRegistrationError, verify_grid
+from .scan_identity import same_world, terrain_stamp
 
 
 class TreeReviewRequired(ScanRegistrationError):
@@ -225,8 +226,49 @@ def remap_tree_marks(
 @dataclass(frozen=True, slots=True)
 class _SquareReference:
     cell: int
-    same_snapshot: bool
     needs_confirmation: bool
+
+
+def _change_surface(
+    objects: MapObjectResult, old: ScanAlignment | None, new: ScanAlignment | None,
+) -> MapObjectResult:
+    """Relief affects visible crowns only. Trunks, approaches and edits stay in world coordinates."""
+    trees = []
+    for tree in objects.trees:
+        x, y = old.surface(tree.x, tree.y, inverse=True) if old else (tree.x, tree.y)
+        if new:
+            x, y = new.surface(x, y)
+        left, top, w, h = tree.bbox
+        trees.append(replace(tree, x=x, y=y, bbox=(left, top+round(y-tree.y), w, h)))
+    return replace(objects, trees=trees)
+
+
+def camera_to_grid(
+    previous: Frame | None, before: dict[str, Any], image: Frame, now: dict[str, Any],
+    beach: MaskBool, terrain: Frame, cell: int, log_fn: Callable[[str], None],
+    objects: MapObjectResult | None, overrides: dict[str, Any],
+) -> tuple[MapObjectResult | None, dict[str, Any]]:
+    """Validate both grids before transferring anything to a separately published flat scan."""
+    if previous is None:
+        raise ScanRegistrationError("MissingSourceMap")
+    old = ScanAlignment.restore(before, previous.shape[1], previous.shape[0])
+    coverage = (before.get("scan_alignment") or {}).get("beach_coverage") if old else None
+    if (not old or not isinstance(coverage, (float, int)) or isinstance(coverage, bool) or not .99 <= coverage <= 1.
+            or before.get("tile_px") != old.cell_px):
+        raise ScanRegistrationError("InvalidScanAlignment")
+    grid = ChunkGrid.from_canvas(now, image.shape[1], image.shape[0])
+    if (not grid or not grid.registered(now) or not same_world(before, now)
+            or not terrain_stamp(before) or terrain_stamp(before) != terrain_stamp(now) or terrain.shape != beach.shape
+            or beach.shape != (grid.cells_y, grid.cells_x)
+            or previous.shape[:2] != (grid.cells_y * old.cell_px, grid.cells_x * old.cell_px)):
+        raise ScanRegistrationError("WorldGridChanged")
+    # The independent check may veto a conflicting capture. It never moves
+    # the square lattice, even for a sharp, non-zero local correlation peak.
+    now["grid_check"] = verify_grid(previous, image, beach, terrain, log_fn)
+    scale = old.to_grid(cell)
+    if objects:
+        objects = _project_objects(_change_surface(objects, old, None), scale)
+    return objects, _project_marks(overrides, scale)
 
 
 def _square_reference(
@@ -238,32 +280,24 @@ def _square_reference(
     source, current = before.get("game_cache"), now.get("game_cache")
     if source is None or current is None:
         return None
-    if not isinstance(source, dict) or not isinstance(current, dict) or any(
-        source.get(k) is None or source[k] != current.get(k) for k in ("uid", "scene", "map_id")
-    ):
-        raise ScanRegistrationError("WorldGridChanged")
-    world, target = before.get("world_grid"), now.get("world_grid")
-    if (not isinstance(world, dict) or not isinstance(target, dict)
-            or (world.get("height"), world.get("width")) != beach.shape
-            or any(world.get(k) is None or world[k] != target.get(k)
-                   for k in ("gx_min", "gz_min", "width", "height", "meters_per_cell"))
-            or any(world.get(k) != target.get(k) for k in ("origin_gx", "origin_gz"))):
+    world = before.get("world_grid")
+    if (not same_world(before, now) or not isinstance(world, dict)
+            or (world.get("height"), world.get("width")) != beach.shape):
         raise ScanRegistrationError("WorldGridChanged")
     if source.get("snapshot_version") != 2:
         return None
     grid = ChunkGrid.from_canvas(before, previous.shape[1], previous.shape[0])
     if not grid or not grid.has_terrain_identity(before):
         raise ScanRegistrationError("WorldGridChanged")
-    same = current.get("snapshot_version") == 2 and source["snapshot"] == current.get("snapshot")
+    if terrain_stamp(before) != terrain_stamp(now):
+        raise ScanRegistrationError("WorldGridChanged")
     # Legacy captures computed a score but never wrote the field. They need
     # independent agreement on the current surface before migrating any marks.
     raw = before["chunk_grid"]
     legacy = "world_score" not in raw
     if not legacy and not valid_world_score(raw["world_score"]):
         raise ScanRegistrationError("WorldGridChanged")
-    if legacy and not same:
-        raise ScanRegistrationError("GridAlignmentUnavailable")
-    return _SquareReference(previous.shape[1] // grid.cells_x, same, legacy)
+    return _SquareReference(previous.shape[1] // grid.cells_x, legacy)
 
 
 def reuse_square_grid(
@@ -276,10 +310,9 @@ def reuse_square_grid(
         return False
     if ref.cell != cell or previous.shape != image.shape or terrain.shape != beach.shape:
         raise ScanRegistrationError("WorldGridChanged")
-    if ref.same_snapshot:
-        now["grid_check"] = verify_grid(image, previous, beach, terrain, log_fn)
-        if ref.needs_confirmation and not now["grid_check"].get("grid_supported"):
-            raise ScanRegistrationError("GridAlignmentUnavailable")
+    now["grid_check"] = verify_grid(image, previous, beach, terrain, log_fn)
+    if ref.needs_confirmation and not now["grid_check"].get("grid_supported"):
+        raise ScanRegistrationError("GridAlignmentUnavailable")
     return True
 
 
@@ -309,7 +342,7 @@ def register_scan(
         ref = _square_reference(previous, old_meta, current_meta, beach)
     alignment = ScanAlignment.fit(
         image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn,
-        south=south, grid_reference=previous if ref and ref.same_snapshot else None,
+        south=south, grid_reference=previous if ref else None,
     )
     if not alignment:
         if existing:
@@ -334,15 +367,7 @@ def register_scan(
                 # 旧错位图只有自动检测结果时允许重建，不能沿用其错误的树木坐标或编号。
                 old_objects = None
         if old_objects and (ref or (old and old_meta.get("stitch_mode") == "planar_grid")):
-            # Only the visible crown follows the camera surface. Trunks, pins,
-            # approach points and forbidden zones are in world coordinates.
-            def reproject(tree: TreeObject) -> TreeObject:
-                point = old.surface(tree.x, tree.y, inverse=True) if old else (tree.x, tree.y)
-                x, y = alignment.surface(*point)
-                left, top, w, h = tree.bbox
-                return replace(tree, x=x, y=y, bbox=(left, top+round(y-tree.y), w, h))
-
-            old_objects = replace(old_objects, trees=[reproject(t) for t in old_objects.trees])
+            old_objects = _change_surface(old_objects, old, alignment)
     warped = alignment.render(image)
     valid = cv2.erode((warped.max(axis=2) > 6).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     return RegisteredScan(warped, _project_objects(objects, alignment), valid, old_objects, overrides, alignment)
