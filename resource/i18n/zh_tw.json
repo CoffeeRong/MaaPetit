@@ -547,7 +547,7 @@
   "task.island_map_update.label": "島嶼地圖更新",
   "task.island_map_update.description": "重新掃圖並與目前島嶼既有快取配準對齊，增量更新樹點與柵格，保留手動排除／框選、標定比例尺與已搖光果樹的樹種標記。",
   "option.MapSource.label": "地圖來源",
-  "option.MapSource.description": "平面圖 A：匯入 cache/flat_map 下 BPP 的 live_stitched_square.png 與 live_registration.json，使用 16×16 區塊網格建圖；遊戲快取 B：唯讀 LocalLow 的 BTID/NVDB 建構 208×144 世界柵格（僅地形／導航，不含樹木辨識）；A+B：保留 A 的截圖與樹木辨識，再以 B 補米制尺度與地形；全景：原有 M 圖蛇形拼接。",
+  "option.MapSource.description": "高畫質掃描拼接遊戲地圖。平面圖 A 優先匯入 cache/flat_map 內的 BPP 底圖，缺少時自動掃描。快取 B 唯讀本機地形，可手選起點預演，不辨識樹木。A+B 使用快取校準平面圖。切換高畫質與平面掃描會另存複本，請核對快照和樹木標記。",
   "option.MapSource.case.pano": "全景拼接（預設）",
   "option.MapSource.case.flat": "平面圖 A",
   "option.MapSource.case.game_cache": "遊戲快取 B（僅地形）",

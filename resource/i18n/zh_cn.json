@@ -561,7 +561,7 @@
   "task.island_map_update.label": "岛屿地图更新（自动化增量扫图）",
   "task.island_map_update.description": "自动化增量扫图任务：重新扫图并与当前岛屿已有缓存配准对齐，增量更新树点与栅格，保留手动排除/框选、标定比例尺及已摇光果树的树种标记。",
   "option.MapSource.label": "地图来源",
-  "option.MapSource.description": "平面图 A：导入 cache/flat_map 下 BPP 的 live_stitched_square.png 与 live_registration.json，使用 16×16 区块网格建图；游戏缓存 B：只读 LocalLow 的 BTID/NVDB，构建 208×144 世界栅格（仅地形/导航，不含树木识别）；A+B：保留 A 的截图与树木识别，再用 B 的世界栅格补米制尺度与地形；全景：原有 M 图蛇形拼接。",
+  "option.MapSource.description": "高清扫描拼接游戏地图。平面图 A 优先导入 cache/flat_map 中的 BPP 底图，缺失时自动扫图。缓存 B 只读本机地形，可手选起点预演，不识别树木。A+B 使用缓存校准平面图。切换高清与平面扫描会另存副本，请核对快照和树标。",
   "option.MapSource.case.pano": "全景拼接（默认）",
   "option.MapSource.case.flat": "平面图 A",
   "option.MapSource.case.game_cache": "游戏缓存 B（仅地形）",

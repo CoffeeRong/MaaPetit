@@ -166,6 +166,7 @@ export default function ScanActions({ preview, refresh, openMap }: {
         </>}
         {page === 'scanOptions' && <>
           <h3>{t('islandMap.optionalScan')}</h3>
+          <p>{t('islandMap.scanModeCopy')}</p>
           {data.preview && <p>{t('islandMap.appliedScan')} · {geometry(data.preview)}</p>}
           {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
           <fieldset disabled={pending} className="grid gap-2">
@@ -196,7 +197,10 @@ export default function ScanActions({ preview, refresh, openMap }: {
                 {data.snapshots.map(c => <option key={c.id} value={c.id}>{snapshotLabel(c)}</option>)}
               </select>
             </label>}
-            {allowed && !settings.snapshot && <p>{t('islandMap.snapshotHint')}</p>}
+            {allowed && !settings.snapshot && <p role="status">
+              {t(data.snapshots.length > 1 ? 'islandMap.ChooseSnapshot'
+                : data.snapshots.length ? 'islandMap.snapshotHint' : 'islandMap.TerrainUnavailable')}
+            </p>}
             {dirty && <button onClick={() => { setDraft(null); setMessage(''); }}>{t('islandMap.discardScan')}</button>}
             <button className="atlas-primary" disabled={disabled} onClick={() => void request('save')}>{t('islandMap.saveScan')}</button>
           </fieldset>

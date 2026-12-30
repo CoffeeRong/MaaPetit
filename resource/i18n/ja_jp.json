@@ -519,7 +519,7 @@
   "task.island_map_update.label": "島マップ更新",
   "task.island_map_update.description": "既存の島キャッシュと位置合わせして木とグリッドを差分更新し、手動除外・枠選択・既知の果樹種別を保持します。",
   "option.MapSource.label": "マップデータソース",
-  "option.MapSource.description": "平面図 A：cache/flat_map の BPP 出力を読み込み 16×16 チャンクで構築。ゲームキャッシュ B：LocalLow の BTID/NVDB から 208×144 地形グリッドを構築（木認識なし）。A+B：A の画像・木認識に B の距離スケールを統合。パノラマ：従来の M マップ結合。",
+  "option.MapSource.description": "高解像度はゲーム内の地図を結合します。平面図 A は cache/flat_map の BPP 地図を読み込み、なければ自動スキャンします。キャッシュ B は地形を読み取り、開始地点を指定してルートを確認できます。樹木は検出しません。A+B は地形に平面図を合わせます。方式を切り替えるとコピーを保存します。スナップショットと樹木を確認してください。",
   "option.MapSource.case.pano": "パノラマ結合（標準）",
   "option.MapSource.case.flat": "平面図 A",
   "option.MapSource.case.game_cache": "ゲームキャッシュ B（地形のみ）",

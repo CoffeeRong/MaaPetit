@@ -519,7 +519,7 @@
   "task.island_map_update.label": "섬 지도 업데이트",
   "task.island_map_update.description": "기존 섬 캐시와 정합해 나무와 격자를 증분 갱신하며 수동 제외·영역 선택·과일나무 종류 표시를 보존합니다.",
   "option.MapSource.label": "지도 소스",
-  "option.MapSource.description": "평면도 A: cache/flat_map의 BPP 출력을 불러와 16×16 청크 격자로 구축. 게임 캐시 B: LocalLow의 BTID/NVDB로 208×144 지형 격자 구축(나무 인식 없음). A+B: A의 이미지·나무 인식에 B의 미터 척도 결합. 파노라마: 기존 M 지도 정합.",
+  "option.MapSource.description": "고해상도 스캔은 게임 지도를 이어 붙입니다. 평면도 A는 cache/flat_map의 BPP 지도를 가져오며 없으면 자동으로 스캔합니다. 캐시 B는 로컬 지형을 읽어 시작점 지정 후 경로를 미리 볼 수 있으며 나무 인식은 지원하지 않습니다. A+B는 지형에 평면도를 맞춥니다. 모드를 바꾸면 사본이 저장되므로 스냅샷과 나무 표시를 확인하세요.",
   "option.MapSource.case.pano": "파노라마 정합(기본값)",
   "option.MapSource.case.flat": "평면도 A",
   "option.MapSource.case.game_cache": "게임 캐시 B(지형 전용)",
