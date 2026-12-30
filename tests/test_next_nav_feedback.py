@@ -245,19 +245,47 @@ def test_bad_alignment_never_commits_to_long_leg(tmp_path, variant):
 
 
 @pytest.mark.parametrize("safe", [False, True])
-def test_no_arrow_probe_needs_level_clear_disc(tmp_path, safe):
+@pytest.mark.parametrize("missing_from", [1, 2])
+def test_no_arrow_never_uses_movement_to_find_direction(tmp_path, safe, missing_from):
     lease = TimedInputs()
 
     def observe(i, fix):
-        if i == 3:
+        if i < missing_from:
+            return fix
+        if i == 3 and safe:
             return replace(fix, point=GridPoint(8., 5.), body_yaw_deg=None)
         return replace(fix, body_yaw_deg=None)
 
-    result, _ = _live(tmp_path, lease, observe, start=GridPoint(6 if safe else 2, 5))
-    assert result.succeeded == safe
-    assert ((KeyMask.W, 480.) in lease.alignments) == safe
-    if not safe:
-        assert not lease.presses and result.reason == "HeadingUnconfirmed"
+    result, events = _live(tmp_path, lease, observe, start=GridPoint(6 if safe else 2, 5))
+    assert not result.succeeded and result.reason == "HeadingUnconfirmed"
+    assert not lease.presses and result.map_opens <= missing_from + 1
+    assert lease.alignments == ([(KeyMask.W, 60.)] if missing_from == 2 else [])
+    assert not any(e["event"] == "CameraCheck" for e in events)
+
+
+@pytest.mark.parametrize("hidden", [1, 2])
+@pytest.mark.parametrize("change", ["none", "shift", "floor"])
+def test_one_missing_pointer_can_only_recover_at_rest_on_same_floor(tmp_path, hidden, change):
+    lease = TimedInputs()
+    observations = []
+
+    def observe(i, fix):
+        observations.append((len(lease.alignments), len(lease.presses)))
+        if i == hidden:
+            return replace(fix, body_yaw_deg=None)
+        if i == hidden + 1:
+            if change == "shift":
+                return replace(fix, point=GridPoint(8., 5.))
+            if change == "floor":
+                return replace(fix, layer=1)
+        return fix
+
+    result, _ = _live(tmp_path, lease, observe, start=GridPoint(6., 5.))
+    assert observations[hidden-1] == observations[hidden] == (hidden-1, 0)
+    assert result.succeeded == (change == "none")
+    assert all(ms == 60. for _, ms in lease.alignments)
+    if change != "none":
+        assert not lease.presses
 
 
 @pytest.mark.parametrize("kind", ["loss", "off_path", "on_path"])

@@ -129,6 +129,14 @@ class StitchedPanorama:
     south: Frame | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _Overview:
+    binding: tuple[Any, ...]
+    point: tuple[float, float]
+    edge: tuple[float, float]
+    tile: Frame | None
+
+
 class IslandPanoramaCache:
     """通用 `M` 地图全景缓存与单帧定位器（支持 1D 海岸带与 2D 多行全岛全景）。"""
 
@@ -159,7 +167,7 @@ class IslandPanoramaCache:
         self._pano_hp_src_id: int = 0
         self._scan_view: tuple[ScanAlignment, Frame, Frame | PlaneSearch] | None = None
         self._grid_view: GridViewport | None = None
-        self._clamp: tuple[str, float, tuple[float, float], tuple[float, float]] | None = None
+        self._overview: _Overview | None = None
         self.meta: dict[str, Any] = {}
         self.last_stitch_rejections: list[tuple[int, str, float]] = []
         self._scan_failure = ""
@@ -168,19 +176,32 @@ class IslandPanoramaCache:
         self._south_row: SouthEdge | None = None
         self.last_rigid_edges: list[tuple[int, int, float, float]] = []
 
-    def remember_edge(self, name: str, hs: float, point: tuple[float, float], offset: tuple[float, float]) -> None:
-        self._clamp = (name.casefold(), hs, point, offset)
+    def _binding(self, name: str, hs: float) -> tuple[Any, ...]:
+        from .scan_identity import terrain_stamp
+        return name.casefold(), hs, self.meta.get("island_id"), self.meta.get("map_revision"), terrain_stamp(self.meta)
 
-    def take_edge(self, name: str, hs: float, prediction: tuple[float, float] | None) -> tuple[float, float]:
-        saved, self._clamp = self._clamp, None
-        if saved and prediction and saved[:2] == (name.casefold(), hs):
+    def remember_overview(
+        self, name: str, hs: float, point: tuple[float, float], edge: tuple[float, float], tile: Frame | None,
+    ) -> None:
+        # The grayscale tile owns its pixels. Never retain a capture or persist a player image to disk.
+        self._overview = _Overview(self._binding(name, hs), point, edge, tile)
+
+    def discard_overview(self) -> None:
+        self._overview = None
+
+    def take_overview(
+        self, name: str, hs: float, prediction: tuple[float, float] | None,
+    ) -> tuple[tuple[float, float], Frame | None]:
+        saved, self._overview = self._overview, None
+        if saved and prediction and saved.binding == self._binding(name, hs):
             alignment = self.localization_bounds
-            if alignment and math.dist(saved[2], prediction) <= 4 * alignment.cell_px:
-                return saved[3]
-        return 0., 0.
+            if (alignment and alignment.includes(*prediction) and alignment.includes(*saved.point)
+                    and math.dist(saved.point, prediction) <= 4 * alignment.cell_px):
+                return saved.edge, saved.tile
+        return (0., 0.), None
 
     def _set_pano_images(self, img: Frame) -> None:
-        self._clamp = None
+        self.discard_overview()
         self._scan_view = None
         self._grid_view = None
         self.pano_bgr = img

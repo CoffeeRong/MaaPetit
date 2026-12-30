@@ -859,15 +859,16 @@ def test_edge_hint_has_one_use_and_requires_nearby_prediction(tmp_path):
         "size": [800, 480], "source": [800, 480], "cell_px": 16, "beach_iou": .95,
     }
     for name, scale, dx in [("Maple", 1., 5.), ("Other", 1., 5.), ("Maple", .8, 5.), ("Maple", 1., 70.)]:
-        cache.remember_edge("Maple", 1., (100., 140.), (-240., 0.))
-        edge = cache.take_edge(name, scale, (100. + dx, 140.))
+        cache.remember_overview("Maple", 1., (100., 140.), (-240., 0.), None)
+        edge, _ = cache.take_overview(name, scale, (100. + dx, 140.))
         assert bool(edge[0]) == (name == "Maple" and scale == 1. and dx == 5.)
-        assert not any(cache.take_edge("Maple", 1., (100., 140.)))
+        assert cache.take_overview("Maple", 1., (100., 140.)) == ((0., 0.), None)
 
 
 @pytest.mark.parametrize("case", [
     "fresh", "different", "revised", "far", "no_prediction", "no_pointer", "stale", "lost",
     "covered", "blurred", "weak", "other", "wrong_location", "duplicate", "conflicting_yaw",
+    "other_candidate", "shifted_candidate", "nonfinite_candidate",
 ])
 def test_previous_overview_can_only_direct_a_new_independent_detail_check(tmp_path, monkeypatch, case):
     from dataclasses import replace
@@ -924,6 +925,9 @@ def test_previous_overview_can_only_direct_a_new_independent_detail_check(tmp_pa
         "lost": None, "covered": replace(valid, source="name_only", yaw_known=False, zoom_marker=None),
         "weak": replace(valid, confidence=.59), "blurred": replace(valid, is_blurred=True),
         "other": replace(valid, discovered_name="Birch"), "wrong_location": replace(valid, pano_xy=(666., 240.)),
+        "other_candidate": replace(valid, candidates_pano=(("Oak", 300., 240.),)),
+        "shifted_candidate": replace(valid, candidates_pano=(("Maple", 302., 240.),)),
+        "nonfinite_candidate": replace(valid, candidates_pano=(("Maple", float("nan"), 240.),)),
     }.get(case, valid)
     fix = locate(False, observed, prediction, "Oak" if case == "different" else "Maple")
     assert bool(fix) == (case == "fresh")
@@ -1000,7 +1004,7 @@ def test_two_plausible_names_cannot_be_disambiguated_by_one_visible_pointer(monk
     names = [("Maple", a, .98), ("Maple" if known else "Cedar", b, .98)]
     monkeypatch.setattr(players, "map_name_boxes", lambda *args: names)
     monkeypatch.setattr(players, "_outlined", lambda *args: True)
-    monkeypatch.setattr(players, "read_zoom_marker",
+    monkeypatch.setattr(players, "measure_pointer",
                         lambda _, box, *args, **kw: ZoomMarker(a, (655., 275.), 0.) if box == a else None)
     target = "Maple" if known else None
     player = players.ScanPlayer(target, "Forest", 1.)
@@ -1079,7 +1083,7 @@ def test_name_identity_and_pointer_footprints_are_independent(monkeypatch, scale
     names = [("Maple", a, .98), (other, b, .98)]
     monkeypatch.setattr(players, "map_name_boxes", lambda *args: names)
     monkeypatch.setattr(players, "_outlined", lambda *args: True)
-    monkeypatch.setattr(players, "read_zoom_marker",
+    monkeypatch.setattr(players, "measure_pointer",
                         lambda _, box, *args, **kw: ZoomMarker(a, (440., 275.), 0.) if box == a else None)
     for detail in (True, False):
         names.reverse()

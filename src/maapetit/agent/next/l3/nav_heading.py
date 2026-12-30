@@ -50,14 +50,18 @@ def _can_face(grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId
     return dry
 
 
-def _can_probe(grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId]) -> bool:
-    """Without an arrow the longer probe can go in any direction."""
-    for cell in _footprint(grid, fix, 2.4):
-        node = grid.get(cell)
-        if (not node or not node.safe_anchor or node.surface is not Surface.CLEAR
-                or node.passage.cautious or cell in blocked):
-            return False
-    return True
+def _has_arrow(fix: PositionFix) -> bool:
+    return fix.body_yaw_deg is not None and math.isfinite(fix.body_yaw_deg)
+
+
+def _stationary_arrow(previous: PositionFix, fresh: PositionFix) -> PositionFix:
+    """No input between frames. Only a new observation at the same position can resolve occlusion."""
+    if not _has_arrow(fresh):
+        raise NavPlanError("HeadingUnconfirmed")
+    if (not fresh.reliable or fresh.captured_ms <= previous.captured_ms or fresh.layer != previous.layer
+            or _distance(previous.point, fresh.point) > previous.error_cells + fresh.error_cells):
+        raise NavPlanError("AnchorUnavailable")
+    return fresh
 
 
 class HeadingGuard:
@@ -87,14 +91,12 @@ class HeadingGuard:
         self, start: PositionFix, observe: Callable[[], PositionFix], blocked: frozenset[CellId],
         *, verify_contact: bool = False,
     ) -> PositionFix:
-        if not verify_contact and not start.reliable:
-            # A coarse origin may seed the search, never a movement. With no
-            # input in between, both measurements must describe the same place.
-            stationary = observe()
-            if (not stationary.reliable or stationary.layer != start.layer
-                    or _distance(start.point, stationary.point) > start.error_cells + stationary.error_cells):
-                raise NavPlanError("AnchorUnavailable")
-            start = stationary
+        # Share one stationary retry between the initial and post-turn readings.
+        rechecked = not verify_contact and (not start.reliable or not _has_arrow(start))
+        if rechecked:
+            start = _stationary_arrow(start, observe())
+        if not _has_arrow(start):
+            raise NavPlanError("HeadingUnconfirmed")
         if not _can_face(self._grid, start, blocked):
             raise NavPlanError("UnsafeEndpoint")
         # Only a forward pulse ties the avatar's arrow to the camera. The first
@@ -108,25 +110,16 @@ class HeadingGuard:
         if (aligned.layer != start.layer or _distance(start.point, aligned.point) > 1.5
                 or not (aligned.reliable or verify_contact) or not _can_face(self._grid, aligned, blocked)):
             raise NavPlanError("HeadingUnconfirmed")
+        if not rechecked and not _has_arrow(aligned):
+            aligned = _stationary_arrow(aligned, observe())
+            if _distance(start.point, aligned.point) > 1.5 or not _can_face(self._grid, aligned, blocked):
+                raise NavPlanError("HeadingUnconfirmed")
         yaw = aligned.body_yaw_deg
-        if yaw is not None and math.isfinite(yaw):
-            source = "ForwardArrow"
-        else:
-            if not _can_probe(self._grid, aligned, blocked):
-                raise NavPlanError("HeadingUnconfirmed")
-            self._camera.face_forward(probe=True)
-            after = observe()
-            span = _distance(aligned.point, after.point)
-            if (after.layer != aligned.layer or not after.reliable
-                    or not 1.2 <= span <= 3.6 or span <= after.error_cells + aligned.error_cells + 1e-6
-                    or not self._clear_trace(aligned, after, blocked)):
-                raise NavPlanError("HeadingUnconfirmed")
-            yaw = bearing_deg(aligned.point.col, aligned.point.row, after.point.col, after.point.row)
-            aligned = after
-            source = "ForwardMotion"
+        if yaw is None or not math.isfinite(yaw):
+            raise NavPlanError("HeadingUnconfirmed")
         self._camera.align_north(yaw)
         if self._writer:
-            self._writer.write_heading(source, yaw)
+            self._writer.write_heading("ForwardArrow", yaw)
         self._needs_check = True
         self._corrections = 0
         self._lost = False

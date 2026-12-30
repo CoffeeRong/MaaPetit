@@ -22,6 +22,27 @@ def _read(player, frame, *hits, detail=False):
 
 
 @pytest.mark.parametrize("hs", [1., .76])
+@pytest.mark.parametrize("y", [100, 157, 185, 186, 187, 312, 313, 314, 315, 438, 439, 440])
+def test_visual_recovery_has_bounded_scratch_and_checks_distant_duplicates(monkeypatch, hs, y):
+    from maapetit.agent.navigation._scan_player import _recover
+
+    frame = _snow()
+    x, top, w, h = _badge(frame, 605, y=y, hs=hs).box
+    crop = cv2.cvtColor(frame[top:top+h, x:x+w], cv2.COLOR_BGR2GRAY)
+    match = cv2.matchTemplate
+
+    def limited(image, template, method):
+        result = match(image, template, method)
+        assert result.nbytes <= 128 * 1280 * 4
+        return result
+
+    monkeypatch.setattr(cv2, "matchTemplate", limited)
+    assert _recover(frame, crop, hs) == (x, y, w, h)
+    _badge(frame, 865, y=425 if y < 220 else 112, hs=hs)
+    assert _recover(frame, crop, hs) is None
+
+
+@pytest.mark.parametrize("hs", [1., .76])
 def test_covered_body_needs_repeated_full_name_and_cannot_learn_a_heading(hs):
     player = ScanPlayer("Maple", "Forest", hs)
     frame = _snow()
@@ -212,6 +233,34 @@ def test_a_second_geometric_arrow_is_not_an_occluded_player(other):
     for detail in (False, False, True):
         assert not _read(player, frame, plate, detail=detail)
         assert not player.paired_hint() and not player.unverified_plate
+
+
+@pytest.mark.parametrize("detail", [True, False])
+@pytest.mark.parametrize("name,dx", [("MAPLE", 221), ("Shop", 65)])
+def test_unoutlined_competitor_can_veto_but_never_seed_identity(detail, name, dx):
+    player = ScanPlayer("Maple", None, 1.)
+    frame = _snow()
+    own = _badge(frame, 420)
+    faint = _badge(frame.copy(), 420 + dx, name, pointer=False)
+    assert not _read(player, frame, own, faint, detail=detail)
+    assert player.ambiguous and player.overview_tile() is None
+
+
+@pytest.mark.parametrize("rival", ["arrow", "same_name", "close_box"])
+def test_recovered_plate_does_not_sweep_past_a_conflict(rival):
+    frame = _snow()
+    x, y, w, h = _badge(frame, 640).box
+    crop = cv2.cvtColor(frame[y:y+h, x:x+w], cv2.COLOR_BGR2GRAY)
+    hits = []
+    if rival == "arrow":
+        cv2.fillConvexPoly(frame, np.array([[605, 312], [620, 298], [620, 326]]), (40, 162, 250))
+    else:
+        same = rival == "same_name"
+        hits.append(_badge(frame.copy(), 920 if same else 696, "Maple" if same else "Oak", pointer=False))
+    player = ScanPlayer("Maple", None, 1.)
+    assert not _read(player, frame, *hits)
+    assert player.revisit(frame, crop) is None
+    assert player.ambiguous and not player.paired_hint()
 
 
 def test_sand_requires_a_pointer_and_repeated_full_identity_to_zoom_at_the_western_stop():

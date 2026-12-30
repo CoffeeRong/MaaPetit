@@ -155,16 +155,16 @@ class ReversibleCamera:
         self._stack.append(rec)
         return rec
 
-    def face_forward(self, *, probe: bool = False) -> None:
-        """Align body to the view. A longer walk needs separately verified clearance."""
+    def face_forward(self) -> None:
+        """Align the body to the view after the initial arrow has been verified."""
         self._bus.admit_action()
         if self._bus.stopped:
             raise TaskStopped("任务已停止")
         if self._stack or self._bus.focus_lost:
             raise NavPlanError("FocusLost")
-        if not self._bus.tap_key_mask(KeyMask.W, hold_ms=480.0 if probe else 60.0):
+        if not self._bus.tap_key_mask(KeyMask.W, hold_ms=60.0):
             raise NavPlanError("InputRejected")
-        self._bus.wait_slice(0.45 if probe else 0.24)
+        self._bus.wait_slice(0.24)
         if self._bus.stopped:
             raise TaskStopped("任务已停止")
         if self._bus.focus_lost:

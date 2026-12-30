@@ -259,7 +259,11 @@ def locate_player_on_pano_detailed(
     heading = res.yaw_deg
     frame_xy = res.foot_xy
     if pano_cache.uses_max_zoom:
-        marker = read_zoom_marker(full_720, res.selected_plate, hs) if not res.ambiguous else None
+        if player is not None and not res.ambiguous and res.selected_plate and res.arrow_xy and heading is not None:
+            # ScanPlayer has already measured this exact full-resolution frame.
+            marker = ZoomMarker(res.selected_plate, res.arrow_xy, heading)
+        elif not res.ambiguous:
+            marker = read_zoom_marker(full_720, res.selected_plate, hs)
         heading = marker.heading if marker else None
         if marker is not None:
             frame_xy = marker.feet

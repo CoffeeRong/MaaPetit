@@ -134,7 +134,7 @@ def test_nearest_uses_euclidean_distance_and_never_changes_known_layer(grid):
         assert grid.nearest_walkable(point, blocked=blocked, max_radius=3) is None
 
 
-def _driver(tmp_path, grid, col, stamp, *, source='arrow', name='Alice', ambiguous=False):
+def _driver(tmp_path, grid, col, stamp, *, source='arrow', name='Alice', ambiguous=False, cache=None):
     bus = Mock(stopped=False, focus_lost=False)
     now = [2000]
     bus.now_ms.side_effect = lambda: now[0]
@@ -148,7 +148,7 @@ def _driver(tmp_path, grid, col, stamp, *, source='arrow', name='Alice', ambiguo
     bus.locate_via_lease.side_effect = locate
     ctx = MapLocalizationContext(None, {}, tmp_path, 'test', 'Planet', self_name='Alice')
     loc = TwoStageMapLocalizer(bus, ctx)
-    loc._pano_cache = Mock()
+    loc._pano_cache = cache if cache is not None else Mock()
     loc._h_rect = np.eye(3)
     bus.locate.side_effect = loc.locate
     return bus
@@ -163,6 +163,25 @@ def test_return_time_cannot_make_a_frame_fresh(tmp_path, grid, stamp):
     with pytest.raises(NavPlanError):
         _trusted_fix(policy, bus, grid, perm, None)
     assert not policy.anchored and 1 <= policy.map_opens <= 2
+
+
+@pytest.mark.parametrize("fault", ["age", "absent", "ambiguous", "name", "error", "focus", "stop"])
+def test_rejected_observation_cannot_leave_visual_guidance(tmp_path, grid, fault):
+    cache = Mock()
+    bus = _driver(tmp_path, grid, 2., 1999 if fault == "age" else 2600,
+                  name="Birch" if fault == "name" else "Alice", ambiguous=fault == "ambiguous", cache=cache)
+    if fault == "absent":
+        bus.locate_via_lease.side_effect = lambda *a, **k: None
+    elif fault == "error":
+        bus.locate_via_lease.side_effect = OSError("capture failed")
+    bus.focus_lost = fault == "focus"
+    bus.stopped = fault == "stop"
+    if fault == "error":
+        with pytest.raises(OSError):
+            bus.locate(grid, FixReason.RECOVERY)
+    else:
+        assert bus.locate(grid, FixReason.RECOVERY) is None
+    cache.discard_overview.assert_called()
 
 
 @pytest.mark.parametrize("score,layer,error", [
@@ -340,23 +359,25 @@ def test_search_timing_is_local_and_never_counts_missing_phases_as_vision(tmp_pa
 
 @pytest.mark.parametrize("diagonal", [False, True])
 @pytest.mark.parametrize("sx,sy", list(product((-1, 1), repeat=2)))
-@pytest.mark.parametrize("probe", [False, True])
-def test_unknown_direction_respects_forbidden_cell_extent_and_subcell_origin(probe, sx, sy, diagonal):
-    from maapetit.agent.next.l3.nav_heading import _can_probe
+@pytest.mark.parametrize("travel", [.18, 2.4])
+def test_unknown_direction_respects_forbidden_cell_extent_and_subcell_origin(travel, sx, sy, diagonal):
+    from maapetit.agent.next.l3.nav_heading import _footprint
 
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
-    allowed = _can_probe if probe else _can_face
     cy = 5 if sy > 0 else 6  # Mirror around the middle of a 12-row map.
     p = GridPoint(7 + .38*sx, cy + .38*sy)
     fix = PositionFix(p, 0, 0., None, .25, .9, 100)
-    assert allowed(grid, fix, frozenset())
-    # At 0.6 m/cell the 2.4 m probe can reach a square whose centre
-    # is outside four cells. A short turn can also touch the next cell.
-    near = (3, 3) if probe and diagonal else (5, 0) if probe else (1, int(diagonal))
-    far = (4, 4) if probe and diagonal else (6, 0) if probe else (2, int(diagonal))
+    cells = set(_footprint(grid, fix, travel))
+    assert _can_face(grid, fix, frozenset())
+    # Check a short turn and the historical four-cell counterexample.
+    near, far = (1, int(diagonal)), (2, int(diagonal))
+    if travel == 2.4:
+        near, far = ((3, 3), (4, 4)) if diagonal else ((5, 0), (6, 0))
     for (dx, dy), safe in ((near, False), (far, True)):
         cell = CellId(7 + dx*sx, cy + dy*sy)
-        assert allowed(grid, fix, frozenset({cell})) == safe
+        assert (cell not in cells) == safe
+        if travel == .18:
+            assert _can_face(grid, fix, frozenset({cell})) == safe
 
 
 @pytest.mark.parametrize("dx,dy", [(3, 3), (-3, 3), (-3, -3), (3, -3)])
@@ -368,18 +389,33 @@ def test_no_arrow_never_probes_towards_a_forbidden_diagonal(dx, dy):
     frames = iter([replace(a, captured_ms=200), replace(a, point=GridPoint(9, 5), captured_ms=300)])
     with pytest.raises(NavPlanError, match="HeadingUnconfirmed"):
         guard.reference(a, lambda: next(frames), frozenset({CellId(7+dx, 5+dy)}))
-    camera.face_forward.assert_called_once_with()
+    camera.face_forward.assert_not_called()
     camera.align_north.assert_not_called()
 
 
+@pytest.mark.parametrize("contact", [False, True])
+@pytest.mark.parametrize("bad", [None, float("nan"), float("inf")])
+def test_missing_reference_is_not_permission_to_press_a_key(contact, bad):
+    camera = Mock()
+    grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
+    guard = HeadingGuard(grid, camera, None)
+    fix = PositionFix(GridPoint(7, 5), 0, 0., bad, .25, .9, 100)
+    fresh = Mock(return_value=replace(fix, captured_ms=200))
+    with pytest.raises(NavPlanError, match="HeadingUnconfirmed"):
+        guard.reference(fix, fresh, frozenset(), verify_contact=contact)
+    assert fresh.call_count <= 1
+    assert not camera.mock_calls
+
+
 @pytest.mark.parametrize("y", [4.62, 6.38])
-def test_probe_excludes_tight_border_reached_only_by_position_uncertainty(y):
-    from maapetit.agent.next.l3.nav_heading import _can_probe
+def test_footprint_includes_border_reached_only_by_position_uncertainty(y):
+    from maapetit.agent.next.l3.nav_heading import _footprint
 
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
     fix = PositionFix(GridPoint(7., y), 0, 0., None, .25, .9, 100)
-    assert _can_probe(grid, replace(fix, error_cells=.1), frozenset())
-    assert not _can_probe(grid, fix, frozenset())
+    border = CellId(7, 0 if y < 5 else 11)
+    assert border not in _footprint(grid, replace(fix, error_cells=.1), 2.4)
+    assert border in _footprint(grid, fix, 2.4)
 
 
 @pytest.mark.parametrize("dx,dy,arrow", [(3, 1.2, 112.), (2, 2., 135.)])

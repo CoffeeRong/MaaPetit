@@ -11,7 +11,7 @@ from ._player_adaptive import (
     AdaptivePlayerCandidate, AdaptivePlayerResult, clean_player_name_token, in_map_view, map_name_boxes,
 )
 from .nav_evidence import MarkerEvidence
-from ._zoom_marker import Box, Point, read_zoom_marker, shared_pointer_area
+from ._zoom_marker import Box, ConflictingPointers, Point, ZoomMarker, measure_pointer, shared_pointer_area
 
 
 def registered_name(name: str | None, planet: str | None) -> str | None:
@@ -85,25 +85,45 @@ def _recover(frame: Frame, template: Frame, hs: float) -> Box | None:
     # moves. Match the glyphs and restore the full box for the pointer.
     dx, dy = w // 12, h // 10
     glyphs = template[dy:h-dy, dx:w-dx]
-    matches = cv2.matchTemplate(gray, glyphs, cv2.TM_CCOEFF_NORMED)
-    _, score, _, (x, y) = cv2.minMaxLoc(matches)
-    if score < .85:
+    # Bound the integral images used by matchTemplate. Each possible origin
+    # belongs to one strip. Its glyphs may overlap the next strip.
+    rows, cols = glyphs.shape
+    if rows < 1 or cols < 1 or cols > gray.shape[1]:
         return None
-    matches[max(0, y-h):y+h, max(0, x-w):x+w] = 0
-    if matches.max() >= .85:
+    left, top, right, bottom = gray.shape[1], gray.shape[0], 0, 0
+    best, x, y = 0., 0, 0
+    for start in range(0, len(gray) - rows + 1, 128):
+        scores = cv2.matchTemplate(gray[start:start+128+rows-1], glyphs, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (u, v) = cv2.minMaxLoc(scores)
+        if score < .85:
+            continue
+        if score > best:
+            best, x, y = score, u, start+v
+        a, b, width, height = cv2.boundingRect((scores >= .85).view(np.uint8))
+        left, top = min(left, a), min(top, start+b)
+        right, bottom = max(right, a+width), max(bottom, start+b+height)
+    # Every passing location must fall inside the suppression box of the
+    # global best. A second peak anywhere else still invalidates the match.
+    if not best or left < x-w or top < y-h or right > x+w or bottom > y+h:
         return None
     box = (x - dx, y + 60 - dy, w, h)
     return box if in_map_view(frame, box, hs) and _outlined(frame, box, hs) else None
 
 
 def _candidate(
-    name: str, box: Box, pointer: Point | None, detail: bool, source: str, score: float,
+    name: str, box: Box, pointer: ZoomMarker | None, detail: bool, source: str, score: float,
 ) -> AdaptivePlayerCandidate:
     # The pointer rotates around the avatar. Measure the body center for
     # panning and the feet for a fix, both relative to the stable plate.
     x, y, w, h = box
     foot = x + w / 2, y + h / 2 + (45 if detail else 32)
-    return AdaptivePlayerCandidate(foot, pointer, None, score, source, name, box)
+    return AdaptivePlayerCandidate(foot, pointer.center if pointer else None,
+                                   pointer.heading if detail and pointer else None, score, source, name, box)
+
+
+def _competes(name: str, box: Box, labels: list[tuple[str, Box]], scale: float) -> bool:
+    return any(other.casefold() == name.casefold() or shared_pointer_area(box, rect, scale)
+               for other, rect in labels)
 
 
 class ScanPlayer:
@@ -114,6 +134,8 @@ class ScanPlayer:
         self._planet = planet
         self._scale = horizontal_scale
         self._templates: dict[bool, Frame] = {}
+        self._unmatched: list[tuple[str, Box]] | None = None
+        self.ambiguous = False
         self.status = "unobserved"
         self.unverified_plate: tuple[str, Box] | None = None
         self._hint_center: Point | None = None
@@ -133,36 +155,57 @@ class ScanPlayer:
         """Associate the final decision with this player's own retained samples."""
         self._evidence.save(outcome, elapsed_ms)
 
-    def _from_template(
-        self, frame: Frame, labels: list[tuple[str, Box]], detail: bool,
-    ) -> AdaptivePlayerCandidate | None:
-        template = self._templates.get(detail)
-        if not self.name or template is None:
+    def overview_tile(self) -> Frame | None:
+        """Only a fresh named pointer can seed the next map opening."""
+        return self._templates.get(False)
+
+    def _reject_conflict(self) -> None:
+        self._hint_center, self._paired_hint = None, False
+        self.ambiguous = True
+        self.status = "reject=conflicting_pointers"
+
+    def revisit(self, frame: Frame, tile: Frame) -> Point | None:
+        """A prior crop can direct the lens on a missed reading. Never train from it."""
+        if self._unmatched is None or not self.name:
             return None
-        box = _recover(frame, template, self._scale)
+        box = _recover(frame, tile, self._scale)
         if box is None:
             return None
-        x, y, w, h = box
-        # A positive reading of a different name outweighs a visual match.
-        for _, (a, b, width, _) in labels:
-            if abs(a + width / 2 - x - w / 2) < w / 2 and abs(b - y) < h:
+        if _competes(self.name, box, self._unmatched, self._scale):
+            self._reject_conflict()
+            return None
+        try:
+            if not measure_pointer(frame, box, self._scale, overview=True):
                 return None
-        pointer = read_zoom_marker(frame, box, self._scale, overview=not detail)
-        return _candidate(self.name, box, pointer.center, detail, "template", .85) if pointer else None
+        except ConflictingPointers:
+            self._reject_conflict()
+            return None
+        self._evidence.remember(frame, box, "overview")
+        x, y, w, h = box
+        return x + w / 2, y + h / 2 + 32
 
     def observe(self, frame: Frame, ocr_fn: Any, *, detail: bool) -> AdaptivePlayerResult | None:
+        self.ambiguous = False
+        self._unmatched = None
+        self.unverified_plate = None
+        try:
+            return self._observe(frame, ocr_fn, detail=detail)
+        except ConflictingPointers:
+            self._reject_conflict()
+            return None
+
+    def _observe(self, frame: Frame, ocr_fn: Any, *, detail: bool) -> AdaptivePlayerResult | None:
         hs = self._scale
-        readings = [(name, box, score) for name, box, score in map_name_boxes(frame, ocr_fn, self._planet, hs)
-                    if score >= .65 and _outlined(frame, box, hs)]
+        tokens = [hit for hit in map_name_boxes(frame, ocr_fn, self._planet, hs) if .65 <= hit[2] <= 1.]
+        readings = [hit for hit in tokens if _outlined(frame, hit[1], hs)]
         labels = [(name, box) for name, box, _ in readings]
         prior = self._hint_center
         if not detail:
             self._hint_center, self._paired_hint = None, False
         choices: list[AdaptivePlayerCandidate] = []
-        self.unverified_plate = None
         eligible = []
         guides: list[tuple[str, Point]] = []
-        for name, box in labels:
+        for name, box, score in readings:
             same = self.name is not None and name.casefold() == self.name.casefold()
             # A partial reading is only useful for one labelled pointer at
             # high zoom. It cannot select between two players or change names.
@@ -170,10 +213,10 @@ class ScanPlayer:
                 continue
             if self.name and not same and not (detail and len(name) == 1 and name in self.name):
                 continue
-            eligible.append(box)
-            pointer = read_zoom_marker(frame, box, hs, overview=not detail)
+            eligible.append((name, box, score))
+            pointer = measure_pointer(frame, box, hs, overview=not detail)
             if pointer:
-                choices.append(_candidate(name, box, pointer.center, detail, "arrow", 1.))
+                choices.append(_candidate(name, box, pointer, detail, "arrow", 1.))
             elif direction := _edge(box, hs):
                 if len(name) >= 2:
                     guides.append((name, direction))
@@ -187,22 +230,44 @@ class ScanPlayer:
                 # player in this session. A cached name alone is insufficient.
                 choices.append(_candidate(name, box, None, detail, "name_only", .8))
 
-        if not choices and len(eligible) <= 1 and (recovered := self._from_template(frame, labels, detail)):
-            choices.append(recovered)
+        if not eligible and self.name:
+            # A positive reading outweighs a visual match even if its outline
+            # was too weak for that reading to be a candidate itself.
+            blockers = [(name, box) for name, box, _ in tokens]
+            template = self._templates.get(detail)
+            if template is not None:
+                box = _recover(frame, template, hs)
+                if box and _competes(self.name, box, blockers, hs):
+                    self._reject_conflict()
+                    return None
+                if box:
+                    pointer = measure_pointer(frame, box, hs, overview=not detail)
+                    if pointer:
+                        choices.append(_candidate(self.name, box, pointer, detail, "template", .85))
+            elif not detail:
+                self._unmatched = blockers
         phase = "detail" if detail else "overview"
         self.status = f"{phase}:plates={len(labels)},candidates={len(choices)},edges={len(guides)}"
+        selected = None
         if len(eligible) == 1:
-            self._evidence.remember(frame, eligible[0], phase)
+            name, box, _ = eligible[0]
+            self._evidence.remember(frame, box, phase)
+            selected = (name, box)
+        elif len(eligible) > 1 and len(choices) == 1 and choices[0].name_bbox:
+            selected = (choices[0].name, choices[0].name_bbox)
+        if selected:
+            # Weak outlines cannot establish identity, but an OCR reading
+            # in the same orbit or with the same name can still contradict it.
+            others = [(name, box) for name, box, _ in tokens]
+            others.remove(selected)
+            self.ambiguous = _competes(*selected, others, hs)
+        if self.ambiguous or len(choices) > 1 or len(guides) > 1 or (self.name and len(eligible) > 1):
+            self.ambiguous = True
+            self.status += ",reject=ambiguous"
+            return None
         if len(choices) == 1:
             picked = choices[0]
             box = picked.name_bbox
-            if box and any(
-                (other != box or name != picked.name)
-                and (name.casefold() == picked.name.casefold() or shared_pointer_area(box, other, hs))
-                for name, other in labels
-            ):
-                self.status += ",reject=ambiguous"
-                return None
             if picked.source == "arrow" and box and len(picked.name) >= 2:
                 self.name = self.name or picked.name
                 x, y, w, h = box
@@ -210,11 +275,9 @@ class ScanPlayer:
             self.status += f",source={picked.source}"
             return AdaptivePlayerResult(
                 found=True, foot_xy=picked.foot_xy, arrow_xy=picked.arrow_xy, source=picked.source,
-                discovered_name=picked.name, selected_plate=box, candidates=tuple(choices),
+                discovered_name=picked.name, selected_plate=box, candidates=tuple(choices), yaw_deg=picked.yaw_deg,
             )
-        if len(choices) > 1 or len(guides) > 1:
-            self.status += ",reject=ambiguous"
-        elif not labels:
+        if not labels:
             self.status += ",reject=no_plate"
         elif not eligible:
             self.status += ",reject=identity"
@@ -222,10 +285,12 @@ class ScanPlayer:
             self.status += ",reject=pointer"
             # A fresh install can have no name yet. A complete, unique
             # plate may guide a recheck, but never seeds the identity cache.
-            if not detail and len(eligible) == len(labels) == 1 and len(labels[0][0]) >= 2:
-                self.unverified_plate = labels[0]
-                if self.name and readings[0][2] >= .9:
-                    x, y, w, h = eligible[0]
+            if not detail and len(eligible) == 1 and (self.name or len(labels) == 1):
+                name, box, score = eligible[0]
+                if len(name) >= 2:
+                    self.unverified_plate = (name, box)
+                if self.name and score >= .9:
+                    x, y, w, h = box
                     point = (x + w / 2, y + h / 2 + 32)
                     self._hint_center = point
                     self._paired_hint = bool(prior and abs(prior[0] - point[0]) <= 6 * hs

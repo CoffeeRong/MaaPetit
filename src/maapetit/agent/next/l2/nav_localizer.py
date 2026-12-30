@@ -285,15 +285,30 @@ class TwoStageMapLocalizer:
             pred_xy = self._last_observed
         began = self._bus.now_ms()
         self.map_open_count += 1
-        anc = self._bus.locate_via_lease(
-            self._pano_cache,
-            self._h_rect,
-            self_name=self._player_name,
-            planet_name=self._ctx.planet_name,
-            predicted_xy=pred_xy, motion_xy=motion_xy,
-            search_hint=self._ctx.search_hint if reason is FixReason.START and self.map_open_count == 1 else None,
-            coord_mapper=self._coord_mapper,
-        )
+        cache = self._pano_cache
+        if reason is FixReason.START:
+            cache.discard_overview()
+        fix = None
+        try:
+            anc = self._bus.locate_via_lease(
+                cache, self._h_rect, self_name=self._player_name, planet_name=self._ctx.planet_name,
+                predicted_xy=pred_xy, motion_xy=motion_xy,
+                search_hint=self._ctx.search_hint if reason is FixReason.START and self.map_open_count == 1 else None,
+                coord_mapper=self._coord_mapper,
+            )
+            if self._bus.stopped or self._bus.focus_lost:
+                return None
+            fix = self._validated_fix(anc, grid, reason, began)
+            return fix
+        finally:
+            # A lens match is provisional until the capture clock, identity
+            # and floor have been checked, including failed opens and close errors.
+            if not fix or not fix.reliable or fix.body_yaw_deg is None:
+                cache.discard_overview()
+
+    def _validated_fix(
+        self, anc: Any, grid: NavGridSnapshot, reason: FixReason, began: int,
+    ) -> PositionFix | None:
         if anc is None or getattr(anc, "ambiguous", False):
             return None
         stamp = getattr(anc, "captured_ms", None)
@@ -302,6 +317,7 @@ class TwoStageMapLocalizer:
         name = str(getattr(anc, "discovered_name", "") or "").strip()
         if self._player_name and len(name) >= 2 and name.casefold() != self._player_name.casefold():
             return None
+        spec = grid.metadata.spec
         pt = spec.px_to_cell(float(anc.x), float(anc.y))
         score = float(getattr(anc, "confidence", 0.0) or 0.0)
         if not (0.0 <= score <= 1.0 and -0.5 <= pt.col < spec.width - 0.5

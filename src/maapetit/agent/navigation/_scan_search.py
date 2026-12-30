@@ -309,17 +309,27 @@ def _verified_detail(
             or not stable_pair(frame, current)):
         return None
     hit, _ = probe(current)
-    if (not hit or hit.source != "arrow" or hit.ambiguous or hit.is_blurred or hit.offscreen
-            or not hit.yaw_known or not math.isfinite(hit.yaw_deg) or not .8 <= hit.confidence <= 1.
+    if (not hit or not _named_arrow(hit, name, .8)
             or not hit.pano_xy or not alignment.includes(*hit.pano_xy)
             or math.dist(hit.pano_xy, predicted) > 3 * alignment.cell_px
-            or not centered(hit.frame_xy, hs, detail=True) or len(hit.candidates_pano) != 1
-            or hit.discovered_name.casefold() != name.casefold()
+            or not centered(hit.frame_xy, hs, detail=True)
             or hit.captured_ms is None or hit.captured_ms != captured_ms(current)
             or not hit.zoom_marker or not hit.zoom_marker.same_plate(current, frame)
             or not hit.zoom_marker.confirmed_by(frame, hs)):
         return None
     return hit
+
+
+def _named_arrow(hit: DetailedPanoLocate, name: str, minimum: float) -> bool:
+    if len(hit.candidates_pano) != 1 or not hit.pano_xy:
+        return False
+    candidate, x, y = hit.candidates_pano[0]
+    # The detailed locator rounds candidate coordinates to hundredths of a pixel.
+    return bool(hit.source == "arrow" and hit.zoom_marker and hit.yaw_known and math.isfinite(hit.yaw_deg)
+                and not hit.ambiguous and not hit.offscreen and not hit.is_blurred
+                and minimum <= hit.confidence <= 1. and math.dist((x, y), hit.pano_xy) <= .01
+                and candidate.casefold() == name.casefold()
+                and len(name) >= 2 and hit.discovered_name.casefold() == name.casefold())
 
 
 def search_scan(
@@ -332,12 +342,23 @@ def search_scan(
     """Acquire and verify one identity within a single map session."""
     budget = _SearchBudget(clock, "shrink" if cache.uses_max_zoom else "project")
     player = player or ScanPlayer(self_name, planet_name, horizontal_scale)
+    name = player.name
+    anchor = predicted_xy
+    prior, tile = cache.take_overview(name or "", horizontal_scale, anchor)
+    center = _OverviewCenter(horizontal_scale, prior)
+
+    def interrupted() -> bool:
+        return bool(runtime.stopped) or getattr(runtime, "focus_lost", False) is True
 
     def finish(hit: DetailedPanoLocate | None, count: int, state: str) -> tuple[DetailedPanoLocate | None, int, str]:
-        if runtime.stopped or getattr(runtime, 'focus_lost', False) is True:
+        if interrupted():
             hit, state = None, "stopped"
         elif clock() >= budget.deadline:
             hit, state = None, f"timeout_{budget.stage}"
+        elif hit and hit.pano_xy and name and state == "min_to_max" and _named_arrow(hit, name, .8):
+            fresh = player.overview_tile()
+            if fresh is not None or any(center.boundary()):
+                cache.remember_overview(name, horizontal_scale, hit.pano_xy, center.boundary(), fresh)
         budget.record()
         if callable(log := getattr(runtime, "log", None)):
             log(f"扫描地图定位 {state}，分段耗时(ms)={budget.elapsed}", detail=True)
@@ -361,11 +382,15 @@ def search_scan(
         verified = _verified_detail(original, current, cache, player.name, predicted_xy, probe, horizontal_scale)
         if verified:
             return finish(verified, 0, "verified_max")
+        if player.ambiguous:
+            return finish(None, 0, "player_changed")
         # Fallback shares the original deadline. Never spend another pan or
         # another map opening on a failed fast path.
         player.reset_detail()
         frame = current
     if wide:
+        if interrupted() or clock() >= budget.deadline:
+            return finish(None, 0, "interrupted")
         overview = seek_zoom(runtime, frame, "min", visible, deadline=budget.deadline, clock=clock)
         if overview is None:
             return finish(None, 0, "min_unconfirmed")
@@ -404,19 +429,17 @@ def search_scan(
     # Only the overview warrants an extended search. Keep detail retries local.
     checks = iter((v_swipe_px, -2 * v_swipe_px))
     older: Frame | None = None
-    name = player.name
-    prior = cache.take_edge(name or "", horizontal_scale, predicted_xy) if wide else (0., 0.)
-    center = _OverviewCenter(horizontal_scale, prior)
     adjustment: Direction | None = None
     pointer_rechecks = 0
     arrow_used = 0
     directed_used = 0
     hint_zoom = False
     hint_pan = False
+    revisiting = False
     last_hint = ""
     fine_adjusted = False
     used = 0
-    while not runtime.stopped and clock() < budget.deadline:
+    while not interrupted() and clock() < budget.deadline:
         if cache.uses_max_zoom and not at_zoom(zoom_fraction(frame, horizontal_scale), "min" if wide else "max"):
             return finish(None, used, "zoom_changed")
         swipe = None
@@ -425,13 +448,31 @@ def search_scan(
                 frame, ocr_fn=getattr(runtime, "ocr", None), self_name=name,
                 planet_name=planet_name, horizontal_scale=horizontal_scale, player=player,
             )
-            if runtime.stopped or clock() >= budget.deadline:
+            if interrupted() or clock() >= budget.deadline:
                 return finish(None, used, "stopped" if runtime.stopped else "timeout")
             if callable(log := getattr(runtime, "log", None)):
                 log(f"扫描地图粗定位（{used}/{MAX_PANS}）{player.status}", detail=True)
+            if player.ambiguous:
+                return finish(None, used, "player_changed")
             # A full name without its pointer is only a search hint. Recheck
             # locally, never promote it to a fix or sweep past it repeatedly.
             plate = getattr(player, "unverified_plate", None)
+            # Try the preceding confirmed crop only on entry and the first
+            # directed pan. A hit may guide centering but never supplies a fix.
+            guide = None
+            if marker is None and plate is None and tile is not None and name and (used <= 1 or revisiting):
+                guide = player.revisit(frame, tile)
+                if interrupted() or clock() >= budget.deadline:
+                    return finish(None, used, "interrupted")
+                if player.ambiguous:
+                    return finish(None, used, "player_changed")
+                if guide:
+                    revisiting = True
+                    last_hint = name.casefold()
+                    if callable(log := getattr(runtime, "log", None)):
+                        log("上次名牌与当前指针吻合，仅引导镜头，放大后重新核对。", detail=True)
+                elif revisiting:
+                    return finish(None, used, "pointer_unconfirmed")
             if last_hint and marker and (marker.discovered_name or "").casefold() != last_hint:
                 return finish(None, used, "player_changed")
             if marker is None and plate is not None and name and player.name:
@@ -467,7 +508,12 @@ def search_scan(
                     h_swipe_px=100, v_swipe_px=72, horizontal_scale=horizontal_scale,
                 )
             arrow = marker.offscreen_dir_xy if marker and marker.offscreen else None
-            if marker and marker.found and marker.foot_xy is not None and not marker.offscreen:
+            if guide is not None:
+                if budget.stage == "sweep":
+                    budget.enter("center")
+                swipe = center.drag(guide)
+                hint_zoom = swipe is None
+            elif marker and marker.found and marker.foot_xy is not None and not marker.offscreen:
                 if budget.stage == "sweep":
                     budget.enter("center")
                 swipe = center.drag(marker.foot_xy, marker)
@@ -506,6 +552,8 @@ def search_scan(
             if callable(log := getattr(runtime, "log", None)):
                 outcome = "matched" if hit else "offscreen" if arrow else "miss"
                 log(f"扫描地图精定位（{used}/{MAX_PANS}）{player.status},projection={outcome}", detail=True)
+            if player.ambiguous:
+                return finish(None, used, "player_changed")
             if runtime.stopped or clock() >= budget.deadline:
                 return finish(None, used, "stopped" if runtime.stopped else "timeout")
             if hit is not None:
@@ -514,26 +562,24 @@ def search_scan(
                 if hit.ambiguous or hit.offscreen:
                     return finish(None, used, "player_changed")
                 if hit.source == "covered":
-                    if not hint_zoom or not predicted_xy or zoom_reference is None or zoom_reference is frame:
+                    if revisiting or not hint_zoom or not anchor or zoom_reference is None or zoom_reference is frame:
                         return finish(None, used, "pointer_unconfirmed")
                     budget.enter("verify")
                     second, _ = probe(zoom_reference)
-                    position = _covered_position(hit, second, last_hint, predicted_xy, cache, horizontal_scale)
+                    position = _covered_position(hit, second, last_hint, anchor, cache, horizontal_scale)
                     if position is None:
                         return finish(None, used, "pointer_unconfirmed")
                     if callable(log := getattr(runtime, "log", None)):
                         log("指针被遮挡，双帧名牌、角色图标和地图配准一致，仅确认位置。", detail=True)
                     return finish(position, used, "covered_position")
-                if hint_zoom:
+                if hint_zoom or revisiting:
                     alignment = cache.localization_bounds
                     if (not alignment or not hit.pano_xy
                             or not alignment.includes(*hit.pano_xy)
-                            or (predicted_xy and math.dist(hit.pano_xy, predicted_xy) > 12 * alignment.cell_px)
-                            or (not predicted_xy and (hit.confidence < .8 or hit.is_blurred
+                            or (anchor and math.dist(hit.pano_xy, anchor) > 12 * alignment.cell_px)
+                            or (not anchor and (hit.confidence < .8
                                                      or not centered(hit.frame_xy, horizontal_scale, detail=True)))
-                            or hit.source != "arrow" or hit.zoom_marker is None
-                            or hit.confidence < .7 or not hit.yaw_known or len(hit.candidates_pano) != 1
-                            or hit.discovered_name.casefold() != last_hint):
+                            or not _named_arrow(hit, last_hint, .7)):
                         return finish(None, used, "pointer_unconfirmed")
                 partial = (hit.zoom_marker is not None and len(hit.candidates_pano) == 1
                            and len(hit.discovered_name) == 1 and hit.discovered_name in (name or ""))
@@ -601,15 +647,11 @@ def search_scan(
                         if not hit.zoom_marker.same_plate(frame, check):
                             return finish(None, used, "view_changed")
                         if not hit.zoom_marker.confirmed_by(check, horizontal_scale):
-                            if partial or hint_zoom:
+                            if partial or hint_zoom or revisiting:
                                 return finish(None, used, "player_changed")
                             if callable(log := getattr(runtime, "log", None)):
                                 log("扫描地图朝向未通过双帧复核，保留位置并拒绝本次朝向。", detail=True)
                             hit = position_only or replace(hit, yaw_known=False)
-                    if (any(center.boundary()) and hit.pano_xy and hit.yaw_known and hit.source == "arrow"
-                            and name and hit.discovered_name.casefold() == name.casefold() and hit.confidence >= .8
-                            and not runtime.stopped and clock() < budget.deadline):
-                        cache.remember_edge(name, horizontal_scale, hit.pano_xy, center.boundary())
                     return finish(hit, used, "min_to_max")
 
         if used >= MAX_PANS:
@@ -653,7 +695,7 @@ def search_scan(
                 if dy is None:
                     return finish(None, used, "no_marker")
                 swipe = compute_offscreen_follow_swipe((0.0, float(dy)), v_swipe_px=abs(dy))
-        if runtime.stopped or clock() >= budget.deadline or not callable(getattr(runtime, "swipe", None)):
+        if interrupted() or clock() >= budget.deadline or not callable(getattr(runtime, "swipe", None)):
             return finish(None, used, "interrupted")
         if runtime.swipe(*swipe, duration_ms=300, post_delay=0.25) is False:
             return finish(None, used, "input_rejected")

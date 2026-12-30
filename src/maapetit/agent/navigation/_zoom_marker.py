@@ -14,6 +14,10 @@ Box = tuple[int, int, int, int]
 _MAX_ORBIT = 36
 
 
+class ConflictingPointers(ValueError):
+    """Two distinct cones cannot be treated as one occluded direction."""
+
+
 @dataclass(frozen=True)
 class ZoomMarker:
     plate: Box
@@ -74,7 +78,9 @@ def _pointer(mask: Frame, origin: Point, scale: float, *, min_radius: float) -> 
         if abs(math.remainder(direction - orbit, math.tau)) <= math.radians(35):
             mx, my = centers[index]
             matches.append(((float(mx), float(my)), direction))
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) > 1:
+        raise ConflictingPointers
+    return matches[0] if matches else None
 
 
 def _sand_votes(hsv: Frame, origin: Point, scale: float, overview: bool) -> list[tuple[Point, float]]:
@@ -118,6 +124,15 @@ def shared_pointer_area(first: Box, second: Box, scale: float) -> bool:
 def read_zoom_marker(
     frame: Frame, plate: Box | None, horizontal_scale: float, *, overview: bool = False,
 ) -> ZoomMarker | None:
+    try:
+        return measure_pointer(frame, plate, horizontal_scale, overview=overview)
+    except ConflictingPointers:
+        return None
+
+
+def measure_pointer(
+    frame: Frame, plate: Box | None, horizontal_scale: float, *, overview: bool = False,
+) -> ZoomMarker | None:
     """Vote over separate orange cores so soil, shadows and highlights cannot steer a turn."""
     if plate is None or horizontal_scale <= 0:
         return None
@@ -158,7 +173,11 @@ def read_zoom_marker(
         return None
     centers, angles = zip(*votes, strict=True)
     mean = np.exp(1j * np.asarray(angles)).mean()
-    if abs(mean) < 0.975 or np.ptp(centers, axis=0).max() > 5:
+    if np.ptp(centers, axis=0).max() > 5:
+        raise ConflictingPointers
+    # One spatially consistent cone can have a noisy tip. Withhold its
+    # direction while allowing the separate two-frame position check.
+    if abs(mean) < 0.975:
         return None
     mx, my = np.median(centers, axis=0)
     return ZoomMarker(plate, (x0 + float(mx), y0 + float(my)), math.degrees(np.angle(mean)) % 360)

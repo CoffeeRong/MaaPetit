@@ -391,10 +391,12 @@ def _settle_center_roi(runtime: Any, frame: Any, *, checks: int = 5, interval: f
     for _ in range(0 if runtime.stopped or not isinstance(frame, np.ndarray) else max(0, int(checks))):
         runtime.sleep(float(interval))
         cur = prev if runtime.stopped else runtime.capture()
-        if not isinstance(cur, np.ndarray) or cur.shape[:2] != prev.shape[:2]:
+        if not isinstance(cur, np.ndarray) or cur.shape != prev.shape or cur.dtype != prev.dtype or not cur.size:
             return prev if not isinstance(cur, np.ndarray) else cur
         ry, rx = max(0, (cur.shape[0] - 360) // 2), max(0, (cur.shape[1] - 640) // 2)
-        gap = float(np.mean(np.abs(cur[ry:ry + 360, rx:rx + 640].astype(np.float32) - prev[ry:ry + 360, rx:rx + 640].astype(np.float32))))
+        roi = np.s_[ry:ry + 360, rx:rx + 640]
+        # L1 counts every channel without allocating two float copies per capture.
+        gap = cv2.norm(cur[roi], prev[roi], cv2.NORM_L1) / cur[roi].size
         prev = cur
         if gap < float(mad):
             break
