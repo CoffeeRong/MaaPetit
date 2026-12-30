@@ -8,7 +8,7 @@ import pytest
 from maapetit.agent.navigation import v2_contracts as nav, weighted_grid as wg
 from maapetit.agent.navigation.jump_edges import HeightTerrain, JumpTable
 from maapetit.agent.next.l3.nav_twin import MotionProfile
-from maapetit.agent.next.l4.nav_planner import SessionObstacleOverlay, TimeCostSearch
+from maapetit.agent.next.l4.nav_planner import SessionObstacleOverlay, TimeCostSearch, patrol_reachability
 
 
 def _terrain(z, *, jumps=False, codes=None):
@@ -101,6 +101,62 @@ def test_directed_links_and_custom_topologies_keep_their_own_authority():
     given.clear()
     assert changed.may_reach(a, b)
     assert changed.edges_by_src[a] == (edge,)
+
+
+@pytest.mark.parametrize("dx,dy", [(1, 0), (0, 1), (-1, 0), (0, -1)])
+@pytest.mark.parametrize("rise", [-1, 1])
+def test_diagonal_to_lip_cannot_erase_the_supported_approach(dx, dy, rise):
+    """The cheapest arrival can cross the lip but the executor cannot jump from it."""
+    start = nav.CellId(4 - dx + dy, 4 - dy - dx)
+    dry = nav.CellId(4 - dx, 4 - dy)
+    lip = nav.CellId(4, 4)
+    goal = nav.CellId(4 + dx, 4 + dy, rise)
+    cells = {c: nav.NavCell(c, nav.Surface.CLEAR, nav.Region.LAND) for c in (start, dry, lip, goal)}
+    cells[lip] = replace(cells[lip], step_seam=True, passage=nav.Passage.SEAM)
+    diagonal = nav.NavEdge(start, lip, .6 * 2**.5, nav.SegmentKind.DIAGONAL45)
+    walk = nav.NavEdge(start, dry, .6, nav.SegmentKind.AXIS)
+    approach = nav.NavEdge(dry, lip, .6, nav.SegmentKind.AXIS)
+    jump = nav.NavEdge(lip, goal, .6, nav.SegmentKind.SINGLE_STEP)
+    grid = nav.NavGridSnapshot(
+        nav.MapMetadata("cliff", "1", nav.GridSpec(9, 9)), cells,
+        {start: (diagonal, walk), dry: (approach,), lip: (jump,), goal: ()}, (0, rise),
+    )
+    overlay = SessionObstacleOverlay(grid)
+    view, policy = overlay.snapshot(), nav.RoutePolicy()
+    search = TimeCostSearch(MotionProfile())
+    assert search.search(grid, view, policy, start, lip)[0] == (diagonal,)
+    assert search.search(grid, view, policy, lip, goal)[0] == (jump,)
+    assert search.search(grid, view, policy, start, goal)[0] == (walk, approach, jump)
+    assert goal in patrol_reachability(grid, view, policy, start)[0]
+    # Disable only the last dry approach. Keep the diagonal and jump individually legal.
+    no_approach = replace(grid, edges_by_src={**grid.edges_by_src, dry: ()})
+    # A bridge cannot supply a dry approach even if it is traversable.
+    bridge = replace(grid, cells={**cells, dry: replace(cells[dry], passage=nav.Passage.BRIDGE)})
+    for graph in (no_approach, bridge):
+        assert goal not in patrol_reachability(graph, view, policy, start)[0]
+        with pytest.raises(nav.NavPlanError, match="No path"):
+            search.search(graph, view, policy, start, goal)
+
+
+@pytest.mark.parametrize("turn", [False, True])
+def test_unverified_landing_can_only_continue_one_more_step_in_line(turn):
+    a, b = nav.CellId(1, 1), nav.CellId(2, 1, 1)
+    c = nav.CellId(2, 2, 2) if turn else nav.CellId(3, 1, 2)
+    d = nav.CellId(c.col + 1, c.row, 3)
+    cells = {p: nav.NavCell(p, nav.Surface.CLEAR, nav.Region.LAND, step_seam=p in (b, c))
+             for p in (a, b, c, d)}
+    edges = {x: (nav.NavEdge(x, y, .6, nav.SegmentKind.SINGLE_STEP),)
+             for x, y in ((a, b), (b, c), (c, d))}
+    grid = nav.NavGridSnapshot(nav.MapMetadata("steps", "1", nav.GridSpec(6, 6)), cells, edges, (0, 1, 2, 3))
+    policy, view = nav.RoutePolicy(), SessionObstacleOverlay(grid).snapshot()
+    reached, _ = patrol_reachability(grid, view, policy, a)
+    assert (c in reached) == (not turn)
+    assert d not in reached
+    search = TimeCostSearch(MotionProfile())
+    if not turn:
+        assert len(search.search(grid, view, policy, a, c)[0]) == 2
+    with pytest.raises(nav.NavPlanError):
+        search.search(grid, view, policy, a, c if turn else d)
 
 
 @pytest.mark.parametrize('n,limit', [(2, 0), (8, 1), (101, 20000)])
