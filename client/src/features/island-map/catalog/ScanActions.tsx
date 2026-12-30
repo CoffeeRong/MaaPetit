@@ -31,7 +31,7 @@ interface Catalog {
   preview?: Geometry | null;
   unsupportedScreen?: number[] | null;
   settings: Settings;
-  snapshots: { id: string; time: number; map: number; layers: number }[];
+  snapshots: { id: string; account: number; time: number; map: number; layers: number }[];
   scans: { geometry?: Geometry | null; id: string; time: number; island: string; tiles: number; status: string; overlap: (number | null)[] }[];
   events: { time: number; state: string; action: string; reason: string; observations?: { elapsedMs?: Record<string, number> }[] }[];
 }
@@ -76,7 +76,7 @@ export default function ScanActions({ preview, refresh, openMap }: {
   const settings = draft ?? data?.settings;
   const dirty = !!draft;
   const snapshotLabel = (c: Catalog['snapshots'][number]) =>
-    [c.map, when(c.time), c.layers + ' ' + t('islandMap.layers'), c.id.slice(-6)].join(' · ');
+    [t('islandMap.cacheAccount') + ' ' + c.account, c.map, when(c.time), c.layers + ' ' + t('islandMap.layers'), c.id.slice(-6)].join(' · ');
   function close() {
     if (pending) return;
     if (dirty) {
@@ -184,6 +184,7 @@ export default function ScanActions({ preview, refresh, openMap }: {
         </>}
         {page === 'scanOptions' && <>
           <h3>{t('islandMap.optionalScan')}</h3>
+          <p className="atlas-note">{t('islandMap.visualHelp')}</p>
           <p>{t('islandMap.scanModeCopy')}</p>
           {data.unsupportedScreen ? <div className="rounded-lg border border-red-500/50 bg-red-500/5 p-2" role="alert">
             <strong>{t('islandMap.gameWindow')} {pixels(data.unsupportedScreen)}</strong>
@@ -213,15 +214,12 @@ export default function ScanActions({ preview, refresh, openMap }: {
             <p>{t('islandMap.stepHint')} {percent(1 - settings.horizontal / 1120)} × {percent(1 - settings.vertical / 398)}</p>
             {allowed && <label>{t('islandMap.snapshot')}
               <select className="w-full" value={settings.snapshot} onChange={e => change({ snapshot: e.target.value })}>
-                <option value="">{t('islandMap.autoCache')}</option>
+                <option value="">{t('islandMap.visual')}</option>
                 {expired && <option value={settings.snapshot} disabled>{t('islandMap.SnapshotChanged')}</option>}
                 {data.snapshots.map(c => <option key={c.id} value={c.id}>{snapshotLabel(c)}</option>)}
               </select>
             </label>}
-            {allowed && !settings.snapshot && <p role="status">
-              {t(data.snapshots.length > 1 ? 'islandMap.ChooseSnapshot'
-                : data.snapshots.length ? 'islandMap.snapshotHint' : 'islandMap.TerrainUnavailable')}
-            </p>}
+            {allowed && settings.snapshot && <p role="status">{t('islandMap.snapshotHint')}</p>}
             {dirty && <button onClick={() => { setDraft(null); setMessage(''); }}>{t('islandMap.discardScan')}</button>}
             <button className="atlas-primary" disabled={disabled} onClick={() => void request('save')}>{t('islandMap.saveScan')}</button>
           </fieldset>
@@ -233,7 +231,8 @@ export default function ScanActions({ preview, refresh, openMap }: {
             <div className="flex-1">{scan.island.slice(-6)} · {when(scan.time)} · {t('islandMap.' + scan.status, scan.status)}
               {scan.geometry && <ScanGeometry plan={scan.geometry} />}
               <p>{t('islandMap.actualOverlap', { count: scan.tiles })} {scan.overlap.map(percent).join(' × ')}</p></div>
-            <button disabled={!allowed || disabled || dirty} onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
+            <button disabled={!allowed || disabled || dirty || !settings.snapshot}
+              onClick={() => void request('register', scan.id)}>{t('islandMap.realign')}</button>
           </article>)}
           {!!data.events.length && <h3>{t('islandMap.fixHistory')}</h3>}
           {data.events.slice(0, 12).map((ev, i) => <details key={ev.time + '-' + i}>

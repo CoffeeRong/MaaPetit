@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 from .island_cache import IslandCacheStore, map_revision, reviewed_trees
-from .map_objects import ClassicalVoxelObjectDetector, MapObjectResult, TreeObject, merge_objects_incremental
+from .map_objects import ClassicalVoxelObjectDetector, MapObjectResult, TreeObject, merge_objects_incremental, visible_pixels
 from .terrain_layers import add_tree_obstacles
 from .weighted_grid import WeightedTraversableGrid, choose_tree_approach_point
 
@@ -58,12 +58,20 @@ def redetect_saved_trees(
     if not revision or map_revision(meta) != revision or edits["revision"] != edit_revision:
         raise ValueError("MapChanged")
     image, grid, old = store.load_pano(island), store.load_grid(island), store.load_objects(island)
-    if (image is None or grid is None or old is None or image.shape[:2] != (grid.pano_h, grid.pano_w)
-            or meta.get("map_source") == "game_cache"):
+    if image is None or old is None or meta.get("map_source") == "game_cache":
         raise ValueError("InvalidScan")
-    unit = grid.resolution_px
+    if meta.get("map_source") == "visual":
+        if image.shape[:2] != (meta.get("pano_h"), meta.get("pano_w")):
+            raise ValueError("InvalidScan")
+        pitch = float(meta["tile_px"])
+        unit = round(pitch)
+    elif grid is not None and image.shape[:2] == (grid.pano_h, grid.pano_w):
+        unit = grid.resolution_px
+        pitch = float(unit)
+    else:
+        raise ValueError("InvalidScan")
     detected = ClassicalVoxelObjectDetector().detect(image, meta={
-        "tile_px": unit, "scale": unit / 10., "valid_mask": image.max(axis=2) > 6,
+        "tile_px": pitch, "scale": pitch / 10., "valid_mask": visible_pixels(image),
         "planar_grid": meta.get("stitch_mode") == "planar_grid", "unwarp": meta.get("unwarp"),
         "flat_rectified": meta.get("flat_rectified", False), "chunk_grid": meta.get("chunk_grid"),
     })
@@ -73,6 +81,8 @@ def redetect_saved_trees(
     after = {t.id for t in current}
     if not detected.trees and before:
         raise ValueError("NoTreeEvidence")
-    add_tree_obstacles(grid, current)
-    target = store.publish_tree_copy(island, meta, grid, refresh_approach_points(merged, grid), edits)
+    if grid is not None:
+        add_tree_obstacles(grid, current)
+        merged = refresh_approach_points(merged, grid)
+    target = store.publish_tree_copy(island, meta, grid, merged, edits)
     return dict(island=target, trees=len(after), added=len(after-before), lost=len(before-after))

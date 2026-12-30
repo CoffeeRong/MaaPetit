@@ -4,12 +4,13 @@ import { screenToWorld } from '@/island/minimapCanvas';
 export type Point = { x: number; y: number };
 export type MapLayer = 'scan' | 'cache' | 'blend';
 export type MapTool = 'point' | 'origin' | 'searchHint' | 'marker' | 'block' | 'area';
-export type MapState = 'updating' | 'missing' | 'terrain' | 'scan' | 'aligned' | 'located';
+export type MapState = 'updating' | 'missing' | 'visual' | 'terrain' | 'scan' | 'aligned' | 'located';
 export type Frame = { width: number; height: number };
 export type Camera = Point & { zoom: number };
 
 export function mapState(island: IslandSummary, snap: MinimapSnapshot | null): MapState {
   if (!island.map_revision) return 'updating';
+  if (island.map_source === 'visual' && island.has_scan && island.pano_w && island.pano_h) return 'visual';
   if (!island.has_grid || !island.pano_w || !island.pano_h) return 'missing';
   if (!island.has_scan) return 'terrain';
   if (snap?.pose && snap.gps?.mode !== 'rehearse' && snap.pose.confidence > 0) return 'located';

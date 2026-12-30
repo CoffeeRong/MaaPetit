@@ -8,6 +8,7 @@ from typing import Any
 
 from maapetit.agent.file_io import read_json, write_json
 from maapetit.agent.navigation.game_cache import WorldGrid
+from maapetit.agent.navigation.scan_identity import live_map
 from maapetit.agent.navigation.island_cache import IslandCacheStore, map_revision
 from maapetit.agent.navigation.v2_contracts import (
     Arrival, CellId, GridPoint, KeyMask, MotionPhase, NavGoal, NavGridSnapshot, NavPlanError,
@@ -59,6 +60,8 @@ class IslandRouteMap:
         revision = map_revision(meta)
         if not revision:
             raise NavPlanError("map_updating" if meta.get("updating") else "incomplete_cache")
+        if meta.get("map_source") == "visual":
+            raise NavPlanError("VisualOnly")
         terrain = store.load_grid(cid)
         if terrain is None:
             raise NavPlanError("incomplete_cache")
@@ -73,7 +76,7 @@ class IslandRouteMap:
         grid = build_nav_grid_from_weighted(
             terrain, map_id=cid, map_revision=revision, planet_name=str(meta.get("planet_name") or cid),
             meters_per_cell=cell, supports_rescue=True,
-            supports_map_ui=meta.get("map_source") != "game_cache" and (store.island_dir(cid) / "pano_rect.png").is_file(),
+            supports_map_ui=live_map(meta) and (store.island_dir(cid) / "pano_rect.png").is_file(),
         )
         cal = store.load_calibration(cid)
         dpp = float(cal.get("deg_per_mouse_px") or 0.053618)

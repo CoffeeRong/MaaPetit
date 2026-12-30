@@ -12,8 +12,8 @@ const source = (caseName: string) => ({ ...scan, optionValues: { MapSource: { ty
 const update = { taskName: 'island_map_update', optionValues: {} };
 beforeEach(() => { vi.resetAllMocks(); });
 
-it('never prompts for unrelated tasks or flat import', async () => {
-  expect(await prepareTerrainAccess([source('flat'), { ...scan, taskName: 'fish' }], t)).toBe('ready');
+it('never prompts for unrelated tasks, independent scans or flat import', async () => {
+  expect(await prepareTerrainAccess([source('visual'), source('flat'), { ...scan, taskName: 'fish' }], t)).toBe('ready');
   expect(invoke).not.toHaveBeenCalled();
   expect(message).not.toHaveBeenCalled();
 });

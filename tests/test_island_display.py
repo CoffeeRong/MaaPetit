@@ -187,7 +187,7 @@ def test_unrelated_runtime_keeps_its_display_support():
     assert runtime.viewport.vertical_scale == pytest.approx(.9)
 
 
-@pytest.mark.parametrize("mode", ["pano", "flat", "flat_cache", "update", "locate", "minimap", "calibrate", "coastal"])
+@pytest.mark.parametrize("mode", ["pano", "visual", "flat", "flat_cache", "update", "locate", "minimap", "calibrate", "coastal"])
 def test_live_actions_stop_before_ocr_or_input(tmp_path, monkeypatch, mode):
     from maapetit.agent.action import coastal_route_test, island_map, map_player_locate, minimap_goto, motion_calibrate_action
     from maapetit.agent.navigation.cache_access import CacheAccess
@@ -202,6 +202,8 @@ def test_live_actions_stop_before_ocr_or_input(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(motion_calibrate_action, "IslandCacheStore", lambda _: store)
     if mode == "flat_cache":
         # Exercise the live fallback with a valid, authorized test snapshot.
+        from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings, fingerprint
+
         nav, layer = tmp_path / "test.nav", tmp_path / "test.bin"
         nav.write_bytes(b"mesh")
         layer.write_bytes(b"mask")
@@ -209,6 +211,7 @@ def test_live_actions_stop_before_ocr_or_input(tmp_path, monkeypatch, mode):
         monkeypatch.setattr("maapetit.agent.navigation.cache_access.discover_game_cache",
                             Mock(return_value=[candidate]))
         CacheAccess(store.root).decide("allowed")
+        ScanHistory(store.root).save(ScanSettings(snapshot=fingerprint(candidate)))
     actions = {
         "update": island_map.IslandMapUpdateAction,
         "locate": map_player_locate.MapPlayerLocateAction,

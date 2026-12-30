@@ -535,28 +535,21 @@ def parse_btid(
     return cells
 
 
-def parse_nvdb(
-    data: bytes | bytearray | memoryview,
-    surface: int = 0,
-    key: MapKey | tuple[int, int] | None = None,
-) -> list[NavPolygon]:
-    """解析 NVDB 指定 surface 的 VAND v16 tile，返回 kind==0 的多边形。
-
-    NVDB 头只记录 map_id，不记录 scene；key 中的 scene 无法从二进制校验，
-    因此这里只校验 map_id（scene 由文件名/缓存集负责配对）。
-    """
-    view = _byte_view(data)
+def _nvdb_tiles(
+    view: memoryview, surface: int | None, key: MapKey | tuple[int, int] | None,
+) -> Iterable[tuple[int, int]]:
+    """Validate the container once for both polygon decoding and terrain identity."""
     size = len(view)
     if size < NVDB_HEADER_BYTES:
         raise GameCacheFormatError("NVDB 头被截断")
     if bytes(view[:4]) != NVDB_MAGIC:
         raise GameCacheFormatError("NVDB magic 无效")
-    if surface < 0:
+    if surface is not None and surface < 0:
         raise GameCacheFormatError(f"NVDB surface 索引非法: {surface}")
 
     map_id = struct.unpack_from("<I", view, 4)[0]
     surface_count = struct.unpack_from("<I", view, 16)[0]
-    if surface >= surface_count:
+    if surface_count == 0 or (surface is not None and surface >= surface_count):
         raise GameCacheFormatError(f"NVDB surface {surface} 超出范围（共 {surface_count} 个）")
 
     expected = _coerce_key(key)
@@ -564,7 +557,7 @@ def parse_nvdb(
         raise GameCacheFormatError(f"NVDB 属于地图 {map_id}，期望 {expected.map_id}")
 
     offset = NVDB_HEADER_BYTES
-    for index in range(surface + 1):
+    for index in range(surface_count if surface is None else surface + 1):
         if offset + 8 > size:
             raise GameCacheFormatError("NVDB surface 头被截断")
         surface_size, name_len = struct.unpack_from("<II", view, offset)
@@ -578,10 +571,9 @@ def parse_nvdb(
         tile_count = struct.unpack_from("<I", view, cursor)[0]
         cursor += 4
         offset = end
-        if index < surface:
+        if surface is not None and index < surface:
             continue
 
-        polygons: list[NavPolygon] = []
         for _ in range(tile_count):
             if cursor + 4 > end:
                 raise GameCacheFormatError("NVDB tile 长度字段被截断")
@@ -598,36 +590,64 @@ def parse_nvdb(
             if tile_version != NVDB_TILE_VERSION:
                 raise GameCacheFormatError(f"不支持的 navmesh tile 版本: {tile_version}")
 
-            poly_count, vert_count = struct.unpack_from("<ii", view, start + 20)
-            if poly_count < 0 or vert_count < 0:
-                raise GameCacheFormatError("NVDB tile 顶点/多边形数量为负")
-            verts_start = start + VAND_HEADER_BYTES
-            poly_start = verts_start + vert_count * NVDB_VERTEX_BYTES
-            if poly_start + poly_count * NVDB_POLYGON_BYTES > tile_end:
-                raise GameCacheFormatError("NVDB tile 顶点/多边形数据被截断")
-
-            verts = [
-                struct.unpack_from("<fff", view, verts_start + v * NVDB_VERTEX_BYTES)
-                for v in range(vert_count)
-            ]
-            for p in range(poly_count):
-                po = poly_start + p * NVDB_POLYGON_BYTES
-                kind = view[po + 27]
-                if kind != 0:
-                    # 非导航多边形（如 detail mesh）不参与世界栅格，跳过即可。
-                    continue
-                edge_count = view[po + 28]
-                if not MIN_POLYGON_EDGES <= edge_count <= MAX_POLYGON_EDGES:
-                    raise GameCacheFormatError(f"NVDB 多边形边数非法: {edge_count}")
-                flags = struct.unpack_from("<H", view, po + 24)[0]
-                indices = struct.unpack_from("<" + "H" * edge_count, view, po)
-                if any(idx >= vert_count for idx in indices):
-                    raise GameCacheFormatError("NVDB 多边形顶点索引越界")
-                polygons.append(NavPolygon(tuple(verts[idx] for idx in indices), flags))
+            yield start, tile_end
             cursor = next_cursor
-        return polygons
 
-    raise GameCacheFormatError("NVDB 缺少 surface")
+
+def terrain_payload(view: memoryview) -> Iterable[memoryview]:
+    """NVDB v16 contains per-write data outside the tiles, ignored by both surfaces.
+
+    Keep the surface headers, tile lengths, all VAND bytes and any extensions.
+    The full-file snapshot still guards every read and publication.
+    """
+    yield view[:8]
+    offset = 16
+    for _, end in _nvdb_tiles(view, None, None):
+        yield view[offset:end]
+        offset = end + NVDB_TILE_TRAILER_BYTES
+    yield view[offset:]
+
+
+def parse_nvdb(
+    data: bytes | bytearray | memoryview,
+    surface: int = 0,
+    key: MapKey | tuple[int, int] | None = None,
+) -> list[NavPolygon]:
+    """解析 NVDB 指定 surface 的 VAND v16 tile，返回 kind==0 的多边形。
+
+    NVDB 头只记录 map_id，不记录 scene；key 中的 scene 无法从二进制校验，
+    因此这里只校验 map_id（scene 由文件名/缓存集负责配对）。
+    """
+    view = _byte_view(data)
+    polygons: list[NavPolygon] = []
+    for start, tile_end in _nvdb_tiles(view, surface, key):
+        poly_count, vert_count = struct.unpack_from("<ii", view, start + 20)
+        if poly_count < 0 or vert_count < 0:
+            raise GameCacheFormatError("NVDB tile 顶点/多边形数量为负")
+        verts_start = start + VAND_HEADER_BYTES
+        poly_start = verts_start + vert_count * NVDB_VERTEX_BYTES
+        if poly_start + poly_count * NVDB_POLYGON_BYTES > tile_end:
+            raise GameCacheFormatError("NVDB tile 顶点/多边形数据被截断")
+
+        verts = [
+            struct.unpack_from("<fff", view, verts_start + v * NVDB_VERTEX_BYTES)
+            for v in range(vert_count)
+        ]
+        for p in range(poly_count):
+            po = poly_start + p * NVDB_POLYGON_BYTES
+            kind = view[po + 27]
+            if kind != 0:
+                # 非导航多边形（如 detail mesh）不参与世界栅格，跳过即可。
+                continue
+            edge_count = view[po + 28]
+            if not MIN_POLYGON_EDGES <= edge_count <= MAX_POLYGON_EDGES:
+                raise GameCacheFormatError(f"NVDB 多边形边数非法: {edge_count}")
+            flags = struct.unpack_from("<H", view, po + 24)[0]
+            indices = struct.unpack_from("<" + "H" * edge_count, view, po)
+            if any(idx >= vert_count for idx in indices):
+                raise GameCacheFormatError("NVDB 多边形顶点索引越界")
+            polygons.append(NavPolygon(tuple(verts[idx] for idx in indices), flags))
+    return polygons
 
 
 def _points_in_polygon(

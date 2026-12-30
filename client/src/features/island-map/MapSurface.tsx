@@ -234,7 +234,7 @@ export default function MapSurface(props: SurfaceProps) {
       {menu && <div role="group" className="absolute z-10 grid gap-1 rounded-lg border border-border bg-bg-primary p-1 shadow-lg"
         style={{ left: Math.max(0, Math.min(menu.screen.x, frame.width - 155)), top: Math.max(0, Math.min(menu.screen.y, frame.height - 155)) }}
         onKeyDown={(event) => { if (event.key === 'Escape') setMenu(undefined); }}>
-        {(['point', 'origin', 'marker', 'block'] as const).map((mode) =>
+          {(island.map_source === 'visual' ? ['marker'] as const : ['point', 'origin', 'marker', 'block'] as const).map((mode) =>
           <button key={mode} type="button" onClick={() => { onPick(menu.point, mode); setMenu(undefined); }}>{t('islandMap.' + mode)}</button>)}
       </div>}
       <div className="atlas-float absolute right-3 top-8 grid">

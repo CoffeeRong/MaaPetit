@@ -32,19 +32,21 @@ def select_cache_set(
     uid: str = "",
     scene: int | None = _DEFAULT_SCENE,
     map_id: int | None = None,
+    snapshot: str = "",
 ) -> GameCacheSet | None:
-    """多个候选必须由用户明确选择，不能按修改时间猜测当前岛屿。"""
-    sets = access.discover(root)
-    candidates = [s for s in sets if s.nav_path is not None and s.btid_paths]
-    if uid:
-        candidates = [s for s in candidates if s.uid == str(uid)]
-    if scene is not None:
-        candidates = [s for s in candidates if s.scene == int(scene)]
-    if map_id is not None:
-        candidates = [s for s in candidates if s.map_id == int(map_id)]
-    if len(candidates) > 1:
-        raise ValueError("ChooseSnapshot")
-    return candidates[0] if candidates else None
+    """Even a single cache can describe a different island."""
+    def matches(cache: GameCacheSet) -> bool:
+        return (cache.nav_path is not None and bool(cache.btid_paths)
+                and (not uid or cache.uid == str(uid))
+                and (scene is None or cache.scene == int(scene))
+                and (map_id is None or cache.map_id == int(map_id)))
+
+    if not snapshot:
+        if any(matches(c) for c in access.discover(root)):
+            raise ValueError("ChooseSnapshot")
+        return None
+    chosen = access.select(root, snapshot).cache
+    return chosen if matches(chosen) else None
 
 
 def align_chunk_grid_to_world(
@@ -230,7 +232,7 @@ def attach_game_cache(
     """读取缓存并附加到 bundle；网格 chunk 数不匹配时拒绝，避免错位。"""
     if selection:
         access.require()
-        expected = selection.bound_grid(bundle.registration, legacy_choice=selection.explicit)
+        expected = selection.bound_grid(bundle.registration, legacy_choice=True)
         if grid is not None and grid != expected:
             raise ValueError("SnapshotChanged")
         grid = expected
@@ -270,7 +272,7 @@ def attach_game_cache(
         "layers": sorted(world.layers),
     }
     if selection:
-        bundle.registration["game_cache"].update(snapshot=selection.stamp, snapshot_version=2)
+        bundle.registration["game_cache"].update(snapshot=selection.stamp, snapshot_version=2, content=selection.content)
     mpp = float(world.grid.meters_per_cell) / max(bundle.grid.cell_width_px, 1e-6)
     bundle.registration["meters_per_pixel"] = mpp
     return bundle, world, chosen
@@ -302,13 +304,14 @@ def build_cache_bundle(
     map_id: int | None = None,
     cell_px: int = 16,
     grid: WorldGrid | None = None,
+    snapshot: str = "",
 ) -> tuple[FlatMapBundle, GameCacheWorld, GameCacheSet]:
     """仅用游戏缓存渲染一张世界栅格底图（B 的独立地图源）。
 
     缓存没有树木/地标，所以这张图只承担地形、不可通行区与米制坐标；树木识别
     仍由 A（截图平面图）负责。网格线按 16 cell 画，保持与 A 的 ChunkGrid 同构。
     """
-    chosen = select_cache_set(root, access=access, uid=uid, scene=scene, map_id=map_id)
+    chosen = select_cache_set(root, access=access, uid=uid, scene=scene, map_id=map_id, snapshot=snapshot)
     if chosen is None:
         raise FileNotFoundError(f"未找到可用的 BTID/NVDB 缓存：{root or default_game_cache_root()}")
     world = chosen.to_world_grid(grid=grid, samples=1)

@@ -106,5 +106,8 @@ describe('island coordinates', () => {
     expect(mapState({ ...map, has_scan: false }, null)).toBe('terrain');
     expect(mapState({ ...map, map_revision: '' }, null)).toBe('updating');
     expect(mapState({ ...map, has_grid: false }, null)).toBe('missing');
+    for (const has_grid of [true, false]) {
+      expect(mapState({ ...map, map_source: 'visual', has_grid }, snap)).toBe('visual');
+    }
   });
 });

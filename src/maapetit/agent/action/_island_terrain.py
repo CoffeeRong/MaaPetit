@@ -45,14 +45,20 @@ def build_terrain_map(
     """The desktop and the cache-only task share selection and publication."""
     source = CacheAccess(store.root).select(root, snapshot)
     chosen, snapshot = source.cache, source.stamp
-    target = f"terrain_{snapshot}"
+    target = f"terrain_{source.content}"
+    # Existing raw-key maps remain usable for that exact revision only.
+    legacy = f"terrain_{snapshot}"
+    if not store.island_dir(target).exists() and store.island_dir(legacy).exists():
+        target = legacy
     folder = store.island_dir(target)
     if folder.exists():
         meta = store.load_meta(target) or {}
         grid = store.load_grid(target)
         info = meta.get("game_cache")
         if (meta.get("map_source") != "game_cache" or not map_revision(meta) or meta.get("island_id") != target
-                or not isinstance(info, dict) or info.get("snapshot") != snapshot
+                or not isinstance(info, dict)
+                or info.get("content", info.get("snapshot")) != (snapshot if target == legacy else source.content)
+                or (target == legacy and info.get("snapshot") != snapshot)
                 or info.get("scene") != chosen.scene or info.get("map_id") != chosen.map_id
                 or meta.get("planet_name") != str(chosen.map_id) or grid is None or grid.terrain is None
                 or (meta.get("pano_w"), meta.get("pano_h")) != (grid.pano_w, grid.pano_h)
@@ -69,7 +75,7 @@ def build_terrain_map(
         progress.stage("terrain", planet=str(chosen.map_id), size=(world.grid.width, world.grid.height))
     grid = _terrain_grid(runtime, world)
     meta = dict(planet_name=str(chosen.map_id), world_grid=world_grid_meta(world.grid),
-                game_cache=dict(snapshot=snapshot, scene=chosen.scene, map_id=chosen.map_id, layers=sorted(world.layers)))
+                game_cache=dict(snapshot=snapshot, content=source.content, scene=chosen.scene, map_id=chosen.map_id, layers=sorted(world.layers)))
     if progress:
         progress.stage("saving")
     with store.stage_new(target) as staging:

@@ -206,6 +206,33 @@ def _coast_score(scan: U8Array, reference: U8Array, matrix: Frame) -> float | No
     return iou
 
 
+def _shifted_strip(land: U8Array, reference: U8Array) -> bool:
+    """Look for the same residual on both shores after fitting the global transform.
+
+    At three samples per cell, a coherent error over one cell is unsafe.
+    A pier or narrow point is a single landmark. Ignore those, as well as
+    bends in the reference, before comparing three-cell median offsets.
+    """
+    samples = 3
+    span = 3 * samples
+    margin = span // 2
+    windows = np.lib.stride_tricks.sliding_window_view
+    for observed, target in ((land, reference), (land.T, reference.T)):
+        half = observed.shape[1] // 2
+        present = (observed.sum(axis=1) >= half) & (target.sum(axis=1) >= half)
+        stable = windows(present, span + 2*margin).all(axis=1)
+        offsets = []
+        for side in (1, -1):
+            rim = target[:, ::side].argmax(axis=1)
+            stable &= np.ptp(windows(rim, span + 2*margin), axis=1) <= 2*samples
+            delta = side * (observed[:, ::side].argmax(axis=1) - rim)
+            offsets.append(np.median(windows(delta, span), axis=1)[margin:-margin])
+        first, last = offsets
+        if np.any(stable & (first*last > 0) & (np.minimum(np.abs(first), np.abs(last)) > samples)):
+            return True
+    return False
+
+
 def _verify_geometry(
     matrix: Frame, land: U8Array, water: U8Array, reference: U8Array, dock: U8Array,
     log_fn: Callable[[str], None] | None, south: MaskBool | None = None,
@@ -232,7 +259,12 @@ def _verify_geometry(
             votes = south[yy[valid], xx[valid]]
             fresh = int(votes.sum())
             aligned[row[valid], col[valid]] |= votes.astype(np.uint8)
-    core, flanks, beyond = _dock_support(align(land), aligned, dock)
+    shoreline = align(land)
+    if _shifted_strip(shoreline, reference):
+        if log_fn:
+            log_fn("相对两岸的轮廓在同一处出现持续错位，保留实景图。")
+        return None
+    core, flanks, beyond = _dock_support(shoreline, aligned, dock)
     if overlap < .90 or core < .80 or flanks < .70 or beyond < .35:
         if log_fn:
             log_fn(f"配准候选未通过复核，陆地重合 {overlap:.1%}、码头覆盖 {core:.1%}、"

@@ -75,16 +75,17 @@ function isNavigating(status?: RouteStatus) {
   return !!status && ['preparing', 'accepted', 'locating', 'running', 'replanning', 'stopping'].includes(status.state);
 }
 
-function useRouteStatus() {
+function useRouteStatus(enabled: boolean) {
   const [status, setStatus] = useState<RouteStatus>();
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     const registration = listen<RouteStatus>(STATUS_EVENT, ({ payload }) => {
       if (alive) setStatus(payload);
     });
     void registration.then(() => { if (alive) void sendRoute({ action: 'subscribe' }); });
     return () => { alive = false; void registration.then((off) => off()); };
-  }, []);
+  }, [enabled]);
   return status;
 }
 
@@ -101,13 +102,14 @@ export function makeItinerary(island: IslandSummary, revision: number, goals: Co
 /** Both windows must launch the reviewed landings and let the agent locate
  * the real starting point. A simulated start never reaches the controller. */
 export function useIslandRoute(island: IslandSummary | null, revision: number) {
-  const status = useRouteStatus();
+  const visual = island?.map_source === 'visual';
+  const status = useRouteStatus(!visual);
   const active = isNavigating(status);
   const sameMap = !!island && status?.island_id === island.island_id && status.map_revision === island.map_revision;
   const changing = sameMap && status?.state === 'running' && !status.legacy;
 
   async function locate(goals: Coordinate[], hint?: Coordinate) {
-    if (!island?.has_scan) throw 'ScanRequired';
+    if (!island?.has_scan || !island.has_grid || visual) throw 'ScanRequired';
     if (active) throw 'busy';
     const route = makeItinerary(island, revision, goals);
     if (hint) route.search_hint = { x: hint.x, y: hint.y };
@@ -115,7 +117,7 @@ export function useIslandRoute(island: IslandSummary | null, revision: number) {
   }
 
   async function launch(goals: Coordinate[], options: RouteOptions = {}, legacy = false, hint?: Coordinate) {
-    if (!island?.has_scan) throw 'ScanRequired';
+    if (!island?.has_scan || !island.has_grid || visual) throw 'ScanRequired';
     if (active && (!changing || legacy)) throw 'busy';
     const route = makeItinerary(island, revision, goals, null, options);
     if (hint && !legacy && !changing) route.search_hint = { x: hint.x, y: hint.y };
@@ -129,7 +131,7 @@ export function useIslandRoute(island: IslandSummary | null, revision: number) {
   }
 
   async function markTarget(goal: Coordinate, preferStairs: boolean) {
-    if (!island?.has_scan || active) throw 'busy';
+    if (!island?.has_scan || !island.has_grid || visual || active) throw 'busy';
     await invoke('save_minimap_target', { route: makeItinerary(island, revision, [goal], null, { preferStairs }) });
   }
 

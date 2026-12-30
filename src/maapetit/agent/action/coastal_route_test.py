@@ -468,7 +468,7 @@ def run_coastal_route_test(
 
     pano = store.load_pano(cid)
     meta = store.load_meta(cid) or {}
-    grid = store.load_grid(cid)
+    grid = store.motion_grid(cid)
     obj = store.load_objects(cid)
     overrides = store.load_overrides(cid)
     cal = store.load_calibration(cid)

@@ -15,7 +15,8 @@ from maapetit.agent.diagnostics import save_image
 from maapetit.agent.file_io import read_json, write_json
 from maapetit.agent.game_view import GameViewport, is_exact_16_9
 from maapetit.agent.img_types import Frame
-from .cache_access import CacheAccess, CacheSnapshot, candidates, fingerprint as fingerprint
+from .cache_access import CacheAccess, CacheSnapshot, fingerprint as fingerprint
+from .island_cache import IslandCacheStore
 from .map_panorama import StitchedPanorama
 
 
@@ -88,6 +89,7 @@ class ScanHistory:
 
     def __init__(self, islands: Path):
         self._access = CacheAccess(islands)
+        self._store = IslandCacheStore(islands)
         self._root = islands.parent / "scan-history"
         self._config = islands.parent / "runtime" / "scan-settings.json"
 
@@ -95,24 +97,16 @@ class ScanHistory:
         return ScanSettings.parse(read_json(self._config, {}))
 
     def settings_for_scan(self, root: Path | str | None) -> tuple[ScanSettings, CacheSnapshot | None]:
-        """Preserve the distinction between an explicit choice and the only available source."""
+        """No chosen snapshot means a standalone photo, even with permission."""
         settings = self.settings()
-        if self._access.status() != "allowed":
-            if settings.snapshot:
-                raise ValueError("CacheAccessRequired")
+        if not settings.snapshot:
             return settings, None
-        try:
-            selected = self._access.select(root, settings.snapshot)
-        except ValueError as exc:
-            if str(exc) == "TerrainUnavailable" and not settings.snapshot:
-                return settings, None
-            raise
-        return settings, selected
+        return settings, self._access.select(root, settings.snapshot)
 
     def save(self, settings: ScanSettings) -> None:
         if settings.snapshot:
             if self._access.status() == "allowed":
-                if settings.snapshot not in candidates(self._access):
+                if settings.snapshot not in self._access.candidates():
                     raise ValueError("SnapshotChanged")
             elif settings.snapshot != self.settings().snapshot:
                 raise ValueError("CacheAccessRequired")
@@ -136,10 +130,18 @@ class ScanHistory:
 
     def catalog(self, screen: Any = None) -> dict[str, Any]:
         snapshots = []
-        for key, cache in candidates(self._access).items():
+        choices = self._access.candidates()
+        # Local ordinals are display labels only. Never expose a game UID or
+        # use the displayed order as a selection or ownership credential.
+        accounts = {uid: i for i, uid in enumerate(sorted({c.uid for c in choices.values()}), 1)}
+        for key, cache in choices.items():
             if cache.nav_path:
-                snapshots.append(dict(id=key, map=cache.map_id, layers=len(cache.btid_paths),
-                                      time=cache.nav_path.stat().st_mtime_ns // 1_000_000))
+                try:
+                    modified = cache.nav_path.stat().st_mtime_ns // 1_000_000
+                except OSError:
+                    continue
+                snapshots.append(dict(id=key, account=accounts[cache.uid], map=cache.map_id, layers=len(cache.btid_paths),
+                                      time=modified))
         scans = [{k: v for k, v in data.items() if k in ("id", "time", "island", "tiles", "overlap", "status", "geometry")}
                  for _, data in self._entries()]
         events = read_json(self._config.with_name("route-history.json"), [])
@@ -158,7 +160,14 @@ class ScanHistory:
                     cacheAccess=self._access.status(),
                     events=events if isinstance(events, list) else [])
 
-    def remember(self, source: StitchedPanorama, center: Frame, island: str, planet: str) -> str:
+    def _visual_source(self, island: str) -> Path:
+        if (self._store.load_meta(island) or {}).get("map_source") != "visual":
+            raise ValueError("InvalidScan")
+        return self._store.island_dir(island) / "pano_rect.png"
+
+    def remember(
+        self, source: StitchedPanorama, center: Frame, island: str, planet: str, *, visual: bool = False,
+    ) -> str:
         meta = source.metadata
         if meta.get("stitch_mode") != "planar_grid":
             return ""
@@ -167,9 +176,18 @@ class ScanHistory:
         key = uuid4().hex
         # Both inputs are HUD-free map crops. Hash them together to reject torn slots.
         digest = hashlib.sha256()
-        for name, pixels in (("source", source.image), ("center", center)):
-            file = save_image(self._root / f"{slot}-{name}.png", pixels, full_frame=False)
-            digest.update(file.read_bytes())
+        original = self._root / f"{slot}-source.png"
+        if visual:
+            # The published photo already contains exactly the captured pixels.
+            # Keep a checked reference instead of a second full PNG or a link.
+            file = self._visual_source(island)
+            meta = {k: v for k, v in meta.items() if k not in ("game_cache", "world_grid")}
+        else:
+            file = save_image(original, source.image, full_frame=False)
+        with file.open("rb") as stream:
+            hashlib.file_digest(stream, lambda: digest)
+        thumbnail = save_image(self._root / f"{slot}-center.png", center, full_frame=False)
+        digest.update(thumbnail.read_bytes())
         # Only verified, HUD-free pixels from the same exposure set can travel
         # with the source. Old slots have no strip and keep their original hash.
         coast = source.south is not None
@@ -182,9 +200,12 @@ class ScanHistory:
         quality = meta.get("stitch_quality") or {}
         write_json(self._root / f"{slot}.json", dict(
             id=key, time=time.time_ns() // 1_000_000, island=island, planet=planet, meta=meta,
-            geometry=meta.get("capture_plan"), tiles=meta.get("tile_count", 0), south=coast, sha=digest.hexdigest(), status="pending",
+            geometry=meta.get("capture_plan"), tiles=meta.get("tile_count", 0), south=coast, sha=digest.hexdigest(),
+            visual=visual, status="visual_ready" if visual else "pending",
             overlap=[quality.get(k + "_overlap") for k in ("horizontal", "vertical")],
         ))
+        if visual:
+            original.unlink(missing_ok=True)
         return key
 
     def finish(self, key: str, status: str) -> None:
@@ -204,7 +225,10 @@ class ScanHistory:
             digest = hashlib.sha256()
             frames = []
             for name in ("source", "center"):
-                content = (self._root / f"{slot}-{name}.png").read_bytes()
+                file = self._root / f"{slot}-{name}.png"
+                if name == "source" and data.get("visual") is True:
+                    file = self._visual_source(data["island"])
+                content = file.read_bytes()
                 digest.update(content)
                 frame = cv2.imdecode(np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_COLOR)
                 if frame is None:

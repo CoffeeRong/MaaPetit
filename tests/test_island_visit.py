@@ -54,6 +54,60 @@ def visit(tmp_path, monkeypatch):
     return store, center, capture
 
 
+def test_spherical_camera_fallback_is_also_independent_without_a_choice(visit, monkeypatch):
+    store, _, capture = visit
+    sweep = action._sweep_2d_rectified
+
+    def sphere(cache, *args, **kwargs):
+        ok = sweep(cache, *args, **kwargs)
+        cache.meta.update(stitch_mode="rigid_3dof", unwarp=dict(model="spherical_pinhole_v2"))
+        return ok
+
+    monkeypatch.setattr(action, "_sweep_2d_rectified", sphere)
+    result = capture()
+    assert result.succeeded and result.reason == "visual_ready"
+    assert store.load_grid(result.island_id) is None
+
+
+@pytest.mark.parametrize("mode", ["visual", "pano", "flat_scan"])
+def test_standalone_captures_skip_player_search_and_personal_calibration(visit, mode, monkeypatch):
+    _, _, capture = visit
+    search = Mock(return_value=None)
+    monkeypatch.setattr(action, "locate_player_on_pano_detailed", search)
+    assert capture(mode).succeeded
+    search.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["planar_grid", "flat_wasd_rows"])
+def test_perfect_outer_match_with_no_inland_evidence_stops_before_detection(tmp_path, mode, monkeypatch):
+    from maapetit.agent.navigation.map_panorama import StitchedPanorama
+    from maapetit.agent.navigation.scan_alignment import ScanAlignment
+
+    unit, cells = action.RECT_CELL_PX, 32
+    shape = (unit * cells, unit * cells)
+    image = np.full((*shape, 3), 130, np.uint8)
+    shore = np.zeros((cells, cells), bool)
+    shore[2:-2, 2:-2] = True
+    shore[4:-4, 4:-4] = False
+    world = SimpleNamespace(grid=SimpleNamespace(width=cells, height=cells),
+                            nav=SimpleNamespace(height=np.ones_like(shore, np.float32)),
+                            layers={"Beach": SimpleNamespace(mask=shore)})
+    alignment = ScanAlignment(np.eye(3)[:2], shape, shape, .99, unit)
+    monkeypatch.setattr(ScanAlignment, "fit", lambda *a, **kw: alignment)
+    monkeypatch.setattr(action, "_rectify_pano_by_chunk_grid", lambda *a, **kw: (image, None, {"world_score": .99}))
+    forbidden = Mock(side_effect=AssertionError("candidate was never verified"))
+    detector = SimpleNamespace(detect=forbidden)
+    monkeypatch.setattr(action, "build_weighted_grid_from_panorama", forbidden)
+    source = StitchedPanorama(image, dict(stitch_mode=mode, scale=1., zoom="max", already_cropped_valid=True), None)
+    with pytest.raises(action.ScanRegistrationError, match="TerrainUnconfirmed"):
+        action._assemble_island_scan(
+            Mock(), store=IslandCacheStore(tmp_path / "islands"), island_id="photo", source=source,
+            detector=detector, resolution_px=unit, cache_world=world, chosen_cache=object(),
+            rect_cfg=action.RectifyConfig(), h_rect=np.eye(3), preserve=False,
+        )
+    forbidden.assert_not_called()
+
+
 @pytest.mark.parametrize("mode", ["pano", "flat_scan"])
 @pytest.mark.parametrize("permission", ["ask", "denied", "allowed"])
 def test_standalone_scan_is_usable_without_ever_discovering_a_cache(visit, mode, permission, monkeypatch):
@@ -103,6 +157,40 @@ def test_same_name_center_and_account_cannot_overwrite_prior_visual_marks(visit,
     assert store.load_meta(first) == meta
 
 
+def test_visual_history_reuses_published_pixels_and_rejects_a_torn_source(visit):
+    store, _, capture = visit
+    item = capture("visual")
+    history = ScanHistory(store.root)
+    key = history.catalog()["scans"][0]["id"]
+    photo, _, island, _ = history.restore(key)
+    assert island == item.island_id
+    np.testing.assert_array_equal(photo.image, store.load_pano(island))
+    assert not list((store.root.parent / "scan-history").glob("*-source.png"))
+    store.save_pano(island, np.roll(photo.image, 2, axis=1))
+    with pytest.raises(ValueError, match="InvalidScan"):
+        history.restore(key)
+
+
+@pytest.mark.parametrize("pitch", [13.95, 14.05, 14.25, 15.75])
+def test_detection_keeps_fractional_sampling_across_the_downsample_boundary(tmp_path, pitch, monkeypatch):
+    from maapetit.agent.action._island_photo import save_photo
+    from maapetit.agent.navigation.game_cache import WorldGrid
+    from maapetit.agent.navigation.map_panorama import StitchedPanorama
+
+    width = round(pitch * WorldGrid().width)
+    image = np.random.default_rng(80).integers(55, 180, (80, width, 3), np.uint8)
+    source = StitchedPanorama(image, {"stitch_mode": "planar_grid"}, None)
+    detector = Mock()
+    detector.detect.return_value = MapObjectResult()
+    store = IslandCacheStore(tmp_path / "islands")
+    meta, _ = save_photo(store, source, image, "sample", detector, Mock())
+    monkeypatch.setattr("maapetit.agent.navigation.tree_review.ClassicalVoxelObjectDetector", lambda: detector)
+    redetect_saved_trees(store, meta["island_id"], map_revision(meta), 0)
+    assert len(detector.detect.call_args_list) == 2
+    for call in detector.detect.call_args_list:
+        assert call.kwargs["meta"]["tile_px"] == pytest.approx(width / WorldGrid().width)
+
+
 @pytest.mark.parametrize("reason", ["ShorelineMismatch", "GridAlignmentUnavailable", "TerrainUnconfirmed"])
 def test_rejected_binding_saves_only_the_independent_photo(visit, monkeypatch, reason):
     store, _, capture = visit
@@ -136,3 +224,34 @@ def test_visual_map_refuses_injected_grid_even_if_it_looks_navigable(tmp_path):
     store.load_grid = Mock(side_effect=AssertionError("do not load a sidecar grid for a visual scan"))
     with pytest.raises(NavPlanError, match="VisualOnly"):
         IslandRouteMap.load(store, "visual")
+
+
+@pytest.mark.parametrize("mode", ["visual", "flat_scan", "flat"])
+def test_explicit_photo_ignores_a_saved_cache_from_another_account(visit, mode, monkeypatch):
+    from maapetit.agent.navigation.scan_history import ScanSettings
+
+    store, _, capture = visit
+    CacheAccess(store.root).decide("allowed")
+    monkeypatch.setattr(ScanHistory, "settings", lambda self: ScanSettings(snapshot="c"*24))
+    spy = Mock(side_effect=AssertionError("cross-account cache read"))
+    monkeypatch.setattr(CacheAccess, "discover", spy)
+    result = capture(mode)
+    assert result.succeeded and result.reason == "visual_ready"
+    spy.assert_not_called()
+
+
+@pytest.mark.parametrize("permission", ["allowed", "denied"])
+def test_stale_selection_never_blocks_a_fresh_photo_or_falls_back_to_another_cache(visit, monkeypatch, permission):
+    from maapetit.agent.navigation.scan_history import ScanSettings
+
+    store, _, capture = visit
+    CacheAccess(store.root).decide(permission)
+    monkeypatch.setattr(ScanHistory, "settings", lambda self: ScanSettings(snapshot="a"*24))
+    spy = Mock(return_value=[])
+    monkeypatch.setattr("maapetit.agent.navigation.cache_access.discover_game_cache", spy)
+    result = capture()
+    assert result.succeeded and result.reason == "visual_ready"
+    assert spy.call_count == int(permission == "allowed")
+    assert store.load_meta(result.island_id)["terrain_reason"] == (
+        "SnapshotChanged" if permission == "allowed" else "CacheAccessRequired"
+    )

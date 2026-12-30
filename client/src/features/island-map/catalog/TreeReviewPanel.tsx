@@ -60,6 +60,8 @@ export default function TreeReviewPanel({ island, atlas, selected, select, save,
   }
   const needsAccess = !!scan && history?.access !== 'allowed';
   const expired = !!scan && !history?.scans.some(s => s.id === scan);
+  const canRedetect = !!atlas.scan && (island.has_grid || (island.map_source === 'visual' && !scan))
+    && !busy && !needsAccess && !expired;
   async function decide(decision: CacheDecision) {
     if (busy || history?.access !== 'ask') return;
     setBusy(true);
@@ -73,7 +75,7 @@ export default function TreeReviewPanel({ island, atlas, selected, select, save,
     }
   }
   async function redetect() {
-    if (busy || needsAccess || expired) return;
+    if (!canRedetect) return;
     setBusy(true);
     setError('');
     try {
@@ -140,7 +142,7 @@ export default function TreeReviewPanel({ island, atlas, selected, select, save,
         </div>
       </div> : <p className="mb-2 text-xs text-text-secondary">{t('islandMap.CacheAccessRequired')}</p>)}
       {error && <p role="alert" className="mb-2 text-xs text-red-500">{t('islandMap.' + error, error)}</p>}
-      <button className="atlas-primary w-full" disabled={busy || expired || needsAccess || !atlas.scan || !island.has_grid}
+      <button className="atlas-primary w-full" disabled={!canRedetect}
         onClick={() => void redetect()}><RefreshCw />{t(busy ? 'islandMap.working' : 'islandMap.redetectCopy')}</button>
     </section>
   </>;

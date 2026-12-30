@@ -564,6 +564,8 @@ class MapBuildProgress:
 
     def ready(self, island_id: str, meta: dict[str, Any], width: int, height: int,
               trees: Sequence[Any], overrides_revision: int) -> None:
+        if meta.get("map_source") == "visual":
+            self._mode = "visual"
         try:
             self._publisher.publish(
                 active=False, task_name="island_map", phase="ready", map_revision=meta["map_revision"],

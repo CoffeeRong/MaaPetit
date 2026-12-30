@@ -1,15 +1,17 @@
 """Local permission for discovering game terrain files, separate from map imports."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
 import hashlib
+import mmap
 import os
 from pathlib import Path
 from typing import Any, Literal
 
 from maapetit.agent.file_io import read_json, write_json
-from .game_cache import GameCacheSet, WorldGrid, discover_game_cache
+from .game_cache import GameCacheFormatError, GameCacheSet, WorldGrid, discover_game_cache, terrain_payload
 
 Decision = Literal["ask", "allowed", "denied"]
 
@@ -46,50 +48,84 @@ class CacheAccess:
 
     def select(self, root: Path | str | None, stamp: str = "") -> CacheSnapshot:
         self.require()
-        explicit = bool(stamp)
-        choices = candidates(self, root)
         if not stamp:
-            if not choices:
-                raise ValueError("TerrainUnavailable")
-            if len(choices) != 1:
-                raise ValueError("ChooseSnapshot")
-            stamp = next(iter(choices))
-        cache = choices.get(stamp)
-        if cache is None:
-            raise ValueError("SnapshotChanged")
-        return CacheSnapshot(self, root, stamp, cache, explicit)
+            raise ValueError("ChooseSnapshot")
+        for cache, revision, content in self._islands(root, normalize=True):
+            if revision == stamp:
+                self.require()
+                return CacheSnapshot(self, root, stamp, cache, content)
+        raise ValueError("SnapshotChanged")
+
+    def _islands(
+        self, root: Path | str | None, *, normalize: bool,
+    ) -> Iterator[tuple[GameCacheSet, str, str]]:
+        for cache in self.discover(root):
+            if cache.scene != 2 or not cache.nav_path or not cache.btid_paths:
+                continue
+            self.require()
+            try:
+                revision, content = _identities(cache, normalize=normalize)
+            except OSError:
+                # A different account's files may disappear during a switch.
+                # Never substitute a remaining candidate for the requested one.
+                continue
+            except ValueError as exc:
+                if str(exc) != "SnapshotChanged":
+                    raise
+                continue
+            yield cache, revision, content
+
+    def candidates(self, root: Path | str | None = None) -> dict[str, GameCacheSet]:
+        choices = {stamp: cache for cache, stamp, _ in self._islands(root, normalize=False)}
+        if choices:
+            self.require()
+        return choices
 
     def discover(self, root: Path | str | None) -> list[GameCacheSet]:
         # Check again at the point of use, including after a long scan.
         return discover_game_cache(root) if self.status() == "allowed" else []
 
 
-def fingerprint(cache: GameCacheSet) -> str:
-    """A typed, length-delimited identity survives copies but not in-place replacement."""
+def _identities(cache: GameCacheSet, *, normalize: bool = False) -> tuple[str, str]:
+    """Hash every file byte for consent. Only the reuse key ignores NVDB envelopes."""
     if not cache.nav_path or not cache.btid_paths:
         raise ValueError("TerrainUnavailable")
     digest = hashlib.sha256(f"terrain-v2\0{cache.uid}\0{cache.scene}\0{cache.map_id}\0".encode())
+    content = digest
     for name, path in (("nav", cache.nav_path), *sorted(cache.btid_paths.items())):
         info = path.stat()
-        digest.update(f"{name}\0{info.st_size}\0".encode())
+        header = f"{name}\0{info.st_size}\0".encode()
+        digest.update(header)
+        if content is not digest:
+            content.update(header)
         with path.open("rb") as source:
-            while block := source.read(256 * 1024):
-                digest.update(block)
+            if normalize and name == "nav" and info.st_size:
+                # Map the file only during selection. Do not retain a copy,
+                # allocate a raster or decode polygons for a preview hit.
+                content = digest.copy()
+                with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                    digest.update(data)
+                    try:
+                        with memoryview(data) as view:
+                            for payload in terrain_payload(view):
+                                with payload:
+                                    content.update(payload)
+                    except GameCacheFormatError:
+                        # Unrecognised containers cannot share a normalized key.
+                        content = digest
+            else:
+                while block := source.read(256 * 1024):
+                    digest.update(block)
+                    if content is not digest:
+                        content.update(block)
         after = path.stat()
         if (after.st_size, after.st_mtime_ns, after.st_ino) != (info.st_size, info.st_mtime_ns, info.st_ino):
             raise ValueError("SnapshotChanged")
-    return digest.hexdigest()[:24]
+    return digest.hexdigest()[:24], content.hexdigest()[:24]
 
 
-def candidates(access: CacheAccess, root: Path | str | None = None) -> dict[str, GameCacheSet]:
-    choices = {}
-    for cache in access.discover(root):
-        if cache.scene == 2 and cache.nav_path and cache.btid_paths:
-            access.require()
-            choices[fingerprint(cache)] = cache
-    if choices:
-        access.require()
-    return choices
+def fingerprint(cache: GameCacheSet) -> str:
+    return _identities(cache)[0]
 
 
 @dataclass(frozen=True)
@@ -100,7 +136,7 @@ class CacheSnapshot:
     root: Path | str | None
     stamp: str
     cache: GameCacheSet
-    explicit: bool
+    content: str
 
     @cached_property
     def _grid(self) -> WorldGrid:
@@ -123,8 +159,8 @@ class CacheSnapshot:
             version = old.get("snapshot_version", 1)
             # Legacy file metadata cannot certify a new content fingerprint.
             # Only a user-selected copy or a newly captured view may rebind it.
-            if version not in (1, 2) or (not fresh_scan and (
-                (version == 2 and old.get("snapshot") != self.stamp) or (version == 1 and not legacy_choice)
+            if type(version) is not int or version not in (1, 2) or (not fresh_scan and (
+                (version == 2 and old.get("snapshot") != self.stamp and old.get("content") != self.content) or (version == 1 and not legacy_choice)
             )):
                 raise ValueError("SnapshotChanged")
         inferred = self._grid
@@ -135,15 +171,8 @@ class CacheSnapshot:
     def verify(self) -> None:
         self.access.require()
         try:
-            if self.explicit:
-                if self.cache not in self.access.discover(self.root) or fingerprint(self.cache) != self.stamp:
-                    raise ValueError("SnapshotChanged")
-            else:
-                choices = candidates(self.access, self.root)
-                if choices.get(self.stamp) != self.cache:
-                    raise ValueError("SnapshotChanged")
-                if len(choices) != 1:
-                    raise ValueError("ChooseSnapshot")
+            if self.cache not in self.access.discover(self.root) or fingerprint(self.cache) != self.stamp:
+                raise ValueError("SnapshotChanged")
         except OSError as exc:
             raise ValueError("SnapshotChanged") from exc
         self.access.require()

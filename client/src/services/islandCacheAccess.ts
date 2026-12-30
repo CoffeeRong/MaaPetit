@@ -24,7 +24,7 @@ function sourceOf(task: MapTask) {
 }
 
 export async function prepareTerrainAccess(tasks: MapTask[], t: TFunction) {
-  const sources = tasks.map(sourceOf).filter(source => source !== 'flat');
+  const sources = tasks.map(sourceOf).filter(source => source !== 'flat' && source !== 'visual');
   if (!sources.length) return 'ready';
   let current = await terrainAccess();
   if (current === 'ask') {

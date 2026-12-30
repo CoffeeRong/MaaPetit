@@ -105,7 +105,7 @@ def run_calibrate_motion(
 
     pano, meta, grid, objs = (
         store.load_pano(found_id), store.load_meta(found_id) or {},
-        store.load_grid(found_id), store.load_objects(found_id),
+        store.motion_grid(found_id), store.load_objects(found_id),
     )
     if pano is None or grid is None or objs is None:
         runtime.log(f"岛屿缓存「{found_id}」缺失底图、栅格或对象文件，无法执行校准。")

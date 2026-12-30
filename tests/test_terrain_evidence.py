@@ -48,3 +48,35 @@ def test_a_single_decorated_corner_or_only_shoreline_evidence_is_insufficient():
             image[270:] = image[:, 270:] = 32
             image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
         assert not terrain_evidence(image, heights, 8)["confirmed"]
+
+
+@pytest.mark.parametrize("extent", [32, 61, 154])
+def test_outermost_eligible_cliffs_and_nonfinite_voids_are_safe(extent):
+    from maapetit.agent.navigation.terrain_evidence import terrain_evidence
+
+    levels = (np.indices((extent, extent)).sum(axis=0) % 2).astype(np.float32)
+    image = np.full((extent * 6, extent * 6, 3), 120, np.uint8)
+    for void in (None, np.inf, -np.inf, np.nan):
+        if void is not None:
+            levels[1:3, 1:3] = void
+        with np.errstate(invalid="raise"):
+            assert not terrain_evidence(image, levels, 6)["confirmed"]
+
+
+@pytest.mark.parametrize("seed", [5, 12, 93, 112])
+@pytest.mark.parametrize("occluded", [False, True])
+def test_distributed_missing_detail_is_distinct_from_a_contradictory_region(seed, occluded):
+    from maapetit.agent.navigation.terrain_evidence import terrain_evidence
+
+    levels = _island(160, 160, seed)
+    rows, cols = np.indices(levels.shape)
+    pixels = np.where(levels > .5, 205, 75).astype(np.uint8)
+    if occluded:
+        # Half of the plateaus lack texture, distributed throughout the map.
+        pixels[(rows//27 + cols//29) % 2 == 1] = 75
+    else:
+        # Exact agreement on three quadrants cannot excuse a displaced fourth.
+        pixels[80:, 80:] = np.roll(pixels, (3, 3), axis=(0, 1))[80:, 80:]
+    image = cv2.resize(pixels, (1280, 1280), interpolation=cv2.INTER_NEAREST)
+    proof = terrain_evidence(cv2.cvtColor(image, cv2.COLOR_GRAY2BGR), levels, 8)
+    assert proof["confirmed"] is occluded

@@ -171,6 +171,13 @@ def _estimate_local_bg_lab(lab_u8: Frame, canopy_px: float) -> Frame:
     return bg_small.astype(np.float32)
 
 
+def visible_pixels(image: Frame) -> MaskBool:
+    """BGR pixels observed by the scan. Keep one byte per pixel."""
+    mask = cv2.inRange(image, np.zeros(3, np.uint8), np.full(3, 6, np.uint8))
+    cv2.bitwise_not(mask, dst=mask)
+    return mask.view(np.bool_)
+
+
 def _contour_solidity(mask_u8: Frame) -> float:
     cnts, _ = cv2.findContours(mask_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not cnts:
@@ -475,7 +482,7 @@ class ClassicalVoxelObjectDetector:
         md = meta or {}
         vm = md.get("valid_mask")
         valid_bool = (
-            (np.asarray(vm) > 0).copy() if (vm is not None and getattr(vm, "shape", None) == (h_img, w_img))
+            np.asarray(vm) > 0 if (vm is not None and getattr(vm, "shape", None) == (h_img, w_img))
             else np.ones((h_img, w_img), dtype=bool)
         )
         raw_tile_px = float(md.get("tile_px") or 0.0)

@@ -13,7 +13,7 @@ const close = vi.fn();
 const openMap = vi.fn();
 const requests: unknown[] = [];
 let unsupportedScreen: number[] | null;
-const snapshots = [11, 22].map(map => ({ id: String(map).repeat(12), time: 123, map, layers: 3 }));
+const snapshots = [11, 22].map((key, index) => ({ id: String(key).repeat(12), account: index + 1, time: 123, map: 7, layers: 3 }));
 const preview = {
   preset: 'dense', native: [1600, 900], capture: null, squeeze: 1,
   step: [340, 160], gesture: [340, 160], native_step: [425, 200], settle: 350,
@@ -86,6 +86,20 @@ it('keeps the window estimate separate from a capture that has not happened', as
   expect(box.textContent).toContain('islandMap.captureFrame islandMap.capturePending');
   expect(box.textContent).not.toContain('islandMap.captureFrame 1600 × 900');
   expect(requests).toHaveLength(1);
+});
+
+it('keeps independent scanning available with no consent and with multiple accounts', async () => {
+  await click('scanOptions');
+  expect(box.textContent).toContain('islandMap.visualHelp');
+  await click('snapshotList');
+  await click('cacheAllow');
+  expect(box.textContent).toContain('islandMap.cacheAccount 1');
+  expect(box.textContent).toContain('islandMap.cacheAccount 2');
+  await click('scanOptions');
+  expect(box.textContent).toContain('islandMap.visualHelp');
+  expect(box.textContent).not.toContain('islandMap.ChooseSnapshot');
+  expect(box.elements('option')[0].textContent).toBe('islandMap.visual');
+  expect(requests).not.toContainEqual(expect.objectContaining({ action: 'terrain' }));
 });
 
 it('reports an unsupported game size without predicting a gesture or blocking offline maps', async () => {

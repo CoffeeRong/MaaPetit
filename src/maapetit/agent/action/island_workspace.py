@@ -35,6 +35,8 @@ def register_copy(
     access = CacheAccess(store.root)
     if access.status() != "allowed":
         raise ValueError("CacheAccessRequired")
+    if review is None and not settings.snapshot:
+        raise ValueError("ChooseSnapshot")
     source, center, origin, planet = ScanHistory(store.root).restore(key)
     before = store.load_meta(origin) or {}
     revision = map_revision(before)
@@ -52,25 +54,22 @@ def register_copy(
             raise ValueError("MapChanged")
         previous_ids = {t.id for t in reviewed_trees(old.trees, overrides)}
         settings = ScanSettings(snapshot=stamp)
-    if not settings.snapshot:
-        binding = source.metadata.get("game_cache") or {}
-        if not isinstance(binding, dict) or binding.get("snapshot_version") != 2 or not binding.get("snapshot"):
-            raise ValueError("ChooseSnapshot")
-        settings = ScanSettings(snapshot=binding["snapshot"])
     runtime = _Diagnostics()
     cache, world = _probe_game_cache_world(runtime, access, source.metadata, None, settings.snapshot)
     if not cache or not world:
-        raise ValueError("SnapshotChanged" if settings.snapshot else "TerrainUnavailable")
+        raise ValueError("SnapshotChanged")
     # The history slot names its own source. Resolving a new automatic
     # import here could redirect the user's edits to a newer sibling.
-    if incompatible(before, source.metadata):
+    visual = before.get("map_source") == "visual"
+    if not visual and incompatible(before, source.metadata):
         raise ValueError("MapChanged")
     pano = IslandPanoramaCache(cache_dir=store.root)
     pano.bind_horizontal_scale(float(source.metadata.get("capture_horizontal_scale", 1.)))
     cfg, rect = pano.max_zoom_rectification()
     scan = _assemble_island_scan(
-        runtime, store=store, island_id=origin, source=source, detector=ClassicalVoxelObjectDetector(),
-        resolution_px=6, cache_world=world, chosen_cache=cache.cache, rect_cfg=cfg, h_rect=rect, preserve=bool(revision),
+        runtime, store=store, island_id=uuid4().hex if visual else origin, source=source,
+        detector=ClassicalVoxelObjectDetector(), resolution_px=6, cache_world=world,
+        chosen_cache=cache.cache, rect_cfg=cfg, h_rect=rect, preserve=bool(revision) and not visual,
         # A requested copy never replaces the original or its corrections.
         allow_tree_loss=True, cache_jumps=False,
     )

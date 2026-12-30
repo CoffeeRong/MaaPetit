@@ -5,7 +5,7 @@ import `island_map`，以免初始化期循环依赖。
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import datetime as _dt
 from pathlib import Path
 from typing import Any, Callable
@@ -18,6 +18,8 @@ from maapetit.agent.img_types import F32Array, Frame, MaskBool
 from maapetit.agent.navigation.bundle_stitcher import largest_valid_rect
 from maapetit.agent.navigation.cache_access import CacheAccess, CacheSnapshot
 from maapetit.agent.navigation.flat_map import FlatMapBundle
+from maapetit.agent.navigation.scan_identity import live_map
+from maapetit.agent.navigation.terrain_evidence import terrain_evidence
 from maapetit.agent.navigation.scan_registration import adjust_scan_geometry
 from maapetit.agent.navigation.island_cache import (
     IslandCacheStore, default_calibration, default_overrides,
@@ -406,6 +408,8 @@ def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | Non
         return False
     info = (meta or {}).get("game_cache")
     wg = (meta or {}).get("world_grid")
+    if not live_map(meta or {}):
+        return False
     if not isinstance(info, dict) or not isinstance(wg, dict):
         runtime.log(f"[警告] {DEGRADE_NOTE}（meta 无 game_cache/world_grid）")
         return False
@@ -435,6 +439,15 @@ def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | Non
     return attach_terrain(runtime, grid, world, cell_m, fuse_exact_cells=exact)
 
 
+@dataclass(frozen=True)
+class FlatPhoto:
+    """External pixels without a proven mapping into the selected terrain."""
+
+    image: Frame
+    planet: str
+    reason: str = ""
+
+
 def run_flat_map_import[T](
     runtime: Any,
     *,
@@ -447,8 +460,8 @@ def run_flat_map_import[T](
     refresh_approach: Callable[[Any, Any], Any],
     save_artifacts: Callable[..., str],
     result_cls: Callable[..., T],
-    nav_world: Any = None,
-    selection: CacheSnapshot | None = None,
+    nav_world: Any,
+    selection: CacheSnapshot,
 ) -> T:
     """把 BPP 的 `live_stitched_square.png` 平面图导入为本地底图（A 的离线入口）。
 
@@ -482,12 +495,9 @@ def run_flat_map_import[T](
     )
     existing_id = island_id if store.load_meta(island_id) else None
     expected = store.revisions(island_id)
-    if nav_world is not None:
-        if not attach_terrain(runtime, grid, nav_world, float(bundle.meters_per_pixel) * grid.resolution_px,
-                              store.root / "_terrain_cache"):
-            return result_cls(succeeded=False, reason="TerrainUnavailable")
-    else:
-        runtime.log(f"[警告] {DEGRADE_NOTE}（本次建图未附加游戏缓存）")
+    if not attach_terrain(runtime, grid, nav_world, float(bundle.meters_per_pixel) * grid.resolution_px,
+                          store.root / "_terrain_cache"):
+        return result_cls(succeeded=False, reason="TerrainUnavailable")
     overrides = store.load_overrides(island_id) if existing_id else default_overrides()
     calibration = store.load_calibration(island_id) if existing_id else default_calibration()
     calibration["meters_per_pixel"] = round(float(bundle.meters_per_pixel), 8)
@@ -531,7 +541,7 @@ def try_flat_map_source[T](
     export_diagnostic: bool, refresh_approach: Callable[[Any, Any], Any],
     save_artifacts: Callable[..., str], result_cls: Callable[..., T],
     game_cache_root: str | Path | None = None, selection: CacheSnapshot | None = None,
-) -> T | None:
+) -> T | FlatPhoto | None:
     """`map_source=flat*` 时读取平面图；非平面源返回 None 交给主流程。"""
     source = str(map_source or "pano").strip().lower()
     if source not in ("flat", "flat_scan", "flat_map", "flat_cache"):
@@ -539,7 +549,7 @@ def try_flat_map_source[T](
     access = CacheAccess(store.root)
     if source == "flat_cache" and selection is None:
         runtime.log("请先在「岛屿地图 → 建图设置」确认读取权限和本次岛屿的地形快照。")
-        reason = "TerrainUnavailable" if access.status() == "allowed" else "CacheAccessRequired"
+        reason = "ChooseSnapshot" if access.status() == "allowed" else "CacheAccessRequired"
         return result_cls(succeeded=False, reason=reason)
     flat_dir = resolve_flat_map_dir(store, flat_map_dir)
     try:
@@ -549,21 +559,24 @@ def try_flat_map_source[T](
             f"平面图目录不可用：{flat_dir}（{exc}）；改为进入游戏自动扫描平面 M 图。"
         )
         return None
-    nav_world = None
-    if selection:
-        try:
-            from maapetit.agent.navigation.game_cache_map import attach_game_cache
-            bundle, nav_world, chosen = attach_game_cache(bundle, game_cache_root, access=access, selection=selection)
-            bundle.registration["map_source"] = "flat_cache"
-            runtime.log(
-                f"平面图 A + 缓存 B：{chosen.prefix}，图层 {sorted(nav_world.layers)}，"
-                f"多边形 {nav_world.polygon_count}，尺度 {bundle.meters_per_pixel:.6f} m/px。"
-            )
-        except (OSError, ValueError) as exc:
-            runtime.log(f"平面地图与所选缓存不匹配，未替换原图（{exc}）。")
-            reason = str(exc) if str(exc) in ("CacheAccessRequired", "SnapshotChanged") else "TerrainUnavailable"
-            return result_cls(succeeded=False, reason=reason)
     planet_name = str(bundle.registration.get("planet_name") or "home")
+    if bundle.registration.get("map_source") == "game_cache":
+        return result_cls(succeeded=False, reason="InvalidScan")
+    if not selection or bundle.grid is None:
+        return FlatPhoto(bundle.image, planet_name, "GridAlignmentUnavailable" if selection else "")
+    try:
+        from maapetit.agent.navigation.game_cache_map import attach_game_cache
+        bundle, nav_world, chosen = attach_game_cache(bundle, game_cache_root, access=access, selection=selection)
+    except (OSError, ValueError) as exc:
+        runtime.log(f"平面地图与所选缓存不匹配，未替换原图（{exc}）。")
+        reason = str(exc) if str(exc) in ("CacheAccessRequired", "SnapshotChanged") else "TerrainUnavailable"
+        return FlatPhoto(bundle.image, planet_name, reason)
+    assert bundle.grid is not None
+    evidence = terrain_evidence(bundle.image, nav_world.nav.height, round(bundle.grid.cell_width_px))
+    if not evidence["confirmed"]:
+        return FlatPhoto(bundle.image, planet_name, "TerrainUnconfirmed")
+    bundle.registration.update(map_source="flat_cache", terrain_evidence=evidence)
+    runtime.log(f"平面图与所选地形通过内陆高差核验，共 {len(nav_world.layers)} 个图层。")
     return run_flat_map_import(
         runtime, store=store, detector=detector, bundle=bundle, planet_name=planet_name,
         resolution_px=resolution_px, export_diagnostic=export_diagnostic,

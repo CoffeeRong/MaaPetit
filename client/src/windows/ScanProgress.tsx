@@ -37,7 +37,7 @@ export function ScanProgress({ snapshot, onClose }: { snapshot: MinimapSnapshot;
   if (!scan) return null;
   const { cells, retry, attempts, size } = scan;
   const cache = scan.mode === 'game_cache';
-  const mode = ['flat_cache', 'flat', 'game_cache', 'pano'].includes(scan.mode ?? '') ? scan.mode : 'pano';
+  const mode = ['flat_cache', 'flat', 'game_cache', 'pano', 'visual'].includes(scan.mode ?? '') ? scan.mode : 'pano';
   const stages = cache ? cacheStages : photoStages;
   const failed = phase === 'failed';
   const ready = phase === 'ready';
@@ -53,8 +53,9 @@ export function ScanProgress({ snapshot, onClose }: { snapshot: MinimapSnapshot;
   const width = Math.max(0, ...cols) - left + 1;
   const label = stage < 0 ? t('minimap.buildMap') : t('minimap.buildStages.' + step);
   const Symbol = ready ? CheckCircle2 : failed ? TriangleAlert : cache ? Database : ScanLine;
+  const readyKey = cache ? 'islandMap.terrain' : mode === 'visual' ? 'islandMap.visual_ready' : 'minimap.buildReady';
   const message = failed ? t('islandMap.' + scan.reason, t('islandMap.terrainUnverified'))
-    : ready ? t(cache ? 'islandMap.terrain' : 'minimap.buildReady') : label;
+    : ready ? t(readyKey) : label;
   return (
     <div className="scan-host" data-tauri-drag-region="deep">
       <div className="scan-card" data-outcome={failed ? 'failed' : ready ? 'ready' : retry ? 'retry' : ''}>

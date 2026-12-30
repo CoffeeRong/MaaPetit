@@ -8,6 +8,18 @@ from typing import Any
 Meta = dict[str, Any]
 
 
+def live_map(meta: Meta) -> bool:
+    """A cached terrain paired with a photograph needs its own visual evidence.
+
+    Keep older grids available for offline analysis. Neither a terrain-only
+    preview nor a pre-verification fusion can guide physical movement.
+    """
+    if not meta or meta.get("updating") or meta.get("map_source") in ("visual", "game_cache"):
+        return False
+    proof = meta.get("terrain_evidence")
+    return meta.get("game_cache") is None or (isinstance(proof, dict) and proof.get("confirmed") is True)
+
+
 def terrain_key(meta: Meta) -> tuple[str, ...] | None:
     cache = meta.get("game_cache")
     if not isinstance(cache, dict):
@@ -25,10 +37,15 @@ def terrain_stamp(meta: Meta) -> str | None:
     version = cache.get("snapshot_version")
     if type(version) is not int or version != 2:
         return None
+    # The full snapshot protects the original file read. Reuse matches the
+    # geometry, account and layers across harmless container rewrites.
     stamp = cache.get("snapshot")
-    if isinstance(stamp, str) and len(stamp) == 24 and all(c in "0123456789abcdef" for c in stamp):
-        return stamp
-    return None
+    content = cache.get("content", stamp)
+    if not isinstance(stamp, str) or not isinstance(content, str):
+        return None
+    if any(len(v) != 24 or any(c not in "0123456789abcdef" for c in v) for v in (stamp, content)):
+        return None
+    return content
 
 
 def _coordinates(meta: Meta) -> tuple[Any, ...] | None:
@@ -76,6 +93,8 @@ def _damaged(meta: Meta) -> bool:
 
 def incompatible(before: Meta, now: Meta) -> bool:
     """External bundle coordinates and a game scan are different sources, even on the same island."""
+    if before and "visual" in (before.get("map_source"), now.get("map_source")):
+        return True
     if before and (_damaged(before) or _damaged(now)):
         return True
     old, new = terrain_key(before), terrain_key(now)

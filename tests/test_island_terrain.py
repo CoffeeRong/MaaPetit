@@ -331,10 +331,10 @@ def test_incomplete_publication_cannot_overwrite_a_complete_revision(cache, monk
     from maapetit.agent.navigation.map_objects import MapObjectResult
     from maapetit.agent.action._island_terrain import _terrain_grid
 
-    root, _, _, _ = cache
+    root, chosen, _, _ = cache
     access = CacheAccess(root)
     access.decide('allowed')
-    source = access.select(None)
+    source = access.select(None, fingerprint(chosen))
     store = IslandCacheStore(root)
     key = 'snapshot'
     grid = _terrain_grid(Mock(), _world())
@@ -629,3 +629,123 @@ def test_candidate_labels_distinguish_accounts_without_exposing_player_ids(cache
     assert sorted(snapshots, key=lambda x: x["id"]) == sorted(
         ScanHistory(root).catalog()["snapshots"], key=lambda x: x["id"],
     )
+
+
+@pytest.mark.parametrize("confirmation", [None, False, 1, "true", True])
+def test_legacy_fusions_cannot_supply_an_unverified_live_route(tmp_path, confirmation):
+    from maapetit.agent.action._island_terrain import _terrain_grid
+
+    store = IslandCacheStore(tmp_path / "islands")
+    grid = _terrain_grid(Mock(), _world())
+    meta = dict(map_revision="v1", game_cache={"scene": 2}, has_terrain=True)
+    if confirmation is not None:
+        meta.update(terrain_evidence={"confirmed": confirmation})
+    store.save_meta("old", meta)
+    store.save_grid("old", grid)
+    store.save_pano("old", np.ones((grid.pano_h, grid.pano_w, 3), np.uint8))
+    # Offline plans still use the original grid and its own embedded edges.
+    route = IslandRouteMap.load(store, "old")
+    assert route.grid.metadata.supports_map_ui is (confirmation is True)
+    assert ("old" in store.list_island_ids()) is (confirmation is True)
+    assert (store.motion_grid("old") is not None) is (confirmation is True)
+
+
+@pytest.mark.parametrize("missing", ["nav", "layer"])
+def test_unreadable_other_account_cannot_block_or_select_the_readable_one(cache, missing):
+    from dataclasses import replace
+
+    root, valid, discover, read = cache
+    other = replace(_fixture(root.parent, 28), uid="other")
+    access = CacheAccess(root)
+    access.decide("allowed")
+    old = fingerprint(other)
+    (other.nav_path if missing == "nav" else other.btid_paths["OpenArea"]).unlink()
+    for order in ([other, valid], [valid, other]):
+        discover.return_value = order
+        assert access.candidates() == {fingerprint(valid): valid}
+        assert access.select(None, fingerprint(valid)).cache == valid
+        with pytest.raises(ValueError, match="SnapshotChanged"):
+            access.select(None, old)
+        with pytest.raises(ValueError, match="ChooseSnapshot"):
+            access.select(None)
+    read.assert_not_called()
+
+
+def test_history_with_a_saved_binding_still_requires_a_current_choice(cache):
+    from maapetit.agent.navigation.map_panorama import StitchedPanorama
+
+    root, source, discover, read = cache
+    CacheAccess(root).decide("allowed")
+    image = np.full((64, 80, 3), 160, np.uint8)
+    meta = dict(stitch_mode="planar_grid", scale=1., game_cache=dict(
+        uid=source.uid, map_id=source.map_id, scene=source.scene,
+        snapshot_version=2, snapshot=fingerprint(source),
+    ))
+    key = ScanHistory(root).remember(StitchedPanorama(image, meta, None), image, "prior", "home")
+    with pytest.raises(ValueError, match="ChooseSnapshot"):
+        handle(root, {"action": "register", "id": key, "settings": {}})
+    discover.assert_not_called()
+    read.assert_not_called()
+
+
+def test_import_selects_and_filters_a_single_discovery_even_with_another_broken_account(cache):
+    from maapetit.agent.navigation.game_cache_map import select_cache_set
+
+    root, selected, discover, _ = cache
+    access = CacheAccess(root)
+    access.decide("allowed")
+    missing = _fixture(root.parent, 55)
+    missing.nav_path.unlink()
+    discover.return_value = [missing, selected]
+    stamp = fingerprint(selected)
+    assert select_cache_set(access=access, snapshot=stamp) == selected
+    discover.assert_called_once()
+    for options in ({"uid": "other"}, {"scene": 4}, {"map_id": 55}):
+        assert select_cache_set(access=access, snapshot=stamp, **options) is None
+
+
+def test_singleton_low_level_import_is_not_a_cache_choice(cache):
+    from maapetit.agent.navigation.game_cache_map import select_cache_set
+
+    root, _, _, read = cache
+    access = CacheAccess(root)
+    access.decide("allowed")
+    with pytest.raises(ValueError, match="ChooseSnapshot"):
+        select_cache_set(access=access)
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["flat", "flat_cache"])
+def test_external_photo_cannot_certify_itself_with_imported_metadata(cache, mode, monkeypatch):
+    from maapetit.agent.navigation.flat_map import ChunkGrid, FlatMapBundle
+    from maapetit.agent.navigation.map_objects import MapObjectResult
+    from maapetit.agent.navigation.scan_history import ScanSettings
+
+    root, source, discover, _ = cache
+    fake_binding = dict(uid=source.uid, scene=2, map_id=source.map_id)
+    px = np.random.default_rng(17).integers(42, 214, (320, 480, 3), np.uint8)
+    grid = ChunkGrid((0., 160., 320., 480.), (0., 160., 320.), 160., 160.)
+    bundle = FlatMapBundle(px, grid, .6, dict(game_cache=fake_binding, planet_name="island",
+                                              has_terrain=True, terrain_evidence={"confirmed": True}))
+    flat = root.parent / "external"
+    bundle.save(flat)
+    if mode == "flat_cache":
+        CacheAccess(root).decide("allowed")
+        ScanHistory(root).save(ScanSettings(snapshot=fingerprint(source)))
+        monkeypatch.setattr(GameCacheSet, "infer_world_grid", lambda _: _world().grid)
+    else:
+        discover.side_effect = AssertionError("no cache for a flat photograph")
+    detector = Mock()
+    detector.detect.return_value = MapObjectResult()
+    forbidden = Mock(side_effect=AssertionError("never generate a route grid from an unverified photo"))
+    monkeypatch.setattr("maapetit.agent.action._island_flat.build_weighted_grid_from_panorama", forbidden)
+    item = run_island_map_init(Mock(), cache_root=root, flat_map_dir=flat, map_source=mode,
+                               detector=detector, export_diagnostic=False)
+    assert item.succeeded and item.reason == "visual_ready"
+    store = IslandCacheStore(root)
+    meta = store.load_meta(item.island_id)
+    assert meta["map_source"] == "visual"
+    assert not {"world_grid", "game_cache", "terrain_evidence"} & meta.keys()
+    assert store.load_grid(item.island_id) is None
+    np.testing.assert_array_equal(store.load_pano(item.island_id), px)
+    detector.detect.assert_called_once()

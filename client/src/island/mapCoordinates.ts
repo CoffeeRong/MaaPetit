@@ -12,6 +12,7 @@ export function liveSnapshot(island: IslandSummary, snap: MinimapSnapshot | null
 }
 
 export function cellLabel(point: Coordinate, map: IslandSummary) {
+  if (map.map_source === 'visual') return `${Math.round(point.x)}, ${Math.round(point.y)} px`;
   return [point.x, point.y].map((v) => Math.floor(v / map.tile_px)).join(', ');
 }
 

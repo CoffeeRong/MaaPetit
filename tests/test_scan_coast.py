@@ -37,6 +37,30 @@ def test_adaptive_sand_separates_snow_and_verifies_the_whole_dock():
         assert result.diagnostics[key] >= .95
 
 
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_displaced_strip_cannot_borrow_the_rest_of_the_shoreline(axis, direction):
+    image, beach, terrain = _island()
+    # A sweep can miss one row/column transition without invalidating most
+    # of the beach or the dock. Both opposite shores move at the same seam.
+    strip = image[:image.shape[0]//4] if axis == 0 else image[:, :image.shape[1]//5]
+    strip[:] = np.roll(strip, direction*32, axis=1-axis)
+    assert fit_coast(image, beach, terrain) is None
+
+
+def test_pier_and_corner_rounding_do_not_count_as_opposite_shore_steps():
+    from maapetit.agent.navigation._scan_coast import _shifted_strip
+
+    base = np.zeros((300, 360), np.uint8)
+    base[25:245, 30:336] = 1
+    base[245:278, 80:115] = 1
+    base[15:25, 45:315] = 1
+    measured = base.copy()
+    measured[245:278] = np.roll(measured[245:278], 9, axis=1)
+    measured[15:25] = np.roll(measured[15:25], -9, axis=1)
+    assert not _shifted_strip(measured, base)
+
+
 def _reflected_sea(*, mirror: bool, transition: float):
     image, beach, terrain = _island()
     # Successive rows were captured as the light changed. At the northern

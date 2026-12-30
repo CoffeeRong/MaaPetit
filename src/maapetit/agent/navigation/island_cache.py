@@ -31,7 +31,7 @@ from maapetit.agent.file_io import read_json, write_json
 from .map_objects import MapObjectResult, TreeObject
 from .nav_events import save_cache_terrain_preview
 from .player_locator import clean_player_name_token
-from .scan_identity import incompatible, same_world, separate_id, switched_mode, terrain_stamp
+from .scan_identity import incompatible, live_map, same_world, separate_id, switched_mode, terrain_stamp
 from .weighted_grid import WeightedTraversableGrid
 
 WoodcutMode = Literal["plain_only", "fruit_only", "all_chop", "shake_then_chop", "shake_only"]
@@ -378,14 +378,14 @@ class IslandCacheStore:
             _write_png_atomic(path, image)
 
     def list_island_ids(self) -> list[str]:
-        """Only real maps can serve as automatic localization candidates."""
+        """Leave incomplete records visible for diagnostics, exclude review-only photos."""
         if not self.root.is_dir():
             return []
         return sorted(
             p.name for p in self.root.iterdir()
             if p.is_dir() and (p / "pano_meta.json").is_file()
             and (meta := self.load_meta(p.name)) is not None
-            and not meta.get("tree_review_of") and meta.get("map_source") != "game_cache"
+            and not meta.get("tree_review_of") and (not meta or live_map(meta))
         )
 
     def resolve_import_id(
@@ -397,11 +397,11 @@ class IslandCacheStore:
         while self.island_dir(candidate).exists():
             before = self.load_meta(candidate)
             origin = before and before.get("tree_review_of")
-            if (isinstance(origin, str) and candidate == seed and terrain_stamp(source)
+            if (before and live_map(before) and isinstance(origin, str) and candidate == seed and terrain_stamp(source)
                     and source.get("stitch_mode") in ("planar_grid", "flat_wasd_rows")
                     and self.mode_copy_id(origin, source) == candidate):
                 return candidate
-            if before and not before.get("tree_review_of") and not incompatible(before, source):
+            if before and live_map(before) and not origin and not incompatible(before, source):
                 if (switched_mode(before, source) and terrain_stamp(before)
                         and same_world(before, source)):
                     target = self.mode_copy_id(candidate, source)
@@ -420,7 +420,7 @@ class IslandCacheStore:
             if not self.island_dir(target).exists():
                 return target
             copy = self.load_meta(target) or {}
-            if (copy.get("tree_review_of") == origin and copy.get("stitch_mode") == source.get("stitch_mode")
+            if (live_map(copy) and copy.get("tree_review_of") == origin and copy.get("stitch_mode") == source.get("stitch_mode")
                     and terrain_stamp(copy) == terrain_stamp(source) and same_world(copy, source)):
                 return target
             attempt += 1
@@ -523,8 +523,23 @@ class IslandCacheStore:
             has_terrain=True, updated_at=_dt.datetime.now().isoformat(timespec="seconds"),
         ))
 
+    def publish_visual(
+        self, target: str, photo: Frame, center: Frame, objects: MapObjectResult, metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        """One immutable photographic canvas. No coordinate or terrain sidecars."""
+        h, w = photo.shape[:2]
+        meta = dict(metadata, island_id=target, map_source="visual", map_revision=uuid4().hex,
+                    has_terrain=False, pano_w=w, pano_h=h, built_at=_dt.datetime.now().isoformat(timespec="seconds"))
+        with self.stage_new(target) as staging:
+            staging.save_pano(target, photo)
+            staging.save_center_thumb(target, center)
+            staging.save_objects(target, objects)
+            staging.save_overrides(target, default_overrides())
+            staging.save_meta(target, meta)
+        return meta
+
     def publish_tree_copy(
-        self, origin: str, meta: dict[str, Any], grid: WeightedTraversableGrid,
+        self, origin: str, meta: dict[str, Any], grid: WeightedTraversableGrid | None,
         objects: MapObjectResult, overrides: dict[str, Any],
     ) -> str:
         """Publish only the derived copy. Preserve the original centre thumbnail and any failed scan."""
@@ -538,12 +553,15 @@ class IslandCacheStore:
                     if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
                         raise ValueError("InvalidScan")
                     shutil.copyfile(path, folder / name)
-            digest = staging._stage_grid(target, grid)
             staging.save_objects(target, objects)
             staging.save_overrides(target, overrides)
-            if save_cache_terrain_preview(folder, grid) is None:
-                raise OSError("TerrainUnavailable")
-            staging.save_meta(target, dict(meta, island_id=target, map_revision=uuid4().hex, grid_sha256=digest,
+            if grid is not None:
+                meta = dict(meta, grid_sha256=staging._stage_grid(target, grid))
+                if save_cache_terrain_preview(folder, grid) is None:
+                    raise OSError("TerrainUnavailable")
+            elif meta.get("map_source") != "visual":
+                raise ValueError("InvalidScan")
+            staging.save_meta(target, dict(meta, island_id=target, map_revision=uuid4().hex,
                                            updated_at=_dt.datetime.now().isoformat(timespec="seconds")))
         return target
 
@@ -612,10 +630,20 @@ class IslandCacheStore:
         with self.save_grid(island_id, grid).open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()
 
+    def motion_grid(self, island_id: str) -> WeightedTraversableGrid | None:
+        """Legacy motion tasks lack the navigation session's live-map guard."""
+        meta = self.load_meta(island_id) or {}
+        if not live_map(meta):
+            return None
+        grid = self.load_grid(island_id)
+        if self.revisions(island_id)[0] != map_revision(meta):
+            return None
+        return grid
+
     def load_grid(self, island_id: str) -> WeightedTraversableGrid | None:
         # Validate and decode the same file descriptor. Older manifests have no digest.
         meta = self.load_meta(island_id) or {}
-        if meta.get("updating"):
+        if meta.get("updating") or meta.get("map_source") == "visual":
             return None
         try:
             with (self.island_dir(island_id) / "grid.npz").open("rb") as stream:

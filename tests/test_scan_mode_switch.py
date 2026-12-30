@@ -32,6 +32,7 @@ def _camera(tmp_path, monkeypatch, cell=16, cells=48):
     # translation again would move every pin, approach and blocked rectangle.
     alignment = ScanAlignment(np.array([[1., 0., -6.], [0., 1., 3.]]), size, size, .91, cell)
     meta = dict(planet_name="home", map_revision="original", stitch_mode="planar_grid", tile_px=cell,
+                terrain_evidence={"confirmed": True},
                 scan_alignment={**alignment.describe(), "beach_coverage": 1.}, game_cache=cache, world_grid=grid)
     rng = np.random.default_rng(cell)
     pattern = rng.integers(32, 225, (3 * cells, 3 * cells, 3), dtype=np.uint8)
@@ -54,6 +55,7 @@ def _camera(tmp_path, monkeypatch, cell=16, cells=48):
 
     monkeypatch.setattr(action, "_rectify_pano_by_chunk_grid", lambda *a, **kw: (flat, None, chunks))
     monkeypatch.setattr(action, "filter_objects_by_nav_world", lambda objects, *a, **kw: objects)
+    monkeypatch.setattr(action, "terrain_evidence", lambda *args: {"confirmed": True})
     monkeypatch.setattr(action, "attach_terrain", attach)
     detector = SimpleNamespace(detect=lambda *a, **kw: MapObjectResult(trees=[_tree(unit)]))
 
@@ -125,6 +127,21 @@ def test_distributed_grid_disagreement_vetoes_a_mode_copy(tmp_path, monkeypatch)
     assert store.load_meta("home")["map_revision"] == "original"
 
 
+@pytest.mark.parametrize("proof", [None, {}, {"confirmed": False}, {"confirmed": 1}])
+@pytest.mark.parametrize("mode", ["planar_grid", "flat_wasd_rows"])
+def test_unverified_fusions_keep_their_original_slots_and_marks(tmp_path, monkeypatch, proof, mode):
+    store, _, incoming, _ = _camera(tmp_path, monkeypatch)
+    old = store.load_meta("home")
+    old["terrain_evidence"] = proof
+    store.save_meta("home", old)
+    edits = store.load_overrides("home")
+    incoming.update(stitch_mode=mode)
+    thumb = store.load_pano("home")
+    assert action.match_existing_island_id(store.root, "home", thumb) is None
+    assert store.resolve_import_id("home", incoming) != "home"
+    assert store.load_overrides("home") == edits
+
+
 @pytest.mark.parametrize("mode", ["planar_grid", "flat_wasd_rows"])
 def test_a_new_snapshot_gets_its_own_stable_target_even_when_scene_and_thumbnail_repeat(tmp_path, monkeypatch, mode):
     store, _, incoming, _ = _camera(tmp_path, monkeypatch)
@@ -135,7 +152,7 @@ def test_a_new_snapshot_gets_its_own_stable_target_even_when_scene_and_thumbnail
         target = store.resolve_import_id("home", incoming)
         assert target not in seen
         seen.add(target)
-        store.save_meta(target, incoming)
+        store.save_meta(target, dict(incoming, terrain_evidence={"confirmed": True}))
         assert store.resolve_import_id("home", incoming) == target
     assert store.load_meta("home")["map_revision"] == "original"
 
@@ -157,7 +174,7 @@ def test_damaged_identity_reserves_the_old_slot_even_on_same_mode(tmp_path, monk
     store.save_meta("home", existing)
     target = store.resolve_import_id("home", incoming)
     assert target != "home"
-    store.save_meta(target, incoming)
+    store.save_meta(target, dict(incoming, terrain_evidence={"confirmed": True}))
     assert store.resolve_import_id("home", incoming) == target
 
 
@@ -179,7 +196,7 @@ def test_derived_import_name_is_never_proof_of_identity(tmp_path, monkeypatch, c
         (store.island_dir(first) / "pano_meta.json").write_bytes(b"{")
     target = store.resolve_import_id("home", incoming)
     assert target not in ("home", first)
-    store.save_meta(target, incoming)
+    store.save_meta(target, dict(incoming, terrain_evidence={"confirmed": True}))
     assert store.resolve_import_id("home", incoming) == target
 
 
@@ -213,11 +230,11 @@ def test_equal_but_invalid_grid_metadata_cannot_certify_a_switch(tmp_path, monke
 def test_repeat_scan_of_a_verified_sibling_keeps_its_own_edits(tmp_path, monkeypatch):
     store, _, incoming, _ = _camera(tmp_path, monkeypatch)
     sibling = store.mode_copy_id("home", incoming)
-    other = dict(deepcopy(incoming), tree_review_of="stranger")
+    other = dict(deepcopy(incoming), tree_review_of="stranger", terrain_evidence={"confirmed": True})
     store.save_meta(sibling, other)
     safe = store.mode_copy_id("home", incoming)
     assert safe not in ("home", sibling)
-    store.save_meta(safe, dict(incoming, tree_review_of="home"))
+    store.save_meta(safe, dict(incoming, tree_review_of="home", terrain_evidence={"confirmed": True}))
     assert store.resolve_import_id("home", incoming) == safe
     # A manual history action already names the verified sibling explicitly.
     assert store.resolve_import_id(safe, incoming) == safe

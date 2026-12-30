@@ -172,15 +172,25 @@ impl IslandSummary {
             w > 0 && h > 0 && x.checked_add(w).is_some_and(|r| r <= pano_w)
                 && y.checked_add(h).is_some_and(|b| b <= pano_h)
         });
+        // Old scans can have a valid grid file for a different island.
+        // Keep the original photo and marks visible without offering a route.
+        let visual = meta["map_source"] == "visual"
+            || (meta["map_source"] != "game_cache"
+                && !meta["game_cache"].is_null()
+                && meta["terrain_evidence"]["confirmed"] != true);
         Self {
             display_bounds,
             island_id: name.to_string(),
             map_revision: revision(meta).to_owned(),
-            map_source: meta["map_source"].as_str().unwrap_or("pano").to_owned(),
+            map_source: if visual {
+                "visual".to_owned()
+            } else {
+                meta["map_source"].as_str().unwrap_or("pano").to_owned()
+            },
             has_scan: meta["map_source"] != "game_cache" && dir.join("pano_rect.png").is_file(),
-            has_grid: dir.join("grid.npz").is_file(),
-            has_preview: dir.join("cache_terrain.png").is_file(),
-            has_terrain: meta["has_terrain"]
+            has_grid: !visual && dir.join("grid.npz").is_file(),
+            has_preview: !visual && dir.join("cache_terrain.png").is_file(),
+            has_terrain: !visual && meta["has_terrain"]
                 .as_bool()
                 .unwrap_or_else(|| meta["game_cache"].is_object()),
             planet_name: meta
@@ -259,6 +269,24 @@ mod tests {
         let map = IslandSummary::read("island", temp.path(), &meta, 3, 2);
         assert!(map.has_scan && map.tree_count == 5);
         assert!(!map.has_preview && !map.has_terrain && !map.has_grid);
+    }
+
+    #[test]
+    fn old_photo_fusions_require_independent_confirmation() {
+        let temp = tempfile::tempdir().unwrap();
+        for name in ["pano_rect.png", "cache_terrain.png", "grid.npz"] {
+            std::fs::write(temp.path().join(name), [1]).unwrap();
+        }
+        for confirmed in [json!(null), json!(false), json!(1), json!("true"), json!(true)] {
+            let meta = json!({"game_cache":{"scene":2}, "has_terrain":true,
+                              "terrain_evidence":{"confirmed":confirmed}});
+            let map = IslandSummary::read("island", temp.path(), &meta, 3, 2);
+            assert!(map.has_scan);
+            assert_eq!(map.has_grid, confirmed == true);
+            assert_eq!(map.has_terrain, confirmed == true);
+            assert_eq!(map.has_preview, confirmed == true);
+            assert_eq!(map.map_source == "visual", confirmed != true);
+        }
     }
 
     #[test]

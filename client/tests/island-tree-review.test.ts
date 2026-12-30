@@ -78,6 +78,26 @@ describe('tree review', () => {
     expect(openCopy).toHaveBeenCalledWith('copy');
   });
 
+  it.each([
+    ['visual', false, true, true],
+    ['visual', true, false, false],
+    ['pano', false, true, false],
+    ['pano', true, true, true],
+    ['game_cache', true, false, false],
+  ] as const)('saved %s with grid=%s and pixels=%s can redetect=%s', async (map_source, has_grid, pixels, ready) => {
+    await act(async () => root.render(createElement(TreeReviewPanel, {
+      island: { island_id: 'map', map_revision: 'v2', map_source, has_grid, tile_px: 16 } as IslandSummary,
+      atlas: { scan: pixels ? {} : null, trees, overrides: { revision: 7 } } as Atlas,
+      busy: false, save, select, openCopy, setBusy: vi.fn(),
+    })));
+    expect(button('redetectCopy').matches(':disabled')).toBe(!ready);
+    if (ready) {
+      await act(async () => button('redetectCopy').click());
+      expect(calls[1]).toEqual({ action: 'redetectTrees', island: 'map', revision: 'v2', edits: 7, id: null });
+      expect(openCopy).toHaveBeenCalledWith('copy');
+    }
+  });
+
   it('requires separate terrain permission for the pending scan', async () => {
     const source = box.elements('select')[1];
     source.value = 'scan';

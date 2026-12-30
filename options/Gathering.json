@@ -18,6 +18,17 @@
           }
         },
         {
+          "name": "visual",
+          "label": "$option.MapSource.case.visual",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "map_source": "visual"
+              }
+            }
+          }
+        },
+        {
           "name": "flat",
           "label": "$option.MapSource.case.flat",
           "pipeline_override": {

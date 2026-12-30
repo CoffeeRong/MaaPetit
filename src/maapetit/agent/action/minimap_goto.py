@@ -274,7 +274,7 @@ def run_minimap_goto(
     meta = store.load_meta(cid) or {}
     if meta.get("updating"):
         return MinimapGotoResult(False, island_id=cid, reason="map_updating")
-    grid = store.load_grid(cid)
+    grid = store.motion_grid(cid)
     obj = store.load_objects(cid)
     overrides = store.load_overrides(cid)
     def matches_map(cmd: dict[str, Any]) -> bool:

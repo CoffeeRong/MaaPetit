@@ -8,6 +8,7 @@ export function useIslandLayers(island: IslandSummary, generation: number) {
   const [snapshot, setSnapshot] = useState<MinimapSnapshot | null>(null);
   const layers = useIslandAtlas(island, snapshot, true, generation);
   useEffect(() => {
+    if (island.map_source === 'visual') return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {

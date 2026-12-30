@@ -46,6 +46,7 @@ def test_world_locked_grids_neither_drift_pins_nor_accept_visual_size_alone(tmp_
     monkeypatch.setattr(flat_map, "detect_chunk_grid", lambda _: grid)
     monkeypatch.setattr(game_cache_map, "align_chunk_grid_to_world", lambda *a, **kw: (grid, (-3, 4), score))
     monkeypatch.setattr(action, "filter_objects_by_nav_world", lambda objects, *a, **kw: objects)
+    monkeypatch.setattr(action, "terrain_evidence", lambda *args: {"confirmed": True})
     monkeypatch.setattr(action, "attach_terrain", lambda *a, **kw: True)
     monkeypatch.setattr(action, "_align_panorama_shift", lambda *a: (True, 20., -8., .95))
     updated = [tree("one", 128 + .8*unit), tree("two", 250), tree("three", 262)]

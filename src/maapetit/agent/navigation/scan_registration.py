@@ -78,7 +78,7 @@ def adjust_scan_geometry(meta: dict[str, Any], affine: Frame, *, resize: bool = 
         meta["pier_x"] = meta["landmarks"]["south_pier"][0]
 
 
-def _project_objects(objects: MapObjectResult, transform: ScanAlignment) -> MapObjectResult:
+def project_objects(objects: MapObjectResult, transform: ScanAlignment) -> MapObjectResult:
     trees: list[TreeObject] = []
     for tree in objects.trees:
         x, y = transform.to_map(tree.x, tree.y)
@@ -267,7 +267,7 @@ def camera_to_grid(
     now["grid_check"] = verify_grid(previous, image, beach, terrain, log_fn)
     scale = old.to_grid(cell)
     if objects:
-        objects = _project_objects(_change_surface(objects, old, None), scale)
+        objects = project_objects(_change_surface(objects, old, None), scale)
     return objects, _project_marks(overrides, scale)
 
 
@@ -358,7 +358,7 @@ def register_scan(
             migration = alignment.from_grid(ref.cell) if ref else ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
             if migration:
                 if old_objects:
-                    old_objects = _project_objects(old_objects, migration)
+                    old_objects = project_objects(old_objects, migration)
                 if not ref or ref.cell != alignment.cell_px:
                     overrides = _project_marks(overrides, migration)
             elif any(value for key, value in overrides.items() if key != "revision"):
@@ -370,4 +370,4 @@ def register_scan(
             old_objects = _change_surface(old_objects, old, alignment)
     warped = alignment.render(image)
     valid = cv2.erode((warped.max(axis=2) > 6).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    return RegisteredScan(warped, _project_objects(objects, alignment), valid, old_objects, overrides, alignment)
+    return RegisteredScan(warped, project_objects(objects, alignment), valid, old_objects, overrides, alignment)
