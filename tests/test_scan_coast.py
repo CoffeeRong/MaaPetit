@@ -211,6 +211,40 @@ def test_registered_grid_checks_independent_areas_and_preserves_world_marks(unit
     assert marks["revision"] == 2 and marks["map_pins"][0]["x"] == 16.25 * unit
 
 
+@pytest.mark.parametrize("change", ["owner", "scene", "map", "origin", "spacing", "lines", "stale", "blank"])
+def test_only_the_same_island_can_supply_grid_evidence(change):
+    from maapetit.agent.navigation.flat_map import ChunkGrid
+
+    image, beach, terrain = _island()
+    beach = np.pad(beach, ((0, 0), (0, 8)))
+    terrain = np.pad(terrain, ((0, 0), (0, 8)), constant_values=np.nan)
+    image = cv2.copyMakeBorder(image, 0, 0, 0, 64, cv2.BORDER_REPLICATE)
+    grid = ChunkGrid(tuple(range(0, 897, 128)), tuple(range(0, 769, 128)), 128., 128.)
+    world = dict(width=112, height=96, gx_min=0, gz_min=0, meters_per_cell=.6)
+    cache = dict(uid="me", scene=2, map_id=5, snapshot="1" * 24, snapshot_version=2)
+    old = dict(flat_rectified=True, stitch_mode="flat_wasd_rows", tile_px=8,
+               chunk_grid=grid.to_dict(), world_grid=world.copy(), game_cache=cache.copy())
+    previous = image.copy()
+    if change in ("owner", "scene", "map"):
+        old["game_cache"][{"owner": "uid", "scene": "scene", "map": "map_id"}[change]] = "other"
+    elif change in ("origin", "spacing"):
+        old["world_grid"]["gx_min" if change == "origin" else "meters_per_cell"] = 1
+    elif change == "lines":
+        old["chunk_grid"]["y_lines"][1] = -32
+    elif change == "stale":
+        old["game_cache"]["snapshot"] = "b" * 24
+    else:
+        previous[:] = 125
+    args = dict(previous=previous, previous_meta=old, current_meta=dict(world_grid=world, game_cache=cache),
+                terrain=terrain, overrides=default_overrides())
+    if change in ("stale", "blank"):
+        fit = register_scan(image, MapObjectResult(), beach, **args)
+        assert fit and not fit.alignment.describe()["coast"].get("grid_samples")
+    else:
+        with pytest.raises(ScanRegistrationError, match="WorldGridChanged"):
+            register_scan(image, MapObjectResult(), beach, **args)
+
+
 def test_broken_beach_requires_the_silhouette_and_an_independent_dock():
     image, beach, terrain = _island()
     # Two breaks remove any single large matching beach component.
