@@ -1,12 +1,75 @@
 """A gridded scan is displayed on square cells, but the camera still sees perspective."""
 import math
+import tracemalloc
 
 import cv2
 import numpy as np
 import pytest
 
+from maapetit.agent.navigation._panorama_reg import _highpass_map_feature
 from maapetit.agent.navigation.flat_map import ChunkGrid, rectify_to_square_chunks
 from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
+
+
+@pytest.mark.parametrize("size", [(0, 9), (1, 7), (23, 37), (24, 32), (130, 187), (391, 451)])
+@pytest.mark.parametrize("color, floating", [(False, False), (True, False), (False, True)])
+def test_map_features_match_the_log_contrast_formula_on_read_only_strips(size, color, floating):
+    h, w = size
+    rng = np.random.default_rng(71)
+    raw = rng.integers(0, 256, (h, 2*w), dtype=np.uint8)
+    raw[:, :w] = 0
+    strip = raw[:, ::2]
+    if color:
+        strip = np.stack((strip, raw[:, 1::2], strip[:, ::-1]), axis=2)
+    elif floating:
+        strip = strip.astype(np.float32) - 15.
+    strip.setflags(write=False)
+    expected = np.empty(size, np.float32)
+    if h:
+        gray = (cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY) if color else strip).astype(np.float32)
+        smooth = cv2.GaussianBlur(gray, (0, 0), sigmaX=.8) if min(h, w) >= 24 else gray
+        logarithm = np.log(np.maximum(smooth, 0.) + 10.)
+        sigma = max(7., min(28., min(h, w) * .09))
+        signal = logarithm - cv2.GaussianBlur(logarithm, (0, 0), sigmaX=sigma, borderType=cv2.BORDER_REFLECT101)
+        expected = signal / max(float(signal.std()), .04)
+    for as_byte in (True, False):
+        feature = _highpass_map_feature(strip, as_uint8=as_byte)
+        target = np.clip(128. + expected * 38., 0., 255.).astype(np.uint8) if as_byte else expected
+        np.testing.assert_array_equal(feature, target, strict=True)
+        assert feature.flags.writeable and not np.shares_memory(feature, strip)
+
+
+def _peak_bytes(measure):
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        start = tracemalloc.get_traced_memory()[0]
+        result = measure()
+        return result, tracemalloc.get_traced_memory()[1] - start
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+
+
+@pytest.mark.parametrize("as_byte", [False, True])
+def test_map_feature_peak_stays_below_three_float_planes(as_byte):
+    pixels = np.random.default_rng(17).integers(0, 256, (600, 900), dtype=np.uint8)
+    result, peak = _peak_bytes(lambda: _highpass_map_feature(pixels, as_uint8=as_byte))
+    assert result.shape == pixels.shape
+    # Includes the result and NumPy reduction workspace. Native library
+    # scratch that Python cannot measure is covered by the process replay.
+    assert peak < 3 * pixels.size * np.dtype(np.float32).itemsize
+
+
+@pytest.mark.parametrize("shape", [(720, 1280), (720, 1280, 3)])
+def test_loaded_panorama_owns_just_one_new_grayscale_image(tmp_path, shape):
+    pixels = np.full(shape, 86, np.uint8)
+    (cache, _), peak = _peak_bytes(lambda: IslandPanoramaCache.from_memory(pixels, {}, cache_dir=tmp_path))
+    pixels[:] = 0
+    assert np.all(cache.pano_gray == 86)
+    assert peak < 2 * cache.pano_gray.nbytes
 
 
 def scene(seed, slope, *, duplicate=False, plain=False, center=(640., 319.), scale=1.):
