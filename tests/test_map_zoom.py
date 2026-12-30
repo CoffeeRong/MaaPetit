@@ -732,6 +732,37 @@ def test_covered_projection_needs_a_real_prior_and_two_independent_positions(tmp
         assert not check(hit, earlier, "maple", (290., 245.), cache, 1.)
 
 
+@pytest.mark.parametrize("hs", [1., 16/21, .5])
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("row", [-1, 1])
+def test_registered_corner_search_brings_the_nearer_drag_forward_without_losing_coverage(tmp_path, hs, side, row):
+    cache, _ = IslandPanoramaCache.from_memory(
+        np.full((1280, 1920, 3), 120, np.uint8), {"zoom": "max"}, cache_dir=tmp_path,
+    )
+
+    def drags(target):
+        sweep = search._OverviewSweep(cache, target, hs, 340, 160)
+        result = []
+        for _ in range(search.MAX_PANS):
+            x, y, u, v = sweep.next_swipe(False)
+            assert 140 <= min(x, u) and max(x, u) <= 1140 and 100 <= min(y, v) and max(y, v) <= 480
+            result.append((u-x, v-y))
+        assert sweep.next_swipe(False) is None
+        return result
+
+    corner = (960+side*640, 640+row*560)
+    normal = drags(corner)
+    assert normal[0] == (0, -row*160)
+    cache.meta["scan_alignment"] = {
+        "method": "beach_affine_v1", "to_map": [[1., 0., 0.], [0., 1., 0.]],
+        "size": [1920, 1280], "source": [1920, 1280], "cell_px": 16, "beach_iou": .92,
+    }
+    assert drags((960+side*60, 640+row*560)) == normal
+    assert drags((960+side*640, 640+row*60)) == normal
+    assert drags((960+side*1024, 640+row*730)) == normal
+    assert drags(corner) == [normal[1], normal[0], *normal[2:]]
+
+
 def test_hint_directs_first_pan_then_keeps_bounded_fallback(tmp_path):
     cache, _ = reference(tmp_path)
     swipes = []
