@@ -783,7 +783,9 @@ class CoastalRouteTestAction(CustomAction):
         cw = bool(params.get("clockwise", True))
         laps = max(1, int(params.get("laps", 1) or 1))
         export_only = bool(params.get("export_only", False))
-        runtime = Runtime(context)
+        runtime = Runtime(context, island_map=True)
+        if not export_only:
+            runtime.capture()
         return run_coastal_route_test(
             runtime, island_id=str(params.get("island_id") or ""), clockwise=cw, laps=laps, export_only=export_only,
         ).succeeded

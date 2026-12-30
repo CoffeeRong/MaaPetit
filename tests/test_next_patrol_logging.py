@@ -18,7 +18,7 @@ from maapetit.agent.next.l3.station import LoggingJob, StationResult
 from maapetit.agent.next.l4.island_route import IslandRouteMap
 from maapetit.agent.next.l4.nav_executor import run_map_patrol
 from maapetit.agent.next.l4.patrol.plan import compile_patrol, preview_patrol
-from maapetit.agent.task_control import TaskStopped
+from maapetit.agent.task_control import MapFrameRejected, TaskStopped
 from tests.test_next_nav_v2_execution import _setup_island_cache, FakeNavLease, _desktop_driver
 
 
@@ -132,6 +132,20 @@ def test_patrol_needs_its_own_saved_selection_and_rejects_tampering(tmp_path: Pa
                {"selection": {**selection, "species": "fruit"}, "token": original["token"]})
     assert not run_map_patrol(driver, "logging", job, cache_root=store.root)
     assert not job.visit.called and not lease.camera_log and not lease.tapped_keys and not lease.held
+
+
+def test_patrol_rejects_wrong_resolution_before_work(tmp_path: Path, monkeypatch) -> None:
+    store, selection = island(tmp_path)
+    save(store, selection)
+    lease, job = FakeNavLease(), Mock()
+    monkeypatch.setattr(lease, "capture_frame", Mock(side_effect=MapFrameRejected("1680×1050")))
+    with pytest.raises(MapFrameRejected):
+        run_map_patrol(_desktop_driver(lease), "logging", job, cache_root=store.root)
+    job.visit.assert_not_called()
+    job.release.assert_called_once()
+    assert not lease.held and not lease.tapped_keys and not lease.camera_log
+    status = read_json(store.root.parent / "runtime" / "island_logging_status.json")
+    assert (status["state"], status["reason"], status["done"]) == ("failed", "MapResolutionUnsupported", 0)
 
 
 def test_patrol_stop_releases_tool_and_movement(tmp_path: Path) -> None:

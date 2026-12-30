@@ -41,7 +41,7 @@ the search area, never lose the target.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -103,6 +103,9 @@ class GameViewport:
     height: int
     left: int = 0
     width: int | None = None
+    # The controller reports the unscaled game size for the last screenshot.
+    # Keep it paired with that frame, even if the window changes immediately after.
+    native_size: tuple[int, int] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.width is None:
@@ -446,6 +449,28 @@ def _uniform_titlebar(band: Frame) -> bool:
         return False
     shoulders = np.concatenate((inner[:, x1:x2], inner[:, x3:x4]), axis=1).astype(np.float32)
     return float(shoulders.std(axis=1).mean()) < 8.0 and float(shoulders.std(axis=(0, 1)).mean()) < 12.0
+
+
+def is_exact_16_9(size: tuple[int, int]) -> bool:
+    w, h = size
+    return type(w) is int and type(h) is int and w > 0 and h > 0 and 9 * w == 16 * h
+
+
+def parse_island_frame(frame: Frame | None, native: tuple[int, int]) -> tuple[GameViewport, Frame]:
+    """Island ROIs cover the entire 16:9 client, before any bar removal or resize."""
+    capture = (frame.shape[1], frame.shape[0]) if frame is not None and frame.ndim >= 2 else (0, 0)
+
+    def label(size: tuple[int, int]) -> str:
+        w, h = size
+        return f"{w}×{h}" if w > 0 and h > 0 else "未获取"
+
+    if (frame is None or frame.ndim != 3 or frame.shape[2] < 3
+            or not is_exact_16_9(native) or not is_exact_16_9(capture)):
+        raise GameFrameSizeError(
+            f"岛屿地图仅支持严格 16:9。游戏客户区 {label(native)}，采集帧 {label(capture)}。"
+            "请将游戏调整为 1600×900 或 1920×1080 等 16:9 分辨率，并确认采集保持原比例后重试。"
+        )
+    return GameViewport(capture, 0, capture[1], native_size=native), frame
 
 
 def parse_game_frame(

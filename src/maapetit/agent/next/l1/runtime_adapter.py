@@ -23,7 +23,7 @@ import cv2
 
 from maapetit.agent import video_annotations
 from maapetit.agent.frame_clock import capture_window
-from maapetit.agent.game_view import GameViewport, ocr_roi, parse_game_frame
+from maapetit.agent.game_view import GameViewport, ocr_roi
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped, active_session
 
@@ -334,14 +334,9 @@ class RuntimeNavInput:
         frame = self._rt.controller.cached_image
         if frame is None or not frame.size:
             return None
-        session = active_session()
-        if session is not None:
-            viewport, valid = session.parse_frame(frame)
-        else:
-            viewport, valid = parse_game_frame(frame, self._rt.display_profile)
-        normalized = viewport.normalize(valid)
-        if session is not None:
-            session.evidence.remember_frame(normalized, session.generation)
+        normalized = self._rt.normalize_capture(frame)
+        if time.perf_counter_ns() // 1_000_000 >= deadline_ms or self.stopped or self.focus_lost:
+            return None
         video_annotations.publish("keys", ((0, key) for key in sorted(self._input.held)))
         return normalized
 
@@ -583,7 +578,7 @@ def patrol_inputs(context: Any):
     from maapetit.agent.daily.runtime import Runtime
     from .patrol_controls import PatrolControls
 
-    runtime = Runtime(context)
+    runtime = Runtime(context, island_map=True)
     return RuntimeNavInput(runtime), PatrolControls(runtime)
 
 
@@ -591,4 +586,4 @@ def runtime_nav_input(context: Any, *, profile: Any | None = None) -> RuntimeNav
     """导航 V2 L1 输入适配器工厂（仅由 ``maapetit.agent.next.wiring`` 调用）。"""
     from maapetit.agent.daily.runtime import Runtime
 
-    return RuntimeNavInput(Runtime(context), profile=profile)
+    return RuntimeNavInput(Runtime(context, island_map=True), profile=profile)

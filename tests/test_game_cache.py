@@ -560,28 +560,18 @@ class DiscoveryTests(unittest.TestCase):
                      "读取真实游戏缓存的集成测试需本机显式选择 MAAPETIT_TEST_GAME_CACHE=1")
 class RealGameCacheTests(unittest.TestCase):
     def test_scene2_cache_is_parsed_read_only(self) -> None:
-        sets = discover_game_cache(REAL_ROOT)
-        targets = [
-            s
-            for s in sets
-            if s.scene == 2
-            and s.map_id in (10000040, 10000041)
-            and s.nav_path is not None
-            and s.btid_paths
-        ]
+        targets = [s for s in discover_game_cache(REAL_ROOT) if s.scene == 2 and s.nav_path and s.btid_paths]
         if not targets:
-            self.skipTest("本机没有完整的 2_10000040 或 2_10000041 导航和地形缓存")
-        target = min(targets, key=lambda s: s.map_id)
-        before = _cache_snapshot(REAL_ROOT, target.uid)
-        world = target.to_world_grid()
-        self.assertGreater(len(world.polygons), 0)
-        self.assertGreater(world.nav.covered_cells, 0)
-        self.assertTrue(
-            any(layer.raw_count > 0 for layer in world.layers.values())
-        )
-        self.assertEqual(world.key, target.key)
-
-        self.assertEqual(before, _cache_snapshot(REAL_ROOT, target.uid))
+            self.skipTest("本机没有可配对的岛屿导航网格和地形图层")
+        for target in targets:
+            with self.subTest(map_id=target.map_id):
+                before = _cache_snapshot(REAL_ROOT, target.uid)
+                world = target.to_world_grid()
+                self.assertGreater(len(world.polygons), 0)
+                self.assertGreater(world.nav.covered_cells, 0)
+                self.assertTrue(any(layer.raw_count > 0 for layer in world.layers.values()))
+                self.assertEqual(world.key, target.key)
+                self.assertEqual(before, _cache_snapshot(REAL_ROOT, target.uid))
 
 
 if __name__ == "__main__":

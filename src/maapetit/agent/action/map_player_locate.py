@@ -37,8 +37,9 @@ class MapPlayerLocateAction(CustomAction):
     """Open the live M-map and compute player (x, y, z) position using global calibration setting."""
 
     def run(self, context, argv):
-        runtime = Runtime(context)
+        runtime = Runtime(context, island_map=True)
         params = parse_custom_param(argv.custom_action_param)
+        runtime.capture()  # Validate the actual game and capture before any calibration inputs.
 
         raw_name = params.get("target_name", "")
         target_name = str(raw_name).strip() if raw_name is not None else ""

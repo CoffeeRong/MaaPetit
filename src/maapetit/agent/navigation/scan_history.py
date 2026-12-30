@@ -13,6 +13,7 @@ import numpy as np
 
 from maapetit.agent.diagnostics import save_image
 from maapetit.agent.file_io import read_json, write_json
+from maapetit.agent.game_view import GameViewport, is_exact_16_9
 from maapetit.agent.img_types import Frame
 from .cache_access import CacheAccess, CacheSnapshot, candidates, fingerprint as fingerprint
 from .map_panorama import StitchedPanorama
@@ -33,24 +34,12 @@ class ScanSettings:
         # intervals. A sea-only margin can still contain tidal cells.
         return 1 + (5 * 440 + width - 1) // width
 
-    def capture_plan(self, runtime: Any, squeeze: float) -> dict[str, Any]:
-        """Use device pixels for diagnostics, natural 720p units for matching.
-
-        Maa scales the input once. Account for horizontal squeeze only when
-        generating touch coordinates. Never send native pixels to Runtime.
-        """
-        try:
-            width, height = runtime.controller.resolution
-            native = int(width), int(height)
-            if min(native) <= 0:
-                native = None
-        except (AttributeError, TypeError, ValueError, RuntimeError, OSError):
-            native = None
-        frame = getattr(getattr(runtime, "viewport", None), "frame_size", None)
-        return self.geometry(native, frame, squeeze, getattr(getattr(runtime, "viewport", None), "vertical_scale", 1.))
+    def capture_plan(self, viewport: GameViewport | None) -> dict[str, Any]:
+        """Use both measurements from the same shot. Gestures always use the 1280×720 grid."""
+        return self.geometry(viewport.native_size, viewport.frame_size) if viewport else self.geometry(None, None)
 
     def geometry(
-        self, native: tuple[int, int] | None, frame: tuple[int, int] | None, squeeze: float, vertical: float,
+        self, native: tuple[int, int] | None, frame: tuple[int, int] | None,
     ) -> dict[str, Any]:
         size = native or frame
         h, v, delay = self.horizontal, self.vertical, self.settle
@@ -61,11 +50,10 @@ class ScanSettings:
                 h, v = max(300, round(h * .90)), max(140, round(v * .90))
             if size[0] * size[1] > 1920 * 1080:
                 delay += 70
-        dx = 2 * max(20, round((h // 2) * squeeze))
-        dy = 2 * (round(v * vertical / 2) if self.adaptive and self.preset != "custom" and vertical < 1 else v // 2)
+        dx, dy = 2 * (h // 2), 2 * (v // 2)
         return dict(preset=self.preset, adaptive=self.adaptive and self.preset != "custom",
-                    native=native, capture=frame, squeeze=round(squeeze, 5), settle=delay,
-                    step=[round(dx / squeeze), dy], gesture=[dx, dy],
+                    native=native, capture=frame, squeeze=1., settle=delay,
+                    step=[dx, dy], gesture=[dx, dy],
                     native_step=([round(dx * native[0] / 1280), round(dy * native[1] / 720)]
                                  if native else None))
 
@@ -159,11 +147,14 @@ class ScanHistory:
             settings = self.settings()
         except ValueError:
             settings = ScanSettings()
-        preview = None
+        preview = unsupported = None
         if isinstance(screen, list) and len(screen) == 2 and all(type(v) is int and 0 < v <= 32768 for v in screen):
-            ratio = (screen[0] / screen[1]) / (16 / 9)
-            preview = settings.geometry((screen[0], screen[1]), None, min(1., 1/ratio), min(1., ratio))
-        return dict(settings=asdict(settings), preview=preview, snapshots=snapshots, scans=scans,
+            native = (screen[0], screen[1])
+            if is_exact_16_9(native):
+                preview = settings.geometry(native, None)
+            else:
+                unsupported = screen
+        return dict(settings=asdict(settings), preview=preview, unsupportedScreen=unsupported, snapshots=snapshots, scans=scans,
                     cacheAccess=self._access.status(),
                     events=events if isinstance(events, list) else [])
 

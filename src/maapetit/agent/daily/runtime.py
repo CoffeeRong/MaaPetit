@@ -22,6 +22,7 @@ from maapetit.agent.game_view import (
     REFERENCE_VIEWPORT,
     display_profile,
     parse_game_frame,
+    parse_island_frame,
 )
 from maapetit.agent.message_log import write_message
 from maapetit.agent.model_metrics import run_with_metrics
@@ -182,8 +183,9 @@ class Runtime:
     _viewport_generation: int | None = None
     passive_frame_poll: Callable[[Frame], bool] | None = None
 
-    def __init__(self, context, *, allow_background: bool = False):
+    def __init__(self, context, *, allow_background: bool = False, island_map: bool = False):
         self.context = context
+        self._island_map = island_map
         session = active_session()
         self.display_profile = session.display_profile if session else display_profile(context)
         bg_setting = bool(session.background_mode()) if session is not None else False
@@ -296,19 +298,36 @@ class Runtime:
             job.wait()
             frame = self.controller.cached_image if job.succeeded else None
         elapsed_ms = (_wall_time.perf_counter() - t0) * 1000.0
-        if session is not None and stop_on_bad_frame:
-            viewport, valid_frame = session.parse_frame(frame)
-        else:
-            viewport, valid_frame = parse_game_frame(frame, self.display_profile)
-        normalized = viewport.normalize(valid_frame)
-        generation = session.generation if session is not None else None
-        if session is not None:
-            session.evidence.remember_frame(normalized, generation)
+        normalized = self.normalize_capture(frame, stop_on_bad_frame=stop_on_bad_frame)
         video_annotations.publish("keys", self._held_inputs())
-        self.frame_viewport = viewport
-        self._viewport_generation = generation
         remember_capture(normalized, int(t0 * 1000))
-        record_perf_sample("capture", elapsed_ms, frame_wh=viewport.frame_size)
+        record_perf_sample("capture", elapsed_ms, frame_wh=self.viewport.frame_size)
+        return normalized
+
+    def normalize_capture(self, frame: Frame | None, *, stop_on_bad_frame: bool = True) -> Frame:
+        """Validate each new screenshot before using it for recognition or motion."""
+        session = active_session()
+        self.frame_viewport = None
+        native = None
+        if self._island_map:
+            # MaaControllerGetResolution is valid only after a screenshot. A resize by one
+            # pixel can leave the scaled image unchanged, so its dimensions cannot stand in.
+            try:
+                width, height = self.controller.resolution
+                native = (width, height) if type(width) is int and type(height) is int else (0, 0)
+            except (AttributeError, TypeError, ValueError, RuntimeError, OSError):
+                native = (0, 0)
+        if session is not None and (stop_on_bad_frame or self._island_map):
+            viewport, valid = session.parse_frame(frame, island_native=native)
+        elif native is not None:
+            viewport, valid = parse_island_frame(frame, native)
+        else:
+            viewport, valid = parse_game_frame(frame, self.display_profile)
+        normalized = viewport.normalize(valid)
+        self.frame_viewport = viewport
+        self._viewport_generation = session.generation if session is not None else None
+        if session is not None:
+            session.evidence.remember_frame(normalized, self._viewport_generation)
         return normalized
 
     def _held_inputs(self) -> Iterator[tuple[int, int]]:

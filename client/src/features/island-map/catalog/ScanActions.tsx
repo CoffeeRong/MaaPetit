@@ -29,6 +29,7 @@ interface Geometry {
 interface Catalog {
   cacheAccess: CacheAccess;
   preview?: Geometry | null;
+  unsupportedScreen?: number[] | null;
   settings: Settings;
   snapshots: { id: string; time: number; map: number; layers: number }[];
   scans: { geometry?: Geometry | null; id: string; time: number; island: string; tiles: number; status: string; overlap: (number | null)[] }[];
@@ -184,8 +185,11 @@ export default function ScanActions({ preview, refresh, openMap }: {
         {page === 'scanOptions' && <>
           <h3>{t('islandMap.optionalScan')}</h3>
           <p>{t('islandMap.scanModeCopy')}</p>
-          {data.preview && <ScanGeometry plan={data.preview} preview />}
-          {!data.preview && <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
+          {data.unsupportedScreen ? <div className="rounded-lg border border-red-500/50 bg-red-500/5 p-2" role="alert">
+            <strong>{t('islandMap.gameWindow')} {pixels(data.unsupportedScreen)}</strong>
+            <div>{t('islandMap.MapResolutionUnsupported')}</div>
+          </div> : data.preview ? <ScanGeometry plan={data.preview} preview />
+            : <p>{t('islandMap.readAtScan')} · {t('islandMap.' + data.settings.preset)}</p>}
           <fieldset disabled={pending} className="grid gap-2">
             <div className="flex flex-wrap gap-1">
               {(['standard', 'dense', 'custom'] as const).map(key =>

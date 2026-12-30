@@ -1,10 +1,10 @@
 """Regressions for maximum-zoom capture and physically supported map transitions."""
 from dataclasses import replace
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from maapetit.agent.game_view import parse_island_frame
 from maapetit.agent.navigation.jump_edges import JumpTable
 from maapetit.agent.navigation.map_objects import MapObjectResult, TreeObject
 from maapetit.agent.navigation.scan_history import ScanHistory, ScanSettings
@@ -27,17 +27,16 @@ def test_dense_profile_roundtrips_with_real_device_steps(tmp_path):
     assert screen["preview"]["settle"] == 350
     assert history.catalog([1280, 720])["preview"]["gesture"] == [306, 144]
     assert history.catalog([3840, 2160])["preview"]["settle"] == 420
-    assert history.catalog([1920, 1200])["preview"]["gesture"] == [340, 144]
-    runtime = SimpleNamespace(controller=SimpleNamespace(resolution=(2560, 1080)),
-                              viewport=SimpleNamespace(frame_size=(1706, 720), vertical_scale=1.))
-    measured = settings.capture_plan(runtime, .75)
-    assert measured["gesture"] == [256, 160]
-    assert measured["native_step"] == [512, 240]
-    assert measured["step"] == [341, 160]
-    assert settings.capture_plan(None, 1.)["native_step"] is None
+    assert history.catalog([1920, 1200])["preview"] is None
+    viewport, _ = parse_island_frame(np.zeros((720, 1280, 3), np.uint8), (2560, 1440))
+    measured = settings.capture_plan(viewport)
+    assert measured["native"] == (2560, 1440) and measured["capture"] == (1280, 720)
+    assert measured["gesture"] == measured["step"] == [340, 160]
+    assert measured["native_step"] == [680, 320]
+    assert settings.capture_plan(None)["native_step"] is None
     manual = ScanSettings.parse(dict(preset="custom", horizontal=401, vertical=201, settle=310))
-    assert manual.geometry((1280, 720), None, 1., 1.)["gesture"] == [400, 200]
-    assert replace(settings, adaptive=False).geometry((1280, 720), None, 1., 1.)["gesture"] == [340, 160]
+    assert manual.geometry((1280, 720), None)["gesture"] == [400, 200]
+    assert replace(settings, adaptive=False).geometry((1280, 720), None)["gesture"] == [340, 160]
     with pytest.raises(ValueError, match="InvalidScan"):
         ScanSettings.parse({"adaptive": "false"})
 

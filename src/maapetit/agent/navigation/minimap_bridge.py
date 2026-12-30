@@ -16,6 +16,7 @@ import time
 from typing import Any
 
 from maapetit.agent.file_io import read_json, write_json
+from maapetit.agent.task_control import MapFrameRejected
 
 from .island_cache import IslandCacheStore
 
@@ -510,7 +511,9 @@ class MapBuildProgress:
         self.stage("analysis" if self._mode == "game_cache" else "opening")
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if isinstance(exc, MapFrameRejected):
+            self.failed(exc.code)
         # close() is a no-op after a successful inactive ready snapshot.
         self._publisher.close(phase="interrupted")
 

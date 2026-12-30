@@ -164,7 +164,7 @@ class CalibrateMotionAction(CustomAction):
 
     def run(self, context, argv):
         params = parse_custom_param(getattr(argv, "custom_action_param", None), "移速转向校准参数")
-        runtime = Runtime(context)
+        runtime = Runtime(context, island_map=True)
         try:
             tdx = max(0, min(3200, int(params.get("turn_mouse_dx", 0))))
         except (TypeError, ValueError):

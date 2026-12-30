@@ -12,7 +12,7 @@ from maapetit.agent.navigation.game_cache import (
     BtidLayerMask, GameCacheSet, GameCacheWorld, NavGrid, WorldGrid,
 )
 from maapetit.agent.navigation.island_cache import IslandCacheStore
-from maapetit.agent.navigation.scan_history import fingerprint
+from maapetit.agent.navigation.scan_history import ScanHistory, fingerprint
 from maapetit.agent.next.l4.island_route import IslandRouteMap, preview_route
 
 
@@ -67,6 +67,31 @@ def test_requires_consent_and_an_explicit_current_snapshot(cache):
         handle(root, request)
     read.assert_not_called()
     assert not list(root.glob("*/pano_meta.json"))
+
+
+def test_rewritten_single_cache_is_still_only_a_preview_candidate(cache):
+    """A visit may rewrite the only navmesh without supplying another island's layers."""
+    root, source, discover, _ = cache
+    CacheAccess(root).decide("allowed")
+    history = ScanHistory(root)
+    first = fingerprint(source)
+    # A different map number with no terrain and a full set from another scene
+    # must not become island candidates merely because the first file changed.
+    discover.return_value.extend([
+        GameCacheSet(source.root, source.uid, 2, 28, source.nav_path, {}),
+        GameCacheSet(source.root, source.uid, 3, 29, source.nav_path, source.btid_paths),
+    ])
+    source.nav_path.write_bytes(b"updated mesh")
+    only, = history.catalog()["snapshots"]
+    assert only["id"] != first and only["map"] == source.map_id
+    assert "planet_name" not in only
+    _, selected = history.settings_for_scan(None)
+    assert selected is not None and not selected.explicit
+    assert selected.stamp == only["id"]
+    with pytest.raises(ValueError, match="SnapshotChanged"):
+        handle(root, {"action": "terrain", "id": first})
+    uid = handle(root, {"action": "terrain", "id": only["id"]})["island"]
+    assert not IslandRouteMap.load(IslandCacheStore(root), uid).grid.metadata.supports_map_ui
 
 
 def test_native_grid_is_preview_only_and_repeat_build_keeps_marks(cache):

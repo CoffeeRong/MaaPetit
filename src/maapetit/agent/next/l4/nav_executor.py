@@ -77,7 +77,7 @@ from maapetit.agent.next.l4.nav_planner import (
     dry_approach,
 )
 from maapetit.agent.next.l4.patrol.route import PatrolRoute, StationJob
-from maapetit.agent.task_control import TaskStopped
+from maapetit.agent.task_control import MapFrameRejected, TaskStopped
 
 
 @dataclass(frozen=True)
@@ -1423,9 +1423,9 @@ def run_nav_v2_goto(
     except NavPlanError as exc:
         failure_code = exc.code
         run_result = NavV2RunResult(False, eff_mode, island_id=cid, run_id=run_id, reason=failure_code)
-    except TaskStopped:
-        outcome = "Cancelled"
-        failure_code = "Cancelled"
+    except TaskStopped as exc:
+        outcome = "Failed" if isinstance(exc, MapFrameRejected) else "Cancelled"
+        failure_code = exc.code if isinstance(exc, MapFrameRejected) else "Cancelled"
         raise
     finally:
         stop_ms = driver.now_ms()
@@ -1490,10 +1490,13 @@ def run_map_patrol(
         if not result.succeeded:
             driver.log(f"[{kind}] 巡回中止 · {result.reason}")
         return result.succeeded
-    except TaskStopped:
+    except TaskStopped as exc:
         if route is not None:
             try:
-                route.finish("stopped")
+                if isinstance(exc, MapFrameRejected):
+                    route.finish("failed", exc.code)
+                else:
+                    route.finish("stopped")
             except OSError as exc:
                 driver.log(f"巡回停止回执写入失败 · {exc}")
         raise
@@ -1552,9 +1555,12 @@ def run_desktop_route(
     except NavPlanError as exc:
         route.report("failed", exc.code)
         return NavV2RunResult(False, "live", island_id=route.island_id, reason=exc.code)
-    except TaskStopped:
+    except TaskStopped as exc:
         try:
-            route.report("stopped")
+            if isinstance(exc, MapFrameRejected):
+                route.report("failed", exc.code)
+            else:
+                route.report("stopped")
         except OSError as exc:
             driver.log(f"[NavV2] 取消回执写入失败：{exc}")
         raise

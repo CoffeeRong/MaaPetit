@@ -12,6 +12,7 @@ let box: WorkbenchElement;
 const close = vi.fn();
 const openMap = vi.fn();
 const requests: unknown[] = [];
+let unsupportedScreen: number[] | null;
 const snapshots = [11, 22].map(map => ({ id: String(map).repeat(12), time: 123, map, layers: 3 }));
 const preview = {
   preset: 'dense', native: [1600, 900], capture: null, squeeze: 1,
@@ -32,6 +33,7 @@ beforeEach(async () => {
   const { document } = makeWorkbenchDom();
   vi.clearAllMocks();
   requests.length = 0;
+  unsupportedScreen = null;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', document);
   vi.stubGlobal('window', document.defaultView);
@@ -48,7 +50,8 @@ beforeEach(async () => {
     if (request.action === 'terrain') return { island: 'terrain_' + request.id };
     return {
       settings: { preset: 'standard', horizontal: 440, vertical: 215, settle: 280, snapshot: '', adaptive: true },
-      snapshots: access === 'allowed' ? snapshots : [], cacheAccess: access, preview, events: [],
+      snapshots: access === 'allowed' ? snapshots : [], cacheAccess: access,
+      preview: unsupportedScreen ? null : preview, unsupportedScreen, events: [],
       scans: readings.map(({ native, capture }, index) => ({
         id: String(index), time: 123, island: 'demo', status: 'ready', tiles: 8,
         overlap: [0.5, 0.5], geometry: { ...preview, native, capture },
@@ -83,6 +86,20 @@ it('keeps the window estimate separate from a capture that has not happened', as
   expect(box.textContent).toContain('islandMap.captureFrame islandMap.capturePending');
   expect(box.textContent).not.toContain('islandMap.captureFrame 1600 × 900');
   expect(requests).toHaveLength(1);
+});
+
+it('reports an unsupported game size without predicting a gesture or blocking offline maps', async () => {
+  unsupportedScreen = [1680, 1050];
+  await click('refresh');
+  await click('scanOptions');
+  expect(box.textContent).toContain('1680 × 1050');
+  expect(box.textContent).toContain('islandMap.MapResolutionUnsupported');
+  expect(box.textContent).not.toContain('islandMap.gesture');
+  await click('snapshotList');
+  await click('cacheAllow');
+  expect(box.textContent).toContain('islandMap.snapshotHint');
+  await click('buildTerrain');
+  expect(openMap).toHaveBeenCalledWith('terrain_' + snapshots[0].id);
 });
 
 it('uses each scan’s two independent measurements without inferring either one', async () => {

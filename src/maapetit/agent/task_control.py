@@ -15,7 +15,7 @@ from weakref import WeakSet
 from maapetit.agent.img_types import Frame
 from maapetit.agent.client_config import node_action_params
 from maapetit.agent.navigation.models import GameWindowClosed, NavigationError
-from maapetit.agent.game_view import GameFrameSizeError, GameViewport, display_profile, parse_game_frame
+from maapetit.agent.game_view import GameFrameSizeError, GameViewport, display_profile, parse_game_frame, parse_island_frame
 from maapetit.agent.message_log import write_message
 from maapetit.agent.diagnostics import FailureEvidence
 from maapetit.agent.log_rotation import maybe_rotate_agent_log
@@ -31,6 +31,12 @@ if TYPE_CHECKING:
 
 class TaskStopped(NavigationError):
     pass
+
+
+class MapFrameRejected(TaskStopped):
+    """A safety stop needs a failure receipt, distinct from user cancellation."""
+
+    code = "MapResolutionUnsupported"
 
 
 class FocusLost(NavigationError):
@@ -167,8 +173,7 @@ class _BackgroundObservation:
 
 class ForegroundSession:
     def __init__(self, context):
-        self.context = context
-        self.display_profile = display_profile(context)
+        self.bind_context(context)
         self.mouse_motion_speed = self._resolve_mouse_motion_speed()
         self.directml_enabled, self.directml_device = self._resolve_directml()
         self.directml_logged: set[tuple[str, str]] = set()
@@ -222,7 +227,9 @@ class ForegroundSession:
         self._allow_background = bool(allow)
 
     def bind_context(self, context) -> None:
+        # Refresh once per node when a cached session receives a new pipeline.
         self.context = context
+        self.display_profile = display_profile(context)
 
     def release_inputs(self) -> None:
         for inputs in list(self._inputs):
@@ -372,23 +379,28 @@ class ForegroundSession:
                 paused += now - self._lifecycle.started_at
         return now - paused
 
-    def parse_frame(self, frame: Frame | None) -> tuple[GameViewport, Frame]:
+    def parse_frame(
+        self, frame: Frame | None, *, island_native: tuple[int, int] | None = None,
+    ) -> tuple[GameViewport, Frame]:
         """Reject incompatible coordinates once, before any recovery can click."""
         failure = self.frame_failure
         if failure is not None:
             raise TaskStopped(failure)
         try:
+            if island_native is not None:
+                return parse_island_frame(frame, island_native)
             viewport, valid_frame = parse_game_frame(frame, self.display_profile)
         except GameFrameSizeError as error:
-            self.evidence.save("frame_size", str(error), image=frame, generation=self._generation)
             message = f"任务已停止：{error}"
             self._fail_frame(message)
-            write_message(message, message)
+            # A moving task may hold keys. Release before diagnostics or UI work.
             for inputs in list(self._inputs):
                 try:
                     inputs.release()
                 except Exception:
                     traceback.print_exc()
+            self.evidence.save("frame_size", str(error), image=frame, generation=self._generation)
+            write_message(message, message)
             try:
                 self.notify(message)
             except Exception:
@@ -400,6 +412,8 @@ class ForegroundSession:
                         context.tasker.post_stop()
                 except Exception:
                     traceback.print_exc()
+            if island_native is not None:
+                raise MapFrameRejected(message) from error
             raise TaskStopped(message) from error
         return (viewport, valid_frame)
 
@@ -699,10 +713,6 @@ def task_session(context, task_id):
     else:
         _SESSIONS.move_to_end(key)
         session.bind_context(context)
-        # A fresh pipeline reads the option the client just saved. Session objects are
-        # cached across nodes, so refresh it once at the start of every automation flow
-        # instead of re-detecting (and re-writing config) on every capture.
-        session.display_profile = display_profile(context)
     token = _ACTIVE.set(session)
     _RUNNING[tasker_key] = session
     try:

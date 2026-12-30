@@ -552,7 +552,7 @@ def _sweep_2d_rectified(
     settings: ScanSettings = ScanSettings(), progress: MapBuildProgress | None = None,
 ) -> bool:
     is_eye = bool(np.allclose(np.asarray(h_rect, dtype=np.float64), np.eye(3), atol=1e-5))
-    geometry = settings.capture_plan(runtime, horizontal_scale_of(runtime))
+    geometry = settings.capture_plan(getattr(runtime, "frame_viewport", None))
     width, height = geometry["step"]
     if rigid_mode and auto_expand:
         cols = max(cols, settings.coverage_columns(width))
@@ -1513,7 +1513,7 @@ class IslandMapInitAction(CustomAction):
     def run(self, context, argv):
         params = parse_custom_param(getattr(argv, "custom_action_param", None), "岛屿地图初始化参数")
         run_cal = _parse_bool(params.get("run_calibration"), False)
-        runtime = Runtime(context)
+        runtime = Runtime(context, island_map=True)
         return run_island_map_init(
             runtime,
             grid_rows=_parse_grid_dim(params.get("grid_rows", 4), 4),
@@ -1535,7 +1535,7 @@ class IslandMapUpdateAction(CustomAction):
 
     def run(self, context, argv):
         params = parse_custom_param(getattr(argv, "custom_action_param", None), "岛屿地图更新参数")
-        runtime = Runtime(context)
+        runtime = Runtime(context, island_map=True)
         return run_island_map_update(
             runtime,
             grid_rows=_parse_grid_dim(params.get("grid_rows", 4), 4),

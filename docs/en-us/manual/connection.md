@@ -21,12 +21,21 @@ Set **Settings → Display & Engine -> Game Display Profile** to match your curr
 | `16:10 Fullscreen` | `2560x1600`, `1920x1200`, and other 16:10 displays (native fullscreen or top/bottom letterboxed) | Adjusts HUD offsets and crops letterbox bars automatically |
 | `21:9 Ultrawide` | `3440x1440`, `2560x1080`, `3840x1600`, and other ultrawide displays | Centred panels map to the 16:9 band while edge-anchored UI (sidebars and bottom-right buttons) maps to the screen edges; UI templates are rescaled by the horizontal squeeze |
 
-Notes for ultrawide screens:
+### Live Island Map requirements
+
+Live scans, incremental updates, player location, navigation, island patrols, movement calibration and coastal route tests require **exactly 16:9**. MaaPetit checks the game window's client area and the captured frame separately before starting and again during the task. If either size is unknown or fails `width × 9 = height × 16`, the task reports an error and stops. Resize the game window and preserve its aspect ratio during capture.
+
+- A `1600×900` game window with a `1280×720` capture works. All live map recognition regions use a `1280×720` reference frame.
+- `1366×768`, `1680×1050` and ultrawide windows fail the check even if you change display profiles, crop black bars or resize the captured frame alone.
+- Building a map from local cache, importing images, exporting a route and rehearsing offline require no screen check.
+
+When visiting another island, only your own terrain may be cached. A single candidate, a recent timestamp or a matching map number cannot confirm its identity. With permission, scans automatically use a sole candidate. If the terrain differs, open **Island Map → Cache & scan**. If you picked a snapshot manually, switch back to **Choose snapshot automatically** and save. Then revoke read access in the snapshot list. You can preview a scan, but navigation needs matching terrain.
+
+### Ultrawide screens for other tasks
 
 - The game must **render natively at 21:9** (the picture fills the screen and the HUD is pinned to the left and right edges). Do not use a stretched 16:9 mode.
 - If the game renders at 16:9 with dark side bars, any display profile detects and crops those bars automatically; no manual switch is needed.
 - OCR and template recognition undo the horizontal squeeze automatically, so text accuracy stays close to 16:9.
-- Minimap localization, M-map panorama scanning and dragging, island map init/update, pathfinding and position calibration are also adapted to 21:9, computing in restored natural proportions to match 16:9 behavior.
 - 32:9 and wider displays are not supported yet; use 21:9 or 16:9 instead.
 - Connecting to the game window and every automated flow start capture one frame to detect the resolution and sync the profile dropdown. A wrong manual choice never stops a task.
 

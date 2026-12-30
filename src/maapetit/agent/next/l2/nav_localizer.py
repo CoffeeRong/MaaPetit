@@ -27,11 +27,13 @@ from maapetit.agent.navigation.v2_contracts import (
     GroundFlowObservation,
     KeyMask,
     NavGridSnapshot,
+    NavPlanError,
     PositionFix,
     RescueText,
     ScreenMetricProfile16x9,
 )
 from maapetit.agent.next.l1.nav_input import NavInputLease, OwnershipSnapshot
+from maapetit.agent.task_control import TaskStopped
 
 from .nav_perception import (
     GroundFlowEstimator,
@@ -83,6 +85,10 @@ class NavPerceptionBus:
         if self._admission is not None:
             raise RuntimeError("Navigation already active")
         verify()
+        # Live navigation may reset the camera before it ever opens the map.
+        # The first real frame validates both sizes. Rehearsal never opens this session.
+        if self._lease.capture_frame() is None:
+            raise NavPlanError("MapResolutionUnsupported")
         self._admission = verify
 
     def end_session(self) -> None:
@@ -105,6 +111,8 @@ class NavPerceptionBus:
         if stage and not self.stopped and not self.focus_lost:
             try:
                 image = self._lease.capture_motion_frame(self.now_ms() + 250)
+            except TaskStopped:
+                raise
             except (OSError, ValueError, RuntimeError):
                 image = None
             self._frames.remember(stage, image, self.now_ms())

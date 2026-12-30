@@ -300,9 +300,10 @@ def test_unstuck_service_nearby_and_cooling() -> None:
     assert r_cool.next_probe_at_ms is not None
 
 
-def test_nav_v2_rehearse_mode_zero_input_and_writes_gps_artifacts(tmp_path: Path) -> None:
+def test_nav_v2_rehearse_mode_zero_input_and_writes_gps_artifacts(tmp_path: Path, monkeypatch) -> None:
     cache_root, island_id = _setup_island_cache(tmp_path)
     lease = FakeNavLease()
+    monkeypatch.setattr(lease, "capture_frame", lambda: pytest.fail("Offline rehearsal must not capture the game"))
     bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
     driver = NavLiveDriver(bus)
 
@@ -410,6 +411,25 @@ def _publish_route(root: Path, request: dict[str, Any]) -> None:
 def _desktop_driver(lease: FakeNavLease) -> NavLiveDriver:
     bus = NavPerceptionBus(lease, clock_ms=lambda: lease.now_ms_val)
     return NavLiveDriver(bus, localizer=FixedLocalizer(bus, GridPoint(2.0, 2.0), layer=0))
+
+
+@pytest.mark.parametrize("action", ["start", "locate"])
+def test_map_resolution_failure_precedes_localization_and_input(tmp_path, action):
+    from maapetit.agent.task_control import MapFrameRejected
+
+    class WrongWindow(FakeNavLease):
+        def capture_frame(self):
+            raise MapFrameRejected("1680×1050")
+
+    root, cid = _setup_island_cache(tmp_path)
+    _publish_route(root, {**_desktop_command(cid), "action": action, "start": None})
+    lease = WrongWindow()
+    with pytest.raises(MapFrameRejected):
+        run_desktop_route(_desktop_driver(lease), "demo-1", cache_root=root / "islands")
+    status = json.loads((root / "runtime/island_route_status.json").read_text("utf-8"))
+    assert (status["state"], status["reason"]) == ("failed", "MapResolutionUnsupported")
+    assert status["player"] is None and status["done"] == 0
+    assert not lease.held and not lease.tapped_keys and not lease.camera_log
 
 
 def test_locate_for_preview_observes_without_movement_or_target_file(tmp_path: Path) -> None:

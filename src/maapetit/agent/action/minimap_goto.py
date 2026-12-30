@@ -916,7 +916,8 @@ class MinimapGotoAction(CustomAction):
         tx = float(raw_x) if raw_x not in (None, "") else None
         ty = float(raw_y) if raw_y not in (None, "") else None
         standby = float(params.get("standby_sec", 25.0) if params.get("standby_sec") not in (None, "") else 25.0)
-        runtime = Runtime(context)
+        runtime = Runtime(context, island_map=True)
+        runtime.capture()
         return run_minimap_goto(
             runtime,
             island_id=str(params.get("island_id") or ""),
