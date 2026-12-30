@@ -26,6 +26,7 @@ from ._panorama_reg import (
     _step_allowed,
     _to_gray,
     estimate_vignette_ratio,
+    subpixel_offset,
 )
 
 _PANO_ORB_RIGID = cv2.ORB.create(nfeatures=1000)
@@ -723,18 +724,6 @@ def match_frame_rigid_to_pano(
                 best = (mv, float(ang), ml, res)
         return best
 
-    def _subpixel(res: Frame, ml: tuple[int, int]) -> tuple[float, float]:
-        """3×3 邻域抛物线插值，把低分辨率响应网格的位置量化压到亚像素（退化时返回 0）。"""
-        mx, my = int(ml[0]), int(ml[1])
-        if res.shape[0] < 3 or res.shape[1] < 3 or not (0 < mx < res.shape[1] - 1 and 0 < my < res.shape[0] - 1):
-            return (0.0, 0.0)
-        c = np.asarray(res[my - 1 : my + 2, mx - 1 : mx + 2], dtype=np.float64)
-        num_x, den_x = c[1, 0] - c[1, 2], c[1, 0] - 2.0 * c[1, 1] + c[1, 2]
-        num_y, den_y = c[0, 1] - c[2, 1], c[0, 1] - 2.0 * c[1, 1] + c[2, 1]
-        dx = float(np.clip(0.5 * num_x / den_x, -0.5, 0.5)) if abs(float(den_x)) > 1e-6 else 0.0
-        dy = float(np.clip(0.5 * num_y / den_y, -0.5, 0.5)) if abs(float(den_y)) > 1e-6 else 0.0
-        return (dx, dy)
-
     def _candidate(
         prep: tuple[float, Frame, Frame, MaskBool, tuple[int, int, int, int]],
         ang: float, ml: tuple[int, int], res: Frame, mv: float, *, subpixel: bool, overlap_only: bool = False,
@@ -743,7 +732,7 @@ def match_frame_rigid_to_pano(
         if not math.isfinite(float(mv)) or float(mv) <= -0.99:
             return (-1.0, eye)
         ds, _, _, _, (sx0, sy0, _, _) = prep
-        dx, dy = _subpixel(res, ml) if subpixel else (0.0, 0.0)
+        dx, dy = subpixel_offset(res, ml) if subpixel else (0.0, 0.0)
         # m_rot 将 strip_s 映到 rq（正角为屏幕顺时针 R(+ang)）；平移 (ml - 子块原点)/ds 映到 pano。
         m_cand = np.asarray(cv2.getRotationMatrix2D((tw * 0.5, th * 0.5), float(-ang), 1.0), dtype=np.float64)
         m_cand[0, 2] += (float(ml[0]) + dx - sx0) / ds

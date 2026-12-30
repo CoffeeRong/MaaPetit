@@ -9,8 +9,8 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
-from ._panorama_reg import _dynamic_label_mask, _highpass_map_feature, _ncc_2d
-from .flat_map import ChunkGrid
+from ._panorama_reg import _dynamic_label_mask, _highpass_map_feature, _ncc_2d, subpixel_offset
+from .flat_map import ChunkGrid, remap_axes
 from .map_rectify import transform_points
 
 
@@ -27,7 +27,7 @@ class PlaneSearch:
         self._detail[~self._safe] = 0.
         self._small = _quarter(self._detail)
 
-    def _peak(self, template: Frame) -> tuple[int, int] | None:
+    def _peak(self, template: Frame) -> tuple[int, int, float, float] | None:
         h, w = template.shape
         if h > self._detail.shape[0] or w > self._detail.shape[1]:
             return None
@@ -42,13 +42,14 @@ class PlaneSearch:
         u, v = x * 4, y * 4
         x0, y0 = max(0, u-7), max(0, v-7)
         region = self._detail[y0:v+h+8, x0:u+w+8]
-        _, _, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED))
-        return x0 + dx, y0 + dy
+        fine = cv2.matchTemplate(region, template, cv2.TM_CCOEFF_NORMED)
+        _, _, _, (dx, dy) = cv2.minMaxLoc(fine)
+        return x0 + dx, y0 + dy, *subpixel_offset(fine, (dx, dy))
 
     def locate(
         self, strip: Frame, valid: MaskBool | None, player_mask_fn: Callable[[Frame], Frame | None] | None,
         min_conf: float,
-    ) -> tuple[int, int, float] | None:
+    ) -> tuple[float, float, float] | None:
         h, w = strip.shape[:2]
         if h < 40 or w < 48:
             return None
@@ -68,13 +69,13 @@ class PlaneSearch:
         peak = self._peak(template)
         if peak is None:
             return None
-        u, v = peak
+        u, v, du, dv = peak
         rows, cols = template.shape
         keep &= self._safe[v:v+rows, u:u+cols]
         if np.count_nonzero(keep) < required:
             return None
         score = _ncc_2d(template, self._detail[v:v+rows, u:u+cols], keep)
-        return (u-x, v-y, min(1., score)) if score >= min_conf else None
+        return (u+du-x, v+dv-y, min(1., score)) if score >= min_conf else None
 
 
 def _camera_plane(
@@ -91,11 +92,7 @@ def _camera_plane(
     oy, ys = axis(grid.y_lines, bounds[1])
     if min(len(xs), len(ys)) < 64:
         return None
-    plane = np.empty((len(ys), len(xs)), np.uint8)
-    for y in range(0, len(ys), 128):
-        uv = np.meshgrid(xs, ys[y:y+128])
-        cv2.remap(gray, uv[0], uv[1], cv2.INTER_LINEAR, dst=plane[y:y+128])
-    return plane, (ox, oy)
+    return remap_axes(gray, xs, ys, cv2.INTER_LINEAR), (ox, oy)
 
 
 class GridViewport:

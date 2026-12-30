@@ -145,6 +145,23 @@ def _dynamic_label_mask(img: Frame) -> MaskBool:
     return mask
 
 
+def subpixel_offset(scores: Frame, peak: tuple[int, int]) -> tuple[float, float]:
+    """Quadratic interpolation only at an interior maximum. Never change its measured score."""
+    x, y = peak
+    if not (0 < x < scores.shape[1]-1 and 0 < y < scores.shape[0]-1):
+        return 0., 0.
+    center = float(scores[y, x])
+
+    def shift(lo: float, hi: float) -> float:
+        curvature = lo - 2. * center + hi
+        if curvature >= -1e-6 or max(lo, hi) > center:
+            return 0.
+        return max(-.5, min(.5, .5 * (lo - hi) / curvature))
+
+    return (shift(float(scores[y, x-1]), float(scores[y, x+1])),
+            shift(float(scores[y-1, x]), float(scores[y+1, x])))
+
+
 def _ncc_2d(a: Frame, b: Frame, valid_mask: MaskBool | None = None) -> float:
     """计算两个同尺寸区域的归一化互相关（NCC ∈ [-1, 1]）。"""
     if a.shape != b.shape or a.size == 0:

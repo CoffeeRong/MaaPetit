@@ -383,6 +383,17 @@ def _piecewise_axis_map(lines: Sequence[float], chunk_px: int) -> Frame:
     return (arr[idx] + frac * (arr[idx + 1] - arr[idx])).astype(np.float32)
 
 
+def remap_axes(
+    image: Frame, xs: Frame, ys: Frame, interpolation: int, *, border: int = cv2.BORDER_CONSTANT,
+) -> Frame:
+    """Sample two separable axes without allocating two full-resolution coordinate maps."""
+    out = np.empty((len(ys), len(xs), *image.shape[2:]), image.dtype)
+    for y in range(0, len(ys), 128):
+        u, v = np.meshgrid(xs, ys[y:y+128])
+        cv2.remap(image, u, v, interpolation, dst=out[y:y+128], borderMode=border)
+    return out
+
+
 def rectify_to_square_chunks(
     bgr: Frame,
     grid: ChunkGrid,
@@ -398,28 +409,15 @@ def rectify_to_square_chunks(
     src_x = _piecewise_axis_map(grid.x_lines, chunk_px)
     src_y = _piecewise_axis_map(grid.y_lines, chunk_px)
     out_w, out_h = int(src_x.size), int(src_y.size)
-    map_x = np.ascontiguousarray(np.broadcast_to(src_x[None, :], (out_h, out_w)))
-    map_y = np.ascontiguousarray(np.broadcast_to(src_y[:, None], (out_h, out_w)))
-    # 图像层使用 BORDER_REPLICATE 避免三次插值在画布边缘与 (0,0,0) 混色产生暗黑过渡带；几何有效域仍由下方 valid 严格限定。
-    out = cv2.remap(
-        bgr, map_x, map_y, interpolation=cv2.INTER_CUBIC,
-        borderMode=cv2.BORDER_REPLICATE,
-    )
+    # 边缘复制只用于显示。可观测区域由坐标和原始有效掩膜共同限定。
+    out = remap_axes(bgr, src_x, src_y, cv2.INTER_CUBIC, border=cv2.BORDER_REPLICATE)
     h, w = bgr.shape[:2]
-    base_valid = (
-        valid_mask.astype(np.uint8)
-        if valid_mask is not None and valid_mask.shape[:2] == (h, w)
-        else np.full((h, w), 255, dtype=np.uint8)
-    )
-    remapped_valid = cv2.remap(
-        base_valid, map_x, map_y, interpolation=cv2.INTER_NEAREST,
-        borderMode=cv2.BORDER_CONSTANT,
-    )
-    in_bounds = (
-        (map_x >= 0.0) & (map_x <= w - 1)
-        & (map_y >= 0.0) & (map_y <= h - 1)
-        & (remapped_valid > 0)
-    )
+    in_x = (src_x >= 0.) & (src_x <= w-1)
+    in_y = (src_y >= 0.) & (src_y <= h-1)
+    in_bounds = in_y[:, None] & in_x
+    if valid_mask is not None and valid_mask.shape[:2] == (h, w):
+        mask = valid_mask.astype(np.uint8, copy=False)
+        in_bounds &= remap_axes(mask, src_x, src_y, cv2.INTER_NEAREST) > 0
     out_of_bounds = ~in_bounds
     if np.any(out_of_bounds) and np.any(in_bounds):
         # 消除相机物理止点外侧（如东海/北海边缘几十像素）由 BORDER_REPLICATE 产生的一维条形码拉伸纹，
@@ -440,13 +438,19 @@ def rectify_to_square_chunks(
             blurred = cv2.resize(sm, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
         else:
             blurred = cv2.GaussianBlur(out, (0, 0), sigma)
-        dx_oob = np.maximum(0.0, np.maximum(-map_x, map_x - float(w - 1)))
-        dy_oob = np.maximum(0.0, np.maximum(-map_y, map_y - float(h - 1)))
-        alpha = np.clip(np.hypot(dx_oob, dy_oob) / max(8.0, float(px) * 1.5), 0.15, 0.88)[out_of_bounds, None]
-        blended = blurred[out_of_bounds].astype(np.float32) * (1.0 - alpha) + ref_bgr[None, :] * alpha
-        out[out_of_bounds] = np.clip(blended, 0.0, 255.0).astype(np.uint8)
-    valid = (in_bounds.astype(np.uint8)) * 255
-    return out, valid
+        dx_oob = np.maximum(0., np.maximum(-src_x, src_x - float(w - 1)))
+        dy_oob = np.maximum(0., np.maximum(-src_y, src_y - float(h - 1)))
+        for top in range(0, out_h, 128):
+            band = slice(top, top + 128)
+            rows, cols = np.nonzero(out_of_bounds[band])
+            if not rows.size:
+                continue
+            rows += top
+            distance = np.hypot(dx_oob[cols], dy_oob[rows])
+            alpha = np.clip(distance / max(8., px * 1.5), .15, .88)[:, None]
+            blended = blurred[rows, cols].astype(np.float32) * (1. - alpha) + ref_bgr * alpha
+            out[rows, cols] = np.clip(blended, 0., 255.).astype(np.uint8)
+    return out, in_bounds.astype(np.uint8) * 255
 
 
 @dataclass
