@@ -176,3 +176,38 @@ def test_registered_high_resolution_scans_need_unique_visible_landmarks(tmp_path
         assert math.dist(hit[0][0], (857., 410.)) < 1.
     else:
         assert hit is None
+
+
+@pytest.mark.parametrize("offset", [(83.25, 67.75), (181.6, 63.65), (75.49, 43.52)])
+def test_translation_does_not_round_to_a_different_side_of_a_cell_boundary(offset):
+    from maapetit.agent.navigation._viewport_match import PlaneSearch
+
+    raw = np.random.default_rng(289).integers(85, 195, (128, 189), dtype=np.uint8)
+    pano = cv2.resize(raw, (1134, 768), interpolation=cv2.INTER_CUBIC)
+    y, x = np.indices((400, 660), dtype=np.float32)
+    frame = cv2.remap(pano, x + offset[0], y + offset[1], cv2.INTER_LINEAR)
+    hit = PlaneSearch(pano).locate(frame, None, None, .7)
+    assert hit and math.dist(hit[:2], offset) < .12
+
+
+@pytest.mark.parametrize("unit", [4, 8, 16, 32])
+@pytest.mark.parametrize("edges", [False, True])
+def test_grid_resampling_keeps_each_observed_pixel_and_every_hole(unit, edges):
+    rng = np.random.default_rng(126)
+    source = rng.integers(15, 235, (590, 995, 3), dtype=np.uint8)
+    mask = np.full(source.shape[:2], 255, np.uint8)
+    mask[128:213, 398:462] = 0
+    xs = [-19.5 if edges else 3., 267.75, 510., 761.25, 1025.5 if edges else 991.]
+    ys = [-11. if edges else 1., 195.25, 390., 615. if edges else 584.]
+    grid = ChunkGrid(tuple(xs), tuple(ys), 246., 196.)
+    # Independent, unbatched oracle. Invalid pixels may be blended for display
+    # but must never become observations at the border or across a band seam.
+    width, height = grid.rectified_size(unit)
+    def axis(extent, knots):
+        return np.interp(np.arange(extent), np.arange(len(knots))*16*unit, knots).astype(np.float32)
+    u, v = np.meshgrid(axis(width, xs), axis(height, ys))
+    expected = cv2.remap(source, u, v, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    observed = (cv2.remap(mask, u, v, cv2.INTER_NEAREST) > 0) & (u >= 0) & (v >= 0) & (u <= 994) & (v <= 589)
+    image, valid = rectify_to_square_chunks(source, grid, cell_px=unit, valid_mask=mask)
+    np.testing.assert_array_equal(valid, observed.astype(np.uint8)*255)
+    np.testing.assert_array_equal(image[observed], expected[observed])
