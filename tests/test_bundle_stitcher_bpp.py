@@ -10,12 +10,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from tests._map_hud import draw_zoom
+
 ROOT = Path(__file__).resolve().parent.parent
 for _p in (str(ROOT), str(ROOT / "agent")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from maapetit.agent.action._flat_wasd import _detect_scan_timing, _seek, capture_wasd, dump_scan_tiles, stitch_wasd
+from maapetit.agent.action._flat_wasd import (
+    _detect_scan_timing, _seek, capture_wasd, dump_scan_tiles, prepare_map, stitch_wasd,
+)
 from maapetit.agent.navigation.bundle_stitcher import (
     estimate_grid_projection,
     largest_valid_rect,
@@ -175,6 +179,7 @@ class _FakeScrollMapRuntime:
         self.vy = (self.wh - self.fh) // 2
         self.region_on = False
         self.zoom_clicks = 0
+        self.stopped = False
         self.logs: list[str] = []
 
     def log(self, msg: str) -> None:
@@ -185,6 +190,7 @@ class _FakeScrollMapRuntime:
 
     def capture(self) -> np.ndarray:
         frame = self.world[self.vy : self.vy + self.fh, self.vx : self.vx + self.fw].copy()
+        draw_zoom(frame, min(8, self.zoom_clicks), steps=8)
         # 绘制右上角区域负荷开关：开启时为黄色
         x1, y1, x2, y2 = int(round(0.865 * self.fw)), int(round(0.032 * self.fh)), int(round(0.922 * self.fw)), int(round(0.080 * self.fh))
         frame[y1:y2, x1:x2] = (40, 210, 245) if self.region_on else (70, 70, 70)
@@ -232,10 +238,20 @@ class TestFlatWasdScanner(unittest.TestCase):
     def test_seek_returns_none_when_boundary_not_reached(self):
         world = _make_textured_island(1600, 4000, seed=31)
         rt = _FakeScrollMapRuntime(world)
-        rt.vy = 0
+        rt.vy, rt.region_on, rt.zoom_clicks = 0, True, 8
         # 步数上限设很小，无法到达底边，必须返回 None 而不是静默停在半路漏掉下方地图
         res = _seek(rt, "down", rt.capture(), max_steps=2, hold_sec=0.10, settle=0.0)
         self.assertIsNone(res)
+
+    def test_prezoomed_grid_checks_endpoint_without_a_second_burst(self):
+        rt = _FakeScrollMapRuntime(_make_textured_island(1900, 1260))
+        rt.zoom_clicks = 8
+        self.assertTrue(prepare_map(rt, zoom_clicks=0))
+        self.assertTrue(rt.region_on)
+        self.assertEqual(rt.zoom_clicks, 8)
+        rt.zoom_clicks = 6
+        self.assertFalse(prepare_map(rt, zoom_clicks=0))
+        self.assertEqual(rt.zoom_clicks, 6)
 
     def test_capture_and_stitch_wasd_end_to_end(self):
         world = _make_textured_island(1900, 1260, seed=55)
@@ -282,3 +298,192 @@ class TestLargestValidRect(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_oversized_auto_pulses_restart_once_and_never_publish_probe_frames():
+    class FastCamera(_FakeScrollMapRuntime):
+        def __init__(self):
+            super().__init__(_make_textured_island(2780, 1430, seed=111))
+            self.moves = []
+
+        def hold_key(self, key, seconds):
+            self.moves.append((key, seconds))
+            return super().hold_key(key, seconds * 3.)
+
+    rt = FastCamera()
+    coords = []
+    phases = []
+    rows = capture_wasd(rt, on_capture=lambda r, c: coords.append((r, c)), on_stage=phases.append)
+    assert phases == ["measuring", "reanchoring", "preflight"]
+    assert len(rows) >= 3 and len(rows[0]) >= 4
+    assert len(coords) == sum(map(len, rows))
+    assert coords[0] == (0, 0)
+    right = [s for k, s in rt.moves if k == "right"]
+    assert right[:2] == [.16, .16] and max(right[2:]) < .16
+    assert max(s for k, s in rt.moves if k == "forward") < .14
+    pano, mask, info = stitch_serpentine_rows(rows)
+    assert pano.shape[:2] == mask.shape and info["verified_tiles"] == info["tile_count"]
+
+
+def test_incompatible_manual_steps_keep_the_prefix_and_stop_at_the_second_row(tmp_path):
+    class FastCamera(_FakeScrollMapRuntime):
+        def hold_key(self, key, seconds):
+            return super().hold_key(key, seconds * 3.)
+
+    rt = FastCamera(_make_textured_island(2750, 2360, seed=209))
+    coords = []
+    rows = capture_wasd(rt, hold_x=.16, hold_y=.14,
+                        on_capture=lambda r, c: coords.append((r, c)), failed_tiles=tmp_path)
+    assert not rows and {r for r, _ in coords} == {0, -1}
+    assert len(list(tmp_path.glob('*.png'))) == len(coords)
+    assert any("预检" in log for log in rt.logs)
+
+
+def test_ambiguous_preflight_does_not_discard_a_good_scan(monkeypatch):
+    from maapetit.agent.action import _flat_wasd as capture
+
+    monkeypatch.setattr(capture, "probe_steps", lambda *a, **kw: None)
+    rt = _FakeScrollMapRuntime(_make_textured_island(1740, 1220, seed=17))
+    rows = capture_wasd(rt, hold_x=.16, hold_y=.14)
+    assert len(rows) > 2
+    _, _, info = stitch_serpentine_rows(rows)
+    assert info["verified_tiles"] == sum(map(len, rows))
+
+
+def test_an_unchanged_first_strip_is_never_scored_twice(monkeypatch):
+    from maapetit.agent.action import _flat_wasd as capture
+
+    # The final fit is authoritative. A second fit at the turn is only useful
+    # if the independently measured camera step can justify an early stop.
+    probes = []
+    alignments = []
+    probe = capture.probe_steps
+
+    def record(frames, mask, pulses, **kw):
+        probes.append(pulses)
+        return probe(frames, mask, pulses, **kw)
+
+    monkeypatch.setattr(capture, "probe_steps", record)
+    monkeypatch.setattr(capture, "check_first_turn", lambda *a, **kw: alignments.append(True))
+    for seed in (21, 313):
+        runtime = _FakeScrollMapRuntime(_make_textured_island(1740, 1150, seed=seed))
+        rows = capture_wasd(runtime)
+        assert len(rows) >= 2
+    assert len(probes) == 2
+    assert not alignments
+
+
+def test_independent_vertical_speed_does_not_discard_or_duplicate_the_first_row():
+    class VerticalCamera(_FakeScrollMapRuntime):
+        def __init__(self):
+            super().__init__(_make_textured_island(2070, 1280, seed=319))
+            self.up = []
+
+        def hold_key(self, key, seconds):
+            if key == "forward":
+                self.up.append(seconds)
+            scale = 2.3 if key in ("forward", "backward") else 1.5
+            return super().hold_key(key, seconds * scale)
+
+    camera = VerticalCamera()
+    points = []
+    rows = capture_wasd(camera, on_capture=lambda r, c: points.append((r, c)))
+    assert camera.up[0] == .14 and max(camera.up[1:]) < camera.up[0]
+    assert camera.vy == 0 and len(set(points)) == len(points) == sum(map(len, rows))
+    _, _, info = stitch_serpentine_rows(rows)
+    assert info["verified_tiles"] == info["tile_count"] == len(points)
+
+
+def test_vertical_recovery_has_one_budget_and_never_publishes_a_failed_turn():
+    class RefusingCamera(_FakeScrollMapRuntime):
+        def __init__(self, fault):
+            super().__init__(_make_textured_island(2048, 1360, seed=94))
+            self.fault = fault
+            self.retries = 0
+
+        def hold_key(self, key, seconds):
+            if key == "forward":
+                self.retries += 1
+                seconds = .32
+            if self.retries and key == "backward":
+                if self.fault == "stale":
+                    return True
+                if self.fault == "cancel":
+                    self.stopped = True
+                    return False
+            return super().hold_key(key, seconds)
+
+    for fault in ("cancel", "stale", "still_fast"):
+        camera = RefusingCamera(fault)
+        points = []
+        rows = capture_wasd(camera, on_capture=lambda r, c: points.append((r, c)))
+        assert not rows
+        assert {r for r, c in points} == {0}
+        assert camera.retries == (2 if fault == "still_fast" else 1)
+
+
+def test_flat_capture_measures_the_same_projection_sample_only_once_per_sweep(monkeypatch):
+    """Do not spend a second Hough transform on the same input during final fitting."""
+    from maapetit.agent.action import _flat_wasd as scan
+
+    seen = []
+    original = cv2.HoughLinesP
+
+    def measure(image, *args, **kwargs):
+        seen.append(image.shape)
+        return original(image, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, "HoughLinesP", measure)
+    camera = _FakeScrollMapRuntime(_make_textured_island(1730, 1120, seed=501))
+    rows = capture_wasd(camera)
+    assert len(rows) >= 2 and sum(map(len, rows)) >= 8
+    measured = len(seen)
+    assert 0 < measured <= 3
+    mask = scan._scan_mask(rows[0][0], 1.)
+    pano, valid, summary = stitch_serpentine_rows(rows, tile_valid_mask=mask)
+    assert len(seen) <= 8
+    assert summary["tile_count"] == summary["verified_tiles"] == sum(map(len, rows))
+    # A plain sequence is a fresh fit, without any observations from the prior sweep.
+    seen.clear()
+    expected, valid2, fresh = stitch_serpentine_rows(list(rows), tile_valid_mask=mask)
+    assert len(seen) >= measured
+    assert np.array_equal(pano, expected) and np.array_equal(valid, valid2)
+    assert summary == fresh
+
+
+def test_grid_observations_are_local_and_validate_image_and_hud_content(monkeypatch):
+    from maapetit.agent.navigation.bundle_stitcher import GridObservations
+
+    original = cv2.HoughLinesP
+    seen = []
+
+    def measure(image, *args, **kwargs):
+        seen.append(image.shape)
+        return original(image, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, "HoughLinesP", measure)
+    image = np.zeros((196, 426, 3), dtype=np.uint8)
+    image[:, 25::60] = (20, 232, 48)
+    mask = np.full(image.shape[:2], 255, np.uint8)
+    scan = GridObservations()
+    tiles = [image.copy() for _ in range(3)]
+    before = scan.estimate(tiles, mask)
+    n = len(seen)
+    assert 0 < n <= len(tiles)
+    assert scan.estimate([t.copy() for t in tiles], mask.copy()) == before
+    assert len(seen) == n
+    for update in ("pixels", "mask", "reorder"):
+        if update == "pixels":
+            tiles[0][:, 175:177] = (28, 225, 36)
+        elif update == "mask":
+            mask[:,:100] = 0
+        else:
+            tiles.reverse()
+        count = len(seen)
+        fit = scan.estimate(tiles, mask)
+        if update != "reorder":
+            assert len(seen) > count
+        assert fit == estimate_grid_projection(tiles, mask)
+    count = len(seen)
+    assert GridObservations().estimate(tiles, mask) == fit
+    assert len(seen) > count
