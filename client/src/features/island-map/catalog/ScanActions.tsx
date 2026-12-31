@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
+import { toast } from 'sonner';
 import { Database, History, ScanLine, X } from 'lucide-react';
 import { terrainAccess, type CacheAccess, type CacheDecision } from '@/services/islandCacheAccess';
 
@@ -89,16 +90,20 @@ export default function ScanActions({ preview, refresh, openMap }: {
   const expired = allowed && settings?.snapshot && !data?.snapshots.some(c => c.id === settings.snapshot);
   const disabled = pending || !!expired || !settings || (Object.keys(bounds) as (keyof typeof bounds)[]).some(key =>
     !Number.isInteger(settings[key]) || settings[key] < bounds[key][0] || settings[key] > bounds[key][1]);
-  async function request(action: 'list' | 'save' | 'register' | 'terrain' | CacheDecision, id?: string, next = settings) {
+  async function request(action: 'list' | 'save' | 'register' | 'terrain' | 'bind' | CacheDecision, id?: string, next = settings) {
     if (pending) return;
-    if (action === 'terrain' && (dirty || !allowed || !data.snapshots.some(c => c.id === id))) return;
+    if (action === 'terrain' || action === 'bind') {
+      const clearing = action === 'bind' && id === '';
+      if (dirty || !allowed || (!clearing && !data.snapshots.some(c => c.id === id))) return;
+    }
     setPending(true);
     setMessage('');
     try {
       if (action === 'terrain') {
-        const map = await invoke<{ island: string }>('island_scan_workspace', { request: { action, id } });
+        const map = await invoke<{ island: string; taskBound: boolean }>('island_scan_workspace', { request: { action, id } });
         openMap(map.island);
         dialog.current?.close();
+        toast.info(t(map.taskBound ? 'islandMap.previewBound' : 'islandMap.previewUnbound'));
         return;
       }
       const changingAccess = action === 'allowed' || action === 'denied';
@@ -106,18 +111,26 @@ export default function ScanActions({ preview, refresh, openMap }: {
         await terrainAccess(action);
         setData(current => current && { ...current, cacheAccess: action, snapshots: [] });
       }
-      const args = { request: { action: changingAccess ? 'list' : action, settings: next, id } };
+      const expectedSnapshot = data?.settings.snapshot;
       if (action === 'register') {
-        const copy = await invoke<{ island: string; trees: number }>('island_scan_workspace', args);
+        const copy = await invoke<{ island: string; trees: number }>('island_scan_workspace',
+          { request: { action, id, settings: next } });
         setMessage(t('islandMap.copyReady', { name: copy.island.slice(-6), count: copy.trees }));
         refresh();
       } else {
-        const catalog = await invoke<Catalog>('island_scan_workspace', args);
+        const update = action === 'bind' ? { action: 'save', snapshot: id, expectedSnapshot }
+          : action === 'save' ? { action, settings: next, expectedSnapshot } : { action: 'list' };
+        const catalog = await invoke<Catalog>('island_scan_workspace', { request: update });
+        if (action === 'bind' && (catalog.settings.snapshot !== id ||
+            id && (catalog.cacheAccess !== 'allowed' || !catalog.snapshots.some(c => c.id === id)))) {
+          setMessage(t('islandMap.SnapshotChanged'));
+          return;
+        }
         if (action === 'save' && next && (Object.keys(next) as (keyof Settings)[]).some(key =>
           next[key] !== catalog.settings[key])) throw new Error(t('islandMap.InvalidScan'));
         setData(catalog);
         if (!changingAccess) setDraft(null);
-        if (action === 'save') setMessage(t('islandMap.savedScan'));
+        if (action === 'save' || action === 'bind') setMessage(t('islandMap.savedScan'));
       }
     } catch (err) {
       setMessage(t('islandMap.' + String(err), String(err)));
@@ -171,12 +184,25 @@ export default function ScanActions({ preview, refresh, openMap }: {
           <section className="grid gap-2" aria-labelledby="terrain-title">
             <h3 id="terrain-title">{t('islandMap.buildTerrain')}</h3>
             <p>{t('islandMap.terrainHelp')}</p>
+            {allowed && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-accent/10 p-2" role="status">
+              <span className="min-w-0 flex-1 font-medium">
+                {!settings.snapshot ? t('islandMap.noTaskSnapshot') :
+                  expired ? t('islandMap.SnapshotChanged') : t('islandMap.taskSnapshot') + ' · ' + settings.snapshot.slice(-6)}
+              </span>
+              {settings.snapshot && <button disabled={pending || dirty} onClick={() => void request('bind', '')}>
+                {t('islandMap.clearTaskSnapshot')}
+              </button>}
+            </div>}
             {allowed && <p>{t(data.snapshots.length ? 'islandMap.snapshotHint' : 'islandMap.TerrainUnavailable')}</p>}
-            {allowed && <div className="grid max-h-48 gap-2 overflow-auto">
-              {data.snapshots.map(c => <div className="flex flex-wrap items-center gap-2" key={c.id}>
-                <span className="flex-1">{snapshotLabel(c)}</span>
-                <button className="atlas-primary" disabled={pending || dirty} onClick={() => void request('terrain', c.id)}>
+            {allowed && <div className="grid max-h-56 gap-2 overflow-auto">
+              {data.snapshots.map(c => <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2" key={c.id}>
+                <span className="min-w-40 flex-1">{snapshotLabel(c)}</span>
+                <button disabled={pending || dirty} onClick={() => void request('terrain', c.id)}>
                   {t('islandMap.buildTerrain')}
+                </button>
+                <button className="atlas-primary" disabled={pending || dirty || c.id === settings.snapshot}
+                  onClick={() => void request('bind', c.id)}>
+                  {t(c.id === settings.snapshot ? 'islandMap.taskSnapshot' : 'islandMap.useForTasks')}
                 </button>
               </div>)}
             </div>}

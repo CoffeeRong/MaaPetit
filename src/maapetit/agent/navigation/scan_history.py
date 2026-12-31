@@ -1,7 +1,7 @@
 """Local scan inputs. No paths or account identifiers are accepted from the UI."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 from pathlib import Path
 import time
@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.diagnostics import save_image
-from maapetit.agent.file_io import read_json, write_json
+from maapetit.agent.file_io import process_file_lock, read_json, write_json
 from maapetit.agent.game_view import GameViewport, is_exact_16_9
 from maapetit.agent.img_types import Frame
 from .cache_access import CacheAccess, CacheSnapshot, fingerprint as fingerprint
@@ -96,6 +96,13 @@ class ScanHistory:
     def settings(self) -> ScanSettings:
         return ScanSettings.parse(read_json(self._config, {}))
 
+    def preview_settings(self) -> ScanSettings:
+        """A damaged preset cannot block a preview or confer a task binding."""
+        try:
+            return self.settings()
+        except ValueError:
+            return ScanSettings()
+
     def settings_for_scan(self, root: Path | str | None) -> tuple[ScanSettings, CacheSnapshot | None]:
         """No chosen snapshot means a standalone photo, even with permission."""
         settings = self.settings()
@@ -103,16 +110,44 @@ class ScanHistory:
             return settings, None
         return settings, self._access.select(root, settings.snapshot)
 
-    def save(self, settings: ScanSettings) -> None:
-        if settings.snapshot:
-            if self._access.status() == "allowed":
-                if settings.snapshot not in self._access.candidates():
-                    raise ValueError("SnapshotChanged")
-            elif settings.snapshot != self.settings().snapshot:
-                raise ValueError("CacheAccessRequired")
+    def _publish_settings(self, settings: ScanSettings) -> None:
         write_json(self._config, asdict(settings))
         if self.settings() != settings:
             raise ValueError("InvalidScan")
+
+    def save(self, settings: ScanSettings, *, expected: str | None = None) -> None:
+        with process_file_lock(self._config.with_suffix(".lock")):
+            # Only a full, explicitly unbound save may repair a corrupt preset.
+            current = self.preview_settings() if expected == "" and not settings.snapshot else self.settings()
+            if expected is not None and current.snapshot != expected:
+                raise ValueError("SnapshotChanged")
+            if settings.snapshot:
+                if self._access.status() == "allowed":
+                    if settings.snapshot not in self._access.candidates():
+                        raise ValueError("SnapshotChanged")
+                elif settings.snapshot != current.snapshot:
+                    raise ValueError("CacheAccessRequired")
+            self._publish_settings(settings)
+
+    def choose_snapshot(self, stamp: object, expected: object, screen: Any = None) -> dict[str, Any]:
+        """Change only the task binding. Previewing terrain never calls this path."""
+        if not isinstance(stamp, str) or not isinstance(expected, str) or (stamp and len(stamp) != 24):
+            raise ValueError("InvalidScan")
+        with process_file_lock(self._config.with_suffix(".lock")):
+            settings = self.settings()
+            if settings.snapshot != expected:
+                raise ValueError("SnapshotChanged")
+            # Validate against the exact inventory returned to this dialog. The
+            # scan independently re-hashes the selected source before any input.
+            catalog = self.catalog(screen)
+            if stamp:
+                self._access.require()
+                if not any(item["id"] == stamp for item in catalog["snapshots"]):
+                    raise ValueError("SnapshotChanged")
+            updated = replace(settings, snapshot=stamp)
+            self._publish_settings(updated)
+            catalog["settings"] = asdict(updated)
+            return catalog
 
     def _entries(self) -> list[tuple[int, dict[str, Any]]]:
         found = []
@@ -145,10 +180,7 @@ class ScanHistory:
         scans = [{k: v for k, v in data.items() if k in ("id", "time", "island", "tiles", "overlap", "status", "geometry")}
                  for _, data in self._entries()]
         events = read_json(self._config.with_name("route-history.json"), [])
-        try:
-            settings = self.settings()
-        except ValueError:
-            settings = ScanSettings()
+        settings = self.preview_settings()
         preview = unsupported = None
         if isinstance(screen, list) and len(screen) == 2 and all(type(v) is int and 0 < v <= 32768 for v in screen):
             native = (screen[0], screen[1])

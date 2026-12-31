@@ -237,8 +237,8 @@
 .atlas-scan-options input[type="checkbox"] { width: 16px; min-height: 16px; height: 16px; }
 .atlas-scan-options select, .atlas-scan-options input { width: 100%; min-width: 0; max-width: 100%; }
 .atlas-scan-options fieldset { min-width: 0; }
-.atlas-catalog-tabs { margin: 12px 0; background: var(--color-bg-secondary); border: none; }
-.atlas-page .atlas-catalog-tabs button { flex: 1; padding: 7px 4px; border: none; background: transparent; }
+.atlas-catalog-tabs { flex-wrap: wrap; margin: 12px 0; background: var(--color-bg-secondary); border: none; }
+.atlas-page .atlas-catalog-tabs button { flex: 1 1 auto; padding: 7px 4px; border: none; background: transparent; }
 .atlas-page .atlas-catalog-tabs button[aria-pressed="true"] { background: var(--color-bg-primary); box-shadow: 0 1px 4px #162f4a1a; }
 .atlas-scan-options #cache-access-title { margin: 0; }
 .atlas-scan-options [aria-labelledby="terrain-title"] > div > div {

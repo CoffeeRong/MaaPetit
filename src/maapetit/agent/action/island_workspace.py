@@ -104,7 +104,10 @@ def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
         snapshot = request.get("id")
         if not isinstance(snapshot, str) or len(snapshot) != 24:
             raise ValueError("ChooseSnapshot")
-        return {"island": build_terrain_map(_Diagnostics(), IslandCacheStore(root), snapshot)}
+        island = build_terrain_map(_Diagnostics(), IslandCacheStore(root), snapshot)
+        # The reusable terrain ID can survive a rewrite. Task selection is
+        # always tied to the exact revision, including at preview completion.
+        return {"island": island, "taskBound": ScanHistory(root).preview_settings().snapshot == snapshot}
     history = ScanHistory(root)
     if request["action"] in ("treeHistory", "redetectTrees"):
         island = request["island"]
@@ -125,9 +128,13 @@ def handle(root: Path, request: dict[str, Any]) -> dict[str, Any]:
         return register_copy(store, key, ScanSettings(), review=(island, revision, edits))
     if request["action"] == "list":
         return history.catalog(request.get("screen"))
+    if request["action"] == "save" and "snapshot" in request:
+        if "settings" in request:
+            raise ValueError("InvalidScan")
+        return history.choose_snapshot(request["snapshot"], request.get("expectedSnapshot"), request.get("screen"))
     settings = ScanSettings.parse(request["settings"])
     if request["action"] == "save":
-        history.save(settings)
+        history.save(settings, expected=request.get("expectedSnapshot"))
         return history.catalog(request.get("screen"))
     if request["action"] == "register":
         return register_copy(IslandCacheStore(root), request["id"], settings)
