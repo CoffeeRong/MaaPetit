@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from hashlib import sha256
 from typing import Sequence, TypedDict, overload
 
@@ -22,11 +23,9 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from .seam_compositor import composite_rows, median
+from .stitch import correlation, lattice, turns
 
 MIN_SCORE_CAP = 0.48
-VERTICAL_MIN_SCORE = 0.31
-VERTICAL_DY_TOLERANCE = 9.0
-VERTICAL_DY_MAX = -2.0
 REFINE_SCORE = 0.76
 RESIDUAL_REJECT = 7.0
 INCREMENT_MIN_SAMPLES = 24
@@ -127,6 +126,7 @@ class CapturedRows(list[list[Frame]]):
     def __init__(self) -> None:
         super().__init__()
         self.observations = GridObservations()
+        self.calibration: dict[str, object] = {}
 
 
 def estimate_grid_projection(
@@ -423,7 +423,10 @@ def largest_valid_rect(valid_mask: Frame | MaskBool) -> tuple[int, int, int, int
         heights = np.where(valid_mask[y] > 0, heights + 1, 0)
         stack_start: list[int] = []
         stack_height: list[int] = []
-        for x in range(w + 1):
+        # Only changes in histogram height can push or pop a rectangle.
+        # Most rows of a panorama consist of a single uninterrupted run.
+        changes = np.flatnonzero(heights[1:] != heights[:-1]) + 1
+        for x in (0, *map(int, changes), w):
             cur = int(heights[x]) if x < w else 0
             start = x
             while stack_height and stack_height[-1] > cur:
@@ -477,6 +480,9 @@ class StitchSummary(TypedDict):
     stitch_warning: str
     horizontal_score_p50: float
     vertical_score_p50: float
+    turns: list[dict[str, float]]
+    rechecked: list[list[int]]
+    ground_corrections: dict[str, float]
 
 
 def stitch_serpentine_rows(
@@ -525,28 +531,41 @@ def _align_rows(
 
     observations = rows.observations if isinstance(rows, CapturedRows) else None
     images, rect_vm, center_x, projection = _rectified_planes(originals, tile_valid_mask, observations)
-    features = [extract_features(im) for im in images]
-    half = [cv2.pyrDown(f) for f in features]
+    # Both pyramid levels are transient. A turn can only use its two
+    # incident rows, never the full sweep's feature pyramid.
+    @lru_cache(maxsize=2*max(map(len, rows)))
+    def levels(i: int) -> tuple[Frame, Frame]:
+        plane = extract_features(images[i])
+        return plane, cv2.pyrDown(plane)
+
+    @lru_cache(maxsize=4)
+    def weak(i: int) -> tuple[Frame, Frame]:
+        plane = correlation.contrast(images[i])
+        np.multiply(plane, 8., out=plane)
+        return plane, cv2.pyrDown(plane)
+
     vm_full: Frame | None = None
     vm_half: Frame | None = None
     if rect_vm is not None:
-        # 侵蚀 13px 避开 extract_features (σ=11) 在 HUD 边缘产生的高斯振铃。
         vm_full = cv2.erode((rect_vm > 0).astype(np.uint8) * 255, np.ones((25, 25), np.uint8))
-        vm_half = cv2.resize(vm_full, (half[0].shape[1], half[0].shape[0]), interpolation=cv2.INTER_NEAREST)
+        vm_half = cv2.resize(vm_full, levels(0)[1].shape[::-1], interpolation=cv2.INTER_NEAREST)
 
     h, w = images[0].shape[:2]
     edges: list[tuple[int, int, float, float, float]] = []
     links: list[str] = []
     scores: list[float] = []
 
-    def _measure(i: int, j: int, bounds: tuple[int, int, int, int]) -> tuple[float, float, float]:
-        coarse = match_overlap(half[i], half[j], bounds, scale=2, valid_mask=vm_half)
+    def _measure(i: int, j: int, bounds: tuple[int, int, int, int], soft: bool = False) -> correlation.Shift:
+        field = weak if soft else levels
+        a, ah = field(i)
+        z, zh = field(j)
+        coarse = match_overlap(ah, zh, bounds, scale=2, valid_mask=vm_half)
         if coarse[2] <= 0:
             return coarse
         rx, ry = int(round(coarse[0])), int(round(coarse[1]))
         return match_overlap(
-            features[i],
-            features[j],
+            a,
+            z,
             (
                 max(bounds[0], rx - 5),
                 min(bounds[1], rx + 5),
@@ -573,9 +592,12 @@ def _align_rows(
 
     increment = infer_camera_increment([m for row in measured_rows for m in row])
     widths: list[float] = []
-    row_x = np.zeros(len(images), dtype=np.float64)
+    steps: dict[int, float] = {}
+    rechecked: list[list[int]] = []
+    decisions: list[dict[str, float]] = []
 
     for r, ids in enumerate(row_ids):
+        typical = median([abs(x) for x, _, score in measured_rows[r] if score >= min_score and abs(x) > 4])
         for k in range(len(ids) - 1):
             i, j = ids[k], ids[k + 1]
             dx, _dy, score = measured_rows[r][k]
@@ -585,20 +607,34 @@ def _align_rows(
                 if nominal != 0 and drift < increment * 0.24 and (drift > 5.0 or score < min_score):
                     rx = int(round(nominal))
                     refined = match_overlap(
-                        features[i], features[j], (rx - 4, rx + 4, -3, 3), 1,
+                        levels(i)[0], levels(j)[0], (rx - 4, rx + 4, -3, 3), 1,
                         prefer_consistent_patches=True, valid_mask=vm_full,
                     )
                     if refined[2] >= min_score:
                         dx, _dy, score = refined
-            weight = max(0.025, score * score) if score >= min_score else 0.025
-            _add_edge(i, j, dx, 0.0, score, weight, "horizontal")
-            row_x[j] = row_x[i] + dx
+            # Interior steps shorter than half a typical stroke can be a
+            # mistaken repeat of a grid line. A real short final step is legal.
+            short = k+2 < len(ids) and abs(dx) < .65*typical
+            if score < min_score or short or abs(dx) <= 4.:
+                a, z = (i, j) if r % 2 == 0 else (j, i)
+                recovered = correlation.horizontal(weak(a)[0], weak(z)[0], vm_full, round(.68*w), flat=True)
+                if recovered and recovered[0] <= max_x:
+                    dx = (-1 if r % 2 else 1)*recovered[0]
+                    score = recovered[2]
+                    rechecked.append([i, j])
+                elif short:
+                    found = _measure(i, j, (-max_x, 3, -3, 3) if r % 2 else (-3, max_x, -3, 3), soft=True)
+                    if found[2] >= .6 and abs(found[0]) > .65*typical:
+                        dx, _dy, score = found
+                        rechecked.append([i, j])
+            if score < min_score or (-1 if r % 2 else 1)*dx <= 4.:
+                continue
+            steps[i] = dx
+            _add_edge(i, j, dx, 0.0, score, score**2, "horizontal")
 
-        row_slice = row_x[ids]
-        min_rx = float(row_slice.min())
-        max_rx = float(row_slice.max())
-        row_x[ids] -= min_rx
-        widths.append(max_rx - min_rx)
+        # No fictitious zero-width edge. Only a complete span may constrain
+        # the opposite end or justify trimming a narrow ocean fringe.
+        widths.append(abs(sum(steps[i] for i in ids[:-1])) if all(i in steps for i in ids[:-1]) else float("nan"))
 
     # 仅剔除北侧（顶部）纯海洋、窄海边或单瓦片拖尾行，绝不影响南侧（底部）起始行。
     excluded: list[int] = []
@@ -619,8 +655,6 @@ def _align_rows(
     if excluded:
         active = excluded[0]
         images = images[:active]
-        features = features[:active]
-        half = half[:active]
         kept = [(e, l, s) for e, l, s in zip(edges, links, scores) if e[1] < active]
         edges = [e for e, _l, _s in kept]
         links = [l for _e, l, _s in kept]
@@ -629,58 +663,37 @@ def _align_rows(
     # Revisiting the same columns can give a perfect turn even if the map
     # never moved sideways or every horizontal step exceeded the window.
     # A boundary or a vertical link cannot establish the width of a sweep.
-    if edges and not any(sc >= min_score and abs(e[2]) > 4. for e, sc in zip(edges, scores)):
+    if active > 1 and (not edges or (check_turn and any(
+        sum(i in steps for i in ids[:-1])*2 < len(ids)-1 for ids in row_ids
+    ))):
         raise ValueError("未测到可靠的横向位移，请检查平面扫描步长。")
 
-    # 行间竖向配准（严格对齐 BPP MapBundleStitcher.cs:691-739）
-    for r in range(len(row_ids) - 1):
-        below, above = row_ids[r], row_ids[r + 1]
-        row_offset = float(row_x[below[-1]] - row_x[above[0]])
-        y_pairs: list[tuple[int, int, int]] = []
-        for j in above:
-            best_i = min(below, key=lambda cand: abs(float(row_x[j]) + row_offset - float(row_x[cand])))
-            rx = int(round(float(row_x[j]) + row_offset - float(row_x[best_i])))
-            if abs(rx) <= w * 0.42:
-                y_pairs.append((best_i, j, rx))
-        if not y_pairs:
-            raise ValueError(f"Rows {r} and {r + 1} have no overlap.")
-
-        sample_idx = _unique_linspace(0, len(y_pairs) - 1, min(9, len(y_pairs)))
-        trials = [
-            _measure(y_pairs[idx][0], y_pairs[idx][1], (y_pairs[idx][2] - 85, y_pairs[idx][2] + 85, -max_y, 1))
-            for idx in sample_idx
-        ]
-        candidates = [m for m in trials if m[2] >= VERTICAL_MIN_SCORE and m[1] < VERTICAL_DY_MAX]
-        if not candidates:
-            raise ValueError(f"No measurable vertical overlap between rows {r} and {r + 1}.")
-
-        def _support(c: tuple[float, float, float]) -> float:
-            return sum(m[2] * m[2] for m in candidates if abs(m[1] - c[1]) <= VERTICAL_DY_TOLERANCE)
-
-        peak = max(candidates, key=_support)
-        inliers = [m for m in candidates if abs(m[1] - peak[1]) <= VERTICAL_DY_TOLERANCE]
-        if len(inliers) < min(2, len(trials)):
-            raise ValueError(f"Vertical overlap in rows {r}/{r + 1} has no agreement.")
-
+    for r, (below, above) in enumerate(zip(row_ids, row_ids[1:])):
+        try:
+            decisions.append(turns.connect(
+                below, above, steps, abs(widths[r]-widths[r+1]), _measure, weak, vm_full, _add_edge,
+                limits=(max_x, max_y), min_score=min_score, check_only=check_turn,
+            ))
+        except ValueError as exc:
+            raise ValueError(f"第 {r+1}/{r+2} 行{exc}") from exc
         if check_turn:
             return None
-        dy = median([m[1] for m in inliers])
-        med_score = median([m[2] for m in inliers])
-        _add_edge(below[-1], above[0], 0.0, dy, med_score, 4.0, "turn")
-        if abs(widths[r] - widths[r + 1]) <= 25.0:
-            _add_edge(below[0], above[-1], 0.0, dy, 1.0, 0.5, "boundary")
-
-        ry = int(round(dy))
-        for i, j, rx in y_pairs:
-            res = _measure(i, j, (rx - 75, rx + 75, ry - 9, ry + 9))
-            if res[2] >= min_score and abs(res[1] - dy) < 5.5:
-                _add_edge(i, j, res[0], dy, res[2], res[2] * res[2], "cross-row")
 
     # The solver and compositor only consume the measured edges and images.
     # Release both feature levels before allocating the full panorama.
-    features.clear()
-    half.clear()
+    levels.cache_clear()
+    weak.cache_clear()
     positions, residuals = solve_positions(active, edges)
+    # A bad horizontal peak can pull a good cross-row witness just over
+    # the residual limit. In a disputed sweep remove one obstacle to closure
+    # at a time so the two witnesses never eliminate one another.
+    if rechecked:
+        for _ in range(min(6, len(edges)//10)):
+            k = int(np.argmax(residuals))
+            if residuals[k] <= RESIDUAL_REJECT or links[k] not in ("horizontal", "cross-row"):
+                break
+            del edges[k], links[k], scores[k]
+            positions, residuals = solve_positions(active, edges)
     filtered = [
         (e, l, s) for e, l, s, res in zip(edges, links, scores, residuals)
         if not (l == "cross-row" and res > RESIDUAL_REJECT)
@@ -708,8 +721,13 @@ def _align_rows(
                 seen.add(nb)
                 stack.append(nb)
     if len(seen) != active:
-        raise ValueError(f"Only {len(seen)}/{active} map tiles have a verified alignment path.")
+        missing = next(i for i in range(active) if i not in seen)
+        r = next(k for k, ids in enumerate(row_ids) if missing in ids)
+        raise ValueError(f"第 {r+1} 行第 {row_ids[r].index(missing)+1} 列断开，只有 {len(seen)}/{active} 张通过连通检查。")
 
+    corrections = lattice.check_columns(images, rect_vm, row_ids, positions) if projection else {}
+    for index, shift in corrections.items():
+        positions[index, 0] += shift
     origins = [(int(round(positions[k, 0])), int(round(positions[k, 1]))) for k in range(active)]
     min_ox = min(o[0] for o in origins)
     min_oy = min(o[1] for o in origins)
@@ -745,6 +763,9 @@ def _align_rows(
     vertical = [abs(e[3]) for e, l in zip(edges, links) if l == "turn"]
     summary: StitchSummary = {
         "tile_count": active,
+        "turns": decisions,
+        "rechecked": rechecked,
+        "ground_corrections": {str(i): round(delta, 2) for i, delta in corrections.items()},
         "raw_tile_count": sum(len(r) for r in rows),
         "edge_count": len(edges),
         "median_residual_px": round(float(np.median(residuals)) if len(residuals) else 0.0, 3),

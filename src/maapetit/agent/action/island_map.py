@@ -64,13 +64,13 @@ from maapetit.agent.navigation.map_rectify import (
 from maapetit.agent.navigation.map_session import MapViewSession
 from maapetit.agent.navigation.scan_registration import (
     ScanRegistrationError, TreeReviewRequired, adjust_scan_geometry, check_tree_changes, register_scan, remap_tree_marks,
-    camera_to_grid, project_objects, reuse_square_grid,
+    camera_to_grid, correct_grid_surface, project_objects, reuse_square_grid,
 )
 from ._island_flat import (
     FlatPhoto, attach_terrain, attach_terrain_from_meta, filter_objects_by_nav_world, prepare_scan_canvas, try_flat_map_source,
 )
 from ._island_terrain import build_terrain_map
-from ._island_photo import save_photo
+from ._island_photo import detect_objects, save_photo
 from maapetit.agent.navigation.motion_calibration import (
     DEFAULT_DEG_PER_MOUSE_PX, DEG_PER_MOUSE_PX_MAX, DEG_PER_MOUSE_PX_MIN, find_open_calibration_corridor,
 )
@@ -581,9 +581,9 @@ def _sweep_2d_rectified(
     return False
 
 
-# 拉正后每格像素数，对齐 BPP `rectCellPx`。栅格分辨率同步取这个值，
-# 于是栅格格数恒等于 cells_x×cells_y，与 game cache 的 208×144 天然对齐。
-RECT_CELL_PX = 32
+# 自动扫描按原片约 16 px/格保存。放大到两倍只增加插值像素，
+# 并使高差反投影超过 4096 边长上限。已有 32 px/格的底图保留原尺度。
+RECT_CELL_PX = 16
 
 
 def _grid_line_exclusion(pano_w: int, pano_h: int, grid: Any, cell_px: int) -> U8Array:
@@ -685,7 +685,7 @@ def _probe_game_cache_world(
             binding = meta.get("game_cache") or {}
             recorded = binding.get("snapshot") if binding.get("snapshot_version") == 2 else ""
             selected = access.select(root, snapshot or (recorded if isinstance(recorded, str) else ""))
-        chosen, stamp = selected.cache, selected.stamp
+        chosen = selected.cache
         assert chosen.nav_path is not None
         target_wg = selected.bound_grid(meta, legacy_choice=bool(snapshot), fresh_scan=fresh_scan)
         world = chosen.to_world_grid(grid=target_wg, samples=4, include_clearance=True)
@@ -695,9 +695,8 @@ def _probe_game_cache_world(
         runtime.log(f"[警告] 读取游戏缓存高程失败（{exc}），本次建图将没有高程数据。")
         return None, None
     meta["game_cache"] = {
-        "root": str(chosen.root), "uid": chosen.uid, "snapshot": stamp, "snapshot_version": 2,
-        "scene": chosen.scene, "map_id": chosen.map_id,
-        "content": selected.content, "layers": sorted(world.layers),
+        "root": str(chosen.root), "uid": chosen.uid, "scene": chosen.scene, "map_id": chosen.map_id,
+        **selected.versions(), "layers": sorted(world.layers),
     }
     meta["world_grid"] = wg_dict
     runtime.log(
@@ -788,16 +787,17 @@ def _assemble_island_scan(
         chunks, chunk_valid = None, None
     else:
         grid_source_size = [image.shape[1], image.shape[0]]
+        grid_cell = 32 if old_meta.get("flat_rectified") and old_meta.get("tile_px") == 32 else RECT_CELL_PX
         image, chunk_valid, chunks = _rectify_pano_by_chunk_grid(
-            runtime, image, RECT_CELL_PX, valid_mask=valid_mask, cache_world=cache_world,
+            runtime, image, grid_cell, valid_mask=valid_mask, cache_world=cache_world,
         )
         if chunks is not None:
             meta["grid_source_size"] = grid_source_size
     if chunks is not None:
-        meta.update(chunk_grid=chunks, flat_rectified=True, tile_px=RECT_CELL_PX)
+        meta.update(chunk_grid=chunks, flat_rectified=True, tile_px=grid_cell)
         h_rect = np.eye(3, dtype=np.float64)
         rect_cfg = RectifyConfig(top_width_ratio=1.0, source="flat_chunk_grid")
-        resolution_px = RECT_CELL_PX
+        resolution_px = grid_cell
     exact = (cache_world is not None and chunks is not None and "world_score" in chunks and image.shape[:2] ==
              (cache_world.grid.height * resolution_px, cache_world.grid.width * resolution_px))
     if cache_world is not None and meta.get("stitch_mode") == "flat_wasd_rows" and not exact:
@@ -897,8 +897,20 @@ def _assemble_island_scan(
     if exact:
         if height_map is None:
             raise ScanRegistrationError("TerrainUnavailable")
-        evidence = terrain_evidence(image, height_map, resolution_px)
-        runtime.log(f"内陆高差复核，采样 {evidence.get('samples', 0)}，分布 {evidence.get('regions', 0)}/4，"
+        # Repeated terraces in a camera scan can line up one storey away.
+        # Require the independently measured projection before using local faces.
+        allow_local = "relief_px" in meta.get("scan_alignment", {})
+        if chunks is not None and meta.get("stitch_mode") == "flat_wasd_rows":
+            image, old_objects = correct_grid_surface(
+                image, height_map, resolution_px, meta, old_meta if same_grid else {}, old_objects,
+            )
+            native = image
+            allow_local = "grid_relief_px" in meta
+            if allow_local:
+                runtime.log("已在实测区块网格上校正高差，保存可逆投影供后续定位使用。")
+        evidence = terrain_evidence(image, height_map, resolution_px, allow_local)
+        partition = "有效崖面" if evidence.get("local") else "全岛"
+        runtime.log(f"内陆高差复核，采样 {evidence.get('samples', 0)}，{partition}分布 {evidence.get('regions', 0)}/4，"
                     f"吻合 {evidence.get('support', 0):.1%}，冲突 {evidence.get('conflict', 0):.1%}。")
         if not evidence["confirmed"]:
             raise ScanRegistrationError("TerrainUnconfirmed")
@@ -913,7 +925,7 @@ def _assemble_island_scan(
         optical_scale = optical_cell / 10.
     if progress:
         progress.stage("trees")
-    objects = detector.detect(native, meta={
+    objects = detect_objects(source, detector, native, {
         "scale": optical_scale, "tile_px": optical_cell, "unwarp": meta.get("unwarp"), "planar_grid": planar,
         "flat_rectified": chunks is not None, "chunk_grid": chunks,
         **({"valid_mask": native_mask} if native_mask is not None else {}),

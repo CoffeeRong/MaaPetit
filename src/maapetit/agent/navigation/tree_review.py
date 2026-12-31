@@ -44,7 +44,7 @@ def _same_image(
         t.id in marked or t.trunk is not None or t.detector in ("overlap_crown", "registered_crown")
         # Resampling into terrain coordinates can erase a small stem or
         # a seam measured on the original camera pixels.
-        or (registered and t.detector == "local_crown")
+        or (registered and t.detector in ("local_crown", "row_crown"))
     )]
     others = [t for t in detected.trees
               if not any(math.hypot(t.x-f.x, t.y-f.y) < 1.6 * unit for f in fixed)
@@ -73,9 +73,10 @@ def redetect_saved_trees(
         pitch = float(unit)
     else:
         raise ValueError("InvalidScan")
+    mask = store.photo_visibility(island, meta)
     detected = ClassicalVoxelObjectDetector().detect(image, meta={
-        "tile_px": pitch, "scale": pitch / 10., "valid_mask": visible_pixels(image),
-        "planar_grid": meta.get("stitch_mode") == "planar_grid", "unwarp": meta.get("unwarp"),
+        "tile_px": pitch, "scale": pitch / 10., "valid_mask": mask if mask is not None else visible_pixels(image),
+        "planar_grid": meta.get("stitch_mode") in ("planar_grid", "flat_wasd_rows"), "unwarp": meta.get("unwarp"),
         "flat_rectified": meta.get("flat_rectified", False), "chunk_grid": meta.get("chunk_grid"),
     })
     merged = _same_image(old, detected, edits, unit,

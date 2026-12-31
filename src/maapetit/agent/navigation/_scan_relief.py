@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import cv2
 import numpy as np
@@ -13,6 +14,7 @@ from ._scan_crowns import scan_crowns
 def _cliff_tops(gray: Frame, terrain: Frame, cell: int) -> Iterator[tuple[float, float]]:
     # Only long, level south-facing drops expose an unambiguous lit→dark lip.
     # Pitch predicts the search band, never the displacement of a saved point.
+    last = np.full(terrain.shape[1], -cell, dtype=int)
     for row, face in enumerate(terrain[:-1] - terrain[1:]):
         columns = np.flatnonzero((face > .4) & np.isfinite(face))
         for run in np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1):
@@ -22,19 +24,25 @@ def _cliff_tops(gray: Frame, terrain: Frame, cell: int) -> Iterator[tuple[float,
             if np.ptp(levels) > .2:
                 continue
             level = float(np.median(levels))
-            if not .35 < level <= 5.:
+            if not .35 < level <= 7.:
                 continue
             x0, x1 = run[0] * cell + cell // 3, (run[-1]+1)*cell - cell//3
             y = (row + 1) * cell
-            estimate = max(0., level * 1.4 - .6) * cell
-            start, end = round(y-estimate-cell), round(y-estimate+cell)
+            estimate = min(7., max(0., level * 1.4 - .6)) * cell
+            radius = max(1., level * .30) * cell
+            start, end = round(y-estimate-radius), round(y-estimate+radius)
             if start < 0 or end > len(gray):
                 continue
             profile = np.median(gray[start:end, x0:x1], axis=1)
             edge = np.convolve(-np.gradient(profile), [.2, .6, .2], 'same')
             index = int(np.argmax(edge))
-            if 0 < index < len(edge)-1 and edge[index] >= 16:
-                yield level, (y-start-index)/cell
+            observed = start + index
+            if (0 < index < len(edge)-1 and edge[index] >= 16
+                    and np.all(observed - last[run] > max(1, cell//8))):
+                # Stacked ledges can see the same image edge in two
+                # overlapping windows. Count each visible lip only once.
+                last[run] = observed
+                yield level, (y-observed)/cell
 
 
 _Fit = tuple[float, float, float]
@@ -46,10 +54,20 @@ def _fit_cliffs(channel: Frame, terrain: Frame, cell: int) -> _Fit | None:
         return None
     height, shift = samples.T
     slope, bias = np.polyfit(height, shift, 1)
-    inliers = np.abs(height * slope + bias - shift) < .4
+    # Perspective error grows with elevation. Keep a sub-cell bound and
+    # require a second independently observed level even at maximum zoom.
+    tolerance = np.clip(height * .15, .4, .85)
+    inliers = np.abs(height * slope + bias - shift) < tolerance
     if inliers.mean() < .75 or np.ptp(height[inliers]) < 1.1:
         return None
     slope, bias = np.polyfit(height[inliers], shift[inliers], 1)
+    if bias > .1:
+        # Camera relief is zero at ground level. A free offset determined
+        # by a single low ledge must also support a zero-intercept fit.
+        bias = 0.
+        slope = np.dot(height[inliers], shift[inliers]) / np.dot(height[inliers], height[inliers])
+        if np.any(np.abs((height*slope - shift)[inliers]) >= tolerance[inliers]):
+            return None
     if not 1.0 <= slope <= 1.8 or not -1.1 <= bias <= .1:
         return None
     return float(slope), float(bias), min(7., float(max(shift[inliers])))
@@ -138,6 +156,13 @@ class ScanRelief:
         _protect_crowns(image, delta, cell)
         return cls(np.rint(delta * cell).astype(np.int16), cell)
 
+    @classmethod
+    def from_grid(cls, meta: dict[str, Any], canvas: Frame) -> ScanRelief | None:
+        if "grid_relief_px" not in meta:
+            return None
+        unit = int(meta["tile_px"])
+        return cls.restore(meta["grid_relief_px"], (canvas.shape[1], canvas.shape[0]), unit)
+
     def describe(self) -> list[list[int]]:
         return [list(map(int, row)) for row in self._offsets]
 
@@ -145,7 +170,8 @@ class ScanRelief:
     def restore(cls, data: object, size: tuple[int, int], cell: int) -> ScanRelief:
         w, h = size
         offsets = np.asarray(data, dtype=np.float64)
-        if (max(size) > 4096 or w % cell or h % cell or offsets.shape != (h//cell+1, w//cell+1)
+        if (not 1 <= cell <= 64 or min(size) < cell or max(size) > 4096 or w % cell or h % cell
+                or offsets.shape != (h//cell+1, w//cell+1)
                 or not np.isfinite(offsets).all() or offsets.min() < 0 or offsets.max() > 7*cell
                 or offsets[[0, -1]].any() or np.diff(offsets, axis=0).max() >= cell):
             raise ValueError("Invalid scan relief")
@@ -156,6 +182,9 @@ class ScanRelief:
         left = min(int(pos), self._offsets.shape[1]-2)
         t = pos - left
         return self._rows - (1.-t) * self._offsets[:, left] - t * self._offsets[:, left+1]
+
+    def surface(self, x: float, y: float, *, inverse: bool = False) -> tuple[float, float]:
+        return x, self.project(x, y, inverse=inverse)
 
     def project(self, x: float, y: float, *, inverse: bool = False) -> float:
         if y <= 0 or y >= self._rows[-1]:

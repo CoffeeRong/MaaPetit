@@ -45,9 +45,14 @@ def _relative_light(
     return center
 
 
+def channel_peak(image: Frame) -> Frame:
+    """Peak channel for either a BGR strip or a sampled set of pixels."""
+    return np.maximum(np.maximum(image[..., 0], image[..., 1]), image[..., 2])
+
+
 def protected_gain(image: Frame, gain: Frame) -> Frame:
     """Roll off bright snow uniformly across channels to preserve hue."""
-    peak = image.max(axis=-1).astype(np.float32) / 255.
+    peak = channel_peak(image).astype(np.float32) / 255.
     return gain / (1. + np.maximum(gain - 1., 0.) * peak**2)
 
 

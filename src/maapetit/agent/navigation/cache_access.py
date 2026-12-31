@@ -50,21 +50,21 @@ class CacheAccess:
         self.require()
         if not stamp:
             raise ValueError("ChooseSnapshot")
-        for cache, revision, content in self._islands(root, normalize=True):
-            if revision == stamp:
+        for cache, version in self._islands(root, normalize=True):
+            if version.stamp == stamp:
                 self.require()
-                return CacheSnapshot(self, root, stamp, cache, content)
+                return CacheSnapshot(self, root, cache, version)
         raise ValueError("SnapshotChanged")
 
     def _islands(
-        self, root: Path | str | None, *, normalize: bool,
-    ) -> Iterator[tuple[GameCacheSet, str, str]]:
+        self, root: Path | str | None, *, normalize: bool, compare: bool = False,
+    ) -> Iterator[tuple[GameCacheSet, _Identity]]:
         for cache in self.discover(root):
             if cache.scene != 2 or not cache.nav_path or not cache.btid_paths:
                 continue
             self.require()
             try:
-                revision, content = _identities(cache, normalize=normalize)
+                version = _identities(cache, normalize=normalize, compare=compare)
             except OSError:
                 # A different account's files may disappear during a switch.
                 # Never substitute a remaining candidate for the requested one.
@@ -73,35 +73,84 @@ class CacheAccess:
                 if str(exc) != "SnapshotChanged":
                     raise
                 continue
-            yield cache, revision, content
+            yield cache, version
 
     def candidates(self, root: Path | str | None = None) -> dict[str, GameCacheSet]:
-        choices = {stamp: cache for cache, stamp, _ in self._islands(root, normalize=False)}
+        choices = {v.stamp: cache for cache, v in self._islands(root, normalize=False)}
         if choices:
             self.require()
         return choices
+
+    def catalog(self, selected: str) -> list[dict[str, Any]]:
+        """Display ordinals distinguish folders without exposing private identifiers."""
+        choices = list(self._islands(None, normalize=False, compare=bool(selected)))
+        owners = sorted({cache.uid for cache, _ in choices})
+        expired = bool(selected) and all(v.stamp != selected for _, v in choices)
+        snapshots = []
+        for cache, version in choices:
+            if not cache.nav_path:
+                continue
+            try:
+                modified = cache.nav_path.stat().st_mtime_ns // 1_000_000
+            except OSError:
+                continue
+            row = dict(id=version.stamp, account=owners.index(cache.uid)+1, map=cache.map_id,
+                       layers=len(cache.btid_paths), time=modified)
+            if expired and version.without_open == selected:
+                row["addedCostLayer"] = True
+            snapshots.append(row)
+        if choices:
+            self.require()
+        return snapshots
 
     def discover(self, root: Path | str | None) -> list[GameCacheSet]:
         # Check again at the point of use, including after a long scan.
         return discover_game_cache(root) if self.status() == "allowed" else []
 
 
-def _identities(cache: GameCacheSet, *, normalize: bool = False) -> tuple[str, str]:
-    """Hash every file byte for consent. Only the reuse key ignores NVDB envelopes."""
+@dataclass(frozen=True, slots=True)
+class _Identity:
+    stamp: str
+    content: str
+    source: str
+    navigation: str
+    layers: str
+    without_open: str
+
+
+def _identities(cache: GameCacheSet, *, normalize: bool = False, compare: bool = False) -> _Identity:
+    """Read each file once. Only the reuse key ignores NVDB envelope data.
+
+    The three descriptive versions are independent. None is a substitute
+    for the exact owner-scoped snapshot used for selection and publication.
+    """
     if not cache.nav_path or not cache.btid_paths:
         raise ValueError("TerrainUnavailable")
     digest = hashlib.sha256(f"terrain-v2\0{cache.uid}\0{cache.scene}\0{cache.map_id}\0".encode())
+    source_id = digest.hexdigest()[:24]
     content = digest
+    nav, layers = hashlib.sha256(), hashlib.sha256()
+    previous = None
+    observed = {}
     for name, path in (("nav", cache.nav_path), *sorted(cache.btid_paths.items())):
         info = path.stat()
-        header = f"{name}\0{info.st_size}\0".encode()
-        digest.update(header)
+        observed[path] = (info.st_size, info.st_mtime_ns, info.st_ino)
+        # A byte-exact counterfactual, including all layers that sort after
+        # OpenArea. Never explain a modified, removed or unknown layer as new.
+        if compare and name == "OpenArea":
+            previous = digest.copy()
+        hashes = [digest]
+        if previous is not None and name != "OpenArea":
+            hashes.append(previous)
         if content is not digest:
-            content.update(header)
+            hashes.append(content)
+        if normalize and name != "nav":
+            hashes.append(layers)
+        header = f"{name}\0{info.st_size}\0".encode()
+        for target in hashes:
+            target.update(header)
         with path.open("rb") as source:
             if normalize and name == "nav" and info.st_size:
-                # Map the file only during selection. Do not retain a copy,
-                # allocate a raster or decode polygons for a preview hit.
                 content = digest.copy()
                 with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
                     digest.update(data)
@@ -110,22 +159,26 @@ def _identities(cache: GameCacheSet, *, normalize: bool = False) -> tuple[str, s
                             for payload in terrain_payload(view):
                                 with payload:
                                     content.update(payload)
+                                    nav.update(payload)
                     except GameCacheFormatError:
-                        # Unrecognised containers cannot share a normalized key.
                         content = digest
+                        nav = hashlib.sha256(data)
             else:
                 while block := source.read(256 * 1024):
-                    digest.update(block)
-                    if content is not digest:
-                        content.update(block)
+                    for target in hashes:
+                        target.update(block)
+    # A later layer can change a file already read. Recheck the set as a
+    # whole before reporting either a binding or an explanation.
+    for path, before in observed.items():
         after = path.stat()
-        if (after.st_size, after.st_mtime_ns, after.st_ino) != (info.st_size, info.st_mtime_ns, info.st_ino):
+        if (after.st_size, after.st_mtime_ns, after.st_ino) != before:
             raise ValueError("SnapshotChanged")
-    return digest.hexdigest()[:24], content.hexdigest()[:24]
+    return _Identity(digest.hexdigest()[:24], content.hexdigest()[:24], source_id,
+                     nav.hexdigest()[:24], layers.hexdigest()[:24], previous.hexdigest()[:24] if previous else "")
 
 
 def fingerprint(cache: GameCacheSet) -> str:
-    return _identities(cache)[0]
+    return _identities(cache).stamp
 
 
 @dataclass(frozen=True)
@@ -134,9 +187,21 @@ class CacheSnapshot:
 
     access: CacheAccess
     root: Path | str | None
-    stamp: str
     cache: GameCacheSet
-    content: str
+    _version: _Identity
+
+    @property
+    def stamp(self) -> str:
+        return self._version.stamp
+
+    @property
+    def content(self) -> str:
+        return self._version.content
+
+    def versions(self) -> dict[str, Any]:
+        return dict(snapshot=self.stamp, snapshot_version=2, content=self.content,
+                    source_version=self._version.source, navigation_version=self._version.navigation,
+                    layer_version=self._version.layers)
 
     @cached_property
     def _grid(self) -> WorldGrid:

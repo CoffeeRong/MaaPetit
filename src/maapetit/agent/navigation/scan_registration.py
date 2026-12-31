@@ -11,6 +11,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_water import open_water
+from ._scan_relief import ScanRelief
 from .bundle_stitcher import largest_valid_rect
 from .flat_map import ChunkGrid, valid_world_score
 from .map_objects import MapObjectResult, TreeObject
@@ -247,10 +248,14 @@ def remap_tree_marks(
 class _SquareReference:
     cell: int
     needs_confirmation: bool
+    relief: ScanRelief | None
+
+    def plane(self, image: Frame) -> Frame:
+        return self.relief.warp(image, inverse=True) if self.relief else image
 
 
 def _change_surface(
-    objects: MapObjectResult, old: ScanAlignment | None, new: ScanAlignment | None,
+    objects: MapObjectResult, old: ScanAlignment | ScanRelief | None, new: ScanAlignment | ScanRelief | None,
 ) -> MapObjectResult:
     """Relief affects visible crowns only. Trunks, approaches and edits stay in world coordinates."""
     trees = []
@@ -261,6 +266,31 @@ def _change_surface(
         left, top, w, h = tree.bbox
         trees.append(replace(tree, x=x, y=y, bbox=(left, top+round(y-tree.y), w, h)))
     return replace(objects, trees=trees)
+
+
+def _grid_relief(meta: dict[str, Any], image: Frame) -> ScanRelief | None:
+    try:
+        return ScanRelief.from_grid(meta, image)
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ScanRegistrationError("InvalidScanAlignment") from exc
+
+
+def correct_grid_surface(
+    image: Frame, terrain: Frame, cell: int, meta: dict[str, Any], before: dict[str, Any],
+    old_objects: MapObjectResult | None,
+) -> tuple[Frame, MapObjectResult | None]:
+    """Correct a measured grid on the same surface used to match future viewports."""
+    previous = _grid_relief(before, image)
+    # Keep legacy supersampled canvases at their original resolution.
+    # They cannot store a bounded, reversible grid relief.
+    fit = ScanRelief.measure(image, terrain, cell) if max(image.shape[:2]) <= 4096 else None
+    meta.pop("grid_relief_px", None)
+    if fit:
+        meta["grid_relief_px"] = fit.describe()
+        image = fit.warp(image)
+    if old_objects and (fit or previous):
+        old_objects = _change_surface(old_objects, previous, fit)
+    return image, old_objects
 
 
 def camera_to_grid(
@@ -284,7 +314,7 @@ def camera_to_grid(
         raise ScanRegistrationError("WorldGridChanged")
     # The independent check may veto a conflicting capture. It never moves
     # the square lattice, even for a sharp, non-zero local correlation peak.
-    now["grid_check"] = verify_grid(previous, image, beach, terrain, log_fn)
+    now["grid_check"] = verify_grid(old.camera_plane(previous), image, beach, terrain, log_fn)
     scale = old.to_grid(cell)
     if objects:
         objects = project_objects(_change_surface(objects, old, None), scale)
@@ -317,7 +347,7 @@ def _square_reference(
     legacy = "world_score" not in raw
     if not legacy and not valid_world_score(raw["world_score"]):
         raise ScanRegistrationError("WorldGridChanged")
-    return _SquareReference(previous.shape[1] // grid.cells_x, legacy)
+    return _SquareReference(previous.shape[1] // grid.cells_x, legacy, _grid_relief(before, previous))
 
 
 def reuse_square_grid(
@@ -330,7 +360,7 @@ def reuse_square_grid(
         return False
     if ref.cell != cell or previous.shape != image.shape or terrain.shape != beach.shape:
         raise ScanRegistrationError("WorldGridChanged")
-    now["grid_check"] = verify_grid(image, previous, beach, terrain, log_fn)
+    now["grid_check"] = verify_grid(image, ref.plane(previous), beach, terrain, log_fn)
     if ref.needs_confirmation and not now["grid_check"].get("grid_supported"):
         raise ScanRegistrationError("GridAlignmentUnavailable")
     return True
@@ -362,7 +392,7 @@ def register_scan(
         ref = _square_reference(previous, old_meta, current_meta, beach)
     alignment = ScanAlignment.fit(
         image, beach, cell_px=old.cell_px if old else None, terrain=terrain, log_fn=log_fn,
-        south=south, grid_reference=previous if ref else None,
+        south=south, grid_reference=ref.plane(previous) if ref and previous is not None else None,
     )
     if not alignment:
         if existing:
@@ -378,6 +408,8 @@ def register_scan(
             migration = alignment.from_grid(ref.cell) if ref else ScanAlignment.fit(previous, beach, cell_px=alignment.cell_px)
             if migration:
                 if old_objects:
+                    if ref and ref.relief:
+                        old_objects = _change_surface(old_objects, ref.relief, None)
                     old_objects = project_objects(old_objects, migration)
                 if not ref or ref.cell != alignment.cell_px:
                     overrides = _project_marks(overrides, migration)

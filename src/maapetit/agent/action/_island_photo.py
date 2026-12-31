@@ -1,6 +1,7 @@
 """Store a real scan for inspection and annotation without assuming world coordinates."""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -13,6 +14,24 @@ from maapetit.agent.navigation.map_objects import MapObjectDetector, MapObjectRe
 from maapetit.agent.navigation.map_panorama import StitchedPanorama
 from maapetit.agent.navigation.map_rectify import slugify_planet_name
 from maapetit.agent.navigation.minimap_bridge import MapBuildProgress
+
+
+def detect_objects(
+    source: StitchedPanorama, detector: MapObjectDetector, image: Frame, options: dict[str, Any],
+) -> MapObjectResult:
+    """Preserve independently confirmed row faces before any terrain projection."""
+    result = detector.detect(image, meta=options)
+    views = source.views
+    if views is None or image.shape != source.image.shape:
+        return result
+    confirmed = 0
+    trees = []
+    for tree in result.trees:
+        if tree.detector == "row_crown" and views.confirms(image, tree.bbox):
+            tree = replace(tree, detector="overlap_crown")
+            confirmed += 1
+        trees.append(tree)
+    return replace(result, trees=trees, meta={**result.meta, "row_confirmed": confirmed})
 
 
 def save_photo(
@@ -35,15 +54,25 @@ def save_photo(
     # downsampling path for an entire high-resolution scan.
     unit = max(6., w / WorldGrid().width)
     progress.stage("trees")
-    mask = source.valid_mask if source.valid_mask is not None else visible_pixels(image)
-    objects = detector.detect(image, meta={
-        "tile_px": unit, "scale": unit / 10., "planar_grid": data.get("stitch_mode") == "planar_grid",
+    mask = visible_pixels(image)
+    extra_mask = None
+    if source.valid_mask is not None:
+        if source.valid_mask.shape != mask.shape:
+            raise ValueError("InvalidScan")
+        seen = np.count_nonzero(mask)
+        np.logical_and(mask, source.valid_mask, out=mask)
+        if seen != np.count_nonzero(mask):
+            # Black padding is already losslessly represented in the PNG.
+            # Only bright but excluded pixels require a separate mask.
+            extra_mask = mask.view(np.uint8)
+    objects = detect_objects(source, detector, image, {
+        "tile_px": unit, "scale": unit / 10., "planar_grid": data.get("stitch_mode") in ("planar_grid", "flat_wasd_rows"),
         "valid_mask": mask, "flat_map": data.get("stitch_mode") == "flat_map",
     })
     fields = ("stitch_mode", "capture_plan", "tile_count", "raw_tile_count", "zoom", "scale", "capture_horizontal_scale")
     metadata = {key: data[key] for key in fields if key in data}
     metadata.update(planet_name=planet, tile_px=unit, terrain_reason=reason)
     progress.stage("saving")
-    meta = store.publish_visual(target, image, center, objects, metadata)
+    meta = store.publish_visual(target, image, center, objects, metadata, visibility=extra_mask)
     progress.ready(target, meta, w, h, objects.trees, 0)
     return meta, objects

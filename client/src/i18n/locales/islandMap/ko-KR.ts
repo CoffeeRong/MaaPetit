@@ -103,6 +103,7 @@ export default {
   modelTime: "예상 이동",
   checkTime: "추가 위치 확인 {{count}}회",
   SnapshotChanged: "캐시를 다시 선택하세요.",
+  addedCostLayer: "이전 선택에서 개방 구역 레이어만 추가되었습니다. 섬을 확인한 뒤 다시 선택하세요. 지도 생성 시 이동 비용을 다시 계산합니다.",
   InvalidScan: "새로 고친 후 다시 시도하세요.",
   TerrainUnavailable: "지형 캐시를 확인하세요.",
   CoastClipped: "해변 또는 해루질 구역 일부가 누락되어 기존 지도를 유지했습니다.",

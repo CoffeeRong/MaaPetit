@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Sequence
 
 import cv2
@@ -12,7 +13,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_water import SeaModel, open_water
-from ._scan_exposure import protected_gain, tile_balance
+from ._scan_exposure import channel_peak, protected_gain, tile_balance
 
 _SEAM_OFFSETS: tuple[int, ...] = (0, -1, 1, -2, 2)
 _SHADING_TERMS = 8
@@ -35,10 +36,13 @@ def _shading_basis(x: Frame, y: Frame, w: int, h: int) -> Frame:
 
 
 def _shading_gain_field(param: Frame, h: int, w: int) -> Frame:
-    ys, xs = np.mgrid[0:h, 0:w]
-    basis = _shading_basis(xs.astype(np.float64), ys.astype(np.float64), w, h)
-    dot = basis @ param
-    return np.clip(np.exp(-dot), 0.84, 1.70).astype(np.float32)
+    field = np.empty((h, w), np.float32)
+    for top in range(0, h, 32):
+        bottom = min(top+32, h)
+        ys, xs = np.mgrid[top:bottom, 0:w]
+        basis = _shading_basis(xs.astype(np.float64), ys.astype(np.float64), w, h)
+        field[top:bottom] = np.clip(np.exp(-(basis @ param)), 0.84, 1.70)
+    return field
 
 
 def fit_viewport_shading(
@@ -52,7 +56,12 @@ def fit_viewport_shading(
         return None
     h, w = images[0].shape[:2]
     stride = max(8, min(h, w) // 30)
-    smoothed = [cv2.blur(im, (9, 9)) for im in images]
+    # Sampling needs only the endpoints of a link. Keep the small working
+    # set of adjacent links instead of allocating a second copy of the island.
+    @lru_cache(maxsize=8)
+    def smoothed(index: int) -> Frame:
+        return cv2.blur(images[index], (9, 9))
+
     valid_eroded: MaskBool | None = None
     if tile_valid_mask is not None and tile_valid_mask.shape[:2] == (h, w):
         valid_eroded = cv2.erode((tile_valid_mask > 0).astype(np.uint8), np.ones((11, 11), np.uint8)) > 0
@@ -83,8 +92,8 @@ def fit_viewport_shading(
         if ys.size == 0 or xs.size == 0:
             continue
 
-        a = smoothed[i][np.ix_(ys, xs)].astype(np.float64)
-        b = smoothed[j][np.ix_(yjs, xjs)].astype(np.float64)
+        a = smoothed(i)[np.ix_(ys, xs)].astype(np.float64)
+        b = smoothed(j)[np.ix_(yjs, xjs)].astype(np.float64)
         raw_a = images[i][np.ix_(ys, xs)].astype(np.float64)
         raw_b = images[j][np.ix_(yjs, xjs)].astype(np.float64)
 
@@ -110,10 +119,13 @@ def fit_viewport_shading(
         design_blocks.append(_shading_basis(xa, ya, w, h) - _shading_basis(xb, yb, w, h))
         resp_blocks.append(np.log(a_level[gy, gx] / b_level[gy, gx]))
 
+    smoothed.cache_clear()
     if not resp_blocks:
         return None
     design_arr = np.concatenate(design_blocks, axis=0)
     resp_arr = np.concatenate(resp_blocks, axis=0)
+    design_blocks.clear()
+    resp_blocks.clear()
     n = int(resp_arr.size)
     if n < 200:
         return None
@@ -148,8 +160,9 @@ def _apply_gain(
         out *= field[:, :, None]
     if balance is not None:
         out *= balance
-        out *= (255. / np.maximum(out.max(axis=2), 255.))[:, :, None]
-    return np.clip(np.rint(out), 0, 255).astype(np.uint8)
+        out *= (255. / np.maximum(channel_peak(out), 255.))[:, :, None]
+    np.rint(out, out=out)
+    return np.clip(out, 0, 255, out=out).astype(np.uint8)
 
 
 def _canopy_mask(image: Frame, planar: bool, *, downsampled: bool = False, lawn: bool = False) -> Frame:
@@ -330,7 +343,7 @@ def _smooth_surface(view: Frame, kernel: Frame) -> MaskBool:
     hsv = cv2.cvtColor(view, cv2.COLOR_BGR2HSV)
     tone = (hsv[:, :, 0] >= 14) & (hsv[:, :, 0] <= 78) & (hsv[:, :, 2] >= 75)
     gradient = cv2.morphologyEx(view, cv2.MORPH_GRADIENT, kernel)
-    return tone & (gradient.max(axis=2) <= 18)
+    return tone & (channel_peak(gradient) <= 18)
 
 
 def _join_strips(
@@ -349,7 +362,7 @@ def _join_strips(
     y1, y2 = spans[0]
     if strip_masks is not None:
         m0 = strip_masks[0][y1:y2] > 0
-        canvas[y1:y2, starts[0] : starts[0] + tile_w][m0] = strips[0][y1:y2][m0]
+        cv2.copyTo(strips[0][y1:y2], m0.view(np.uint8), canvas[y1:y2, starts[0] : starts[0] + tile_w])
         coverage[y1:y2, starts[0] : starts[0] + tile_w][m0] = 255
     else:
         canvas[y1:y2, starts[0] : starts[0] + tile_w] = strips[0][y1:y2]
@@ -399,7 +412,7 @@ def _join_strips(
         if mb is not None:
             take &= mb
         target = canvas[y1:y2, start_b : start_b + tile_w]
-        target[take] = b[y1:y2][take]
+        cv2.copyTo(b[y1:y2], take.view(np.uint8), target)
         if mb is not None:
             cov_slice[take] = 255
         else:
@@ -424,7 +437,7 @@ def _join_strips(
         bb = b[common_y1:common_y2, lo_x - start_b : lo_x - start_b + fw]
         if aa.shape[:2] != (fh, fw) or bb.shape[:2] != (fh, fw):
             continue
-        diff_max = cv2.absdiff(aa, bb).max(axis=2).astype(np.float32)
+        diff_max = channel_peak(cv2.absdiff(aa, bb)).astype(np.float32)
         compat_raw = np.clip((33.0 - diff_max) / 19.0, 0.0, 1.0).astype(np.float32)
         if planar:
             flat = _smooth_surface(aa, kernel7) & _smooth_surface(bb, kernel7)
@@ -447,16 +460,17 @@ def _join_strips(
             if lawn:
                 protected = canopy_union != 0
                 mix[protected] = (dist[protected] >= 0).astype(np.float32)
-        blended = np.clip(
-            np.rint(aa.astype(np.float32) + mix[:, :, None] * (bb.astype(np.float32) - aa.astype(np.float32))),
-            0, 255,
-        ).astype(np.uint8)
+        delta = np.subtract(bb, aa, dtype=np.float32)
+        delta *= mix[:, :, None]
+        delta += aa
+        np.rint(delta, out=delta)
+        blended = np.clip(delta, 0, 255, out=delta).astype(np.uint8)
         if mb is not None:
             both_ok = (prev_cov[common_y1 - y1 : common_y2 - y1, lo_x - start_b : lo_x - start_b + fw] > 0) & (
                 mb[common_y1 - y1 : common_y2 - y1, lo_x - start_b : lo_x - start_b + fw]
             )
             dst_blend = canvas[common_y1:common_y2, lo_x : lo_x + fw]
-            dst_blend[both_ok] = blended[both_ok]
+            cv2.copyTo(blended, both_ok.view(np.uint8), dst_blend)
         else:
             canvas[common_y1:common_y2, lo_x : lo_x + fw] = blended
 

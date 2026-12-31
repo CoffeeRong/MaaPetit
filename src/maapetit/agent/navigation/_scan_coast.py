@@ -85,25 +85,45 @@ def _dock(beach: MaskBool, terrain: Frame | None) -> U8Array | None:
     return (labels == index).astype(np.uint8)
 
 
-def _dock_support(land: U8Array, water: U8Array, pier: U8Array) -> tuple[float, float, float]:
+def _dock_support(
+    land: U8Array, water: U8Array, pier: U8Array, hsv: Frame, matrix: Frame,
+) -> tuple[float, float, float, int]:
     # Test the eroded center, the seaward end and both narrow strips of
     # open water. A southern stretch of sand alone cannot confirm a pier.
     core = cv2.erode(pier, np.ones((5, 5), np.uint8)) > 0
     if not core.any():
-        return 0., 0., 0.
+        return 0., 0., 0., 0
     x, y, w, h = cv2.boundingRect(pier)
     width = max(3, w//4)
     lo, hi = y+h//3, y+h
-    flanks = (water[lo:hi, max(0, x-width):x], water[lo:hi, x+w:x+w+width])
-    if any(side.shape[1] != width for side in flanks):
-        return 0., 0., 0.
+    if x < width or x+w+width > water.shape[1]:
+        return 0., 0., 0., 0
     end = core.copy()
     end[:y + 3*h//4] = False
     beyond = water[hi:hi+6, x:x+w]
     if not end.any() or beyond.shape[0] < 6:
-        return 0., 0., 0.
+        return 0., 0., 0., 0
     visible = min(float(land[core].mean()), float(land[end].mean()))
-    return visible, min(float(side.mean()) for side in flanks), float(beyond.mean())
+    support, extra = 1., 0
+    for start in (x-width, x+w):
+        side = water[lo:hi, start:start+width]
+        share = float(side.mean())
+        if .25 <= share < .70:
+            # A cast shadow is only interpretable next to measured open
+            # water on that same side and row. It cannot certify the tip,
+            # the opposite side, a hole or a strip of measured land.
+            cols, rows = np.meshgrid(np.arange(start, start+width), np.arange(lo, hi))
+            xx = matrix[0, 0]*cols + matrix[0, 1]*rows + matrix[0, 2]
+            yy = matrix[1, 0]*cols + matrix[1, 1]*rows + matrix[1, 2]
+            colors = cv2.remap(hsv, xx.astype(np.float32), yy.astype(np.float32), cv2.INTER_NEAREST)
+            shade = cv2.inRange(colors, np.array([37, 115, 26], np.uint8), np.array([65, 255, 128], np.uint8)) > 0
+            open_edge = side[:, :width//3] if start < x else side[:, -(width//3):]
+            shade &= (open_edge.mean(axis=1) >= .6)[:, None]
+            count = int(np.sum(shade & (side == 0) & (land[lo:hi, start:start+width] == 0)))
+            share += count / side.size
+            extra += count
+        support = min(support, share)
+    return visible, support, float(beyond.mean()), extra
 
 
 def _overlap(source: U8Array, reference: U8Array, matrix: Frame) -> float:
@@ -235,7 +255,7 @@ def _shifted_strip(land: U8Array, reference: U8Array) -> bool:
 
 def _verify_geometry(
     matrix: Frame, land: U8Array, water: U8Array, reference: U8Array, dock: U8Array,
-    log_fn: Callable[[str], None] | None, south: MaskBool | None = None,
+    log_fn: Callable[[str], None] | None, south: MaskBool | None, hsv: Frame,
 ) -> dict[str, float | str] | None:
     height, width = land.shape
     def align(mask: U8Array) -> U8Array:
@@ -264,7 +284,7 @@ def _verify_geometry(
         if log_fn:
             log_fn("相对两岸的轮廓在同一处出现持续错位，保留实景图。")
         return None
-    core, flanks, beyond = _dock_support(shoreline, aligned, dock)
+    core, flanks, beyond, shadow = _dock_support(shoreline, aligned, dock, hsv, matrix)
     if overlap < .90 or core < .80 or flanks < .70 or beyond < .35:
         if log_fn:
             log_fn(f"配准候选未通过复核，陆地重合 {overlap:.1%}、码头覆盖 {core:.1%}、"
@@ -272,6 +292,7 @@ def _verify_geometry(
         return None
     return {"land_iou": round(overlap, 4), "dock_cover": round(core, 4),
             "dock_flanks": round(flanks, 4), "dock_beyond": round(beyond, 4),
+            **({"shadow_samples": shadow} if shadow else {}),
             **({"outer_water_samples": fresh} if fresh else {})}
 
 
@@ -309,7 +330,7 @@ def fit_coast(
         # silhouette is informative only where the camera observes open water.
         if dock is None and water.mean() >= .05 and _overlap(land, reference, matrix) < .90:
             continue
-        checks = _verify_geometry(matrix, land, water, reference, dock, log_fn, south) if dock is not None else {}
+        checks = _verify_geometry(matrix, land, water, reference, dock, log_fn, south, hsv) if dock is not None else {}
         if checks is not None:
             return CoastFit(matrix, score, dict(checks, anchor="beach", sand_min=limits[0], sand_max=limits[1]))
 
@@ -336,7 +357,7 @@ def fit_coast(
             log_fn("岛屿外轮廓和海滩均未能与地形匹配。")
         return None
     matrix, _ = shape
-    geometry = _verify_geometry(matrix, land, water, reference, dock, log_fn, south)
+    geometry = _verify_geometry(matrix, land, water, reference, dock, log_fn, south, hsv)
     if geometry is None:
         return None
     # A good fit on the silhouette does not exempt the sand from the same

@@ -151,13 +151,16 @@ class ScanAlignment:
         plane = cv2.warpAffine(image, self._to_map, self._map_size, flags=cv2.INTER_LINEAR)
         return self._relief.warp(plane) if self._relief else plane
 
+    def camera_plane(self, canvas: Frame) -> Frame:
+        return self._relief.warp(canvas, inverse=True) if self._relief else canvas
+
     def restore_scan(self, gray: Frame) -> Frame:
-        plane = self._relief.warp(gray, inverse=True) if self._relief else gray
+        plane = self.camera_plane(gray)
         return cv2.warpAffine(plane, self._to_map, self._scan_size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
     def surface(self, x: float, y: float, *, inverse: bool = False) -> tuple[float, float]:
         """Convert between the registered camera plane and the navigation grid."""
-        return x, self._relief.project(x, y, inverse=inverse) if self._relief else y
+        return self._relief.surface(x, y, inverse=inverse) if self._relief else (x, y)
 
     def to_map(self, x: float, y: float) -> tuple[float, float]:
         u, v = self._to_map @ np.array((x, y, 1.))

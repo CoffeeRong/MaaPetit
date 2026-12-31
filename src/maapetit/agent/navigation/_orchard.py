@@ -11,12 +11,25 @@ from maapetit.agent.img_types import F32Array, Frame, MaskBool
 Box = tuple[int, int, int, int]
 
 
-def _seams(signal: F32Array, radius: int, core: int) -> F32Array:
-    """Require a brighter face than *both* edges. A single roof ridge cannot vote."""
+def _seams(signal: F32Array, radius: int, core: int, pigment: Frame | None = None) -> F32Array:
+    """Require contrast at *both* edges. A single roof ridge cannot vote."""
     strip = cv2.blur(signal, (1, core))
     edge = cv2.erode(strip, np.ones((1, 3), np.uint8))
     contrast = np.asarray(cv2.blur(strip, (core, 1)), dtype=np.float32)
-    contrast[:, radius:-radius] -= np.maximum(edge[:, :-2*radius], edge[:, 2*radius:])
+    if pigment is not None:
+        # A sunlit outer edge can meet equally bright pale sand. Its
+        # saturation drop is still measurable independently of the dark seam.
+        pale = cv2.erode(cv2.blur(pigment, (1, core)), np.ones((1, 3), np.uint8))
+        shade = cv2.blur(pigment, (core, core))[:, radius:-radius]
+        center = contrast[:, radius:-radius]
+
+        def measure(side: slice) -> F32Array:
+            color = cv2.subtract(shade, pale[:, side]) * np.float32(.5)
+            return np.maximum(center-edge[:, side], color)
+
+        center[:] = np.minimum(measure(slice(None, -2*radius)), measure(slice(2*radius, None)))
+    else:
+        contrast[:, radius:-radius] -= np.maximum(edge[:, :-2*radius], edge[:, 2*radius:])
     contrast[:, :radius] = contrast[:, -radius:] = 0
     return contrast
 
@@ -60,7 +73,7 @@ def _group(hsv: Frame, valid: MaskBool, member: MaskBool, radius: int) -> Iterat
     peaks = cv2.dilate(score, np.ones((2*radius+1, 2*radius+1), np.uint8))
     _, _, _, centers = cv2.connectedComponentsWithStats(((score == peaks) & (score > 0)).astype(np.uint8))
     faces: list[tuple[int, int]] = []
-    rooted = []
+    rooted = set()
     for cx, cy in centers[1:]:
         x, y = round(float(cx)), round(float(cy))
         if y + offset >= len(score) or not score[y, x]:
@@ -71,10 +84,148 @@ def _group(hsv: Frame, valid: MaskBool, member: MaskBool, radius: int) -> Iterat
             continue
         faces.append((x, y))
         if support[y+offset, x] >= .18:
-            rooted.append(y)
-    # Two exposed ends of staggered rows cannot vouch for a clipped front row.
-    if len(rooted) >= 2 and len(faces) >= 4 and max(rooted) >= max(y for _, y in faces) - radius:
-        yield from faces
+            rooted.add((x, y))
+    # A strip of grass can connect distant switchback corners. Only nearby
+    # faces sharing independent stems can justify an occluded interior.
+    for group in _neighbors(faces, radius, staggered=True):
+        bases = rooted.intersection(group)
+        if len(bases) >= 2 and max(y for _, y in bases) >= max(y for _, y in group)-radius:
+            yield from group
+
+
+def _neighbors(
+    faces: list[tuple[int, int]], r: int, *, staggered: bool = False,
+) -> Iterator[list[tuple[int, int]]]:
+    """Contiguous measured positions. No filling gaps with extrapolated centers."""
+    span = (2.4 if staggered else 2.7) * r
+    remaining = set(faces)
+    for start in faces:
+        if start not in remaining:
+            continue
+        remaining.remove(start)
+        found = [start]
+        for x, y in found:
+            near = [(a, b) for a, b in remaining
+                    if (staggered or abs(y-b) <= .65*r)
+                    and max(abs(x-a), abs(y-b)) < span and (x-a)**2+(y-b)**2 > (1.35*r)**2]
+            found.extend(near)
+            remaining.difference_update(near)
+        if len(found) >= 4:
+            yield found
+
+
+def _ribbons(hsv: Frame, valid: MaskBool, r: int) -> Iterator[Box]:
+    """Look only near long, sunlit strips over a shadow, regardless of hue breaks."""
+    step = max(1, r//4)
+    hue, sat, val = cv2.split(hsv[::step, ::step])
+    seeds = valid[::step, ::step] & (hue >= 4) & (hue <= 83) & (sat >= 100) & (val >= 120)
+    drop = round(1.45*r/step)
+    seeds[-drop:] = False
+    seeds[:-drop] &= cv2.subtract(val[:-drop], val[drop:]) > 40
+    side = round(.5*r/step)
+    mask = cv2.morphologyEx(seeds.astype(np.uint8), cv2.MORPH_OPEN, np.ones((side, side), np.uint8))
+    cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((1, round(1.35*r/step)), np.uint8), dst=mask)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    for x, y, w, h, area in stats[1:]:
+        if w*step >= 5*r and .55*r <= h*step <= 6*r and area >= .28*w*h:
+            yield int(x*step), int(y*step), int(w*step), int(h*step)
+
+
+def _face_type(patch: Frame, r: int) -> str:
+    """The shadow, interior highlights and rim must belong to this one face."""
+    half = r//2
+    strip = patch[:, r-half:r+half+1]
+    inside, base = strip[r-half:r+half+1], strip[r+round(1.18*r):r+round(1.78*r)]
+    hue, sat, val = np.median(inside, axis=(0, 1))
+    lower, strength, shade = np.median(base, axis=(0, 1))
+    if val < 125 or sat < 100 or strength < 88:
+        return ""
+    if hue >= 40:
+        # A pine still has a dark green skirt even when no trunk is exposed.
+        if lower >= 23 and val-shade > 47 and np.std(inside[:, :, 2].mean(axis=0)) > 1:
+            return "plain"
+        return ""
+    if lower >= 33:
+        return ""
+    if val - shade < 36:
+        # A clipped golden crown can have a sunlit trunk, separated by
+        # a dark waist. Solid yellow panels have neither feature.
+        waist = strip[r+round(.8*r):r+round(1.3*r), :, 2]
+        if val < 239 or sat < 232 or waist.mean(axis=1).min() > shade-28:
+            return ""
+    if hue < 22:
+        # Blossom centers must be redder and more saturated than the petals.
+        h, s = inside[:, :, 0], inside[:, :, 1]
+        if np.mean((h < 14) & (s > 165)) < .12 or np.mean((h >= 15) & (s < 176)) < .12:
+            return ""
+    else:
+        # A sloping bright wall also varies laterally. Look for pale flecks
+        # on the lit face, excluding a half-shadow at the end of a strip.
+        variation = np.std(inside[:, :, 1].mean(axis=0))
+        if variation > 20 or val < 160:
+            return ""
+        if sat >= 246:
+            # A fully saturated lower rim without the bright top is not
+            # another face underneath the same clipped crown.
+            if val < 239:
+                return ""
+        elif variation < 1.5 or np.mean(np.abs(inside[:, :, 1]-sat) > 10) < .04:
+            return ""
+    return "fruit"
+
+
+def touching_rows(image: Frame, hsv: Frame, valid: MaskBool, scale: float) -> Iterator[tuple[Box, str]]:
+    """Find individual peaks along single-file rows. Spacing never inserts a tree."""
+    r = round(10*scale)
+    if r < 4 or min(valid.shape) < 4*r:
+        return
+    for x0, y0, w, h in _ribbons(hsv, valid, r):
+        left, top = max(0, x0-2*r), max(0, y0-2*r)
+        roi = np.s_[top:y0+h+2*r, left:x0+w+2*r]
+        pixels = hsv[roi]
+        # Red clips on yellow foliage, green darkens inside a flower.
+        signal = np.asarray(cv2.addWeighted(
+            image[roi][:, :, 1], .55, pixels[:, :, 2], .45, 0, dtype=cv2.CV_32F,
+        ), dtype=np.float32)
+        hue, sat, val = cv2.split(pixels)
+        # Use red-channel luminance across warm petals. A red bud is a
+        # positive center, whereas its green-channel dip resembles a seam.
+        warm = (hue < 22) & (sat < 235) & (val > 164)
+        boost = np.maximum(sat[warm].astype(np.float32)-153., 0.)
+        signal[warm] = np.minimum(255., val[warm] + boost*np.float32(.62))
+        signal[(sat < 101) | ~valid[roi]] = 0.
+        core = 2*(r//2)+1
+        sides = _seams(signal, r, core, sat)
+        light = cv2.blur(signal, (core, core))
+        drop = round(1.45*r)
+        fall = light[:-drop]-light[drop:]
+        ends = _seams(signal.T, r, core).T
+        score = np.minimum(sides[:-drop], 72.) + np.minimum(fall, 95.) * .3
+        score += np.clip(ends[:-drop], 0., 55.) * .65
+        high = cv2.dilate(light, np.ones((2*r+1, 1), np.uint8))
+        score -= (high[:-drop]-light[:-drop]) * .95
+        score[(sides[:-drop] < 10) | (fall < 28) | (light[:-drop] < .90*high[:-drop])] = 0.
+        high = cv2.dilate(score, np.ones((2*r+1, 2*r+1), np.uint8))
+        _, _, _, centers = cv2.connectedComponentsWithStats(((score == high) & (score > 0)).astype(np.uint8))
+        hits: dict[tuple[int, int], str] = {}
+        for cx, cy in centers[1:]:
+            x, y = left+round(float(cx)), top+round(float(cy))
+            if x < r or x+r > valid.shape[1] or y < r or y+2*r > len(valid):
+                continue
+            if not x0-r <= x <= x0+w+r or not y0-r//2 <= y <= y0+h+r//2:
+                continue
+            face = np.s_[y-r:y+2*r, x-r:x+r]
+            if valid[face].all() and (species := _face_type(hsv[face], r)):
+                hits[x, y] = species
+        for group in _neighbors(list(hits), r):
+            for x, y in group:
+                species = hits[x, y]
+                if species == "plain" and not any(
+                    (x, y) != (a, b) and abs(x-a) < 2.7*r and hits[a, b] == species for a, b in group
+                ):
+                    # The grass between two isolated fruit trees has no adjacent tip.
+                    continue
+                yield (x-r, y-r, 2*r, 2*r), species
 
 
 def _supported_stem(hsv: Frame, valid: MaskBool, box: Box, r: int) -> bool:

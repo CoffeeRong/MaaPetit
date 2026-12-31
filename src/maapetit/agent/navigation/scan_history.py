@@ -147,6 +147,8 @@ class ScanHistory:
             updated = replace(settings, snapshot=stamp)
             self._publish_settings(updated)
             catalog["settings"] = asdict(updated)
+            for candidate in catalog["snapshots"]:
+                candidate.pop("addedCostLayer", None)
             return catalog
 
     def _entries(self) -> list[tuple[int, dict[str, Any]]]:
@@ -164,23 +166,11 @@ class ScanHistory:
                 if d.get("island") == island and d.get("status") == "TreeReviewRequired"]
 
     def catalog(self, screen: Any = None) -> dict[str, Any]:
-        snapshots = []
-        choices = self._access.candidates()
-        # Local ordinals are display labels only. Never expose a game UID or
-        # use the displayed order as a selection or ownership credential.
-        accounts = {uid: i for i, uid in enumerate(sorted({c.uid for c in choices.values()}), 1)}
-        for key, cache in choices.items():
-            if cache.nav_path:
-                try:
-                    modified = cache.nav_path.stat().st_mtime_ns // 1_000_000
-                except OSError:
-                    continue
-                snapshots.append(dict(id=key, account=accounts[cache.uid], map=cache.map_id, layers=len(cache.btid_paths),
-                                      time=modified))
+        settings = self.preview_settings()
+        snapshots = self._access.catalog(settings.snapshot)
         scans = [{k: v for k, v in data.items() if k in ("id", "time", "island", "tiles", "overlap", "status", "geometry")}
                  for _, data in self._entries()]
         events = read_json(self._config.with_name("route-history.json"), [])
-        settings = self.preview_settings()
         preview = unsupported = None
         if isinstance(screen, list) and len(screen) == 2 and all(type(v) is int and 0 < v <= 32768 for v in screen):
             native = (screen[0], screen[1])
@@ -275,5 +265,8 @@ class ScanHistory:
                     raise ValueError("InvalidScan")
             if digest.hexdigest() != data["sha"]:
                 raise ValueError("InvalidScan")
-            return StitchedPanorama(frames[0], data["meta"], None, south=south), frames[1], data["island"], data["planet"]
+            mask = None
+            if data.get("visual") is True:
+                mask = self._store.photo_visibility(data["island"], self._store.load_meta(data["island"]) or {})
+            return StitchedPanorama(frames[0], data["meta"], mask, south=south), frames[1], data["island"], data["planet"]
         raise ValueError("InvalidScan")

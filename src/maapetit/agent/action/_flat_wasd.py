@@ -9,7 +9,10 @@
 """
 from __future__ import annotations
 
+import json
+import logging
 from pathlib import Path
+import time
 from typing import Any, Callable, Sequence
 
 import cv2
@@ -18,7 +21,7 @@ import numpy as np
 from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import CapturedRows, check_first_turn, stitch_serpentine_rows
-from maapetit.agent.navigation.flat_step import probe_steps, probe_vertical, vertical_correction
+from maapetit.agent.navigation.flat_step import probe_steps, probe_vertical, turn_shift, vertical_correction
 from maapetit.agent.navigation.map_zoom import ZOOM_CLICKS, at_zoom, seek_zoom, zoom_fraction
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
@@ -248,10 +251,23 @@ class _ScanInterrupted(RuntimeError):
     """获取瓦片失败和物理触边需要区分。"""
 
 
-def _hold(runtime: Any, key: str, seconds: float, settle: float) -> Frame | None:
-    hold = getattr(runtime, "hold_key", None)
-    if runtime.stopped or not callable(hold) or hold(_PAN_KEY[key], float(seconds)) is False:
+def _hold(
+    runtime: Any, key: str, seconds: float, settle: float, *,
+    timing: Callable[[float], None] | None = None, clock: Callable[[], float] = time.monotonic,
+) -> Frame | None:
+    if runtime.stopped:
         return None
+    pressed = getattr(runtime, "pressed_keys", None)
+    if timing is not None and callable(pressed):
+        with pressed([_PAN_KEY[key]]) as adapter:
+            start = clock()
+            adapter.wait(float(seconds))
+            duration = clock()-start
+        timing(duration)
+    else:
+        hold = getattr(runtime, "hold_key", None)
+        if not callable(hold) or hold(_PAN_KEY[key], float(seconds)) is False:
+            return None
     _sleep(runtime, float(settle))
     return _capture(runtime)
 
@@ -299,11 +315,12 @@ def _advance(
     previous_crop: Frame,
     *,
     stall_confirm: int = _STALL_CONFIRM_STEPS,
+    timing: Callable[[float], None] | None = None,
 ) -> Frame | None:
     """对齐 BPP `AdvanceAsync`：固定脉宽步进并与步前基准对比，连续停滞则判定到达边界。"""
     hs = horizontal_scale_of(runtime)
     for _ in range(max(1, int(stall_confirm))):
-        next_frame = _hold(runtime, key, hold_sec, settle)
+        next_frame = _hold(runtime, key, hold_sec, settle, timing=timing)
         if (next_frame is None or runtime.stopped or not _region_grid_on(next_frame, hs)
                 or not at_zoom(zoom_fraction(next_frame, hs), "max")):
             raise _ScanInterrupted
@@ -373,6 +390,10 @@ def _scan_rows(
     hs = horizontal_scale_of(runtime)
     rows = CapturedRows()
     first = [_crop(corner, hs)]
+    # Geometry belongs to the retained frames. Pulse measurements also
+    # describe discarded probes and survive a return to the south-west stop.
+    calibration = rows.calibration
+    calibration["applied_ms"] = [round(hx*1000, 2), round(hy*1000, 2)]
     side = False
     manual = hold_x is not None or hold_y is not None
     reanchored = False
@@ -382,19 +403,34 @@ def _scan_rows(
         LAST_STITCH_ERROR[0] = reason
         _log(runtime, f"平面扫描中止：{reason}，保留原地图。")
         if failed_tiles is not None:
-            dump_scan_tiles(rows or [first], failed_tiles.parent, failed_tiles.name)
+            if not rows:
+                rows.append(first)
+            dump_scan_tiles(rows, failed_tiles.parent, failed_tiles.name)
         return []
+
+    def log_probe(axis: str, pulse: float, elapsed: list[float], pixels: list[float | None]) -> None:
+        calibration["horizontal" if axis == "横向" else "vertical"] = {
+            "requested_ms": round(pulse*1000, 2), "held_ms": [round(t*1000, 2) for t in elapsed],
+            "shift_px": [None if p is None else round(p, 2) for p in pixels],
+        }
+        actual = ", ".join(f"{s*1000:.1f}" for s in elapsed) or "未测"
+        moves = ", ".join("未知" if px is None else f"{px:.1f}" for px in pixels) or "未知"
+        _log(runtime, f"平面{axis}探测，设置 {pulse*1000:.0f} ms，按下确认至开始释放 [{actual}] ms，位移 [{moves}] px。")
 
     if not manual and max_cols >= 3:
         if on_stage:
             on_stage("measuring")
+        held: list[float] = []
+        measured: list[float | None] = []
         for _ in range(2):
-            step = _advance(runtime, "right", hx, st, first[-1])
+            step = _advance(runtime, "right", hx, st, first[-1], timing=held.append)
             if step is None:
                 side = True
                 break
             first.append(step)
-        adjusted = probe_steps(first, _scan_mask(first[0], hs), (hx, hy), observations=rows.observations)
+        adjusted = probe_steps(first, _scan_mask(first[0], hs), (hx, hy), observations=rows.observations,
+                               report=measured.append)
+        log_probe("横向", hx, held, measured)
         if adjusted is None:
             _log(runtime, "平面扫描：首两步未能确认横向位移，首个换行用两整行复核。")
         elif adjusted == (hx, hy):
@@ -410,6 +446,8 @@ def _scan_rows(
             if west is None or not _unchanged(first[0], _crop(west, hs)):
                 return abort("横向校准后无法重新确认左下角锚点")
             rows = CapturedRows()
+            rows.calibration = calibration
+            calibration["applied_ms"] = [round(hx*1000, 2), round(hy*1000, 2)]
             first = [_crop(west, hs)]
     current = first[-1]
     reached_top = False
@@ -438,8 +476,7 @@ def _scan_rows(
         if r == 0 and len(row) == 1:
             return abort("首行未检测到横向位移")
         if not hit_side:
-            _log(runtime, f"平面扫描中止：第 {r + 1} 行达到最大列数上限（{max_cols}）仍未确认边缘。")
-            return []
+            return abort(f"第 {r + 1} 行达到最大列数上限（{max_cols}）仍未确认边缘")
 
         # The actual stitcher's turn uses both rows and independent vertical
         # evidence. Do not rescore the same three tiles or change manual pulses.
@@ -451,7 +488,21 @@ def _scan_rows(
             except (ValueError, cv2.error) as exc:
                 return abort(f"首两行预检未通过：{exc}")
             _log(runtime, "平面扫描：首两行预检通过，继续采集。")
-        up_tile = _advance(runtime, "up", hy, st, current)
+        elif len(rows) > 2:
+            # Endpoints belong to the same two physical stops. A late
+            # overshoot must not spend another row or a second re-home.
+            mask = _scan_mask(current, hs)
+            dy = turn_shift(rows[-2], rows[-1], mask)
+            if dy is not None and dy > current.shape[0]*.57:
+                return abort(f"第 {r}/{r+1} 行换行实测 {dy:.1f} px，超出纵向重叠范围")
+            if dy is None:
+                pair = rows[-2:] if r % 2 else [list(reversed(s)) for s in rows[-2:]]
+                try:
+                    check_first_turn(pair, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=mask)
+                except (ValueError, cv2.error) as exc:
+                    return abort(f"第 {r}/{r+1} 行换行复核失败，{exc}")
+        vertical_ms: list[float] = []
+        up_tile = _advance(runtime, "up", hy, st, current, timing=vertical_ms.append if not r and not manual else None)
         if up_tile is None:
             if r == 0:
                 return abort("首个换行未检测到纵向位移")
@@ -461,7 +512,9 @@ def _scan_rows(
         if r == 0 and not manual:
             # A horizontal sweep can fit perfectly while the vertical
             # camera is faster. Only the first turn has a known south stop.
-            shorter = probe_vertical(current, up_tile, _scan_mask(current, hs), hy)
+            motion: list[float | None] = []
+            shorter = probe_vertical(current, up_tile, _scan_mask(current, hs), hy, report=motion.append)
+            log_probe("纵向", hy, vertical_ms, motion)
             if shorter is None:
                 verify_turn = True
                 _log(runtime, "平面扫描：首个换行纵向位移未确认，使用两整行复核。")
@@ -475,6 +528,7 @@ def _scan_rows(
                 if south is None or not _unchanged(current, _crop(south, hs)):
                     return abort("纵向校准后无法重新确认南边界")
                 hy = shorter
+                calibration["applied_ms"] = [round(hx*1000, 2), round(hy*1000, 2)]
                 verify_turn = True
                 up_tile = _advance(runtime, "up", hy, st, current)
                 if up_tile is None or vertical_correction(current, up_tile, _scan_mask(current, hs), hy) is not None:
@@ -482,8 +536,7 @@ def _scan_rows(
         current = up_tile
 
     if not reached_top:
-        _log(runtime, f"平面扫描中止：达到最大行数上限（{max_rows}）仍未确认顶部边界。")
-        return []
+        return abort(f"达到最大行数上限（{max_rows}）仍未确认顶部边界")
     return rows
 
 
@@ -508,6 +561,11 @@ def dump_scan_tiles(rows: Sequence[Sequence[Frame]], root: Path | str, tag: str 
                 saved += 1
             except OSError:
                 continue
+    if saved and isinstance(rows, CapturedRows) and rows.calibration:
+        try:
+            (out / "calibration.json").write_text(json.dumps(rows.calibration, allow_nan=False), encoding="utf-8")
+        except (OSError, ValueError):
+            logging.getLogger(__name__).warning("无法写入平面扫描校准记录", exc_info=True)
     return str(out) if saved else ""
 
 
@@ -557,6 +615,7 @@ def stitch_wasd(rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any =
         "south_y": float(pano.shape[0]),
         "north_y": 0.0,
         "stitch": summary,
+        "calibration": rows.calibration if isinstance(rows, CapturedRows) else {},
         "flat_wasd": {
             "nominal_dx": float(summary["global_dx"]),
             "rows": float(len(summary["row_ids"])),

@@ -178,8 +178,8 @@ def _estimate_local_bg_lab(lab_u8: Frame, canopy_px: float) -> Frame:
     k = min(k, max(5, (min(sw, sh) // 2) * 2 - 1))
     bg_small = cv2.medianBlur(small, k)
     if ds > 1:
-        return cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
-    return bg_small.astype(np.float32)
+        return cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_LINEAR)
+    return bg_small
 
 
 def visible_pixels(image: Frame) -> MaskBool:
@@ -225,22 +225,24 @@ def _normalize_map_white_balance(
     vb = valid_mask if (valid_mask is not None and getattr(valid_mask, "shape", None) == (h, w)) else np.ones((h, w), bool)
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     hsv_s = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)[:, :, 1]
-    grad = cv2.magnitude(cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3))
     # 白平衡必须有“中性亮点”作参考：先要求存在低饱和高亮像素（暖偏雪 S 可到 60~65）。
     # 无雪春夏岛若只有高饱和黄沙滩（S≈120~155），没有中性参考，宁可不做白平衡，避免把沙滩当白点。
     neutral = vb & (gray >= 180) & (hsv_s <= 88)
     if int(np.count_nonzero(neutral)) < 500:
         return bgr, {"gains": [1.0, 1.0, 1.0], "applied": False, "samples": int(np.count_nonzero(neutral))}
     cand = vb & (gray >= 180)
-    if int(np.count_nonzero(cand)) < 500:
-        return bgr, {"gains": [1.0, 1.0, 1.0], "applied": False, "samples": int(np.count_nonzero(cand))}
+    # Only scenes with enough neutral samples need a full gradient.
+    grad = cv2.magnitude(cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3))
     hi = cand & (grad <= float(np.percentile(grad[cand], 35.0)))
     med = [float(np.median(bgr[:, :, c][hi])) for c in range(3)]
     tgt = sum(med) / 3.0
     gains = [min(_WB_GAIN_HI, max(_WB_GAIN_LO, tgt / max(1.0, m))) for m in med]
     applied = max(abs(g - 1.0) for g in gains) >= 0.03
     if applied:
-        bgr = np.clip(bgr.astype(np.float32) * np.asarray(gains, np.float32)[None, None, :], 0.0, 255.0).astype(np.uint8)
+        # Three independent 8-bit channels need just 768 corrected values.
+        ramp = np.arange(256, dtype=np.float32)[:, None, None]
+        lut = np.minimum(255., ramp * np.asarray(gains, np.float32)).astype(np.uint8)
+        bgr = cv2.LUT(bgr, lut)
     return bgr, {"gains": [round(g, 4) for g in gains], "applied": bool(applied), "samples": int(np.count_nonzero(hi))}
 
 
@@ -266,7 +268,7 @@ def _detect_trunk_below(
     x0, x1 = max(0, x), min(w_img, x + bw)
 
     sub_l = lab_u8[y0:y1, x0:x1, 0].astype(np.float32)
-    sub_bg = bg_lab[y0:y1, x0:x1, 0]
+    sub_bg = bg_lab[y0:y1, x0:x1, 0].astype(np.float32, copy=False)
     # The mask is local to the tight component. Only its bottom rows can
     # overlap the search window below it.
     not_canopy = np.ones(sub_l.shape, dtype=bool)
@@ -401,8 +403,36 @@ def _score_fruit_spots(
     return ("plain", combo, da_p95)
 
 
+def _separate_lobes(mask: MaskBool, pitch: float) -> list[MaskBool]:
+    """Only cut where the silhouette narrows between two observed lobes."""
+    vertical = mask.shape[0] >= mask.shape[1]
+    stripe = mask if vertical else mask.T
+    width = stripe.sum(axis=1)
+    step = max(1, round(.48*pitch))
+    shoulder = np.minimum(width[:-2*step], width[2*step:])
+    valleys = width[step:-step] < .75*shoulder
+    cuts = [0]
+    for start, stop in np.flatnonzero(np.diff(np.pad(valleys, 1))).reshape(-1, 2):
+        segment = width[start+step:stop+step]
+        neck = np.flatnonzero(segment == segment.min())
+        # In a vertical pair the exposed narrow stem belongs to the
+        # upper face. In a lateral pair split at the narrowest point.
+        cuts.append(int(stop+step if vertical else start+step+(neck[0]+neck[-1]+1)//2))
+    cuts.append(len(stripe))
+    if not 3 <= len(cuts) <= 7 or any(not .6*pitch <= span <= 1.7*pitch for span in np.diff(cuts)):
+        return []
+    parts: list[MaskBool] = []
+    for start, stop in zip(cuts, cuts[1:]):
+        part = np.zeros_like(stripe)
+        part[start:stop] = stripe[start:stop]
+        parts.append(part if vertical else part.T)
+    return parts
+
+
 def _try_split_cluster(sub_mask: MaskBool, canopy_px: float) -> list[MaskBool]:
     """用距离变换局部极大值 + 分水岭尝试切分粘连的双排/簇状树冠。"""
+    if min(sub_mask.shape) <= 1.38*canopy_px and max(sub_mask.shape) >= 1.75*canopy_px:
+        return _separate_lobes(sub_mask, canopy_px)
     dist = cv2.distanceTransform(sub_mask.astype(np.uint8), cv2.DIST_L2, 5)
     max_d = float(dist.max())
     if max_d < max(4.0, canopy_px * 0.25):
@@ -417,26 +447,8 @@ def _try_split_cluster(sub_mask: MaskBool, canopy_px: float) -> list[MaskBool]:
         if all(math.hypot(sx - ox, sy - oy) >= min_sep for ox, oy in seeds):
             seeds.append((sx, sy))
     if len(seeds) < 2:
-        # 矩形紧贴的竖/横排单树宽连片树冠距离脊平坦时，沿长轴等距切分回单棵树。
-        sh, sw = sub_mask.shape[:2]
-        short_s, long_s = float(min(sh, sw)), float(max(sh, sw))
-        if short_s <= 1.38 * canopy_px and long_s >= 1.75 * canopy_px and _contour_solidity(sub_mask.astype(np.uint8)) >= 0.72:
-            k_seg = max(2, min(6, int(round(long_s / max(8.0, canopy_px)))))
-            seg_len = long_s / float(k_seg)
-            if 0.68 * canopy_px <= seg_len <= 1.38 * canopy_px:
-                cuts = [int(round(v)) for v in np.linspace(0.0, long_s, k_seg + 1)]
-                parts_eq: list[MaskBool] = []
-                min_a = max(16, int(round(0.45 * canopy_px * canopy_px)))
-                for c0, c1 in zip(cuts[:-1], cuts[1:]):
-                    pm = np.zeros_like(sub_mask, dtype=bool)
-                    if sh >= sw:
-                        pm[c0:c1, :] = sub_mask[c0:c1, :]
-                    else:
-                        pm[:, c0:c1] = sub_mask[:, c0:c1]
-                    if int(np.count_nonzero(pm)) < min_a:
-                        return []
-                    parts_eq.append(pm)
-                return parts_eq
+        # A flat ridge supplies no centers. The optical row detector can
+        # still recover adjacent trees with measured rims and stems.
         return []
 
     markers = np.zeros(sub_mask.shape, dtype=np.int32)
@@ -503,8 +515,8 @@ class ClassicalVoxelObjectDetector:
         # 平面区块拉正图（含「区域负荷显示」荧光绿 16×16 网格线）：在区块交界邻域剔除纯荧光绿网格线，
         # 避免绿线被误检为树冠或长条形 green_roof 建筑（曾导致全岛被 16×16 假建筑墙切碎）。
         flat = bool(md.get("flat_rectified")) or isinstance(md.get("chunk_grid"), dict)
-        if flat:
-            mask_chunk_lines(pano_rect_bgr, valid_bool, round(raw_tile_px) if raw_tile_px >= 6.0 else 32)
+        # The foliage colour gate removes even true green pixels around
+        # a grid line. It must not invalidate a whole row of visible faces.
 
         # 高清区块拉正图（32 px/cell，6656×6144）下形态学核与树冠尺度基准是按 ~10 px/cell 标定的；
         # 统一先降采样至 10 px/cell 检测再无损映射回原图分辨率（既消除小雪影假建筑，也将耗时从 8.5s 降至 0.6s）。
@@ -513,8 +525,12 @@ class ClassicalVoxelObjectDetector:
             sw = max(64, int(round(w_img * ds_ratio)))
             sh = max(64, int(round(h_img * ds_ratio)))
             small_bgr = cv2.resize(pano_rect_bgr, (sw, sh), interpolation=cv2.INTER_AREA)
+            observed = None
+            if flat:
+                observed = cv2.resize(valid_bool.view(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST).view(np.bool_)
+                mask_chunk_lines(pano_rect_bgr, valid_bool, round(raw_tile_px))
             small_vm = cv2.resize(valid_bool.view(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST)
-            sub_res = self._classify(small_bgr, small_vm > 0, dict(md, tile_px=10., scale=1.), flat)
+            sub_res = self._classify(small_bgr, small_vm.view(np.bool_), dict(md, tile_px=10., scale=1.), observed)
             inv_x = float(w_img) / float(sw)
             inv_y = float(h_img) / float(sh)
             inv_a = inv_x * inv_y
@@ -559,9 +575,15 @@ class ClassicalVoxelObjectDetector:
             out_meta["downsampled_from_tile_px"] = round(raw_tile_px, 2)
             return MapObjectResult(trees=scaled_trees, buildings=scaled_bldgs, detector=self.name, meta=out_meta)
 
-        return self._classify(pano_rect_bgr, valid_bool, md, flat)
+        observed = valid_bool.copy() if flat else None
+        if flat:
+            mask_chunk_lines(pano_rect_bgr, valid_bool, round(raw_tile_px) if raw_tile_px >= 6.0 else 32)
+        return self._classify(pano_rect_bgr, valid_bool, md, observed)
 
-    def _classify(self, pano_rect_bgr: Frame, valid_bool: MaskBool, md: dict[str, Any], flat: bool) -> MapObjectResult:
+    def _classify(
+        self, pano_rect_bgr: Frame, valid_bool: MaskBool, md: dict[str, Any], observed: MaskBool | None,
+    ) -> MapObjectResult:
+        flat = observed is not None
         h_img, w_img = pano_rect_bgr.shape[:2]
         wb_img, wb_meta = _normalize_map_white_balance(pano_rect_bgr, valid_bool)
         ys_comp = _unwarp_y_stretch(md)
@@ -571,8 +593,13 @@ class ClassicalVoxelObjectDetector:
 
         init_canopy = float(md.get("canopy_px") or (self.default_canopy_px * float(md.get("scale", 1.0) or 1.0)))
         bg_lab = _estimate_local_bg_lab(lab_u8, max(10.0, init_canopy))
-        dc_bg = np.hypot(lab_u8[:, :, 1] - bg_lab[:, :, 1], lab_u8[:, :, 2] - bg_lab[:, :, 2])
-        de_bg = np.hypot(lab_u8[:, :, 0] - bg_lab[:, :, 0], dc_bg)
+        # Keep the median background as bytes. Only the differences need
+        # signed precision, and the chromatic distance is reused below.
+        da = np.subtract(lab_u8[:, :, 1], bg_lab[:, :, 1], dtype=np.float32)
+        db = np.subtract(lab_u8[:, :, 2], bg_lab[:, :, 2], dtype=np.float32)
+        dc_bg = cv2.magnitude(da, db, db)
+        dl = np.subtract(lab_u8[:, :, 0], bg_lab[:, :, 0], dtype=np.float32)
+        de_bg = cv2.magnitude(dl, dc_bg, dl)
 
         hh, ss, vv = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
         # 河流高饱和 + 崖内深蓝水坑 + 外圈深蓝/暗海面 (H∈[92,125], S>=165, A<=130)；保留河东青色屋顶 (H=88, S=105, B=123)。
@@ -582,10 +609,10 @@ class ClassicalVoxelObjectDetector:
             | ((hh >= 92) & (hh <= 125) & (ss >= 165) & (lab_u8[:, :, 1] <= 130))
         )
         near_w_7 = cv2.dilate(water_mask.astype(np.uint8), np.ones((7, 7), dtype=np.uint8)) > 0
-        lab_a_f = lab_u8[:, :, 1].astype(np.float32)
-        # 相对局部背景的负 a*：红棕树干 (a*≈129) 与低饱和暖影被挡在树冠外，避免冠干粘连（审查 §3.2）。
-        green_leaf = ((lab_a_f - bg_lab[:, :, 1]) <= -4.0) | ((hh >= 27) & (lab_u8[:, :, 1] <= 122))
+        # 相对局部背景的负 a*：红棕树干与低饱和暖影被挡在树冠外，避免冠干粘连。
+        green_leaf = (da <= -4.0) | ((hh >= 27) & (lab_u8[:, :, 1] <= 122))
         canopy_bool = valid_bool & (~water_mask) & (hh >= 24) & (hh <= 72) & (ss >= 54) & (vv >= 50) & ((dc_bg >= 11.0) | (de_bg >= 20.0)) & green_leaf
+        del da, db, dl, de_bg, green_leaf
         if self.enable_seasonal_foliage:
             near_w = cv2.dilate(water_mask.astype(np.uint8), np.ones((15, 15), dtype=np.uint8)) > 0
             autumn_pink = (
@@ -602,7 +629,9 @@ class ClassicalVoxelObjectDetector:
         pitched = isinstance(unwarp, dict) and unwarp.get("model") == "spherical_pinhole_v2"
         if flat and "canopy_px" not in md:
             unit = float(md.get("tile_px") or 10.)
-            crowns, optical = scan_crowns(pano_rect_bgr, valid_bool, unit / 10., planar=True, supplement=True, groups=True)
+            crowns, optical = scan_crowns(
+                pano_rect_bgr, valid_bool, unit / 10., planar=True, supplement=True, groups=True, observed=observed,
+            )
         elif (planar or pitched) and "canopy_px" not in md:
             crowns, optical = detect_scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)), planar=planar)
         else:
@@ -613,10 +642,10 @@ class ClassicalVoxelObjectDetector:
         canopy_px = (optical if not flat else 0.) or self._estimate_canopy_scale(canopy_mask, md)
         a_ref = canopy_px * canopy_px
 
-        if not optical:
-            # Remove only individually supported faces before connectivity.
-            # Their shared colour must not become a single building obstacle.
-            for crown in crowns:
+        # Touching crowns cannot simultaneously form a single building,
+        # even when isolated pines elsewhere established optical scale.
+        for crown in crowns:
+            if not optical or crown.touching:
                 x, y, w, h = crown.box
                 canopy_mask[y:y+h, x:x+w] = 0
 
@@ -786,7 +815,7 @@ class ClassicalVoxelObjectDetector:
                     approach_y=min(float(h_img - 1), y + h + 0.35 * canopy_px),
                     species=crown.species, has_fruit_now=crown.species == sp == "fruit",
                     confidence=crown.confidence, dot_score=dot, bbox=crown.box,
-                    detector="scan_crown_v2" if optical else "local_crown",
+                    detector="row_crown" if crown.touching else "scan_crown_v2" if optical else "local_crown",
                 ))
         row_bin = max(8.0, canopy_px * 0.6)
         trees.sort(key=lambda t: (int(t.y // row_bin), t.x))

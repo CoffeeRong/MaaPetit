@@ -103,6 +103,7 @@ export default {
   modelTime: "預計移動",
   checkTime: "另需定位約 {{count}} 次",
   SnapshotChanged: "快取已變更，請重新選取。",
+  addedCostLayer: "與原選擇相比，僅新增開放區域圖層。請確認島嶼並重新選擇，建圖時會重新計算通行成本。",
   InvalidScan: "掃描無效，請重新整理。",
   TerrainUnavailable: "地形不完整，請檢查快取。",
   CoastClipped: "沙灘或趕海區未完整涵蓋，已保留原地圖。",

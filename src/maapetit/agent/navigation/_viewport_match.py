@@ -10,6 +10,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from ._panorama_reg import _dynamic_label_mask, _highpass_map_feature, _ncc_2d, subpixel_offset
+from ._scan_relief import ScanRelief
 from .flat_map import ChunkGrid, remap_axes
 from .map_rectify import transform_points
 
@@ -100,9 +101,9 @@ class GridViewport:
 
     def __init__(
         self, grid: ChunkGrid, unit: int, camera: Frame, plane: Frame, offset: tuple[int, int],
-        window: tuple[int, int], scale: float,
+        window: tuple[int, int], scale: float, relief: ScanRelief | None,
     ) -> None:
-        self._grid, self._unit = grid, unit
+        self._grid, self._unit, self._relief = grid, unit, relief
         self._camera, self._window, self._scale = camera, window, scale
         self._size = (round(window[0]*scale), round(window[1]*scale))
         self._offset = offset
@@ -131,7 +132,9 @@ class GridViewport:
             if not 64 <= bw <= 4096 or not 64 <= bh <= 4096:
                 return None
             unit = int(float(meta["tile_px"]))
-            native = _camera_plane(gray, grid, unit, (int(bw), int(bh)))
+            relief = ScanRelief.from_grid(meta, gray)
+            plane = relief.warp(gray, inverse=True) if relief else gray
+            native = _camera_plane(plane, grid, unit, (int(bw), int(bh)))
         except (TypeError, ValueError, OverflowError, KeyError):
             return None
         if native is None:
@@ -141,7 +144,10 @@ class GridViewport:
         center = np.array([[1., 0., -cx], [0., 1., -cy], [0., 0., 1.]])
         project = np.array([[1., 0., 0.], [0., 1., 0.], [0., k, 1.]])
         camera = np.diag([scale, scale, 1.]) @ np.linalg.inv(center) @ project @ center
-        return cls(grid, unit, camera, *native, (w, h), scale)
+        return cls(grid, unit, camera, *native, (w, h), scale, relief)
+
+    def surface(self, x: float, y: float, *, inverse: bool = False) -> tuple[float, float]:
+        return self._relief.surface(x, y, inverse=inverse) if self._relief else (x, y)
 
     @property
     def cell_px(self) -> int:
@@ -162,7 +168,9 @@ class GridViewport:
         if viewport is None:
             cx, cy = self._grid.cells_x * .5, self._grid.cells_y * .5
         else:
-            cx, cy = (viewport[0]+w*.5)/self._unit, (viewport[1]+h*.5)/self._unit
+            px, py = self.surface(viewport[0]+w*.5, viewport[1]+h*.5, inverse=True)
+            cx, cy = px/self._unit, py/self._unit
+        target = self.surface(*target, inverse=True)
         u, v = self._grid.cell_to_pixel(cx, cy)
         x, y = self._grid.cell_to_pixel(target[0]/self._unit, target[1]/self._unit)
         return ((x-u)/self._scale, (y-v)/self._scale), self._window

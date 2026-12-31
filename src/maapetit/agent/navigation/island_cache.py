@@ -525,6 +525,7 @@ class IslandCacheStore:
 
     def publish_visual(
         self, target: str, photo: Frame, center: Frame, objects: MapObjectResult, metadata: dict[str, Any],
+        *, visibility: Frame | None = None,
     ) -> dict[str, Any]:
         """One immutable photographic canvas. No coordinate or terrain sidecars."""
         h, w = photo.shape[:2]
@@ -532,11 +533,26 @@ class IslandCacheStore:
                     has_terrain=False, pano_w=w, pano_h=h, built_at=_dt.datetime.now().isoformat(timespec="seconds"))
         with self.stage_new(target) as staging:
             staging.save_pano(target, photo)
+            if visibility is not None:
+                _write_png_atomic(staging.island_dir(target) / "photo_valid.png", visibility)
+                meta["visibility_sha256"] = hashlib.sha256(visibility).hexdigest()
             staging.save_center_thumb(target, center)
             staging.save_objects(target, objects)
             staging.save_overrides(target, default_overrides())
             staging.save_meta(target, meta)
         return meta
+
+    def photo_visibility(self, island: str, meta: dict[str, Any]) -> Frame | None:
+        if "visibility_sha256" not in meta:
+            return None
+        path = self.island_dir(island) / "photo_valid.png"
+        if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
+            raise ValueError("InvalidScan")
+        mask = _read_png(path, cv2.IMREAD_GRAYSCALE)
+        if (mask is None or mask.shape != (meta["pano_h"], meta["pano_w"])
+                or hashlib.sha256(mask).hexdigest() != meta["visibility_sha256"]):
+            raise ValueError("InvalidScan")
+        return mask
 
     def publish_tree_copy(
         self, origin: str, meta: dict[str, Any], grid: WeightedTraversableGrid | None,
@@ -547,9 +563,9 @@ class IslandCacheStore:
         target = f"{meta.get('planet_name') or 'island'}_{uuid4().hex[:12]}"
         with self.stage_copy(origin, target, map_revision(meta), overrides["revision"]) as staging:
             folder = staging.island_dir(target)
-            for name in ("pano_rect.png", "center_thumb.png", "pano_preview.png", "pano_preview.jpg", "calibration.json"):
+            for name in ("pano_rect.png", "center_thumb.png", "pano_preview.png", "pano_preview.jpg", "calibration.json", "photo_valid.png"):
                 path = source / name
-                if name == "pano_rect.png" or path.is_file():
+                if name == "pano_rect.png" or (name == "photo_valid.png" and "visibility_sha256" in meta) or path.is_file():
                     if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
                         raise ValueError("InvalidScan")
                     shutil.copyfile(path, folder / name)

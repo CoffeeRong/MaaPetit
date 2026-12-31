@@ -103,6 +103,7 @@ export default {
   modelTime: "移動予測",
   checkTime: "測位 {{count}} 回分",
   SnapshotChanged: "キャッシュを再選択してください。",
+  addedCostLayer: "前の選択から開放エリアのレイヤーのみが追加されました。島を確認して再選択してください。マップ作成時に移動コストを再計算します。",
   InvalidScan: "更新してやり直してください。",
   TerrainUnavailable: "地形データを確認してください。",
   CoastClipped: "砂浜または潮干狩りエリアの一部が範囲外のため、以前の地図を保持しました。",

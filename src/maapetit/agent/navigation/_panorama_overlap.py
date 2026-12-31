@@ -1,13 +1,16 @@
 """歧义重叠的二次测量。行间统计只限制搜索，不提供求解约束。"""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
+from functools import lru_cache
+from itertools import pairwise
 import math
 from statistics import median
 
 from maapetit.agent.img_types import Frame
 from .bundle_stitcher import extract_features, match_overlap
+from .stitch import correlation
 
 type Edge = tuple[int, int, float, float, float]
 type Cell = tuple[int, int]
@@ -168,3 +171,127 @@ def cross_row_witnesses(
                                  "offset_px": [round(v, 3) for v in match],
                                  "error_px": round(math.dist(match, expected), 3)})
     return receipts
+
+
+def spans_row(columns: set[int], shared: set[int]) -> bool:
+    return (len(columns) >= max(2, (len(shared) + 1) // 2)
+            and 2 * (max(columns) - min(columns)) >= max(shared) - min(shared))
+
+
+def _disputed(cells: Sequence[Cell], rows: list[list[int]], edges: list[Edge], tolerance: float) -> set[Pair]:
+    """Compare only like-for-like swipes, including the shortened strokes at either end."""
+    result: set[Pair] = set()
+    for (i, j, dx, _, _), peers in zip(edges, _peers(cells, rows, edges), strict=True):
+        if len(peers) < 4:
+            continue
+        others = peers.copy()
+        others.remove(dx)
+        center = median(others)
+        # A cross-row displacement is the difference of two accumulated sweeps.
+        limit = tolerance * (1.5 if cells[i][0] == cells[j][0] else 3.)
+        if abs(dx-center) > limit and sum(abs(x-center) < tolerance for x in others) > len(others)//2:
+            result.add((i, j))
+    return result
+
+
+def _next_neighbors(
+    rows: list[list[int]], measured: list[Edge], pairs: dict[Pair, Edge],
+) -> list[Pair]:
+    """At most two longer baselines per orphan. Both must lead into measured terrain."""
+    known = {i for edge in measured for i in edge[:2]}
+    degree = Counter(i for edge in pairs for i in edge)
+    candidates = []
+    for row in rows:
+        for i, j in zip(row, row[2:]):
+            if (i in known) == (j in known):
+                continue
+            if degree[j if i in known else i] < 2:
+                candidates.append((i, j))
+    # A whole unmeasured sweep cannot be rescued by cherry-picking a few peaks.
+    return candidates if len(candidates) <= 8 else []
+
+
+def recover_overlaps(
+    tiles: Sequence[Frame], valid: Frame, cells: Sequence[Cell], rows: list[list[int]],
+    measured: list[Edge], step: tuple[int, int], tolerance: float,
+) -> tuple[list[Edge], dict[str, object]]:
+    """One bounded pass over missing or disputed links. No inferred displacement."""
+    sx, sy = step
+    width = min(round(1.25*sx), valid.shape[1]-120)
+    height = min(round(1.25*sy), valid.shape[0]-88)
+    side = min(round(.35*sx), valid.shape[1]//4)
+    original = {e[:2]: e for e in measured}
+    pairs = original.copy()
+    verified: set[Pair] = set()
+    disputed = _disputed(cells, rows, measured, tolerance)
+    reasons: Counter[str] = Counter()
+
+    @lru_cache(maxsize=4)
+    def feature(i: int) -> Frame:
+        return correlation.contrast(tiles[i])
+
+    def record(i: int, j: int, shift: correlation.Shift) -> None:
+        x, y, score = shift
+        pairs[i, j] = i, j, x, y, score*score
+        verified.add((i, j))
+
+    for row in rows:
+        for i, j in pairwise(row):
+            if (i, j) not in pairs:
+                found = correlation.horizontal(feature(i), feature(j), valid, width, reasons=reasons)
+                if found is not None:
+                    record(i, j, found)
+    for upper, lower in pairwise(rows):
+        by_col = {cells[j][1]: j for j in lower}
+        shared = [(i, by_col[cells[i][1]]) for i in upper if cells[i][1] in by_col]
+        cols = {cells[i][1] for i, _ in shared}
+        votes = {p: pairs[p][3] for p in shared if p in pairs}
+        height_vote = median(votes.values()) if votes else 0.
+        stable = spans_row({cells[i][1] for (i, _), y in votes.items() if abs(y-height_vote) <= tolerance}, cols)
+        observed: dict[Pair, correlation.Shift] = {}
+        for i, j in shared:
+            if stable and (i, j) in pairs:
+                continue
+            found = correlation.vertical(feature(i), feature(j), valid, side, height, reasons=reasons)
+            if found is not None:
+                observed[i, j] = found
+        if not stable:
+            # Overturn a conflicting majority only with an independently
+            # spanning set of unambiguous, mutually consistent measurements.
+            if not spans_row({cells[i][1] for i, _ in observed}, cols):
+                reasons["跨列覆盖不足"] += 1
+                continue
+            heights = [m[1] for m in observed.values()]
+            if max(heights)-min(heights) > tolerance:
+                reasons["换行位移冲突"] += 1
+                continue
+            height_vote = median(heights)
+            for p, y in votes.items():
+                if abs(y-height_vote) > tolerance:
+                    pairs.pop(p)
+        for (i, j), shift in observed.items():
+            if abs(shift[1]-height_vote) <= tolerance:
+                record(i, j, shift)
+            else:
+                reasons["换行位移冲突"] += 1
+    # A repeated motif and a genuinely elevated surface can both produce a
+    # sharp local peak. Omit disputed constraints, never replace them by the
+    # peer median. Every tile must still pass connectivity and closure.
+    for pair in disputed - verified:
+        pairs.pop(pair, None)
+    reasons["同列位移冲突"] += len(disputed - verified)
+    skipped = []
+    span = min(round(2.4*sx), round(.78*valid.shape[1]), valid.shape[1]-140)
+    if span > width:
+        for i, j in _next_neighbors(rows, measured, pairs):
+            shift = correlation.horizontal(feature(i), feature(j), valid, span, reasons=reasons)
+            if shift and shift[0] > width and shift[2] >= .78:
+                record(i, j, shift)
+                skipped.append([i, j])
+    feature.cache_clear()
+    return list(pairs.values()), {
+        "skipped_neighbor": skipped,
+        "rejections": {k: v for k, v in reasons.items() if v},
+        "bidirectional": [list(k) for k in sorted(verified)],
+        "withheld": [list(k) for k in sorted(original.keys() - pairs.keys())],
+    }

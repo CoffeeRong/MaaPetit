@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from typing import Literal
 
@@ -11,7 +11,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 
-from ._orchard import Box, orchard_boxes, shaded_tips
+from ._orchard import Box, orchard_boxes, shaded_tips, touching_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +19,12 @@ class Crown:
     box: Box
     species: Literal["plain", "fruit"]
     confidence: float
+    touching: bool = False
+
+    def same_face(self, box: Box) -> bool:
+        x, y, w, h = self.box
+        a, b, u, v = box
+        return abs(x+w/2-a-u/2) < .7*min(w, u) and abs(y+h/2-b-v/2) < .8*min(h, v)
 
     def overlaps(self, box: Box) -> bool:
         """Consolidate fragments, not two adjacent crowns or an enclosing building."""
@@ -183,7 +189,7 @@ def _gold(hsv: Frame, valid: MaskBool, scale: float, *, planar: bool, width: flo
 
 def scan_crowns(
     image: Frame, valid: MaskBool, scale: float, *, planar: bool = False, supplement: bool = False,
-    groups: bool = False,
+    groups: bool = False, observed: MaskBool | None = None,
 ) -> tuple[list[Crown], float]:
     """Learn optical scale from mature crowns. On a grid the general detector
     already covers square crowns. Only supplement it with independent shading
@@ -205,6 +211,11 @@ def scan_crowns(
     green = list(_components(leaves, scale, groups=groups))
     profile = _pine_profile(hsv, green, scale)
     crowns: list[Crown] = []
+    rows: list[Crown] = []
+    if groups:
+        for box, kind in touching_rows(image, hsv, valid if observed is None else observed, scale):
+            if not any(c.same_face(box) for c in rows):
+                rows.append(Crown(box, "plain" if kind == "plain" else "fruit", .78, touching=True))
     if profile is None:
         if not groups:
             return [], 0
@@ -226,7 +237,7 @@ def scan_crowns(
             if not any(c.overlaps(box) for c in crowns):
                 crowns.append(Crown(box, "fruit", .78))
         if not any(c.species == "plain" for c in crowns):
-            return crowns, 0
+            return _include_rows(crowns, rows), 0
         # These normalized silhouettes constrain blossom size locally.
         # They must never set global optical scale or affect relief correction.
         width, pine_hue = float(crowns[0].box[2]), 0.
@@ -284,4 +295,18 @@ def scan_crowns(
                 candidate = Crown((x + a, y, w, h), "plain" if plain else "fruit", score)
                 if not any(c.overlaps(candidate.box) for c in crowns):
                     crowns.append(candidate)
-    return crowns, width if profile else 0.
+    return _include_rows(crowns, rows), width if profile else 0.
+
+
+def _include_rows(crowns: list[Crown], rows: list[Crown]) -> list[Crown]:
+    # A touching row cannot calibrate the width of unrelated buildings.
+    if not rows:
+        return crowns
+    for row in rows:
+        for i, c in enumerate(crowns):
+            if c.same_face(row.box) or c.overlaps(row.box) or row.overlaps(c.box):
+                crowns[i] = replace(c, touching=True)
+                break
+        else:
+            crowns.append(row)
+    return crowns

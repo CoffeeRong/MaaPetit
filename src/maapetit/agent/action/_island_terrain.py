@@ -75,7 +75,7 @@ def build_terrain_map(
         progress.stage("terrain", planet=str(chosen.map_id), size=(world.grid.width, world.grid.height))
     grid = _terrain_grid(runtime, world)
     meta = dict(planet_name=str(chosen.map_id), world_grid=world_grid_meta(world.grid),
-                game_cache=dict(snapshot=snapshot, content=source.content, scene=chosen.scene, map_id=chosen.map_id, layers=sorted(world.layers)))
+                game_cache=dict(source.versions(), scene=chosen.scene, map_id=chosen.map_id, layers=sorted(world.layers)))
     if progress:
         progress.stage("saving")
     with store.stage_new(target) as staging:

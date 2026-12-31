@@ -1,7 +1,7 @@
 """Calibrate WASD displacement in rectified pixels. A probe is never a stitch constraint."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import math
 
 import cv2
@@ -9,6 +9,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame
 from .bundle_stitcher import GridObservations, extract_features, rectify_tiles
+from .stitch import correlation
 
 
 def horizontal_shift(a: Frame, b: Frame, *, reverse: bool, valid: Frame | None = None) -> float | None:
@@ -109,6 +110,7 @@ def calibrated_pulses(
 
 def probe_steps(
     tiles: Sequence[Frame], mask: Frame | None, pulses: tuple[float, float], *, observations: GridObservations | None = None,
+    report: Callable[[float | None], None] | None = None,
 ) -> tuple[float, float] | None:
     """Return the verified unchanged pulses, a shorter trial or None for an unknown stride."""
     if (len(tiles) != 3 or any(t.shape != tiles[0].shape for t in tiles) or min(tiles[0].shape[:2]) < 96
@@ -124,11 +126,17 @@ def probe_steps(
         return None
     previous = extract_features(images[0])
     shifts: list[float] = []
-    for image in images[1:]:
+    for index, image in enumerate(images[1:]):
         current = extract_features(image)
         shift = horizontal_shift(previous, current, reverse=False, valid=valid)
         if shift is None:
             shift = _band_shift(previous, current, valid)
+        if shift is None:
+            shift = correlation.sweep_shift(previous, current, valid)
+        if shift is None:
+            shift = correlation.sweep_shift(correlation.contrast(images[index]), correlation.contrast(image), valid)
+        if report is not None:
+            report(shift)
         if shift is None:
             return None
         shifts.append(shift)
@@ -165,7 +173,63 @@ def _vertical_peak(source: Frame, region: Frame, y: int, end: int, margin: int) 
     return (x, dy) if peak - float(scores.max()) >= .15 else None
 
 
-def probe_vertical(before: Frame, after: Frame, mask: Frame | None, pulse: float) -> float | None:
+def _turn_samples(before: Frame, after: Frame, mask: Frame | None) -> list[float]:
+    """Independent short strips in unrectified camera pixels. No extra capture."""
+    h, w = before.shape[:2]
+    clear = np.ones(w, bool) if mask is None else mask.all(axis=0)
+    runs = np.flatnonzero(np.diff(np.pad(clear, 1))).reshape(-1, 2)
+    if not len(runs):
+        return []
+    start, stop = max(runs, key=lambda p: p[1]-p[0])
+    if stop-start < .5*w:
+        return []
+    a, b = (correlation.contrast(cv2.resize(t, (w//2, h//2), interpolation=cv2.INTER_AREA))
+            for t in (before, after))
+    top, end = round(.035*len(a)), round(.14*len(a))
+    margin = round(.035*a.shape[1])
+    votes = []
+    for i in range(4):
+        left = int(start)//2+4
+        span = int(stop)//2-4-left
+        x0, x1 = left+round(i*span/4), left+round((i+1)*span/4)
+        if x1-x0-2*margin < 16 or end-top < 10:
+            continue
+        patch = a[top:end, x0+margin:x1-margin]
+        if cv2.meanStdDev(patch)[1][0, 0] < .035:
+            continue
+        scores = cv2.matchTemplate(b[top:-3, x0:x1], patch, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if not (score >= .59 and 0 < x < 2*margin and 0 < y < len(scores)-1):
+            continue
+        scores[max(0, y-4):y+5] = -1
+        if score - float(scores.max()) >= .10:
+            votes.append(float(y*h/len(a)))
+    return votes
+
+
+def turn_shift(
+    below: Sequence[Frame], above: Sequence[Frame], mask: Frame | None,
+) -> float | None:
+    """Only contemporaneous edges are comparable without a camera projection."""
+    if min(len(below), len(above)) < 2 or below[-1].shape != above[0].shape:
+        return None
+    h = below[-1].shape[0]
+    stops = []
+    for a, b in ((below[-1], above[0]), (below[0], above[-1])):
+        samples = _turn_samples(a, b, mask)
+        if not samples or max(samples)-min(samples) > .025*h:
+            return None
+        stops.append(float(np.median(samples)))
+    # Each shore gets one vote. A detailed shore must never drown out the
+    # opposite one. Missing or ambiguous motion requires the full row pair.
+    if abs(stops[0]-stops[1]) > .025*h or not .04*h < min(stops) <= max(stops) < .84*h:
+        return None
+    return sum(stops)/2
+
+
+def probe_vertical(
+    before: Frame, after: Frame, mask: Frame | None, pulse: float, *, report: Callable[[float], None] | None = None,
+) -> float | None:
     """Use the same three outcomes as probe_steps, independently of horizontal speed."""
     if (not math.isfinite(pulse) or pulse <= .04 or before.shape != after.shape or before.ndim != 3 or before.shape[2] != 3
             or min(before.shape[:2]) < 96 or (mask is not None and mask.shape != before.shape[:2])):
@@ -193,11 +257,21 @@ def probe_vertical(before: Frame, after: Frame, mask: Frame | None, pulse: float
             x, dy = peak
             # Uninformative strips abstain. A distinct peak for a different
             # motion vetoes a retry, even if two other strips agree.
-            if not .05*h <= dy <= .84*h or abs(x-margin) > margin//2:
+            if not .05*h <= dy <= .84*h:
                 return None
-            shifts.append(dy)
-    if len(shifts) < 2 or max(shifts)-min(shifts) > max(2, h*.01):
+            if abs(x-margin) <= margin//2:
+                shifts.append(dy)
+    if len(shifts) < 2:
+        # A clipped edge peak is not a displacement. Search independently
+        # with more lateral room and require the original votes to agree.
+        wide = _turn_samples(before, after, mask)
+        if len(wide) < 2 or (shifts and abs(shifts[0]-min(wide)) > .01*h):
+            return None
+        shifts = [round(v) for v in wide]
+    if max(shifts)-min(shifts) > max(2, h*.01) or not .05*h <= min(shifts) <= max(shifts) <= .84*h:
         return None
+    if report:
+        report(float(np.median(shifts)))
     if max(shifts) <= .57*h:
         return pulse
     if min(shifts) <= .57*h:

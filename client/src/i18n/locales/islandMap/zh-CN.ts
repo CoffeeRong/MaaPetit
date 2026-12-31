@@ -103,6 +103,7 @@ export default {
   modelTime: "预计移动",
   checkTime: "另需定位约 {{count}} 次",
   SnapshotChanged: "缓存已变化，请刷新并重新选择。",
+  addedCostLayer: "与原选择相比，仅新增开放区域层。请确认岛屿并重新选择，建图时会重算通行代价。",
   InvalidScan: "扫描参数或历史记录无效，请刷新。",
   TerrainUnavailable: "未找到完整地形，请检查游戏缓存。",
   CoastClipped: "海滩或赶海区未完整覆盖，已保留原地图。",

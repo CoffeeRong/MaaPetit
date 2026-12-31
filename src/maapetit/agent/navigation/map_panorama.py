@@ -860,15 +860,25 @@ class IslandPanoramaCache:
             camera = self._camera_grid()
             if camera is None:
                 return None
+            surface = camera.surface
             result = camera.project(
                 self.crop_map_strip(frame), np.asarray(strip_points, dtype=np.float64) - self.viewport_roi[:2],
                 self._strip_center_offset(self.runtime_hs), player_mask_fn, min_conf,
             )
         else:
-            result = self._project_landmarks(frame, strip_points, h_rect, min_conf, player_mask_fn, hint_xy, has_heading)
+            alignment = self.scan_alignment
+            surface = alignment.surface if alignment is not None else None
+            result = self._project_landmarks(frame, strip_points, h_rect, min_conf, player_mask_fn, hint_xy)
         if result is None:
             return None
         mapped, confidence = result
+        if surface is not None:
+            # A bearing is a local direction at the player's feet. Sampling
+            # terrain under its tip would steer the player along a cliff.
+            vector = mapped[1] - mapped[0] if has_heading and len(mapped) >= 2 else None
+            mapped = np.asarray([surface(x, y) for x, y in mapped])
+            if vector is not None:
+                mapped[1] = mapped[0] + vector
         x, y = mapped[0]
         if not (0 <= x < gray.shape[1] and 0 <= y < gray.shape[0]):
             return None
@@ -891,7 +901,6 @@ class IslandPanoramaCache:
     def _project_landmarks(
         self, frame: Frame, strip_points: Sequence[tuple[float, float]], h_rect: Frame | None,
         min_conf: float, player_mask_fn: Callable[[Frame], Frame | None] | None, hint_xy: tuple[float, float] | None,
-        has_heading: bool,
     ) -> tuple[Frame, float] | None:
         assert self.pano_gray is not None
         height, width = self.pano_gray.shape[:2]
@@ -928,13 +937,6 @@ class IslandPanoramaCache:
         if not matched:
             return None
         mapped = points @ matrix[:, :2].T + matrix[:, 2]
-        if alignment is not None:
-            # A bearing is a local direction at the player's feet. Sampling
-            # terrain under its tip would steer the player along a cliff.
-            vector = mapped[1] - mapped[0] if has_heading else None
-            mapped = np.asarray([alignment.surface(x, y) for x, y in mapped])
-            if vector is not None:
-                mapped[1] = mapped[0] + vector
         return mapped, confidence
 
     def match_frame_transform(

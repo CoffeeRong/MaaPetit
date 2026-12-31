@@ -103,6 +103,7 @@ export default {
   modelTime: "Movement estimate",
   checkTime: "Extra fixes × {{count}}",
   SnapshotChanged: "Cache changed. Refresh and reselect.",
+  addedCostLayer: "Only the open-area layer was added. Confirm the island and select it again. Mapping will recalculate travel costs.",
   InvalidScan: "Invalid scan. Refresh and retry.",
   TerrainUnavailable: "Incomplete terrain. Check the game cache.",
   CoastClipped: "Beach or tidal coverage is incomplete. The previous map was kept.",

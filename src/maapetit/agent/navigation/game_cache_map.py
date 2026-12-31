@@ -272,7 +272,7 @@ def attach_game_cache(
         "layers": sorted(world.layers),
     }
     if selection:
-        bundle.registration["game_cache"].update(snapshot=selection.stamp, snapshot_version=2, content=selection.content)
+        bundle.registration["game_cache"].update(selection.versions())
     mpp = float(world.grid.meters_per_cell) / max(bundle.grid.cell_width_px, 1e-6)
     bundle.registration["meters_per_pixel"] = mpp
     return bundle, world, chosen
