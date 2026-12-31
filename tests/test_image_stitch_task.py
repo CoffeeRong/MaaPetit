@@ -1,5 +1,6 @@
 """The two image export modes must finish before any island or player lookup."""
 from contextlib import nullcontext
+from hashlib import sha256
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -80,6 +81,97 @@ def test_early_close_is_not_a_publishable_scan(tmp_path, camera, source):
     result = scan(camera, tmp_path, source, session)
     assert not result.succeeded and not list(tmp_path.iterdir())
     assert not camera.zoom_clicks
+
+
+def test_original_panorama_still_exits_when_the_map_closes(tmp_path, camera):
+    from maapetit.agent.navigation.map_panorama import IslandPanoramaCache
+
+    camera.swipe = Mock(return_value=True)
+    visible = Mock(return_value=False)
+    cache = IslandPanoramaCache(cache_dir=tmp_path)
+    assert not cache.build_2d_grid_from_open_map(
+        camera, camera.capture(), anchor_nw=False, auto_expand=True, is_map_visible_fn=visible,
+    )
+    camera.swipe.assert_called_once()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("source", ["stitch_hd", "stitch_flat"])
+def test_changed_resolution_after_open_cannot_start_zoom(tmp_path, camera, source):
+    def open_map(runtime):
+        runtime.controller.resolution = (1600, 1000)
+        return nullcontext(runtime.capture())
+
+    session = SimpleNamespace(open=open_map, is_visible=lambda *args, **kw: True)
+    result = scan(camera, tmp_path, source, session)
+    assert not result.succeeded and result.reason == "MapResolutionUnsupported"
+    assert not camera.zoom_clicks and not list(tmp_path.iterdir())
+
+
+def test_hd_export_closes_the_map_before_composition(tmp_path, camera):
+    from contextlib import contextmanager
+
+    from maapetit.agent.navigation.map_rectify import build_trapezoid_homography
+    from tests._map_hud import draw_zoom
+
+    x = y = 100
+    width, height = 1120, 398
+    world = _make_textured_island(width + 1020, height + 480, seed=31)
+    world[:44] = world[-44:] = (30, 42, 12)
+    world[:, :44] = world[:, -44:] = (30, 42, 12)
+    half = .00018 * (height - 1) / 2
+    rect = build_trapezoid_homography(
+        width, height, (1-half)/(1+half), 550/(width-1), normalize_aspect=False,
+    )
+    closed = False
+
+    def capture():
+        assert not closed
+        frame = np.full((720, 1280, 3), 50, np.uint8)
+        frame[72:470, 90:1210] = cv2.warpPerspective(
+            world[y:y+height, x:x+width], rect, (width, height),
+            flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE,
+        )
+        draw_zoom(frame, min(camera.zoom_clicks, 7))
+        return frame
+
+    def swipe(x0, y0, x1, y1, **kwargs):
+        nonlocal x, y
+        assert not closed
+        x = max(0, min(x+x0-x1, 1020))
+        y = max(0, min(y+y0-y1, 480))
+        return True
+
+    @contextmanager
+    def open_map(_):
+        nonlocal closed
+        yield capture()
+        closed = True
+        assert not list(tmp_path.iterdir())
+
+    camera.capture, camera.swipe = capture, swipe
+    session = SimpleNamespace(open=open_map, is_visible=lambda *args, **kw: not closed)
+    result = scan(camera, tmp_path, "stitch_hd", session)
+    assert closed and result.succeeded
+    path = Path(result.diagnostic_path)
+    info = json.loads(path.with_name("manifest.json").read_text("utf-8"))
+    assert info["source"] == "stitch_hd"
+    assert info["sha256"] == sha256(path.read_bytes()).hexdigest()
+    assert info["quality"]["tile_count"] == 16
+    assert all(actual >= .9 * expected for actual, expected in zip(info["size"], world.shape[1::-1]))
+    assert not list(tmp_path.rglob("*.npz"))
+
+
+def test_write_failure_cannot_publish_half_an_export(tmp_path, monkeypatch):
+    from maapetit.agent.action._island_stitch import _publish
+
+    def fail_write(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_text", fail_write)
+    with pytest.raises(OSError, match="disk full"):
+        _publish(tmp_path, np.zeros((32, 32, 3), np.uint8), {})
+    assert not list(tmp_path.iterdir())
 
 
 def test_export_modes_are_explicit_and_never_become_the_default():
