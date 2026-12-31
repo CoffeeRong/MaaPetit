@@ -18,6 +18,28 @@
           }
         },
         {
+          "name": "stitch_hd",
+          "label": "$option.MapSource.case.stitch_hd",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "map_source": "stitch_hd"
+              }
+            }
+          }
+        },
+        {
+          "name": "stitch_flat",
+          "label": "$option.MapSource.case.stitch_flat",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "map_source": "stitch_flat"
+              }
+            }
+          }
+        },
+        {
           "name": "flat",
           "label": "$option.MapSource.case.flat",
           "pipeline_override": {

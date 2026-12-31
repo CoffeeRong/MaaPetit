@@ -52,6 +52,7 @@ from maapetit.agent.navigation.map_rectify import (
     match_existing_island_id, rectify_map_tile, same_planet_name, slugify_planet_name,
 )
 from maapetit.agent.navigation.map_session import MapViewSession
+from ._island_stitch import PICTURE_SOURCES, UnsupportedResolution, export_picture
 from ._island_flat import (
     attach_terrain, attach_terrain_from_meta, filter_buildings_by_nav_world, try_flat_map_source,
 )
@@ -720,6 +721,15 @@ def run_island_map_init(
     motion_driver: Any | None = None, map_source: str = "pano", flat_map_dir: str | Path | None = None, game_cache_root: str | Path | None = None,
 ) -> IslandMapTaskResult:
     """执行岛屿地图初始化/重建：开图 → 3-DOF 刚性 2D 蛇形拼接 → 识别 → 建栅格 → 可选标定 → 落盘。"""
+    if map_source in PICTURE_SOURCES:
+        try:
+            path = export_picture(runtime, map_source, map_session or MapViewSession(), cache_root)
+        except (ValueError, OSError, cv2.error) as exc:
+            runtime.log(f"地图拼图失败，{exc}")
+            reason = "MapResolutionUnsupported" if isinstance(exc, UnsupportedResolution) else "stitch_failed"
+            return IslandMapTaskResult(False, reason=reason)
+        runtime.log(f"拼图已保存到 {path}")
+        return IslandMapTaskResult(True, diagnostic_path=str(path), reason="stitched")
     # 判据是「M 图能不能打开」，不是「有没有回家按钮」——禾夏等主星球也带暖色按钮，
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
@@ -1168,7 +1178,8 @@ class IslandMapInitAction(CustomAction):
 
     def run(self, context, argv):
         params = parse_custom_param(getattr(argv, "custom_action_param", None), "岛屿地图初始化参数")
-        run_cal = _parse_bool(params.get("run_calibration"), False)
+        source = str(params.get("map_source", "pano") or "pano")
+        run_cal = source not in PICTURE_SOURCES and _parse_bool(params.get("run_calibration"), False)
         runtime = Runtime(context)
         return run_island_map_init(
             runtime,
@@ -1177,7 +1188,7 @@ class IslandMapInitAction(CustomAction):
             run_calibration=run_cal,
             preserve_overrides=_parse_bool(params.get("preserve_overrides"), True),
             export_diagnostic=_parse_bool(params.get("export_diagnostic"), True),
-            map_source=str(params.get("map_source", "pano") or "pano"),
+            map_source=source,
             flat_map_dir=params.get("flat_map_dir") or None,
             game_cache_root=params.get("game_cache_root") or None,
             motion_driver=_try_build_motion_driver(runtime) if run_cal else None,
