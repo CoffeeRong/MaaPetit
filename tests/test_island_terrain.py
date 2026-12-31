@@ -47,6 +47,61 @@ def cache(tmp_path: Path, monkeypatch):
     return tmp_path / "islands", source, discover, read
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("change", ["none", "rewrite", "replace", "revoke", "another_editor"])
+def test_explicit_task_binding_is_independent_of_preview_order_and_scan_defaults(cache, reverse, change):
+    from dataclasses import replace
+
+    root, source, discover, read = cache
+    other = replace(source, uid="separate-local-account")
+    discover.return_value = [source, other] if reverse else [other, source]
+    access = CacheAccess(root)
+    access.decide("allowed")
+    history = ScanHistory(root)
+    first, second = fingerprint(source), fingerprint(other)
+    handle(root, {"action": "save", "settings": {"preset": "dense", "adaptive": False}})
+    before = history.settings()
+    preview = handle(root, {"action": "terrain", "id": first})
+    assert preview["island"] == "terrain_" + first and not history.settings().snapshot
+    discover.return_value.reverse()
+    read.reset_mock()
+    request = {"action": "save", "snapshot": second, "expectedSnapshot": ""}
+    if change == "revoke":
+        access.decide("denied")
+    elif change == "rewrite":
+        other.btid_paths["OpenArea"].write_bytes(b"other")
+    elif change == "replace":
+        discover.return_value = [source]
+    elif change == "another_editor":
+        history.save(replace(before, snapshot=first))
+    if change != "none":
+        with pytest.raises(ValueError, match="SnapshotChanged|CacheAccessRequired"):
+            handle(root, request)
+        assert history.settings() == (replace(before, snapshot=first) if change == "another_editor" else before)
+    else:
+        result = handle(root, request)
+        assert result["settings"]["snapshot"] == second
+        assert history.settings() == replace(before, snapshot=second)
+        assert history.settings_for_scan(None)[1].cache.uid == other.uid
+        discover.return_value = [source]
+        with pytest.raises(ValueError, match="SnapshotChanged"):
+            history.settings_for_scan(None)
+        handle(root, {"action": "save", "snapshot": "", "expectedSnapshot": second})
+        assert history.settings() == before
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [None, 1, "b", True, ["stale"]])
+def test_an_invalid_task_binding_cannot_clear_the_saved_setting(cache, value):
+    root, source, _, _ = cache
+    CacheAccess(root).decide("allowed")
+    stamp = fingerprint(source)
+    handle(root, {"action": "save", "settings": {"snapshot": stamp}})
+    with pytest.raises(ValueError, match="SnapshotChanged|InvalidScan"):
+        handle(root, {"action": "save", "snapshot": value, "expectedSnapshot": stamp})
+    assert ScanHistory(root).settings().snapshot == stamp
+
+
 def test_requires_consent_and_an_explicit_current_snapshot(cache):
     root, source, discover, read = cache
     request = {"action": "terrain", "id": fingerprint(source)}

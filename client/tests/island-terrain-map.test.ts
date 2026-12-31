@@ -13,6 +13,8 @@ const close = vi.fn();
 const openMap = vi.fn();
 const requests: unknown[] = [];
 let unsupportedScreen: number[] | null;
+let binding: string;
+let refuseSave: boolean;
 const snapshots = [11, 22].map((key, index) => ({ id: String(key).repeat(12), account: index + 1, time: 123, map: 7, layers: 3 }));
 const preview = {
   preset: 'dense', native: [1600, 900], capture: null, squeeze: 1,
@@ -34,6 +36,8 @@ beforeEach(async () => {
   vi.clearAllMocks();
   requests.length = 0;
   unsupportedScreen = null;
+  binding = '';
+  refuseSave = false;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', document);
   vi.stubGlobal('window', document.defaultView);
@@ -44,12 +48,13 @@ beforeEach(async () => {
   let access = 'ask';
   mockIPC((cmd, args) => {
     expect(cmd).toBe('island_scan_workspace');
-    const { request } = args as { request: { action: string; id?: string; decision: string } };
+    const { request } = args as { request: { action: string; id?: string; decision: string; snapshot?: string } };
     requests.push(request);
     if (request.action === 'cacheAccess') return { cacheAccess: access = request.decision };
     if (request.action === 'terrain') return { island: 'terrain_' + request.id };
+    if (request.action === 'save' && request.snapshot !== undefined && !refuseSave) binding = request.snapshot;
     return {
-      settings: { preset: 'standard', horizontal: 440, vertical: 215, settle: 280, snapshot: '', adaptive: true },
+      settings: { preset: 'standard', horizontal: 440, vertical: 215, settle: 280, snapshot: binding, adaptive: true },
       snapshots: access === 'allowed' ? snapshots : [], cacheAccess: access,
       preview: unsupportedScreen ? null : preview, unsupportedScreen, events: [],
       scans: readings.map(({ native, capture }, index) => ({
@@ -78,6 +83,33 @@ it('waits for permission and opens only the selected terrain map without startin
   expect(requests.at(-1)).toEqual({ action: 'terrain', id: snapshots[1].id });
   expect(openMap).toHaveBeenCalledWith('terrain_' + snapshots[1].id);
   expect(close).toHaveBeenCalledOnce();
+});
+
+it.each([0, 1])('selects account %i by explicit snapshot and can return to standalone without a preview', async index => {
+  expect(buttons('useForTasks')).toHaveLength(0);
+  await click('cacheAllow');
+  expect(buttons('useForTasks')).toHaveLength(2);
+  expect(box.textContent).toContain('islandMap.noTaskSnapshot');
+  await click('useForTasks', index);
+  const snapshot = snapshots[index].id;
+  expect(requests.at(-1)).toEqual({ action: 'save', snapshot, expectedSnapshot: '' });
+  expect(box.textContent).toContain('islandMap.taskSnapshot');
+  expect(box.textContent).not.toContain('islandMap.noTaskSnapshot');
+  expect(openMap).not.toHaveBeenCalled();
+  await click('clearTaskSnapshot');
+  expect(requests.at(-1)).toEqual({ action: 'save', snapshot: '', expectedSnapshot: snapshot });
+  expect(box.textContent).toContain('islandMap.noTaskSnapshot');
+  expect(close).not.toHaveBeenCalled();
+});
+
+it('does not acknowledge a stale or uncommitted selection as saved', async () => {
+  await click('cacheAllow');
+  refuseSave = true;
+  expect(buttons('useForTasks')).toHaveLength(2);
+  await click('useForTasks', 1);
+  expect(box.textContent).toContain('islandMap.SnapshotChanged');
+  expect(box.textContent).toContain('islandMap.noTaskSnapshot');
+  expect(openMap).not.toHaveBeenCalled();
 });
 
 it('keeps the window estimate separate from a capture that has not happened', async () => {
