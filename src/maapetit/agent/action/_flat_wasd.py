@@ -262,7 +262,7 @@ class _ScanInterrupted(RuntimeError):
 
 def _hold(
     runtime: Any, key: str, seconds: float, settle: float, *,
-    visible: Callable[[Frame], bool] | None, timing: Callable[[float], None] | None = None,
+    visible: Callable[[Frame], bool] | None = None, timing: Callable[[float], None] | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Frame | None:
     if runtime.stopped:
