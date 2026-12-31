@@ -171,6 +171,31 @@ def test_visual_history_reuses_published_pixels_and_rejects_a_torn_source(visit)
         history.restore(key)
 
 
+@pytest.mark.parametrize("mode", ["planar_grid", "flat_wasd_rows"])
+def test_repeat_detection_keeps_visibility_and_the_same_optical_plane(tmp_path, mode, monkeypatch):
+    from maapetit.agent.action._island_photo import save_photo
+    from maapetit.agent.navigation.map_panorama import StitchedPanorama
+
+    image = np.random.default_rng(44).integers(50, 240, (110, 480, 3), np.uint8)
+    visible = np.ones(image.shape[:2], np.uint8)
+    visible[-22:, :116] = 0  # UI pixels can be bright. They still are not observations.
+    source = StitchedPanorama(image, {"stitch_mode": mode}, visible)
+    store = IslandCacheStore(tmp_path / "islands")
+    detector = Mock()
+    detector.detect.return_value = MapObjectResult()
+    meta, _ = save_photo(store, source, image, "sample", detector, Mock())
+    island = meta["island_id"]
+    monkeypatch.setattr("maapetit.agent.navigation.tree_review.ClassicalVoxelObjectDetector", lambda: detector)
+    for _ in range(2):
+        np.testing.assert_array_equal(image, store.load_pano(island))
+        result = redetect_saved_trees(store, island, map_revision(store.load_meta(island)), 0)
+        island = result["island"]
+    for call in detector.detect.call_args_list:
+        options = call.kwargs["meta"]
+        assert options["planar_grid"]
+        np.testing.assert_array_equal(options["valid_mask"], visible)
+
+
 @pytest.mark.parametrize("pitch", [13.95, 14.05, 14.25, 15.75])
 def test_detection_keeps_fractional_sampling_across_the_downsample_boundary(tmp_path, pitch, monkeypatch):
     from maapetit.agent.action._island_photo import save_photo

@@ -28,6 +28,30 @@ def _terraces():
     return image, beach > 0, terrain
 
 
+@pytest.mark.parametrize("cell", [8, 13, 16])
+@pytest.mark.parametrize("mirror", [True, False])
+def test_high_exposed_cliffs_use_multiple_measured_levels(cell, mirror):
+    ground = np.zeros((136, 160), np.float32)
+    gray = np.full((len(ground)*cell, 160*cell), 215, np.uint8)
+    for n, row in enumerate((29, 37, 52, 60, 73, 118)):
+        level = 5.6 if n < 5 else 1.2
+        x = 10 + n * 21
+        ground[row-5:row, x:x+18] = level
+        lip = round((row - 1.2*level) * cell)
+        gray[lip:lip+cell, x*cell:(x+18)*cell] = 45
+    if mirror:
+        ground, gray = np.fliplr(ground).copy(), np.fliplr(gray).copy()
+    image = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    fit = ScanRelief.measure(image, ground, cell)
+    x = (141 if mirror else 19)*cell
+    assert fit and fit.project(x, (29 - 1.2*5.6)*cell) == pytest.approx(29*cell, abs=2)
+    for y in np.arange(0, 135*cell, cell//2):
+        assert fit.project(x, fit.project(x, y), inverse=True) == pytest.approx(y)
+    # A run of repeated stripes on a single high surface does not calibrate pitch.
+    image[95*cell:] = 215
+    assert ScanRelief.measure(image, ground, cell) is None
+
+
 def test_grass_lips_require_agreement_in_green_and_chroma():
     image, _, terrain = _terraces()
     faces = image[:, :, 1] == 83

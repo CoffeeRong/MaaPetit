@@ -125,6 +125,30 @@ def test_sunlit_water_beside_the_dock_still_requires_a_visible_end_and_both_flan
     assert any("较弱一侧海水" in message for message in messages)
 
 
+@pytest.mark.parametrize("mirror", [True, False])
+@pytest.mark.parametrize("damage", ["none", "no_gap", "blank", "sand", "grass", "cut_tip"])
+def test_pier_shadow_needs_measured_water_on_the_same_flank(mirror, damage):
+    image, beach, terrain = _island()
+    image[image[:, :, 0] == 46] = (100, 97, 57)
+    shadow = (32, 86, 54)
+    # Two cells of projected shade, followed by two cells of visible sea.
+    image[75*8:87*8, 36*8:38*8] = {
+        "blank": (0, 0, 0), "sand": (78, 167, 213), "grass": (45, 146, 72),
+    }.get(damage, shadow)
+    if damage == "no_gap":
+        image[75*8:87*8, 38*8:44*8] = shadow
+    if damage == "cut_tip":
+        image[87*8:] = 0
+    if mirror:
+        image, beach, terrain = (np.fliplr(x).copy() for x in (image, beach, terrain))
+    fit = fit_coast(image, beach, terrain)
+    if damage == "none":
+        assert fit and fit.diagnostics["dock_flanks"] >= .8
+        assert fit.diagnostics["shadow_samples"] > 0
+    else:
+        assert fit is None
+
+
 def test_pale_sand_and_yellow_deck_are_separate_observations():
     _, beach, terrain = _island()
     hsv = np.full((*beach.shape, 3), (108, 200, 132), np.uint8)

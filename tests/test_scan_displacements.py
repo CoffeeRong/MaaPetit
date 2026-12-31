@@ -147,3 +147,87 @@ def test_late_overshoot_stops_before_next_row_with_calibration_evidence(tmp_path
     assert len(list(tmp_path.glob("tile_*.png"))) == len(points)
     assert any(f"{turn}/{turn+1}" in msg and "保留" in msg for msg in rt.logs)
     assert any("px" in msg and "ms" in msg for msg in rt.logs)
+
+
+@pytest.mark.parametrize("drift", [-12, 11])
+def test_a_small_side_shift_during_an_overshoot_needs_separate_matching_bands(drift):
+    h, w = 454, 926
+    dy = round(.76*h)
+    scene = _plane(w+40, 2*h, 143, "faint")
+    before = scene[dy:dy+h, 20:20+w]
+    after = scene[:h, 20+drift:20+drift+w].copy()
+    decision = flat_step.probe_vertical(before, after, None, .14)
+    assert decision and .35*h < dy*decision/.14 < .55*h
+    after[:, :w//2] = scene[dy//2:dy//2+h, 20:20+w//2]
+    assert flat_step.probe_vertical(before, after, None, .14) is None
+
+
+def test_timing_excludes_settle_and_controller_acknowledgments():
+    from contextlib import contextmanager
+    from maapetit.agent.action._flat_wasd import _hold
+
+    class Camera:
+        stopped = False
+        elapsed = 0.
+
+        def sleep(self, duration):
+            self.elapsed += duration
+
+        def wait(self, duration):
+            self.elapsed += duration + .016
+
+        @contextmanager
+        def pressed_keys(self, keys):
+            assert list(keys) == ["forward"]
+            self.sleep(.06)
+            try:
+                yield self
+            finally:
+                self.sleep(.023)
+
+        def capture(self):
+            self.sleep(.02)
+            return np.ones((60, 120, 3), np.uint8)
+
+    camera = Camera()
+    elapsed = []
+    assert _hold(camera, "up", .11, .22, timing=elapsed.append, clock=lambda: camera.elapsed) is not None
+    assert elapsed == pytest.approx([.126])
+    assert camera.elapsed == pytest.approx(.449)
+
+
+@pytest.mark.parametrize("other", [None, 44, 165])
+def test_turn_fast_path_cannot_silence_a_missing_or_conflicting_shore(other):
+    h, w = 360, 742
+    # Four stripes at one shore can outvote an equally real observation at
+    # the other shore. Disagreement requires the full paired-row check.
+    plane = _plane(2*w, 2*h, 1869, "faint")
+    below = [plane[128:128+h, :w], plane[128:128+h, w:]]
+    above = [plane[:h, w:], plane[:h, :w]]
+    assert flat_step.turn_shift(below, above, None) == pytest.approx(128, abs=2)
+    if other is None:
+        above[1] = np.zeros_like(above[1])
+    else:
+        below[0] = plane[other:other+h, :w]
+        above[1] = above[1].copy()
+        above[1][:, w//4:] = 0
+    assert flat_step.turn_shift(below, above, None) is None
+
+
+def test_calibration_survives_reanchor_but_probes_do_not_become_tiles(tmp_path):
+    import json
+    from maapetit.agent.action._flat_wasd import capture_wasd, dump_scan_tiles
+    from tests.test_bundle_stitcher_bpp import _FakeScrollMapRuntime, _make_textured_island
+
+    class FastCamera(_FakeScrollMapRuntime):
+        def hold_key(self, key, seconds):
+            return super().hold_key(key, seconds*3.)
+
+    rows = capture_wasd(FastCamera(_make_textured_island(2780, 1430, seed=111)))
+    assert rows and dump_scan_tiles(rows, tmp_path, "scan")
+    report = json.loads((tmp_path/"scan"/"calibration.json").read_text(encoding="utf-8"))
+    probe = report["horizontal"]
+    assert probe["requested_ms"] == 160 and probe["held_ms"] == []
+    assert len(probe["shift_px"]) == 2 and min(probe["shift_px"]) > .42*rows[0][0].shape[1]
+    assert report["applied_ms"][0] < 160 and report["applied_ms"][1] < 140
+    assert len(list((tmp_path/"scan").glob("tile_*.png"))) == sum(map(len, rows))

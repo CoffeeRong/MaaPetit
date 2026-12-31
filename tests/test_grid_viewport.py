@@ -137,6 +137,41 @@ def test_perspective_and_each_observed_chunk_are_inverted_for_every_landmark(tmp
     np.testing.assert_array_equal(frame, original)
 
 
+@pytest.mark.parametrize("mode", ["projected", "bad_height", "fold", "empty"])
+def test_grid_relief_is_inverted_for_matching_and_preserves_arrow_vector(tmp_path, mode):
+    from maapetit.agent.navigation._scan_relief import ScanRelief
+
+    canvas, frame, meta, unwarped = scene(17, .00018)
+    unit = meta["tile_px"]
+    h, w = canvas.shape[:2]
+    offsets = np.zeros((h//unit+1, w//unit+1), np.int16)
+    offsets[28:49] = np.arange(21)[:, None]*3
+    offsets[49:69] = np.arange(20, 0, -1)[:, None]*3
+    relief = ScanRelief(offsets, unit)
+    canvas = relief.warp(canvas)
+    recorded = relief.describe()
+    if mode == "bad_height":
+        recorded.pop()
+    elif mode == "fold":
+        recorded[44][48] = 95
+    elif mode == "empty":
+        recorded = []
+    meta["grid_relief_px"] = recorded
+    cache, _ = IslandPanoramaCache.from_memory(canvas, meta, cache_dir=tmp_path)
+    points = [(640., 319.), (645., 299.), (582., 186.)]
+    result = project(cache, frame, points, None)
+    if mode != "projected":
+        assert result is None
+        return
+    assert result
+    want = np.array([unwarped(*pt) for pt in points])
+    arrow = want[1]-want[0]
+    want[:, 1] = [relief.project(x, y) for x, y in want]
+    want[1] = want[0]+arrow
+    np.testing.assert_allclose(result[0], want, atol=2.)
+    np.testing.assert_allclose(np.diff(result[0][:2], axis=0)[0], arrow, atol=.2)
+
+
 @pytest.mark.parametrize("fault", ["slope", "nan", "center", "offscreen", "masked", "sparse", "wrong_unit"])
 def test_invalid_camera_and_insufficient_visible_texture_are_not_fixes(tmp_path, fault):
     image, frame, meta, expected = scene(17, .00018)
