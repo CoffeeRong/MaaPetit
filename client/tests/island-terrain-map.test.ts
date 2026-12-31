@@ -2,10 +2,12 @@ import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import ScanActions from '@/features/island-map/catalog/ScanActions';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('sonner', () => ({ toast: { info: vi.fn() } }));
 
 let root: Root;
 let box: WorkbenchElement;
@@ -51,7 +53,7 @@ beforeEach(async () => {
     const { request } = args as { request: { action: string; id?: string; decision: string; snapshot?: string } };
     requests.push(request);
     if (request.action === 'cacheAccess') return { cacheAccess: access = request.decision };
-    if (request.action === 'terrain') return { island: 'terrain_' + request.id };
+    if (request.action === 'terrain') return { island: 'terrain_' + request.id, taskBound: request.id === binding };
     if (request.action === 'save' && request.snapshot !== undefined && !refuseSave) binding = request.snapshot;
     return {
       settings: { preset: 'standard', horizontal: 440, vertical: 215, settle: 280, snapshot: binding, adaptive: true },
@@ -83,6 +85,16 @@ it('waits for permission and opens only the selected terrain map without startin
   expect(requests.at(-1)).toEqual({ action: 'terrain', id: snapshots[1].id });
   expect(openMap).toHaveBeenCalledWith('terrain_' + snapshots[1].id);
   expect(close).toHaveBeenCalledOnce();
+  expect(toast.info).toHaveBeenCalledWith('islandMap.previewUnbound');
+});
+
+it.each([0, 1])('reports the selection at preview completion, including another editor’s changes %i', async index => {
+  await click('cacheAllow');
+  binding = snapshots[index].id;
+  await click('buildTerrain', 0);
+  expect(toast.info).toHaveBeenCalledWith(index ? 'islandMap.previewUnbound' : 'islandMap.previewBound');
+  expect(binding).toBe(snapshots[index].id);
+  expect(requests.at(-1)).toEqual({ action: 'terrain', id: snapshots[0].id });
 });
 
 it.each([0, 1])('selects account %i by explicit snapshot and can return to standalone without a preview', async index => {

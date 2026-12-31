@@ -65,6 +65,23 @@ def test_same_pixels_retain_independent_crown_evidence_but_new_capture_requires_
     assert [t.x for t in reviewed_trees(recaptured.trees, edits)] == [200]
 
 
+@pytest.mark.parametrize("unit", [7, 10, 16])
+def test_unwarped_group_survives_interpolation_and_manual_marks_only_on_the_same_map(unit):
+    row = [replace(tree(f"prior_{j}", 100+2*unit*j), detector="local_crown") for j in range(6)]
+    edits = dict(default_overrides(), tree_marks={"prior_2": "ignore", "prior_4": "fruit"})
+    original = MapObjectResult(trees=row)
+    # The resampled image has lost one exposed stem and moved the other tips.
+    fresh = MapObjectResult(trees=[tree("fresh"+str(j), pt.x+unit/3) for j, pt in enumerate(row[1:])])
+    merged = _same_image(original, fresh, edits, unit, registered=True)
+    active = reviewed_trees(merged.trees, edits)
+    assert {pt.id for pt in active} == {pt.id for j, pt in enumerate(row) if j != 2}
+    assert next(t for t in active if t.id == "prior_4").species == "fruit"
+    assert row[4].species == "plain" and not row[0].removed
+    for recaptured in (_same_image(original, fresh, edits, unit),
+                       merge_scan_trees(original, fresh, edits, radius=unit, cell=unit)):
+        assert "prior_0" not in {t.id for t in reviewed_trees(recaptured.trees, edits)}
+
+
 @pytest.mark.parametrize("unit", [6, 11, 16, 24])
 @pytest.mark.parametrize("count", [4, 7, 27])
 @pytest.mark.parametrize("horizontal", [True, False])

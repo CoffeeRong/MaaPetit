@@ -290,7 +290,8 @@ def test_warm_scan_needs_clipping_and_matching_crown_scale_for_supplement(monkey
     adjusted_width = 20.
     calls = []
 
-    def crowns(frame, valid, scale, *, planar):
+    def crowns(frame, valid, scale, *, planar, groups=False):
+        assert groups == (frame is image and planar)
         calls.append(frame)
         if frame is image:
             return [first], 20.

@@ -47,6 +47,27 @@ def cache(tmp_path: Path, monkeypatch):
     return tmp_path / "islands", source, discover, read
 
 
+def test_repairing_a_corrupt_preset_needs_an_explicit_save_without_a_binding(cache):
+    from maapetit.agent.file_io import write_json
+
+    root, source, discover, read = cache
+    path = root.parent / "runtime" / "scan-settings.json"
+    stamp = fingerprint(source)
+    write_json(path, {"preset": "custom", "snapshot": stamp, "horizontal": 155})
+    catalog = handle(root, {"action": "list"})
+    assert catalog["settings"]["snapshot"] == ""
+    with pytest.raises(ValueError, match="InvalidScan"):
+        handle(root, {"action": "save", "snapshot": stamp, "expectedSnapshot": ""})
+    with pytest.raises(ValueError, match="InvalidScan"):
+        ScanHistory(root).settings_for_scan(None)
+    new = {**catalog["settings"], "preset": "dense"}
+    result = handle(root, {"action": "save", "settings": new, "expectedSnapshot": ""})
+    assert result["settings"]["preset"] == "dense"
+    assert ScanHistory(root).settings_for_scan(None)[1] is None
+    discover.assert_not_called()
+    read.assert_not_called()
+
+
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("change", ["none", "rewrite", "replace", "revoke", "another_editor"])
 def test_explicit_task_binding_is_independent_of_preview_order_and_scan_defaults(cache, reverse, change):
@@ -100,6 +121,24 @@ def test_an_invalid_task_binding_cannot_clear_the_saved_setting(cache, value):
     with pytest.raises(ValueError, match="SnapshotChanged|InvalidScan"):
         handle(root, {"action": "save", "snapshot": value, "expectedSnapshot": stamp})
     assert ScanHistory(root).settings().snapshot == stamp
+
+
+@pytest.mark.parametrize("chosen", ["none", "same", "other"])
+def test_preview_reports_the_saved_task_selection_after_materialization(cache, chosen):
+    from dataclasses import replace
+
+    root, source, discover, _ = cache
+    other = replace(source, uid="another")
+    discover.return_value = [source, other]
+    CacheAccess(root).decide("allowed")
+    key = fingerprint(source)
+    binding = {"none": "", "same": key, "other": fingerprint(other)}[chosen]
+    handle(root, {"action": "save", "settings": {"snapshot": binding}})
+    for _ in range(2):
+        result = handle(root, {"action": "terrain", "id": key})
+        assert result["taskBound"] is (chosen == "same")
+        assert ScanHistory(root).settings().snapshot == binding
+        assert "uid" not in result and "snapshot" not in result
 
 
 def test_requires_consent_and_an_explicit_current_snapshot(cache):
