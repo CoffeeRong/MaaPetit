@@ -33,6 +33,7 @@ def merge_scan_trees(
 
 def _same_image(
     previous: MapObjectResult, detected: MapObjectResult, edits: dict[str, Any], unit: int,
+    *, registered: bool = False,
 ) -> MapObjectResult:
     # Only the same pixels can carry a reviewed crown without new evidence.
     # A newly captured map always goes through the registration checks.
@@ -41,6 +42,9 @@ def _same_image(
     # registered image. A single-image pass cannot invalidate their agreement.
     fixed = [t for t in previous.trees if not t.removed and (
         t.id in marked or t.trunk is not None or t.detector in ("overlap_crown", "registered_crown")
+        # Resampling into terrain coordinates can erase a small stem or
+        # a seam measured on the original camera pixels.
+        or (registered and t.detector == "local_crown")
     )]
     others = [t for t in detected.trees
               if not any(math.hypot(t.x-f.x, t.y-f.y) < 1.6 * unit for f in fixed)
@@ -74,7 +78,8 @@ def redetect_saved_trees(
         "planar_grid": meta.get("stitch_mode") == "planar_grid", "unwarp": meta.get("unwarp"),
         "flat_rectified": meta.get("flat_rectified", False), "chunk_grid": meta.get("chunk_grid"),
     })
-    merged = _same_image(old, detected, edits, unit)
+    merged = _same_image(old, detected, edits, unit,
+                         registered=grid is not None and bool(meta.get("scan_alignment")))
     before = {t.id for t in reviewed_trees(old.trees, edits)}
     current = reviewed_trees(merged.trees, edits)
     after = {t.id for t in current}

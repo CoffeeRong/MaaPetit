@@ -267,7 +267,12 @@ def _detect_trunk_below(
 
     sub_l = lab_u8[y0:y1, x0:x1, 0].astype(np.float32)
     sub_bg = bg_lab[y0:y1, x0:x1, 0]
-    not_canopy = ~comp_mask[y0:y1, x0:x1]
+    # The mask is local to the tight component. Only its bottom rows can
+    # overlap the search window below it.
+    not_canopy = np.ones(sub_l.shape, dtype=bool)
+    overlap = y + bh - y0
+    if overlap > 0:
+        not_canopy[:overlap] = ~comp_mask[-overlap:]
 
     side_vals: list[Frame] = []
     pad = max(3, int(round(bw * 0.28)))
@@ -333,7 +338,7 @@ def _has_bright_roof_ridge(lab_u8: Frame, comp_mask: MaskBool, bbox: tuple[int, 
     if min(bw, bh) < 16 or max(bw, bh) / float(min(bw, bh)) < 1.28:
         return False
     sub_l = lab_u8[y : y + bh, x : x + bw, 0].astype(np.float32)
-    sub_m = comp_mask[y : y + bh, x : x + bw]
+    sub_m = comp_mask
     vals = sub_l[sub_m]
     if vals.size < 40:
         return False
@@ -346,16 +351,11 @@ def _has_bright_roof_ridge(lab_u8: Frame, comp_mask: MaskBool, bbox: tuple[int, 
 
 
 def _score_fruit_spots(
-    lab_cie: Frame, comp_mask: MaskBool, bbox: tuple[int, int, int, int], canopy_px: float,
+    lab: Frame, mask: MaskBool, canopy_px: float,
     *, combo_thresh: float = 2.60, da_thresh: float = 1.32,
 ) -> tuple[TreeSpecies, float, float]:
     """用填洞后树冠内缩 ROI 的掩膜归一化 `DoG(a*) + 0.08 * lapL_p95` 判定果树/普通树。"""
-    h_img, w_img = lab_cie.shape[:2]
-    x, y, bw, bh = bbox
-    x0, y0 = max(0, x - 2), max(0, y - 2)
-    x1, y1 = min(w_img, x + bw + 2), min(h_img, y + bh + 2)
-    crop_m = _fill_external_holes(comp_mask[y0:y1, x0:x1].astype(np.uint8))
-    crop_lab = lab_cie[y0:y1, x0:x1]
+    crop_m = _fill_external_holes(mask.astype(np.uint8))
 
     scale_f = max(0.5, min(2.0, canopy_px / 24.0))
     m_int = cv2.erode(crop_m, np.ones((3, 3), dtype=np.uint8)) > 0
@@ -366,6 +366,9 @@ def _score_fruit_spots(
     if int(np.count_nonzero(roi)) < 9:
         return ("plain", 0.0, 0.0)
 
+    crop_lab = lab.astype(np.float32)
+    crop_lab[:, :, 0] *= 100.0 / 255.0
+    crop_lab[:, :, 1:] -= 128.0
     mf = m_int.astype(np.float32)
     sig_s, sig_l = max(0.5, 0.6 * scale_f), max(1.8, 2.4 * scale_f)
     den_s = cv2.GaussianBlur(mf, (0, 0), sig_s) + 1e-6
@@ -565,10 +568,6 @@ class ClassicalVoxelObjectDetector:
 
         hsv = cv2.cvtColor(wb_img, cv2.COLOR_BGR2HSV)
         lab_u8 = cv2.cvtColor(wb_img, cv2.COLOR_BGR2LAB)
-        lab_cie = np.empty_like(lab_u8, dtype=np.float32)
-        lab_cie[:, :, 0] = lab_u8[:, :, 0].astype(np.float32) * (100.0 / 255.0)
-        lab_cie[:, :, 1] = lab_u8[:, :, 1].astype(np.float32) - 128.0
-        lab_cie[:, :, 2] = lab_u8[:, :, 2].astype(np.float32) - 128.0
 
         init_canopy = float(md.get("canopy_px") or (self.default_canopy_px * float(md.get("scale", 1.0) or 1.0)))
         bg_lab = _estimate_local_bg_lab(lab_u8, max(10.0, init_canopy))
@@ -601,12 +600,25 @@ class ClassicalVoxelObjectDetector:
         unwarp = md.get("unwarp")
         planar = bool(md.get("planar_grid"))
         pitched = isinstance(unwarp, dict) and unwarp.get("model") == "spherical_pinhole_v2"
-        if (planar or pitched) and not flat and "canopy_px" not in md:
+        if flat and "canopy_px" not in md:
+            unit = float(md.get("tile_px") or 10.)
+            crowns, optical = scan_crowns(pano_rect_bgr, valid_bool, unit / 10., planar=True, supplement=True, groups=True)
+        elif (planar or pitched) and "canopy_px" not in md:
             crowns, optical = detect_scan_crowns(pano_rect_bgr, valid_bool, float(md.get("scale", 1.0)), planar=planar)
         else:
             crowns, optical = [], 0.
-        canopy_px = optical or self._estimate_canopy_scale(canopy_mask, md)
+        # Repeated faces can veto watershed fragments of roofs and piers,
+        # without turning a single isolated fruit tree into a scale estimate.
+        calibrated = not flat and bool(crowns) and (optical > 0 or len(crowns) >= 4)
+        canopy_px = (optical if not flat else 0.) or self._estimate_canopy_scale(canopy_mask, md)
         a_ref = canopy_px * canopy_px
+
+        if not optical:
+            # Remove only individually supported faces before connectivity.
+            # Their shared colour must not become a single building obstacle.
+            for crown in crowns:
+                x, y, w, h = crown.box
+                canopy_mask[y:y+h, x:x+w] = 0
 
         n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(canopy_mask, connectivity=8)
         compact_s: list[float] = []
@@ -628,13 +640,31 @@ class ClassicalVoxelObjectDetector:
             b_mask, b_poly = capture_building_mask(mask_local, x, y) if mask_local is not None else (None, None)
             buildings.append(BuildingObject(f"bldg_{len(buildings)+1:04d}", x + bw * 0.5, y + bh * 0.5, (x, y, bw, bh), float(area), kind, mask=b_mask, polygon=b_poly))
 
+        def fruit_spots(
+            box: tuple[int, int, int, int], component: MaskBool | None = None,
+        ) -> tuple[TreeSpecies, float, float]:
+            # Retain the two-pixel halo, clipped at the actual image border.
+            # An isolated component has no support beyond its bounding box.
+            x, y, w, h = box
+            x0, y0 = max(0, x-2), max(0, y-2)
+            x1, y1 = min(w_img, x+w+2), min(h_img, y+h+2)
+            if component is None:
+                mask = canopy_bool[y0:y1, x0:x1]
+            else:
+                mask = np.zeros((y1-y0, x1-x0), dtype=bool)
+                mask[y-y0:y-y0+h, x-x0:x-x0+w] = component
+            return _score_fruit_spots(
+                lab_u8[y0:y1, x0:x1], mask, canopy_px,
+                combo_thresh=self.fruit_combo_thresh, da_thresh=self.fruit_da_thresh,
+            )
+
         def _eval_single(
-            mask_full: MaskBool, bb: tuple[int, int, int, int], area_px: int, *, skip_trunk: bool = False,
+            component: MaskBool, bb: tuple[int, int, int, int], area_px: int, *, skip_trunk: bool = False,
         ) -> bool:
             x, y, bw, bh = bb
             if ((y <= 1 or y + bh >= h_img - 1) and bh < canopy_px * 0.78) or ((x <= 1 or x + bw >= w_img - 1) and bw < canopy_px * 0.78):
                 return False
-            filled = _fill_external_holes(mask_full[y : y + bh, x : x + bw].astype(np.uint8))
+            filled = _fill_external_holes(component.astype(np.uint8))
             ar_lo = 0.72 / max(1.0, ys_comp)
             ar_hi = 1.35 + 0.10 * max(0.0, ys_comp - 1.0)
             if not (ar_lo <= bw / float(max(1, bh)) <= ar_hi):
@@ -643,26 +673,23 @@ class ClassicalVoxelObjectDetector:
                 return False
             if _contour_solidity(filled) < (0.78 if skip_trunk else 0.88):
                 return False
-            if tree_s_med is not None and (float(np.median(ss[mask_full])) - tree_s_med) >= 36.0:
+            if tree_s_med is not None and (float(np.median(ss[y:y+bh, x:x+bw][component])) - tree_s_med) >= 36.0:
                 return False
-            if _has_bright_roof_ridge(lab_u8, mask_full, bb):
+            if _has_bright_roof_ridge(lab_u8, component, bb):
                 return False
             if skip_trunk:
                 trunk_dl = 36.0
             else:
-                has_trunk, is_wall, trunk_dl = _detect_trunk_below(lab_u8, bg_lab, mask_full, bb)
+                has_trunk, is_wall, trunk_dl = _detect_trunk_below(lab_u8, bg_lab, component, bb)
                 if is_wall or not has_trunk:
                     return False
 
-            if crowns:
+            if calibrated:
                 # A convincing trunk can veto a building, but only complete
                 # silhouettes establish tree positions on a calibrated scan.
                 # Watershed fragments of roofs and hedges also pass this test.
                 return True
-            sp, combo, _ = _score_fruit_spots(
-                lab_cie, mask_full, bb, canopy_px,
-                combo_thresh=self.fruit_combo_thresh, da_thresh=self.fruit_da_thresh,
-            )
+            sp, combo, _ = fruit_spots(bb, component)
             ys_c, xs_c = np.nonzero(filled)
             cx = float(x) + float(xs_c.mean())
             cy = float(y) + float(ys_c.mean()) + bh * 0.12
@@ -679,28 +706,28 @@ class ClassicalVoxelObjectDetector:
             x, y, bw, bh, area = (int(stats[idx, c]) for c in range(5))
             if area < max(36, int(round(0.45 * a_ref))):
                 continue
-            comp_full = labels == idx
-            high_sat = tree_s_med is not None and (float(np.median(ss[comp_full])) - tree_s_med) >= 36.0
+            roi = np.s_[y:y+bh, x:x+bw]
+            component = labels[roi] == idx
+            high_sat = tree_s_med is not None and (float(np.median(ss[roi][component])) - tree_s_med) >= 36.0
             if area > 1.52 * a_ref or max(bw, bh) > 1.48 * canopy_px:
                 ar_c = bw / float(max(1, bh))
-                med_h_c = float(np.median(hh[comp_full]))
+                med_h_c = float(np.median(hh[roi][component]))
                 if not high_sat:
-                    parts = _try_split_cluster(comp_full[y : y + bh, x : x + bw], canopy_px)
+                    parts = _try_split_cluster(component, canopy_px)
                     if parts:
                         # 竖排紧贴单树宽连片树冠：若最底端具备真实细暗树干且无宽墙/屋脊，允许上方被下棵树遮挡的子块免检树干。
                         vert_row_ok = False
                         if bh >= bw and bw <= 1.38 * canopy_px and bh >= 1.75 * canopy_px and 24.0 <= med_h_c <= 72.0:
-                            if not _has_bright_roof_ridge(lab_u8, comp_full, (x, y, bw, bh)):
-                                b_tr, b_wall, _ = _detect_trunk_below(lab_u8, bg_lab, comp_full, (x, y, bw, bh))
+                            if not _has_bright_roof_ridge(lab_u8, component, (x, y, bw, bh)):
+                                b_tr, b_wall, _ = _detect_trunk_below(lab_u8, bg_lab, component, (x, y, bw, bh))
                                 vert_row_ok = b_tr and (not b_wall)
                         n_ok = 0
                         for pm in parts:
                             pys, pxs = np.nonzero(pm)
                             px0, py0, px1, py1 = int(pxs.min()), int(pys.min()), int(pxs.max()) + 1, int(pys.max()) + 1
-                            p_full = np.zeros((h_img, w_img), dtype=bool)
-                            p_full[y : y + bh, x : x + bw] = pm
+                            part = pm[py0:py1, px0:px1]
                             occluded_above = vert_row_ok and (py1 < bh - 2)
-                            if _eval_single(p_full, (x + px0, y + py0, px1 - px0, py1 - py0), int(pxs.size), skip_trunk=occluded_above):
+                            if _eval_single(part, (x + px0, y + py0, px1 - px0, py1 - py0), int(pxs.size), skip_trunk=occluded_above):
                                 n_ok += 1
                         # 分水岭切分只要产出至少一棵通过全部单项校验的树，就保留这些树；
                         # 不再因同簇某个碎片（树干/木梯）失败而整簇回滚，否则真树会连同碎片一起被丢掉。
@@ -712,23 +739,20 @@ class ClassicalVoxelObjectDetector:
                 if med_h_c >= 150.0 and min(bw, bh) <= max(14, int(round(0.75 * canopy_px))) and max(ar_c, 1.0 / max(1e-4, ar_c)) >= 2.2:
                     continue
                 if (ar_c >= 3.2 and bh <= 14 and med_h_c <= 26.0) or (
-                    10.0 <= med_h_c <= 26.0 and max(ar_c, 1.0 / max(1e-4, ar_c)) >= 2.4 and float(np.mean(near_w_7[comp_full])) > 0.20
+                    10.0 <= med_h_c <= 26.0 and max(ar_c, 1.0 / max(1e-4, ar_c)) >= 2.4 and float(np.mean(near_w_7[roi][component])) > 0.20
                 ) or (area < 1.25 * a_ref and med_h_c <= 22.0 and min(bw, bh) <= 24):
                     continue
                 # 普通饱和度亮绿单/双棵树（接缝轻微拉伸或高曝光丢树干）：尝试回收为树且不误标为 building
                 # （严格保留 high_sat 绿顶屋、暗角真屋 V<=130/L<=130、棕色广场屋 H<=26 与大木栈桥 area>>2.35*a_ref）。
                 if (not high_sat) and (34.0 <= med_h_c <= 72.0) and area <= 2.35 * a_ref:
-                    med_v_c = float(np.median(vv[comp_full]))
-                    med_l_c = float(np.median(lab_u8[:, :, 0][comp_full]))
-                    if med_v_c >= 175.0 and med_l_c >= 165.0 and not _has_bright_roof_ridge(lab_u8, comp_full, (x, y, bw, bh)):
-                        has_tr_c, is_wall_c, dl_c = _detect_trunk_below(lab_u8, bg_lab, comp_full, (x, y, bw, bh))
+                    med_v_c = float(np.median(vv[roi][component]))
+                    med_l_c = float(np.median(lab_u8[roi][:, :, 0][component]))
+                    if med_v_c >= 175.0 and med_l_c >= 165.0 and not _has_bright_roof_ridge(lab_u8, component, (x, y, bw, bh)):
+                        has_tr_c, is_wall_c, dl_c = _detect_trunk_below(lab_u8, bg_lab, component, (x, y, bw, bh))
                         if not is_wall_c:
-                            if not crowns and area <= 1.72 * a_ref and (0.58 <= ar_c <= 1.72) and has_tr_c:
-                                sp_c, combo_c, _ = _score_fruit_spots(
-                                    lab_cie, comp_full, (x, y, bw, bh), canopy_px,
-                                    combo_thresh=self.fruit_combo_thresh, da_thresh=self.fruit_da_thresh,
-                                )
-                                ys_c, xs_c = np.nonzero(comp_full[y : y + bh, x : x + bw])
+                            if not calibrated and area <= 1.72 * a_ref and (0.58 <= ar_c <= 1.72) and has_tr_c:
+                                sp_c, combo_c, _ = fruit_spots((x, y, bw, bh), component)
+                                ys_c, xs_c = np.nonzero(component)
                                 cx_c, cy_c = float(x) + float(xs_c.mean()), float(y) + float(ys_c.mean()) + bh * 0.12
                                 conf_c = min(0.95, max(0.55, 0.68 + 0.08 * min(1.0, dl_c / 80.0)))
                                 trees.append(TreeObject(
@@ -738,38 +762,31 @@ class ClassicalVoxelObjectDetector:
                                     dot_score=combo_c, bbox=(x, y, bw, bh), detector=self.name,
                                 ))
                             continue
-                _add_bldg(x, y, bw, bh, area, "green_roof" if high_sat else "building", comp_full[y : y + bh, x : x + bw])
+                _add_bldg(x, y, bw, bh, area, "green_roof" if high_sat else "building", component)
                 continue
 
-            if not _eval_single(comp_full, (x, y, bw, bh), area):
-                sol = _contour_solidity(comp_full[y : y + bh, x : x + bw].astype(np.uint8))
-                _, is_wall, _ = _detect_trunk_below(lab_u8, bg_lab, comp_full, (x, y, bw, bh))
+            if not _eval_single(component, (x, y, bw, bh), area):
+                sol = _contour_solidity(component.astype(np.uint8))
+                _, is_wall, _ = _detect_trunk_below(lab_u8, bg_lab, component, (x, y, bw, bh))
                 if area >= 1.15 * a_ref and (high_sat or is_wall or sol < 0.88):
-                    _add_bldg(x, y, bw, bh, area, "dome_roof" if (is_wall or sol < 0.88) else "green_roof", comp_full[y : y + bh, x : x + bw])
+                    _add_bldg(x, y, bw, bh, area, "dome_roof" if (is_wall or sol < 0.88) else "green_roof", component)
 
         self._append_non_green_buildings(buildings, hsv, dc_bg, valid_bool, water_mask, canopy_bool, a_ref, lab_u8=lab_u8)
 
-        if flat and "canopy_px" not in md:
-            # A square grid measures the ground. The shaded crown silhouettes
-            # also visible in the HD scan can be much wider than its tree trunks.
-            unit = float(md.get("tile_px") or 10.)
-            silhouettes, _ = scan_crowns(pano_rect_bgr, valid_bool, unit / 10., planar=True, supplement=True)
-            crowns = [c for c in silhouettes if not any(c.overlaps(t.bbox) for t in trees)]
+        if not calibrated and crowns:
+            crowns = [c for c in crowns if not any(c.overlaps(t.bbox) for t in trees)]
         if crowns:
             buildings = [b for b in buildings if not any(c.overlaps(b.bbox) for c in crowns)]
             for crown in crowns:
                 x, y, w, h = crown.box
                 cx, cy = x + w * 0.5, y + h * 0.56
-                sp, dot, _ = _score_fruit_spots(
-                    lab_cie, canopy_bool, crown.box, canopy_px,
-                    combo_thresh=self.fruit_combo_thresh, da_thresh=self.fruit_da_thresh,
-                )
+                sp, dot, _ = fruit_spots(crown.box)
                 trees.append(TreeObject(
                     id="", x=cx, y=cy, approach_x=cx,
                     approach_y=min(float(h_img - 1), y + h + 0.35 * canopy_px),
                     species=crown.species, has_fruit_now=crown.species == sp == "fruit",
                     confidence=crown.confidence, dot_score=dot, bbox=crown.box,
-                    detector="scan_crown_v2",
+                    detector="scan_crown_v2" if optical else "local_crown",
                 ))
         row_bin = max(8.0, canopy_px * 0.6)
         trees.sort(key=lambda t: (int(t.y // row_bin), t.x))

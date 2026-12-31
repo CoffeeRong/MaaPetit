@@ -11,8 +11,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 
-
-Box = tuple[int, int, int, int]
+from ._orchard import Box, orchard_boxes, shaded_tips
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,13 +56,15 @@ def _split_row(mask: MaskBool, width: float) -> list[tuple[int, int]]:
     return list(zip(cuts, cuts[1:]))
 
 
-def _components(mask: MaskBool, scale: float) -> Iterator[tuple[Box, MaskBool]]:
+def _components(mask: MaskBool, scale: float, *, groups: bool = False) -> Iterator[tuple[Box, MaskBool]]:
     side = max(3, round(2 * scale) * 2 + 1)
     clean = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((side, side), np.uint8))
     count, labels, stats, _ = cv2.connectedComponentsWithStats(clean)
     for idx in range(1, count):
         x, y, w, h, area = map(int, stats[idx])
-        if 12 * scale <= w <= 160 * scale and 12 * scale <= h <= 66 * scale and area > 145 * scale**2:
+        if min(w, h) < 12 * scale or area <= 145 * scale**2:
+            continue
+        if (w <= 160 * scale and h <= 66 * scale) or (groups and w*h <= 120000 * scale**2 and area >= .4*w*h):
             yield (x, y, w, h), labels[y:y + h, x:x + w] == idx
 
 
@@ -102,8 +103,8 @@ def detect_scan_crowns(image: Frame, valid: MaskBool, scale: float, *, planar: b
     additive cast from bright ground only when the canopy blues clip too.
     Keep this second pass out of geometric relief correction.
     """
-    crowns, width = scan_crowns(image, valid, scale, planar=planar)
-    if not planar or not crowns:
+    crowns, width = scan_crowns(image, valid, scale, planar=planar, groups=planar)
+    if not width or not planar or not crowns:
         return crowns, width
     blue, green, red = (image[:, :, i] for i in range(3))
     clipped = valid & (blue <= 8) & (green > 115) & (red <= green)
@@ -158,11 +159,11 @@ def _blossoms(
             yield box, mask
 
 
-def _lawn_hue(hue: Frame, leaves: MaskBool, valid: MaskBool) -> float | None:
+def _lawn_hue(hue: Frame, leaves: MaskBool, valid: MaskBool, *, upper: int = 66) -> float | None:
     # A broad, uniform lawn joins unrelated crowns. Snow, sea and scattered
     # foliage must not calibrate the background, even in warm light.
     sample = hue[::4, ::4]
-    grass = sample[leaves[::4, ::4] & (sample >= 38) & (sample <= 66)]
+    grass = sample[leaves[::4, ::4] & (sample >= 38) & (sample <= upper)]
     if len(grass) < max(256, .16 * np.count_nonzero(valid[::4, ::4])):
         return None
     center = float(np.median(grass))
@@ -182,6 +183,7 @@ def _gold(hsv: Frame, valid: MaskBool, scale: float, *, planar: bool, width: flo
 
 def scan_crowns(
     image: Frame, valid: MaskBool, scale: float, *, planar: bool = False, supplement: bool = False,
+    groups: bool = False,
 ) -> tuple[list[Crown], float]:
     """Learn optical scale from mature crowns. On a grid the general detector
     already covers square crowns. Only supplement it with independent shading
@@ -200,16 +202,43 @@ def scan_crowns(
         diameter = 2 * max(1, round(5 * scale)) + 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
         leaves = cv2.morphologyEx(leaves.astype(np.uint8), cv2.MORPH_OPEN, kernel) > 0
-    green = list(_components(leaves, scale))
+    green = list(_components(leaves, scale, groups=groups))
     profile = _pine_profile(hsv, green, scale)
+    crowns: list[Crown] = []
     if profile is None:
-        return [], 0
-    width, pine_hue = profile
+        if not groups:
+            return [], 0
+        # Reserve the wider cool-light range for a failed calibration. A
+        # bimodal lawn must not merge two already distinct foreground hues.
+        if lawn is None:
+            lawn = _lawn_hue(hue, leaves, valid, upper=75)
+            if lawn is not None:
+                leaves &= (hue >= lawn + 7) | (hue <= lawn - 10)
+                green = list(_components(leaves, scale, groups=True))
+        if lawn is not None:
+            crowns = [Crown(box, "plain", .80) for box in shaded_tips(hsv, valid, scale)]
+        if crowns:
+            # On grass, shaded bases can join adjacent green crowns to the
+            # background. Separate bright faces before measuring their stems.
+            faces = cv2.inRange(hsv, np.array([30, 99, 120], np.uint8), np.array([45, 212, 255], np.uint8)) > 0
+            green.extend(_components(faces & valid, scale))
+        for box in orchard_boxes(hsv, valid, green, scale):
+            if not any(c.overlaps(box) for c in crowns):
+                crowns.append(Crown(box, "fruit", .78))
+        if not any(c.species == "plain" for c in crowns):
+            return crowns, 0
+        # These normalized silhouettes constrain blossom size locally.
+        # They must never set global optical scale or affect relief correction.
+        width, pine_hue = float(crowns[0].box[2]), 0.
+        green = []
+    else:
+        width, pine_hue = profile
+        if groups:
+            green = [(box, m) for box, m in green if box[2] <= 160 * scale and box[3] <= 66 * scale]
     # Bright square crowns and warm blossom crowns can appear with a much
     # smaller width than a conifer. The latter sit next to similarly warm sand.
-    pink = _blossoms(hsv, valid, scale, planar=planar, require_core=supplement)
+    pink = _blossoms(hsv, valid, scale, planar=planar, require_core=supplement or profile is None)
     gold = () if supplement else _gold(hsv, valid, scale, planar=planar, width=width)
-    crowns: list[Crown] = []
     for group, parts in (("leaf", green), ("blossom", pink), ("gold", gold)):
         for (x, y, _, h), mask in parts:
             # On a seam the same conifer can have two overlapping tips.
@@ -255,4 +284,4 @@ def scan_crowns(
                 candidate = Crown((x + a, y, w, h), "plain" if plain else "fruit", score)
                 if not any(c.overlaps(candidate.box) for c in crowns):
                     crowns.append(candidate)
-    return crowns, width
+    return crowns, width if profile else 0.
