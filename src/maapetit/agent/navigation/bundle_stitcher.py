@@ -187,6 +187,11 @@ def rectify_tiles(
 ) -> tuple[list[Frame], float] | tuple[list[Frame], float, Frame | None]:
     """对所有瓦片做统一消失点逆映射，消除上窄下宽的透视收缩。"""
     images, valid, _, slope = _rectified_planes(tiles, tile_valid_mask, observations)
+    if slope == 0.:
+        # The public result is editable even for an identity transform.
+        images = [im.copy() for im in images]
+        if valid is not None:
+            valid = valid.copy()
     return (images, slope, valid) if tile_valid_mask is not None else (images, slope)
 
 
@@ -203,7 +208,7 @@ def _rectified_planes(
     out_w = ((w - 2 * margin_x) // 2) * 2
     out_h = ((h - 2 * margin_y) // 2) * 2
     if k == 0.0 or out_w <= 8 or out_h <= 8:
-        return [t.copy() for t in tiles], None if use_vm is None else use_vm.copy(), cx, 0.0
+        return list(tiles), use_vm, cx, 0.0
 
     yy = (np.arange(out_h, dtype=np.float64) + margin_y)[:, None]
     xx = (np.arange(out_w, dtype=np.float64) + margin_x)[None, :]
@@ -218,9 +223,14 @@ def _rectified_planes(
 
 def extract_features(image: Frame) -> Frame:
     """`0.6G + 0.6R - 0.2B` 减去 σ=11 高斯模糊，提取光照无关高频特征。"""
-    img = image.astype(np.float32)
-    signal = 0.60 * img[:, :, 1] + 0.60 * img[:, :, 2] - 0.20 * img[:, :, 0]
-    return signal - cv2.GaussianBlur(signal, (0, 0), 11.0)
+    signal = np.multiply(image[:, :, 1], .60, dtype=np.float32)
+    work = np.multiply(image[:, :, 2], .60, dtype=np.float32)
+    signal += work
+    np.multiply(image[:, :, 0], .20, dtype=np.float32, out=work)
+    signal -= work
+    cv2.GaussianBlur(signal, (0, 0), 11., dst=work)
+    signal -= work
+    return signal
 
 
 def _unique_linspace(start: int, stop: int, num: int) -> list[int]:
@@ -241,6 +251,8 @@ def match_overlap(
     scale: int = 1,
     prefer_consistent_patches: bool = False,
     valid_mask: Frame | None = None,
+    *,
+    min_vertical_gap: float = 0.,
 ) -> tuple[float, float, float]:
     """9 补丁纹理加权投票模板匹配 + 抛物线亚像素精化，返回 `(dx, dy, score)`。"""
     min_x, max_x, min_y, max_y = bounds
@@ -281,7 +293,7 @@ def match_overlap(
             roi = previous[roi_y : roi_y + roi_h, roi_x : roi_x + roi_w]
             if roi.shape[0] < patch_h or roi.shape[1] < patch_w:
                 continue
-            votes.append(cv2.matchTemplate(roi.astype(np.float32), patch.astype(np.float32), cv2.TM_CCOEFF_NORMED))
+            votes.append(cv2.matchTemplate(np.asarray(roi, np.float32), np.asarray(patch, np.float32), cv2.TM_CCOEFF_NORMED))
             strengths.append(float(min(10.0, texture) ** 1.5))
 
     if not votes:
@@ -316,6 +328,15 @@ def match_overlap(
         if up + down < 2.0 * center:
             dy += 0.5 * (up - down) / (up + down - 2.0 * center)
 
+    if min_vertical_gap:
+        # A beach can have a wide horizontal ridge. Compare distinct row
+        # heights here, and leave x to the two-way and global closure tests.
+        if mx == 0 or my == 0 or mx == sw-1 or my == sh-1:
+            return 0., 0., 0.
+        radius = max(2, 6 // scale)
+        score_map[max(0, my-radius):my+radius+1] = -1
+        if max_score - float(score_map.max()) < min_vertical_gap:
+            return 0., 0., 0.
     return (dx * scale, dy * scale, float(max_score))
 
 
@@ -505,7 +526,7 @@ def _align_rows(
     observations = rows.observations if isinstance(rows, CapturedRows) else None
     images, rect_vm, center_x, projection = _rectified_planes(originals, tile_valid_mask, observations)
     features = [extract_features(im) for im in images]
-    half = [cv2.pyrDown(f.astype(np.float32)) for f in features]
+    half = [cv2.pyrDown(f) for f in features]
     vm_full: Frame | None = None
     vm_half: Frame | None = None
     if rect_vm is not None:
@@ -605,6 +626,12 @@ def _align_rows(
         links = [l for _e, l, _s in kept]
         scores = [s for _e, _l, s in kept]
 
+    # Revisiting the same columns can give a perfect turn even if the map
+    # never moved sideways or every horizontal step exceeded the window.
+    # A boundary or a vertical link cannot establish the width of a sweep.
+    if edges and not any(sc >= min_score and abs(e[2]) > 4. for e, sc in zip(edges, scores)):
+        raise ValueError("未测到可靠的横向位移，请检查平面扫描步长。")
+
     # 行间竖向配准（严格对齐 BPP MapBundleStitcher.cs:691-739）
     for r in range(len(row_ids) - 1):
         below, above = row_ids[r], row_ids[r + 1]
@@ -649,6 +676,10 @@ def _align_rows(
             if res[2] >= min_score and abs(res[1] - dy) < 5.5:
                 _add_edge(i, j, res[0], dy, res[2], res[2] * res[2], "cross-row")
 
+    # The solver and compositor only consume the measured edges and images.
+    # Release both feature levels before allocating the full panorama.
+    features.clear()
+    half.clear()
     positions, residuals = solve_positions(active, edges)
     filtered = [
         (e, l, s) for e, l, s, res in zip(edges, links, scores, residuals)

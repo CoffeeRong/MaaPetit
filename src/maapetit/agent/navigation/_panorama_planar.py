@@ -89,9 +89,68 @@ def _recheck_noisy_columns(
             matches[i, j] = x, y, support
 
 
+def _spans_row(columns: set[int], shared: set[int]) -> bool:
+    return (len(columns) >= max(2, (len(shared) + 1) // 2)
+            and 2 * (max(columns) - min(columns)) >= max(shared) - min(shared))
+
+
+def _row_tolerance(sy: int) -> float:
+    return max(6., .085 * sy)
+
+
+def _recover_turn(
+    matches: dict[tuple[int, int], tuple[float, float, float]], cells: Sequence[_Cell],
+    previous: dict[int, Frame], current: dict[int, Frame], valid: Frame, step: tuple[int, int], hy: int,
+) -> list[int]:
+    """Only revisit a broken consensus while both rows' features are still resident."""
+    scores = {p: dy for p, (_, dy, score) in matches.items() if score >= MIN_SCORE_CAP}
+    if len(scores) < 2:
+        return []
+    sx, sy = step
+    tolerance = _row_tolerance(sy)
+    shared = {cells[i][1] for i, _ in matches}
+    center = float(np.median(list(scores.values())))
+    support = {cells[i][1] for (i, _), dy in scores.items() if abs(dy-center) <= tolerance}
+    if _spans_row(support, shared):
+        return []
+    anchors = {p: dy for p, dy in scores.items() if matches[p][2] >= .8}
+    columns = {cells[i][1] for i, _ in anchors}
+    if (len(columns) < 2 or 2 * (max(columns)-min(columns)) < max(shared)-min(shared)
+            or max(anchors.values()) - min(anchors.values()) > tolerance):
+        return []
+    # An endpoint pair proposes a search band, never an extra edge. Disagreement
+    # between strong votes, or a non-unique peak in either direction, abstains.
+    cy = round(float(np.median(list(anchors.values()))))
+    cx = round(float(np.median([matches[p][0] for p in anchors])))
+    mx, my = min(round(.15*sx), round(2*tolerance)), round(1.5*tolerance)
+    lo, hi = max(6, cy-my), min(hy, cy+my)
+    if hi-lo < 3 or mx < 2 or any(abs(matches[p][0] - cx) >= mx for p in anchors):
+        return []
+    revised = {p: matches[p] for p in anchors}
+    for i, j in matches:
+        if (i, j) in anchors:
+            continue
+        dx, dy, score = match_overlap(
+            previous[i], current[j], (cx-mx, cx+mx, lo, hi), 1, True, valid, min_vertical_gap=.06,
+        )
+        if score < .65 or abs(dy-cy) > tolerance:
+            continue
+        rx, ry, other = match_overlap(
+            current[j], previous[i], (-cx-mx, -cx+mx, -hi, -lo), 1, True, valid, min_vertical_gap=.06,
+        )
+        if other >= .65 and (dx+rx)**2 + (dy+ry)**2 <= 1.5**2:
+            revised[i, j] = dx, dy, min(score, other)
+    if len(revised) == len(anchors) or not _spans_row({cells[i][1] for i, _ in revised}, shared):
+        return []
+    matches.clear()
+    matches.update(revised)
+    return sorted(cells[i][1] for i, j in revised if (i, j) not in anchors)
+
+
 def _cross_row(
     previous: dict[int, Frame], current: dict[int, Frame], cells: Sequence[_Cell],
     widths: dict[int, float], valid: Frame, step: tuple[int, int],
+    rechecks: dict[int, list[int]] | None = None,
 ) -> list[_Edge]:
     sx, sy = step
     hy = min(round(1.25 * sy), valid.shape[0] - 88)
@@ -132,12 +191,16 @@ def _cross_row(
             if abs(candidate[0] - center) < radius and candidate[2] > matches[i, j][2]:
                 matches[i, j] = candidate
     _recheck_noisy_columns(matches, previous, current, valid, side, hy)
+    recovered = _recover_turn(matches, cells, previous, current, valid, step, hy)
+    if recovered and rechecks is not None:
+        rechecks[cells[shared[0][0]][0]] = recovered
     # 同一列即使有多次观察，也只能贡献一次图像约束。位移预测本身不参与求解。
     return [(i, j, dx, dy, score * score) for (i, j), (dx, dy, score) in matches.items() if score >= MIN_SCORE_CAP]
 
 
 def _measure(
     tiles: Sequence[Frame], valid: Frame, cells: Sequence[_Cell], rows: list[list[int]], step: tuple[int, int],
+    rechecks: dict[int, list[int]] | None = None,
 ) -> list[_Edge]:
     # 先量同一行的实际横移，只保留相邻两行的特征。
     pairs: list[_Edge] = []
@@ -151,7 +214,7 @@ def _measure(
                 widths[i] = dx
                 pairs.append((i, j, dx, dy, score * score))
         if prev:
-            pairs.extend(_cross_row(prev, curr, cells, widths, valid, step))
+            pairs.extend(_cross_row(prev, curr, cells, widths, valid, step, rechecks))
         prev = curr
     return pairs
 
@@ -173,8 +236,7 @@ def _verified_rows(
     for r, columns in enumerate(supports):
         shared = {cells[i][1] for i in rows[r]} & {cells[i][1] for i in rows[r + 1]}
         # 东西两侧都要有图像证据，不能把数千像素宽的一整行挂在单侧。
-        if (len(columns) < max(2, (len(shared) + 1) // 2)
-                or 2 * (max(columns) - min(columns)) < max(shared) - min(shared)):
+        if not _spans_row(columns, shared):
             raise GridAlignmentError(f"第 {r+1}、{r+2} 行跨列重叠不足（可靠列 {len(columns)}/{len(shared)}）")
     seen, stack = {0}, [0]
     while stack:
@@ -318,7 +380,7 @@ def _solve_grid(
     tiles: Sequence[Frame], valid: Frame,
     cells: Sequence[_Cell], rows: list[list[int]], measured: list[_Edge], step: tuple[int, int],
 ) -> tuple[list[tuple[int, int]], list[_Edge], dict[str, Any]]:
-    tolerance = max(6., .085 * step[1])
+    tolerance = _row_tolerance(step[1])
     try:
         return _fit_grid(tiles, valid, cells, rows, measured, step[0], tolerance)
     except _OverlapConflict as original:
@@ -383,8 +445,11 @@ def stitch_zoom_grid(
         raise GridAlignmentError("扫描视口尺寸变化")
     valid = build_rectify_valid_mask(w, h, rect)
     tiles = [rectify_map_tile(tile, rect) for tile in raw]
-    measured = _measure(tiles, valid, cells, rows, step)
+    rechecks: dict[int, list[int]] = {}
+    measured = _measure(tiles, valid, cells, rows, step, rechecks)
     origins, edges, quality = _solve_grid(tiles, valid, cells, rows, measured, step)
+    if rechecks:
+        quality["turn_rechecks"] = [{"row": row, "columns": cols} for row, cols in rechecks.items()]
     if max(x for x, _ in origins) + w > canvas_limit[0] or max(y for _, y in origins) + h > canvas_limit[1]:
         raise GridAlignmentError("拼接范围超出画布上限")
     model = model or SeaModel.perimeter(raw, cells)

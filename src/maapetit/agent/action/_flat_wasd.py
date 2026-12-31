@@ -18,7 +18,7 @@ import numpy as np
 from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import CapturedRows, check_first_turn, stitch_serpentine_rows
-from maapetit.agent.navigation.flat_step import probe_steps, vertical_correction
+from maapetit.agent.navigation.flat_step import probe_steps, probe_vertical, vertical_correction
 from maapetit.agent.navigation.map_zoom import ZOOM_CLICKS, at_zoom, seek_zoom, zoom_fraction
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
@@ -327,6 +327,7 @@ def capture_wasd(
     failed_tiles: Path | None = None,
 ) -> list[list[Frame]]:
     """按住 S→A 归位左下角，再按 D/A/W 蛇形采集全岛瓦片（对齐 BPP `RunLiveScanAsync`）。"""
+    LAST_STITCH_ERROR[0] = ""
     prepared = _prepare_map_frame(runtime, zoom_clicks=zoom_clicks)
     if prepared is None:
         return []
@@ -374,7 +375,16 @@ def _scan_rows(
     first = [_crop(corner, hs)]
     side = False
     manual = hold_x is not None or hold_y is not None
-    probe_turn = manual
+    reanchored = False
+    verify_turn = True
+
+    def abort(reason: str) -> list[list[Frame]]:
+        LAST_STITCH_ERROR[0] = reason
+        _log(runtime, f"平面扫描中止：{reason}，保留原地图。")
+        if failed_tiles is not None:
+            dump_scan_tiles(rows or [first], failed_tiles.parent, failed_tiles.name)
+        return []
+
     if not manual and max_cols >= 3:
         if on_stage:
             on_stage("measuring")
@@ -385,16 +395,20 @@ def _scan_rows(
                 break
             first.append(step)
         adjusted = probe_steps(first, _scan_mask(first[0], hs), (hx, hy), observations=rows.observations)
-        if adjusted is not None:
+        if adjusted is None:
+            _log(runtime, "平面扫描：首两步未能确认横向位移，首个换行用两整行复核。")
+        elif adjusted == (hx, hy):
+            verify_turn = False
+            _log(runtime, "平面扫描：首两步横向位移已确认，保留当前步长。")
+        else:
             if on_stage:
                 on_stage("reanchoring")
             hx, hy = adjusted
-            probe_turn = True
+            reanchored = True
             _log(runtime, f"平面扫描：连续两步超出重叠窗口，重新归位，试用 H={hx*1000:.0f}ms / V={hy*1000:.0f}ms。")
             west = _seek(runtime, "left", settle=st)
             if west is None or not _unchanged(first[0], _crop(west, hs)):
-                _log(runtime, "平面扫描中止：校准后无法重新确认左下角锚点。")
-                return []
+                return abort("横向校准后无法重新确认左下角锚点")
             rows = CapturedRows()
             first = [_crop(west, hs)]
     current = first[-1]
@@ -421,49 +435,50 @@ def _scan_rows(
                 on_capture(-r, col)
         rows.append(row)
         _log(runtime, f"平面扫描：第 {r + 1} 行完成，{len(row)} 张（累计 {sum(len(x) for x in rows)} 张）。")
+        if r == 0 and len(row) == 1:
+            return abort("首行未检测到横向位移")
         if not hit_side:
             _log(runtime, f"平面扫描中止：第 {r + 1} 行达到最大列数上限（{max_cols}）仍未确认边缘。")
             return []
 
-        # Only manual or re-anchored frames lack a displacement measurement.
-        # A fit cannot trigger an early stop without independent overstep evidence.
-        if len(rows) == 2 and probe_turn:
+        # The actual stitcher's turn uses both rows and independent vertical
+        # evidence. Do not rescore the same three tiles or change manual pulses.
+        if len(rows) == 2 and verify_turn:
             if on_stage:
                 on_stage("preflight")
-            mask = _scan_mask(first[0], hs)
-            if probe_steps(first[:3], mask, (hx, hy), observations=rows.observations) is not None:
-                try:
-                    check_first_turn(rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=mask)
-                except (ValueError, cv2.error) as exc:
-                    reason = f"首两行预检未通过：{exc}"
-                    LAST_STITCH_ERROR[0] = reason
-                    _log(runtime, f"平面扫描中止：{reason}，保留原地图。")
-                    if failed_tiles is not None:
-                        dump_scan_tiles(rows, failed_tiles.parent, failed_tiles.name)
-                    return []
-                _log(runtime, "平面扫描：首两行预检通过，继续采集。")
+            try:
+                check_first_turn(rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=_scan_mask(first[0], hs))
+            except (ValueError, cv2.error) as exc:
+                return abort(f"首两行预检未通过：{exc}")
+            _log(runtime, "平面扫描：首两行预检通过，继续采集。")
         up_tile = _advance(runtime, "up", hy, st, current)
         if up_tile is None:
+            if r == 0:
+                return abort("首个换行未检测到纵向位移")
             reached_top = True
             _log(runtime, f"平面扫描：已到地图顶部边界（共 {len(rows)} 行 / {sum(len(x) for x in rows)} 张）。")
             break
         if r == 0 and not manual:
             # A horizontal sweep can fit perfectly while the vertical
             # camera is faster. Only the first turn has a known south stop.
-            shorter = vertical_correction(current, up_tile, _scan_mask(current, hs), hy)
-            if shorter is not None:
+            shorter = probe_vertical(current, up_tile, _scan_mask(current, hs), hy)
+            if shorter is None:
+                verify_turn = True
+                _log(runtime, "平面扫描：首个换行纵向位移未确认，使用两整行复核。")
+            elif shorter != hy:
+                if reanchored:
+                    return abort("水平校准后首个换行纵向步长仍过大")
                 if on_stage:
                     on_stage("reanchoring")
                 _log(runtime, f"平面扫描：两处独立纹理确认纵向步长过大，返回南边界，改用 V={shorter*1000:.0f}ms。")
                 south = _seek(runtime, "down", settle=st)
                 if south is None or not _unchanged(current, _crop(south, hs)):
-                    _log(runtime, "平面扫描中止：校准后无法重新确认南边界。")
-                    return []
+                    return abort("纵向校准后无法重新确认南边界")
                 hy = shorter
+                verify_turn = True
                 up_tile = _advance(runtime, "up", hy, st, current)
                 if up_tile is None or vertical_correction(current, up_tile, _scan_mask(current, hs), hy) is not None:
-                    _log(runtime, "平面扫描中止：校准后纵向位移仍不可靠。")
-                    return []
+                    return abort("校准后首个换行纵向位移仍不可靠")
         current = up_tile
 
     if not reached_top:
