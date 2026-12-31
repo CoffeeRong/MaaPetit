@@ -173,6 +173,9 @@ export interface MinimapSnapshot {
     elapsed_ms?: number;
     stage_ms?: number;
     reason?: string;
+    /** One-based fault location, independent of the last frame received. */
+    row?: number;
+    column?: number | null;
     show_result?: boolean;
     cells: [row: number, col: number][];
     retry: [row: number, col: number] | null;

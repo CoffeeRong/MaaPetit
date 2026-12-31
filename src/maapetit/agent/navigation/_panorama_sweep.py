@@ -15,6 +15,7 @@ from ._panorama_water import SeaModel, open_water
 from .bundle_stitcher import extract_features, match_overlap
 from .map_rectify import build_rectify_valid_mask, rectify_map_tile
 from .map_zoom import at_zoom, zoom_fraction
+from .stitch import StitchConflict
 
 _STOP_REASON_ZH: dict[str, str] = {
     "ocean_reached": "见海",
@@ -226,6 +227,7 @@ class ScanObserver(Protocol):
     def captured(self, row: int, col: int) -> None: ...
     def recapture(self, row: int, col: int) -> None: ...
     def stitching(self) -> None: ...
+    def conflict(self, issue: StitchConflict) -> None: ...
 
 
 class TileReview:

@@ -1,4 +1,6 @@
 export default {
+  ScanTurnConflict: "Cannot align rows {{row}} and {{next}}. Previous map kept.",
+  ScanTileConflict: "Cannot align row {{row}}, column {{col}}. Previous map kept.",
   stitch_failed: "Tiles could not be aligned. The previous map is intact.",
   ScanAlignmentLost: "Terrain alignment with the previous map failed.",
   ShorelineMismatch: "The coastline did not match.",

@@ -1448,12 +1448,14 @@ class IslandPanoramaCache:
                 if runtime.stopped:
                     return interrupt("拼接已中止")
             except GridAlignmentError as exc:
+                if observer and exc.at:
+                    observer.conflict(exc)
                 # 失败图块仍能按实测布局回放，不能混入上一张成功地图的变换。
                 self._failed_geometry = {
                     "H_rect": plane_rect.tolist(), "viewport_roi": self.viewport_roi,
                     "scale": self.scale, "capture_horizontal_scale": hs,
                     "failed_scan": {"cells": grid_coords, "step_px": [h_swipe_px, v_swipe_px],
-                                    "south_stop_reason": south_reason, "reason": str(exc)},
+                                    "south_stop_reason": south_reason, "reason": str(exc), "at": exc.at},
                 }
                 return interrupt(str(exc))
             th, tw = strips[0].shape[:2]

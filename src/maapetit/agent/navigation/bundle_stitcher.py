@@ -23,7 +23,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
 from .seam_compositor import composite_rows, median
-from .stitch import correlation, lattice, turns
+from .stitch import StitchConflict, correlation, lattice, turns
 
 MIN_SCORE_CAP = 0.48
 REFINE_SCORE = 0.76
@@ -675,7 +675,7 @@ def _align_rows(
                 limits=(max_x, max_y), min_score=min_score, check_only=check_turn,
             ))
         except ValueError as exc:
-            raise ValueError(f"第 {r+1}/{r+2} 行{exc}") from exc
+            raise StitchConflict(f"第 {r+1}/{r+2} 行{exc}", at=(r+1, None)) from exc
         if check_turn:
             return None
 
@@ -723,7 +723,8 @@ def _align_rows(
     if len(seen) != active:
         missing = next(i for i in range(active) if i not in seen)
         r = next(k for k, ids in enumerate(row_ids) if missing in ids)
-        raise ValueError(f"第 {r+1} 行第 {row_ids[r].index(missing)+1} 列断开，只有 {len(seen)}/{active} 张通过连通检查。")
+        col = row_ids[r].index(missing)+1
+        raise StitchConflict(f"第 {r+1} 行第 {col} 列断开，只有 {len(seen)}/{active} 张通过连通检查。", at=(r+1, col))
 
     corrections = lattice.check_columns(images, rect_vm, row_ids, positions) if projection else {}
     for index, shift in corrections.items():

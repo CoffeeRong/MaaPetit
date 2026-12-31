@@ -1,4 +1,6 @@
 export default {
+  ScanTurnConflict: "{{row}} 行目と {{next}} 行目が一致しません。元の地図を保持しました。",
+  ScanTileConflict: "{{row}} 行 {{col}} 列の位置が合いません。元の地図を保持しました。",
   stitch_failed: "画像を整列できません。元の地図を保持しました。",
   ScanAlignmentLost: "新旧の地形が一致しません。",
   ShorelineMismatch: "海岸線が一致しません。",

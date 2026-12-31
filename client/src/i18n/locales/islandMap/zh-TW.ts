@@ -1,4 +1,6 @@
 export default {
+  ScanTurnConflict: "第 {{row}} 至 {{next}} 行換行無法確認，已保留原圖。",
+  ScanTileConflict: "第 {{row}} 行第 {{col}} 列無法對齊，已保留原圖。",
   stitch_failed: "圖塊無法可靠對齊，已保留原圖。",
   ScanAlignmentLost: "新舊地圖的地形未能對齊。",
   ShorelineMismatch: "海岸輪廓未能匹配。",

@@ -5,6 +5,8 @@ import type { MinimapSnapshot } from '@/island/minimapTypes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ScanProgress } from '@/windows/ScanProgress';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import i18n from '@/i18n';
@@ -184,6 +186,26 @@ function snapshot(patch: Partial<MinimapSnapshot> = {}): MinimapSnapshot {
     ...patch,
   };
 }
+
+describe('scan outcomes', () => {
+  const base = { id: '42', stage: 'stitching', attempts: 0, cells: [], retry: null };
+
+  it.each(['TerrainUnconfirmed', 'SnapshotChanged'])('explains visual-only publication for %s', (reason) => {
+    const scan = { ...base, mode: 'visual', reason };
+    const html = renderToStaticMarkup(createElement(ScanProgress, { snapshot: snapshot({ phase: 'ready', scan }) }));
+    expect(html).toContain(i18n.t('islandMap.visual_ready'));
+    expect(html).toContain(i18n.t('islandMap.' + reason));
+    expect(html).not.toContain(i18n.t('minimap.buildFailed'));
+  });
+
+  it.each([['ScanTurnConflict', undefined], ['ScanTileConflict', 6]] as const)(
+    'uses the disputed location instead of the last captured cell for %s', (reason, column) => {
+      const scan = { ...base, reason, mode: 'pano', row: 3, column, cells: [[8, 9] as [number, number]] };
+      const html = renderToStaticMarkup(createElement(ScanProgress, { snapshot: snapshot({ phase: 'failed', scan }) }));
+      expect(html).toContain(i18n.t('islandMap.' + reason, { row: 3, next: 4, col: column }));
+      expect(html).not.toContain('{{');
+    });
+});
 
 describe('resolveMinimapStatus', () => {
   it('tells the user to run the automated task when no cache exists', () => {

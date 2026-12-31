@@ -23,9 +23,9 @@ from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import CapturedRows, check_first_turn, stitch_serpentine_rows
 from maapetit.agent.navigation.flat_step import probe_steps, probe_vertical, turn_shift, vertical_correction
 from maapetit.agent.navigation.map_zoom import ZOOM_CLICKS, at_zoom, seek_zoom, zoom_fraction
+from maapetit.agent.navigation.stitch import StitchConflict
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
-LAST_STITCH_ERROR: list[str] = [""]
 
 # 与 BPP `MapUiConfig` 完全一致的归一化 UI 坐标
 _REGION_TOGGLE_ROI = (0.865, 0.032, 0.922, 0.080)
@@ -342,15 +342,16 @@ def capture_wasd(
     on_capture: Callable[[int, int], None] | None = None,
     on_stage: Callable[[str], None] | None = None,
     failed_tiles: Path | None = None,
+    on_conflict: Callable[[StitchConflict], None] | None = None,
 ) -> list[list[Frame]]:
     """按住 S→A 归位左下角，再按 D/A/W 蛇形采集全岛瓦片（对齐 BPP `RunLiveScanAsync`）。"""
-    LAST_STITCH_ERROR[0] = ""
     prepared = _prepare_map_frame(runtime, zoom_clicks=zoom_clicks)
     if prepared is None:
         return []
 
     try:
-        return _scan_rows(runtime, prepared, max_rows, max_cols, hold_x, hold_y, settle, on_capture, on_stage, failed_tiles)
+        return _scan_rows(runtime, prepared, max_rows, max_cols, hold_x, hold_y, settle,
+                          on_capture, on_stage, failed_tiles, on_conflict)
     except _ScanInterrupted:
         _log(runtime, "平面扫描中止：未能保持最大倍率和区域网格，保留原地图。")
         return []
@@ -367,6 +368,7 @@ def _scan_rows(
     on_capture: Callable[[int, int], None] | None = None,
     on_stage: Callable[[str], None] | None = None,
     failed_tiles: Path | None = None,
+    on_conflict: Callable[[StitchConflict], None] | None = None,
 ) -> list[list[Frame]]:
     auto_hx, auto_hy, auto_settle, preset = _detect_scan_timing(runtime, prepared)
     hx = auto_hx if hold_x is None else float(hold_x)
@@ -399,8 +401,9 @@ def _scan_rows(
     reanchored = False
     verify_turn = True
 
-    def abort(reason: str) -> list[list[Frame]]:
-        LAST_STITCH_ERROR[0] = reason
+    def abort(reason: str, *, turn: int | None = None) -> list[list[Frame]]:
+        if turn is not None and on_conflict:
+            on_conflict(StitchConflict(reason, at=(turn, None)))
         _log(runtime, f"平面扫描中止：{reason}，保留原地图。")
         if failed_tiles is not None:
             if not rows:
@@ -486,7 +489,7 @@ def _scan_rows(
             try:
                 check_first_turn(rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=_scan_mask(first[0], hs))
             except (ValueError, cv2.error) as exc:
-                return abort(f"首两行预检未通过：{exc}")
+                return abort(f"首两行预检未通过：{exc}", turn=1)
             _log(runtime, "平面扫描：首两行预检通过，继续采集。")
         elif len(rows) > 2:
             # Endpoints belong to the same two physical stops. A late
@@ -494,18 +497,18 @@ def _scan_rows(
             mask = _scan_mask(current, hs)
             dy = turn_shift(rows[-2], rows[-1], mask)
             if dy is not None and dy > current.shape[0]*.57:
-                return abort(f"第 {r}/{r+1} 行换行实测 {dy:.1f} px，超出纵向重叠范围")
+                return abort(f"第 {r}/{r+1} 行换行实测 {dy:.1f} px，超出纵向重叠范围", turn=r)
             if dy is None:
                 pair = rows[-2:] if r % 2 else [list(reversed(s)) for s in rows[-2:]]
                 try:
                     check_first_turn(pair, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=mask)
                 except (ValueError, cv2.error) as exc:
-                    return abort(f"第 {r}/{r+1} 行换行复核失败，{exc}")
+                    return abort(f"第 {r}/{r+1} 行换行复核失败，{exc}", turn=r)
         vertical_ms: list[float] = []
         up_tile = _advance(runtime, "up", hy, st, current, timing=vertical_ms.append if not r and not manual else None)
         if up_tile is None:
             if r == 0:
-                return abort("首个换行未检测到纵向位移")
+                return abort("首个换行未检测到纵向位移", turn=1)
             reached_top = True
             _log(runtime, f"平面扫描：已到地图顶部边界（共 {len(rows)} 行 / {sum(len(x) for x in rows)} 张）。")
             break
@@ -520,7 +523,7 @@ def _scan_rows(
                 _log(runtime, "平面扫描：首个换行纵向位移未确认，使用两整行复核。")
             elif shorter != hy:
                 if reanchored:
-                    return abort("水平校准后首个换行纵向步长仍过大")
+                    return abort("水平校准后首个换行纵向步长仍过大", turn=1)
                 if on_stage:
                     on_stage("reanchoring")
                 _log(runtime, f"平面扫描：两处独立纹理确认纵向步长过大，返回南边界，改用 V={shorter*1000:.0f}ms。")
@@ -532,7 +535,7 @@ def _scan_rows(
                 verify_turn = True
                 up_tile = _advance(runtime, "up", hy, st, current)
                 if up_tile is None or vertical_correction(current, up_tile, _scan_mask(current, hs), hy) is not None:
-                    return abort("校准后首个换行纵向位移仍不可靠")
+                    return abort("校准后首个换行纵向位移仍不可靠", turn=1)
         current = up_tile
 
     if not reached_top:
@@ -569,7 +572,10 @@ def dump_scan_tiles(rows: Sequence[Sequence[Frame]], root: Path | str, tag: str 
     return str(out) if saved else ""
 
 
-def stitch_wasd(rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any = None, *, diagnostic_id: str | None = None) -> bool:
+def stitch_wasd(
+    rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any = None, *, diagnostic_id: str | None = None,
+    on_conflict: Callable[[StitchConflict], None] | None = None,
+) -> bool:
     """走 BPP `StitchSerpentineRows` 全链路拼接：透视矫正 + 全局平差 + DP 接缝合成。"""
     if not rows or not rows[0]:
         return False
@@ -593,8 +599,9 @@ def stitch_wasd(rows: Sequence[Sequence[Frame]], pano_cache: Any, runtime: Any =
             rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=tile_vm,
         )
     except (ValueError, cv2.error) as exc:
-        LAST_STITCH_ERROR[0] = f"{type(exc).__name__}: {exc}"
-        _log(runtime, f"平面拼接失败：{LAST_STITCH_ERROR[0]}")
+        if isinstance(exc, StitchConflict) and on_conflict:
+            on_conflict(exc)
+        _log(runtime, f"平面拼接失败：{type(exc).__name__}: {exc}")
         return False
 
     left, top, _, _ = _crop_rect(round(1280 / hs), 720, hs)

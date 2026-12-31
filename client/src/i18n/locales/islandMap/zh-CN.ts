@@ -1,4 +1,6 @@
 export default {
+  ScanTurnConflict: "第 {{row}} 至 {{next}} 行换行无法确认，原图已保留。",
+  ScanTileConflict: "第 {{row}} 行第 {{col}} 列无法对齐，原图已保留。",
   stitch_failed: "行列图块无法可靠对齐，已保留原图。",
   ScanAlignmentLost: "新图与原图的地形未能对齐。",
   ShorelineMismatch: "海岸轮廓未能匹配。",

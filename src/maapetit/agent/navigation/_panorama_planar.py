@@ -18,9 +18,10 @@ from ._panorama_water import SeaModel
 from .bundle_stitcher import MIN_SCORE_CAP, extract_features, largest_valid_rect, match_overlap, solve_positions
 from .map_rectify import build_rectify_valid_mask, rectify_map_tile
 from .seam_compositor import composite_rows
+from .stitch import StitchConflict
 
 
-class GridAlignmentError(ValueError):
+class GridAlignmentError(StitchConflict):
     """证据不足时停止建图，避免发布断裂的地图。"""
 
 
@@ -240,7 +241,7 @@ def _verified_rows(
         shared = {cells[i][1] for i in rows[r]} & {cells[i][1] for i in rows[r + 1]}
         # 东西两侧都要有图像证据，不能把数千像素宽的一整行挂在单侧。
         if not _spans_row(columns, shared):
-            raise _MissingSupport(f"第 {r+1}、{r+2} 行跨列重叠不足（可靠列 {len(columns)}/{len(shared)}）")
+            raise _MissingSupport(f"第 {r+1}、{r+2} 行跨列重叠不足（可靠列 {len(columns)}/{len(shared)}）", at=(r+1, None))
     seen, stack = {0}, [0]
     while stack:
         for j in neighbours[stack.pop()]:
@@ -250,7 +251,7 @@ def _verified_rows(
     if len(seen) != len(cells):
         lost = next(i for i in range(len(cells)) if i not in seen)
         r, c = cells[lost]
-        raise _MissingSupport(f"仅 {len(seen)}/{len(cells)} 张图块通过连通性检查，第 {r+1} 行第 {c+1} 列断开")
+        raise _MissingSupport(f"仅 {len(seen)}/{len(cells)} 张图块通过连通性检查，第 {r+1} 行第 {c+1} 列断开", at=(r+1, c+1))
     return [len(cols) for cols in supports]
 
 
@@ -260,10 +261,12 @@ def _check_positions(
     for r, ids in enumerate(rows):
         horizontal = np.diff(positions[ids, 0])
         if np.any((horizontal < 4) | (horizontal > 1.3 * sx)) or np.ptp(positions[ids, 1]) > 2:
-            raise _OverlapConflict(f"第 {r+1} 行图块方向或间距异常")
+            bad = np.flatnonzero((horizontal < 4) | (horizontal > 1.3*sx))
+            column = int(bad[0])+2 if bad.size else int(np.argmax(np.abs(positions[ids, 1]-positions[ids[0], 1])))+1
+            raise _OverlapConflict(f"第 {r+1} 行图块方向或间距异常", at=(r+1, column))
     for i, ((r, c), (nr, nc)) in enumerate(zip(cells, cells[1:])):
         if nr == r + 1 and nc == c and abs(positions[i+1, 0] - positions[i, 0]) > sx * .2:
-            raise _OverlapConflict(f"第 {r+1}、{nr+1} 行换行时横向漂移过大")
+            raise _OverlapConflict(f"第 {r+1}、{nr+1} 行换行时横向漂移过大", at=(r+1, None))
 
 
 def _cross_check(
@@ -318,7 +321,7 @@ def _fit_grid(
     shifts: list[list[float]] = [[] for _ in rows[1:]]
     for i, j, dx, dy, weight in measured:
         if not (np.isfinite((dx, dy, weight)).all() and weight > 0):
-            raise GridAlignmentError(f"图块 {i}→{j} 的位移或置信度无效")
+            raise GridAlignmentError(f"图块 {i}→{j} 的位移或置信度无效", at=(cells[i][0]+1, cells[i][1]+1))
         if cells[i][0] != cells[j][0]:
             shifts[cells[i][0]].append(dy)
     heights = [float(np.median(s)) if s else 0. for s in shifts]
@@ -358,7 +361,7 @@ def _fit_grid(
             _check_positions(cells, rows, positions, sx)
         except GridAlignmentError as exc:
             if context:
-                raise _OverlapConflict(f"{context}第 {attempt} 轮{exc}") from exc
+                raise _OverlapConflict(f"{context}第 {attempt} 轮{exc}", at=exc.at) from exc
             raise
         worst = int(np.argmax(residuals))
         peak = float(residuals[worst])
@@ -371,7 +374,7 @@ def _fit_grid(
                    f"（上限 {tolerance:.3f}），")
         bad = np.flatnonzero(residuals > tolerance)
         if attempt == _MAX_SOLVES:
-            raise _OverlapConflict(context + "重算后位移仍有冲突")
+            raise _OverlapConflict(context + "重算后位移仍有冲突", at=(cells[i][0]+1, cells[i][1]+1))
         if peak > 2 * tolerance or (separate_axes and len(bad) > 1):
             bad = np.array([worst])
         elif len(bad) == 1 and not checks:
@@ -382,7 +385,7 @@ def _fit_grid(
                 continue
         rejected += len(bad)
         if rejected > budget:
-            raise _OverlapConflict(context + f"异常连接超过 {budget} 条")
+            raise _OverlapConflict(context + f"异常连接超过 {budget} 条", at=(cells[i][0]+1, cells[i][1]+1))
         record["rejected"] = [[*edges[k][:2], round(float(residuals[k]), 3)] for k in bad]
         for k in reversed(bad):
             del edges[k]
@@ -390,7 +393,7 @@ def _fit_grid(
     side_error, a, b = max(((abs(origins[j, 0]-origins[i, 0]-x), i, j) for i, j, x in endpoints),
                            default=(0., 0, 0))
     if side_error > tolerance:
-        raise _MissingSupport(f"图块 {a}→{b} 边端横移偏差 {side_error:.1f} 像素")
+        raise _MissingSupport(f"图块 {a}→{b} 边端横移偏差 {side_error:.1f} 像素", at=(cells[a][0]+1, None))
     quality = {
         "endpoint_checks": len(endpoints), "endpoint_max_px": round(float(side_error), 3),
         "horizontal_only": [list(p) for p in sorted(lateral)],
@@ -417,7 +420,7 @@ def _solve_grid(
             )
         except GridAlignmentError as exc:
             reasons = _declined(detail)
-            raise GridAlignmentError(f"{original}。双向复核后仍未通过，{exc}{reasons}") from exc
+            raise GridAlignmentError(f"{original}。双向复核后仍未通过，{exc}{reasons}", at=exc.at or original.at) from exc
         # One lucky match is not enough to attach a previously isolated tile.
         seen = {i for edge in measured for i in edge[:2]}
         for i in set(range(len(cells))) - seen:
@@ -425,7 +428,7 @@ def _solve_grid(
             if len(neighbors) < 2:
                 r, c = cells[i]
                 raise GridAlignmentError(
-                    f"第 {r+1} 行第 {c+1} 列图块 {i} 缺少独立的第二处重叠{_declined(detail)}"
+                    f"第 {r+1} 行第 {c+1} 列图块 {i} 缺少独立的第二处重叠{_declined(detail)}", at=(r+1, c+1),
                 ) from original
         quality.update(recovery=detail, initial_conflict=str(original))
         return positions, edges, quality
@@ -440,11 +443,11 @@ def _solve_grid(
                 tiles, valid, cells, rows, revised, step[0], tolerance, witnesses=measured,
             )
         except GridAlignmentError as exc:
-            raise GridAlignmentError(f"{original}。重测后仍未通过，{exc}") from exc
+            raise GridAlignmentError(f"{original}。重测后仍未通过，{exc}", at=exc.at or original.at) from exc
         if not supported_overlaps(cells, measured, edges, replacements, tolerance):
             witnesses = cross_row_witnesses(tiles, valid, cells, measured, edges, replacements, tolerance)
             if not witnesses:
-                raise GridAlignmentError(f"{original}。重测连接缺少邻图闭合证据") from original
+                raise GridAlignmentError(f"{original}。重测连接缺少邻图闭合证据", at=original.at) from original
             quality["diagonal_checks"] = witnesses
         quality["overlap_rechecks"] = [
             {"pair": [i, j], "from_dx": round(dx, 3), "to_dx": round(x, 3),

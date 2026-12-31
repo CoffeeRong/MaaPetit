@@ -54,8 +54,12 @@ export function ScanProgress({ snapshot, onClose }: { snapshot: MinimapSnapshot;
   const label = stage < 0 ? t('minimap.buildMap') : t('minimap.buildStages.' + step);
   const Symbol = ready ? CheckCircle2 : failed ? TriangleAlert : cache ? Database : ScanLine;
   const readyKey = cache ? 'islandMap.terrain' : mode === 'visual' ? 'islandMap.visual_ready' : 'minimap.buildReady';
-  const message = failed ? t('islandMap.' + scan.reason, t('islandMap.terrainUnverified'))
-    : ready ? t(readyKey) : label;
+  const notice = scan.reason ? t('islandMap.' + scan.reason, {
+    row: scan.row, next: scan.row == null ? undefined : scan.row + 1, col: scan.column,
+    defaultValue: t('islandMap.terrainUnverified'),
+  }) : '';
+  const message = failed ? notice || t('islandMap.terrainUnverified') : ready ? t(readyKey) : label;
+  const partial = ready && mode === 'visual' && notice;
   return (
     <div className="scan-host" data-tauri-drag-region="deep">
       <div className="scan-card" data-outcome={failed ? 'failed' : ready ? 'ready' : retry ? 'retry' : ''}>
@@ -79,7 +83,8 @@ export function ScanProgress({ snapshot, onClose }: { snapshot: MinimapSnapshot;
           {failed || ready || !current ? <div className="scan-outcome">
             <Symbol size={26} />
             {failed && <span>{message}</span>}
-            {ready && <span>{cache ? t('islandMap.terrainNotice') : t('islandMap.trees') + ' · ' + snapshot.trees.length}</span>}
+            {partial && <span className="scan-notice">{notice}</span>}
+            {ready && !partial && <span>{cache ? t('islandMap.terrainNotice') : t('islandMap.trees') + ' · ' + snapshot.trees.length}</span>}
             {!ready && !failed && cache && <span>{t('islandMap.previewBadge')}</span>}
           </div> : <svg aria-hidden="true" viewBox={`${left} ${top} ${width} ${height}`}
             style={{ maxWidth: width * 26, maxHeight: height * 26 }}>
@@ -93,7 +98,7 @@ export function ScanProgress({ snapshot, onClose }: { snapshot: MinimapSnapshot;
           {cache ? <span>{t('islandMap.terrain')}</span> : <>
             <b>{t('minimap.buildTiles', { count: cells.length })}</b>
             {current && !size && <span>{width} × {height}</span>}
-            <span>{t('minimap.buildRetries', { count: attempts })}</span>
+            <span>{partial ? t('islandMap.trees') + ' · ' + snapshot.trees.length : t('minimap.buildRetries', { count: attempts })}</span>
           </>}
           {size && <span>{size.join(' × ')} {cache ? t('islandMap.cells') : 'px'}</span>}
         </footer>

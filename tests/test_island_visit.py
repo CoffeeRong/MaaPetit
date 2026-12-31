@@ -1,5 +1,6 @@
 """Visiting an island cannot transfer ownership from a cache or a previous scan."""
 from contextlib import nullcontext
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -52,6 +53,37 @@ def visit(tmp_path, monkeypatch):
         )
 
     return store, center, capture
+
+
+@pytest.mark.parametrize("mode", ["pano", "flat_scan"])
+@pytest.mark.parametrize("column", [None, 7])
+def test_stitch_fault_survives_close_without_following_the_next_scan(visit, mode, column, monkeypatch):
+    from maapetit.agent.action import _flat_wasd
+    from maapetit.agent.navigation.stitch import StitchConflict
+
+    store, _, capture = visit
+
+    def fail(*a, **kw):
+        conflict = StitchConflict("private archive path", at=(3, column))
+        if "progress" in kw:
+            kw["progress"].conflict(conflict)
+        else:
+            kw["on_conflict"](conflict)
+        return False
+
+    state = store.root.parent / "runtime/minimap_state.json"
+    with monkeypatch.context() as patch:
+        patch.setattr(action, "_sweep_2d_rectified", fail)
+        patch.setattr(_flat_wasd, "stitch_wasd", fail)
+        assert not capture(mode).succeeded
+    payload = json.loads(state.read_text(encoding="utf-8"))
+    assert payload["phase"] == "failed" and not payload["active"]
+    assert payload["scan"]["reason"] == ("ScanTurnConflict" if column is None else "ScanTileConflict")
+    assert payload["scan"]["row"] == 3 and payload["scan"].get("column") == column
+    assert "private archive" not in str(payload)
+    assert capture("visual").succeeded
+    clean = json.loads(state.read_text(encoding="utf-8"))["scan"]
+    assert clean["id"] != payload["scan"]["id"] and "row" not in clean and not clean.get("reason")
 
 
 def test_spherical_camera_fallback_is_also_independent_without_a_choice(visit, monkeypatch):
@@ -237,6 +269,9 @@ def test_rejected_binding_saves_only_the_independent_photo(visit, monkeypatch, r
     assert item.succeeded and item.reason == "visual_ready"
     meta = store.load_meta(item.island_id)
     assert meta["map_source"] == "visual" and meta["terrain_reason"] == reason
+    state = json.loads((store.root.parent / "runtime/minimap_state.json").read_text(encoding="utf-8"))
+    assert state["phase"] == "ready" and state["scan"]["mode"] == "visual"
+    assert state["scan"]["reason"] == reason
     assert "game_cache" not in meta and "scan_alignment" not in meta and "world_grid" not in meta
     assert store.load_meta("older")["map_revision"] == "v1"
     assert store.load_grid(item.island_id) is None

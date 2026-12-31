@@ -19,6 +19,7 @@ from maapetit.agent.file_io import read_json, write_json
 from maapetit.agent.task_control import MapFrameRejected
 
 from .island_cache import IslandCacheStore
+from .stitch import StitchConflict
 
 MINIMAP_SCHEMA_VERSION: int = 1
 
@@ -502,6 +503,7 @@ class MapBuildProgress:
         self._cells: list[tuple[int, int]] = []
         self._attempts = 0
         self._planet = ""
+        self._conflict: tuple[int, int | None] | None = None
 
     @property
     def scan_id(self) -> str:
@@ -551,12 +553,20 @@ class MapBuildProgress:
     def stitching(self) -> None:
         self.stage("stitching")
 
+    def conflict(self, issue: StitchConflict) -> None:
+        # Raw exception text can contain local paths. Only send the location.
+        self._conflict = issue.at
+
     def failed(self, reason: str) -> None:
         """Keep the last real stage. A rejected scan is distinct from a user cancellation."""
+        scan = dict(self._scan(), reason=reason)
+        if self._conflict and reason == "stitch_failed":
+            row, column = self._conflict
+            scan.update(reason="ScanTurnConflict" if column is None else "ScanTileConflict", row=row, column=column)
         try:
             self._publisher.publish(
                 active=False, task_name="island_map", phase="failed", planet_name=self._planet, force=True,
-                progress={"done": len(self._cells)}, scan=dict(self._scan(), reason=reason),
+                progress={"done": len(self._cells)}, scan=scan,
             )
         except OSError:
             # Match the non-blocking behaviour of stage() and ready().
@@ -564,8 +574,12 @@ class MapBuildProgress:
 
     def ready(self, island_id: str, meta: dict[str, Any], width: int, height: int,
               trees: Sequence[Any], overrides_revision: int) -> None:
-        if meta.get("map_source") == "visual":
+        visual = meta.get("map_source") == "visual"
+        if visual:
             self._mode = "visual"
+        scan = self._scan()
+        if visual and (reason := meta.get("terrain_reason")) and isinstance(reason, str) and reason.isidentifier():
+            scan["reason"] = reason
         try:
             self._publisher.publish(
                 active=False, task_name="island_map", phase="ready", map_revision=meta["map_revision"],
@@ -573,7 +587,7 @@ class MapBuildProgress:
                 island_id=island_id, planet_name=str(meta.get("planet_name", "")),
                 pano_w=width, pano_h=height, tile_px=meta["tile_px"],
                 progress={"done": 0, "total": len(trees)}, trees=trees,
-                overrides_revision=overrides_revision, force=True, scan=self._scan(),
+                overrides_revision=overrides_revision, force=True, scan=scan,
             )
         except OSError:
             pass

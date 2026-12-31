@@ -1,4 +1,6 @@
 export default {
+  ScanTurnConflict: "{{row}}행과 {{next}}행을 맞출 수 없습니다. 이전 지도를 유지합니다.",
+  ScanTileConflict: "{{row}}행 {{col}}열을 맞출 수 없습니다. 이전 지도를 유지합니다.",
   stitch_failed: "이미지 정렬 실패. 이전 지도를 유지했습니다.",
   ScanAlignmentLost: "새 지형이 기존 지도와 일치하지 않습니다.",
   ShorelineMismatch: "해안선이 일치하지 않습니다.",

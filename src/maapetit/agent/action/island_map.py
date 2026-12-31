@@ -1230,10 +1230,14 @@ def run_island_map_init(
                     rows = capture_wasd(
                         runtime, zoom_clicks=0, on_capture=progress.captured, on_stage=progress.stage,
                         failed_tiles=store.root / f"_flat_{progress.scan_id}" if export_diagnostic else None,
+                        on_conflict=progress.conflict,
                     )
                     if rows:
                         progress.stitching()
-                    ok_scan = bool(rows) and stitch_wasd(rows, pano_cache, runtime, diagnostic_id=progress.scan_id if export_diagnostic else None)
+                    ok_scan = bool(rows) and stitch_wasd(
+                        rows, pano_cache, runtime, diagnostic_id=progress.scan_id if export_diagnostic else None,
+                        on_conflict=progress.conflict,
+                    )
                 else:
                     ok_scan = _sweep_2d_rectified(pano_cache, runtime, center_frame, session, h_rect, grid_rows, grid_cols, settings=settings, progress=progress, rigid_mode=use_rigid)
                 if not ok_scan:
