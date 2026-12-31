@@ -17,6 +17,7 @@ const requests: unknown[] = [];
 let unsupportedScreen: number[] | null;
 let binding: string;
 let refuseSave: boolean;
+let updatedLayer: number | undefined;
 const snapshots = [11, 22].map((key, index) => ({ id: String(key).repeat(12), account: index + 1, time: 123, map: 7, layers: 3 }));
 const preview = {
   preset: 'dense', native: [1600, 900], capture: null, squeeze: 1,
@@ -40,6 +41,7 @@ beforeEach(async () => {
   unsupportedScreen = null;
   binding = '';
   refuseSave = false;
+  updatedLayer = undefined;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', document);
   vi.stubGlobal('window', document.defaultView);
@@ -57,7 +59,9 @@ beforeEach(async () => {
     if (request.action === 'save' && request.snapshot !== undefined && !refuseSave) binding = request.snapshot;
     return {
       settings: { preset: 'standard', horizontal: 440, vertical: 215, settle: 280, snapshot: binding, adaptive: true },
-      snapshots: access === 'allowed' ? snapshots : [], cacheAccess: access,
+      snapshots: access === 'allowed' ? snapshots.map((item, i) => ({
+        ...item, addedCostLayer: updatedLayer === i && binding !== item.id,
+      })) : [], cacheAccess: access,
       preview: unsupportedScreen ? null : preview, unsupportedScreen, events: [],
       scans: readings.map(({ native, capture }, index) => ({
         id: String(index), time: 123, island: 'demo', status: 'ready', tiles: 8,
@@ -112,6 +116,19 @@ it.each([0, 1])('selects account %i by explicit snapshot and can return to stand
   expect(requests.at(-1)).toEqual({ action: 'save', snapshot: '', expectedSnapshot: snapshot });
   expect(box.textContent).toContain('islandMap.noTaskSnapshot');
   expect(close).not.toHaveBeenCalled();
+});
+
+it.each([0, 1])('explains changed cost data only for the proven candidate %i and waits for a new choice', async i => {
+  binding = 'f'.repeat(24);
+  updatedLayer = i;
+  await click('cacheAllow');
+  expect(box.textContent.split('islandMap.addedCostLayer')).toHaveLength(2);
+  expect(binding).toBe('f'.repeat(24));
+  expect(openMap).not.toHaveBeenCalled();
+  await click('useForTasks', i);
+  expect(requests.at(-1)).toEqual({ action: 'save', snapshot: snapshots[i].id, expectedSnapshot: 'f'.repeat(24) });
+  expect(box.textContent).not.toContain('islandMap.addedCostLayer');
+  expect(binding).toBe(snapshots[i].id);
 });
 
 it('does not acknowledge a stale or uncommitted selection as saved', async () => {
