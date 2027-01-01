@@ -1,51 +1,21 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import clsx from 'clsx';
 import { AlertTriangle, Info, Minus, Plus, Trash2, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Segmented } from '@/components/ui/Segmented';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
-import { uiLanguage } from '@/i18n';
 import { PLANTING_LEVELS } from '@/catalog/cropPlanting';
+import { DeadlinePlanner } from './DeadlinePlanner';
+import { deadlineAt, isDeadlineTier } from './fertilizerDeadline';
+import { FertilizerWizard } from './FertilizerWizard';
 import {
   FERTILIZER_MATERIALS, FERTILIZER_TYPES, MAX_FERTILIZER_INPUT_ITEMS, NPK_NEEDED, evaluateFertilizerBlend,
   getFertilizerTiersForLevel, recommendFertilizerCombos, type FertilizerBlendEvaluation, type FertilizerId,
   type FertilizerInputItem, type MaterialRank, type RecommendedFertilizerCombo,
 } from '@/catalog/fertilizer';
-import {
-  EXTRA_FERTILIZER_MATERIALS,
-  EXTRA_FERTILIZER_TYPES,
-  resolveExtraCropLocale,
-} from '@/catalog/cropPlantingLocales';
 import { formatDuration } from './duration';
 import { FertilizerTimerCard } from './FertilizerTimerCard';
-
-function useFertilizerLabels() {
-  const { t, i18n } = useTranslation();
-  const lang = uiLanguage(i18n.language);
-  const isZh = lang.toLowerCase().startsWith('zh');
-  const extraCropLocale = resolveExtraCropLocale(lang);
-  const pickLoc = <T,>(zh: T, en: T, vi: T): T => (lang === 'vi-VN' ? vi : isZh ? zh : en);
-  const fertName = (ft: (typeof FERTILIZER_TYPES)[number]) =>
-    extraCropLocale ? EXTRA_FERTILIZER_TYPES[extraCropLocale][ft.id].name : pickLoc(ft.zhName, ft.enName, ft.viName);
-  const fertCond = (ft: (typeof FERTILIZER_TYPES)[number]) =>
-    extraCropLocale ? EXTRA_FERTILIZER_TYPES[extraCropLocale][ft.id].condSummary : pickLoc(ft.condSummaryZh, ft.condSummaryEn, ft.condSummaryVi);
-  const fertEffect = (ft: (typeof FERTILIZER_TYPES)[number]) =>
-    extraCropLocale ? EXTRA_FERTILIZER_TYPES[extraCropLocale][ft.id].effect : pickLoc(ft.effectZh, ft.effectEn, ft.effectVi);
-  const fertPitfall = (ft: (typeof FERTILIZER_TYPES)[number]) =>
-    extraCropLocale ? EXTRA_FERTILIZER_TYPES[extraCropLocale][ft.id].pitfall : pickLoc(ft.pitfallZh, ft.pitfallEn, ft.pitfallVi);
-  const matName = (mat: (typeof FERTILIZER_MATERIALS)[number]) =>
-    extraCropLocale ? (EXTRA_FERTILIZER_MATERIALS[extraCropLocale][mat.id]?.name ?? mat.enName) : pickLoc(mat.zhName, mat.enName, mat.viName);
-  const matExamples = (mat: (typeof FERTILIZER_MATERIALS)[number]) =>
-    extraCropLocale ? (EXTRA_FERTILIZER_MATERIALS[extraCropLocale][mat.id]?.examples ?? mat.examplesEn) : pickLoc(mat.examplesZh, mat.examplesEn, mat.examplesVi);
-  const rankLabels = [
-    t('cropWorkbench.rankNormal'),
-    t('cropWorkbench.rankGood'),
-    t('cropWorkbench.rankPurple'),
-    t('cropWorkbench.rankGold'),
-  ];
-  return { t, fertName, fertCond, fertEffect, fertPitfall, matName, matExamples, rankLabels };
-}
+import { useFertilizerLabels } from './fertilizerLabels';
 
 interface FertilizerPanelProps {
   inputs: ReturnType<typeof useFertilizerInputs>;
@@ -65,9 +35,21 @@ export function useFertilizerInputs() {
   return { targetFertilizer, setTargetFertilizer, targetBags, setTargetBags, blendInputs, setBlendInputs };
 }
 
+function useNow(intervalMs = 30000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
 export function FertilizerPanel({ inputs, plantingLevel, onLevelChange, onClose, onOpenAssist }: FertilizerPanelProps) {
   const { t, fertName } = useFertilizerLabels();
   const { targetFertilizer, setTargetFertilizer, targetBags, setTargetBags, blendInputs, setBlendInputs } = inputs;
+  const now = useNow();
+  const [view, setView] = useState<'full' | 'wizard'>('full');
+  const [deadline, setDeadline] = useState(() => deadlineAt(now, '23:30'));
 
   const fertilizerTiers = useMemo(
     () => getFertilizerTiersForLevel(plantingLevel),
@@ -90,76 +72,117 @@ export function FertilizerPanel({ inputs, plantingLevel, onLevelChange, onClose,
   return (
     <div className="@container space-y-4">
       <FertilizerTimerCard onClose={onClose} onOpenAssist={onOpenAssist} />
-      <div className="mp-surface flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-text-primary">
-            {t('cropWorkbench.plantingLevelLabel')}
-          </span>
-          <SelectDropdown
-            ariaLabel={t('cropWorkbench.plantingLevelLabel')}
-            value={String(plantingLevel)}
-            onChange={(val) => onLevelChange(Number(val))}
-            align="start"
-            minMenuWidth={180}
-            className="min-w-[152px]"
-            triggerClassName="!h-8 !rounded-lg !border-border !bg-bg-secondary !px-2.5 !text-xs !font-semibold !text-text-primary"
-            options={PLANTING_LEVELS.map((lv) => ({
-              value: String(lv.level),
-              label: `Lv.${lv.level} (${t('cropWorkbench.maxBagsCap', { bags: lv.maxFertilizerBags })})`,
-            }))}
-          />
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="font-semibold text-text-primary">{t('cropWorkbench.targetFertLabel')}</span>
-          <Segmented<FertilizerId>
-            ariaLabel={t('cropWorkbench.targetFertLabel')}
-            semantic="toggle"
-            size="sm"
-            className="max-w-full flex-wrap"
-            options={FERTILIZER_TYPES.map(ft => ({ value: ft.id, label: fertName(ft) }))}
-            value={targetFertilizer}
-            onChange={setTargetFertilizer}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-text-secondary">
-            {t('cropWorkbench.targetTierLabel')}
-          </span>
-          <SelectDropdown
-            ariaLabel={t('cropWorkbench.targetTierLabel')}
-            value={String(effectiveTargetBags)}
-            onChange={(val) => setTargetBags(Number(val))}
-            align="end"
-            minMenuWidth={210}
-            className="min-w-[180px]"
-            triggerClassName="!h-8 !rounded-lg !border-border !bg-bg-secondary !px-2.5 !text-xs !font-semibold !text-text-primary tabular-nums"
-            options={fertilizerTiers
-              .filter((tr) => tr.bags >= 10)
-              .map((tr) => ({
-                value: String(tr.bags),
-                label: t('cropWorkbench.tierOption', {
-                  bags: tr.bags,
-                  score: tr.scoreBar,
-                  time: formatDuration(tr.minutes, t),
-                }),
-              }))}
-          />
-        </div>
+      <div className="flex justify-end">
+        <Segmented<'full' | 'wizard'>
+          ariaLabel={t('cropWorkbench.viewWizard')}
+          semantic="toggle"
+          size="sm"
+          options={[
+            { value: 'full', label: t('cropWorkbench.viewFull') },
+            { value: 'wizard', label: t('cropWorkbench.viewWizard') },
+          ]}
+          value={view}
+          onChange={setView}
+        />
       </div>
-      <div className="grid grid-cols-1 gap-4 @[920px]:grid-cols-12">
-        <div className="min-w-0 space-y-4 @[920px]:col-span-7">
-          <BlendSummary blendEval={blendEval} />
-          <MaterialList blendInputs={blendInputs} setBlendInputs={setBlendInputs} blendEval={blendEval} />
-        </div>
-        <div className="min-w-0 space-y-4 @[920px]:col-span-5">
-          <ComboList
-            recommendedCombos={recommendedCombos}
-            effectiveTargetBags={effectiveTargetBags}
-            onApply={setBlendInputs}
+      {view === 'wizard' ? (
+        <FertilizerWizard
+          plantingLevel={plantingLevel}
+          onLevelChange={onLevelChange}
+          targetFertilizer={targetFertilizer}
+          onTargetFertilizerChange={setTargetFertilizer}
+          now={now}
+          deadline={deadline}
+          onDeadlineChange={setDeadline}
+          onExit={() => setView('full')}
+          onApply={(items, bags) => {
+            setTargetBags(bags);
+            setBlendInputs(items);
+            setView('full');
+          }}
+        />
+      ) : (
+        <>
+          <div className="mp-surface flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-text-primary">
+                {t('cropWorkbench.plantingLevelLabel')}
+              </span>
+              <SelectDropdown
+                ariaLabel={t('cropWorkbench.plantingLevelLabel')}
+                value={String(plantingLevel)}
+                onChange={(val) => onLevelChange(Number(val))}
+                align="start"
+                minMenuWidth={180}
+                className="min-w-[152px]"
+                triggerClassName="!h-8 !rounded-lg !border-border !bg-bg-secondary !px-2.5 !text-xs !font-semibold !text-text-primary"
+                options={PLANTING_LEVELS.map((lv) => ({
+                  value: String(lv.level),
+                  label: `Lv.${lv.level} (${t('cropWorkbench.maxBagsCap', { bags: lv.maxFertilizerBags })})`,
+                }))}
+              />
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="font-semibold text-text-primary">{t('cropWorkbench.targetFertLabel')}</span>
+              <Segmented<FertilizerId>
+                ariaLabel={t('cropWorkbench.targetFertLabel')}
+                semantic="toggle"
+                size="sm"
+                className="max-w-full flex-wrap"
+                options={FERTILIZER_TYPES.map(ft => ({ value: ft.id, label: fertName(ft) }))}
+                value={targetFertilizer}
+                onChange={setTargetFertilizer}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-text-secondary">
+                {t('cropWorkbench.targetTierLabel')}
+              </span>
+              <SelectDropdown
+                ariaLabel={t('cropWorkbench.targetTierLabel')}
+                value={String(effectiveTargetBags)}
+                onChange={(val) => setTargetBags(Number(val))}
+                align="end"
+                minMenuWidth={210}
+                className="min-w-[180px]"
+                triggerClassName="!h-8 !rounded-lg !border-border !bg-bg-secondary !px-2.5 !text-xs !font-semibold !text-text-primary tabular-nums"
+                options={fertilizerTiers
+                  .filter(isDeadlineTier)
+                  .map((tr) => ({
+                    value: String(tr.bags),
+                    label: t('cropWorkbench.tierOption', {
+                      bags: tr.bags,
+                      score: tr.scoreBar,
+                      time: formatDuration(tr.minutes, t),
+                    }),
+                  }))}
+              />
+            </div>
+          </div>
+          <DeadlinePlanner
+            plantingLevel={plantingLevel}
+            now={now}
+            deadline={deadline}
+            onDeadlineChange={setDeadline}
+            currentBags={effectiveTargetBags}
+            onPickBags={setTargetBags}
           />
-          <FertilizerReference />
-        </div>
-      </div>
+          <div className="grid grid-cols-1 gap-4 @[920px]:grid-cols-12">
+            <div className="min-w-0 space-y-4 @[920px]:col-span-7">
+              <BlendSummary blendEval={blendEval} />
+              <MaterialList blendInputs={blendInputs} setBlendInputs={setBlendInputs} blendEval={blendEval} />
+            </div>
+            <div className="min-w-0 space-y-4 @[920px]:col-span-5">
+              <ComboList
+                recommendedCombos={recommendedCombos}
+                effectiveTargetBags={effectiveTargetBags}
+                onApply={setBlendInputs}
+              />
+              <FertilizerReference />
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -302,7 +325,7 @@ function BlendSummary({ blendEval }: { blendEval: FertilizerBlendEvaluation }) {
 
       {blendEval.exceedsItemLimit && (
         <div className="flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-text-primary">
-          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-danger" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
           <span>
             {t('cropWorkbench.inputLimitExceeded', {
               count: blendEval.totalItems,
@@ -314,7 +337,7 @@ function BlendSummary({ blendEval }: { blendEval: FertilizerBlendEvaluation }) {
 
       {blendEval.nextTier && blendEval.overflowScore > 0 && (
         <div className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-text-primary">
-          <Info className="h-4 w-4 mt-0.5 shrink-0" />
+          <Info className="h-4 w-4 shrink-0 text-accent" />
           <span>
             {t('cropWorkbench.overflowTip', {
               overflow: blendEval.overflowScore,
@@ -579,7 +602,7 @@ function FertilizerReference() {
           </p>
           <p className="text-text-primary">{fertEffect(ft)}</p>
           <p className="text-text-primary flex items-start gap-1">
-            <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <span>{fertPitfall(ft)}</span>
           </p>
         </div>
