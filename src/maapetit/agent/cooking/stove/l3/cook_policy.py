@@ -356,7 +356,7 @@ class CookPolicy:
             case "bar_expected":
                 return self._batch_fails(reason, f"{when}连续两帧都没有看到数量条，但料理记录里这道菜的熟练度已到「掌握」，应该可以调份数"
                                                  f"（已完成 {rounds} 轮）。为免做错份数已停止，没有点击「开始烹饪」；"
-                                                 "请核对游戏账号和料理记录（可以重新运行「扫描料理菜谱（重构版）」）。")
+                                                 "请核对游戏账号和料理记录（可以重新运行「扫描料理菜谱」）。")
             case "batch_in_cap":
                 return self._batch_fails(reason, f"{when}数量条显示 {shown.batch} 份，不在本轮可做的 1～{self.most} 份之内"
                                                  f"（已完成 {rounds} 轮），为免多做已停止。")

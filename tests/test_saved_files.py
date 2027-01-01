@@ -21,12 +21,13 @@ from maapetit.agent.cooking.plans.l4.options import Findings
 from maapetit.agent.cooking.plans.l4.plan import read_plan
 from maapetit.agent.cooking.plans.l4.reserve import read_settings
 from maapetit.agent.cooking.recipe_facts import Recipes
+from maapetit.agent.shared.marks import load_flower_ids
 import saved_files
 
 SAVED = Path(__file__).resolve().parents[1] / saved_files.SAVED
 GROUPS = "ingredient_groups"
 ACCOUNTS = sorted({(path.relative_to(SAVED).parts[0], path.parent.name if path.parent.name == "CN" else "", path.stem)
-                   for folder in ("cuisine", "backpack") for path in SAVED.glob(f"*/config/{folder}/**/*.json") if path.stem != GROUPS})
+                   for folder in ("cuisine", "backpack", "marks") for path in SAVED.glob(f"*/config/{folder}/**/*.json") if path.stem != GROUPS})
 OPTIONS = [path for path in sorted(SAVED.glob("*/task_options.json")) if path.parent.name != saved_files.TODAY]
 
 
@@ -59,6 +60,29 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
+def missing_ingredients(cuisine: dict, marks_file: Path) -> set[int]:
+    """Derive the expected exclusions from the saved files, before the agent rewrites anything."""
+    materials = load_catalog().materials
+    if not marks_file.exists():
+        listed = cuisine.get("collected") or {"items": [], "categories": []}
+        return {n for n, item in materials.items() if item.category in listed["categories"] and str(n) not in listed["items"]}
+
+    # A separate handbook supersedes the cooking list even when its coverage is partial.
+    saved = json.loads(marks_file.read_text(encoding="utf-8"))
+    whole, marks = saved["whole"], saved["marks"]
+    crops = set(marks.get("crop", {}))
+    flowers = {load_flower_ids().get(name) for name in marks.get("flower", {})}
+    missing = {n for n, item in materials.items() if item.category == "crop" and whole.get("crop") and str(n) not in crops}
+    missing.update(n for n, item in materials.items() if item.category == "flower" and whole.get("flower") and n not in flowers)
+
+    # Both water pages must be complete. An insect alone tells us nothing about these two pages.
+    water = {n for n, item in materials.items() if item.category in ("aquatic", "coastal")}
+    caught = {n for n in water if str(n) in marks.get("creature", {})}
+    if caught and all(whole.get(page, whole.get("creature")) for page in ("creature/fish", "creature/shore")):
+        missing.update(water - caught)
+    return missing
+
+
 @pytest.mark.parametrize("release, region, uid", ACCOUNTS)
 def test_the_agent_knows_all_that_a_release_saved_of_an_account(release, region, uid, home):
     shutil.copytree(SAVED / release / "config", home / "config")
@@ -80,15 +104,12 @@ def test_the_agent_knows_all_that_a_release_saved_of_an_account(release, region,
             "old numbers": {material for material in ingredients.get("carried", {}) if any(inventory.numbers.get(material, ()))},
         }
 
-    listed = own.get("collected") or {"items": [], "categories": []}
     said = {
         "level": own.get("cooking_level"),
         "learned": {name for name, dish in dishes.items() if dish["state"] == "unlocked" and dish["proficiency"] != 0},
         "proficiency": {name: dish["proficiency"] for name, dish in dishes.items()},
         "collected dishes": set((own.get("collected_recipes") or {}).get("items", ())) & set(dishes),
-        # In this record until the host had the marks of the handbooks
-        "not collected": {number for number, material in load_catalog().materials.items()
-                          if material.category in listed["categories"] and str(number) not in listed["items"]},
+        "not collected": missing_ingredients(own, home / "config" / "marks" / region / f"{uid}.json"),
         "counts": counts,
         "unread stars": unread,
         "old numbers": set(ingredients.get("carried", {})),

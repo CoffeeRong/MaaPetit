@@ -3,7 +3,7 @@
 This page describes the structure the cooking features (the agent tasks and the Cooking Recipe Workbench) share: a per-account cooking record, the workbench, and scanning and cooking built on the Agent layered framework (`maapetit.agent.layers`). Discussion is in [#842](https://github.com/architect9331/MaaPetit/issues/842), which grew out of [#606](https://github.com/architect9331/MaaPetit/issues/606).
 
 > [!NOTE]
-> Most of stages 1 to 5 are implemented; see "Implementation Status" below. The rest is still a plan, and this page is updated as it lands. The Auto-Cooking task now runs the new agent; the two scan tasks are in the "Experimental Tasks" group with "(Refactored)" in their names; "Recipe discovery and hints" is unchanged.
+> Most of stages 1 to 5 are implemented; see "Implementation Status" below. The rest is still a plan, and this page is updated as it lands. The Auto-Cooking task now runs the new agent; the two scan tasks are in the "Experimental Tasks" group; "Recipe discovery and hints" is unchanged.
 
 ## Motivation
 
@@ -26,14 +26,14 @@ This page describes the structure the cooking features (the agent tasks and the 
 | 1 | Game catalog: consistency tests and the read-only `cooking/catalog.py` | Implemented; the three refactored tasks read recipes, slot candidates, and materials from it |
 | 2 | Account record | Implemented |
 | 3 | Recipe states in the workbench, with "Collection" and the Pantry Matcher merged in | Implemented; the inventory can be edited by hand, and the "Collection" checkmarks live in the account record |
-| 4 | Scanning the inventory, recipe states, and proficiency | Implemented: "Scan Cooking Inventory (Refactored)" and "Scan Cooking Recipes (Refactored)" |
+| 4 | Scanning the inventory, recipe states, and proficiency | Implemented: "Scan Cooking Inventory" and "Scan Cooking Recipes" |
 | 5 | Auto-Cooking | Implemented, and what the `auto_cook` task runs: cooking by portions, choosing the ingredient per slot, star tiers, and a reserve per ingredient; the options in the task flow and the workbench Auto-Cook tab offer the same settings |
 
 ## Features
 
-### Scan Cooking Inventory (Refactored)
+### Scan Cooking Inventory
 
-Reads the type, stars, and count of each ingredient from the All list of Free Cook, page by page, into its report, and the host puts them into the current account's inventory (`keep_ingredients` in `backpack.rs`). It never uses ingredients or cooks. L2 selects a stack whose icon is not recognized (`IngredientListVision.read_card`): the name on its card counts only when two looks in a row read the same one and it exists in that rarity; then it clicks the minus until two looks in a row show none. L3 selects each stack once, and stops doing so after 4 stacks in a row without a name. When a stack cannot be taken out, the scan stops with nothing in its report (`TrayNotEmpty`). It can be started from **Scan inventory** on the workbench Inventory tab. For users, see [Scan Cooking Inventory](../manual/features/cooking.md#scan-cooking-inventory-refactored).
+Reads the type, stars, and count of each ingredient from the All list of Free Cook, page by page, into its report, and the host puts them into the current account's inventory (`keep_ingredients` in `backpack.rs`). It never uses ingredients or cooks. L2 selects a stack whose icon is not recognized (`IngredientListVision.read_card`): the name on its card counts only when two looks in a row read the same one and it exists in that rarity; then it clicks the minus until two looks in a row show none. L3 selects each stack once, and stops doing so after 4 stacks in a row without a name. When a stack cannot be taken out, the scan stops with nothing in its report (`TrayNotEmpty`). It can be started from **Scan inventory** on the workbench Inventory tab. For users, see [Scan Cooking Inventory](../manual/features/cooking.md#scan-cooking-inventory).
 
 - **Counting by position**: each stack is numbered by its row and column in the whole list. A stack shown on two overlapping pages counts once, and two stacks that look alike (same ingredient, stars, and quality) count twice. When two pages read one stack differently, the larger reading is not taken; the stack is recorded as not fully read.
 - **Joining pages**: which row of the whole list a new page begins with is up to the common `ListReader`. Rows that are whole on both pages are compared stack by stack by their pictures, and how far the thumb went tells rows apart that look alike. Rows are found by what lies on the paper of the list (`stack_rows` in `cooking/vision/ingredient_grid.py`), so a stack that is not recognized counts too. When two pages do not fit together, the walk ends there and the scan is marked partial instead of guessing.
@@ -43,7 +43,7 @@ Reads the type, stars, and count of each ingredient from the All list of Free Co
 - **Scrolling**: the thumb is dragged, or the list itself when the thumb does not move it. An input reported as failed may still have been sent, so the list is looked at before another way is tried, and nothing more is sent after a stop.
 - **One list**: choosing for a slot and the tray of Free Cook turn the same list. All three go through it with `StackReader` in `cooking/ingredients/l3/stack_reader.py`, and only say what they do on each page. Where a screen draws it, how far the track of its thumb goes, and where its last row comes to rest is a `ListLayout` in `cooking/vision/ingredient_grid.py`. The list of a slot is longer than that of Free Cook: its track by 39 px, and what shows of it reaches 46 px lower. Where its last row comes to rest was never recorded and follows from its track.
 
-### Scan Cooking Recipes (Refactored)
+### Scan Cooking Recipes
 
 Opens the four recipe tabs in turn, names each card from its dish picture (checking one card per tab first), and reads the proficiency from the bottom of the card into its report, which the host puts into the cooking record of the account. It can be started from **Sync cooking station** on the workbench Recipes tab. Unread dishes of a tab are recorded as locked only when the tab was read from the top to the end of the list and its collection count matches the dishes read. The Secret tab shows no count but lists only learned recipes, so the same applies once its end is seen and every name is read. Cards are numbered by row and column too, and none is read twice. The ends are told as in the ingredient list, by the thumb and the last row, and in a tab without a thumb by whether a card begins where the next row would (`cooking/recipes/l2/card_list.py`). When the list stops moving before an end, that tab counts as read in part: what was read is recorded, and the rest is left as it was.
 
@@ -198,7 +198,7 @@ The new code no longer uses these files. Only the automatic modes of Recipe disc
 
 | Old code | Replaced by | Before deleting |
 | --- | --- | --- |
-| `action/recipe_explore.py` | Reading the recipe list: Scan Cooking Recipes (Refactored), with the card recognition in `cooking/vision/recipe_cards.py` and the foreground clicks and wheel in `layers/l1/native_input.py`. Exploring: the explore step of Auto-Cooking, started from the Auto-Explore tab, which replaces only part of it, see the next section | The registration of `maapetit.recipe_explore` moves to `recipe_hint.py`, which keeps only Overlay only. Its cases are in `tests/test_recipe_hint.py`; the recognition functions have cases of their own in `tests/test_cooking_pictures.py` |
+| `action/recipe_explore.py` | Reading the recipe list: Scan Cooking Recipes, with the card recognition in `cooking/vision/recipe_cards.py` and the foreground clicks and wheel in `layers/l1/native_input.py`. Exploring: the explore step of Auto-Cooking, started from the Auto-Explore tab, which replaces only part of it, see the next section | The registration of `maapetit.recipe_explore` moves to `recipe_hint.py`, which keeps only Overlay only. Its cases are in `tests/test_recipe_hint.py`; the recognition functions have cases of their own in `tests/test_cooking_pictures.py` |
 | `recipe_vision.py` | Ingredient icons, stars, counts, and the minus badge: `cooking/vision/ingredients.py`. The ingredient and slot lists: `cooking/ingredients/l2/ingredient_list.py` and `cooking/slots/l2/picker.py` | Nothing |
 | `recipe_inventory.py` | The tabs of the ingredient list: `cooking/vision/ingredients.py`. Picking and unlock rules: `cooking/free/l3/free.py` and `cooking/free/l4/explorer.py` | Nothing |
 

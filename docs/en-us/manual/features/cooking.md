@@ -115,9 +115,9 @@ Automatic modes consume ingredients. Both the quality cap and permission to use 
 
 Free cooking reuses local records for each account. The initial scan records both mastered and pending recipes. Only confirmed pending dishes from the regular catalog are eligible. If a reward is collected without a confirmed unlock, the attempt stays recorded. Cooking continues once the free cooking screen returns with empty slots. Enable **Rescan before free cooking** after unlocking recipes manually or increasing your cooking level. Free-cooking exclusives rely on local history, so manually prepared dishes may repeat. An interrupted scan preserves the previous pending list. A completed scan allows retries for recipes confirmed as unmastered. Unverified recipes keep their duplicate protection. If the first page is unreadable, check the display profile and include the capture size and a screenshot with the UID hidden in your report.
 
-## Scan Cooking Inventory (Refactored)
+## Scan Cooking Inventory
 
-**Scan Cooking Inventory (Refactored)** in the **Experimental Tasks** group reads your ingredient inventory from the game into the current account's cooking record. The Inventory tab and the **In stock** filter of the Cooking Recipe Workbench use this record.
+**Scan Cooking Inventory** in the **Experimental Tasks** group reads your ingredient inventory from the game into the current account's cooking record. The Inventory tab and the **In stock** filter of the Cooking Recipe Workbench use this record.
 
 1. Open the recipe list or Free Cook at the stove and keep the game in the foreground.
 2. Run the task, either from your task flow or with **Scan inventory** on the Inventory tab of the Cooking Recipe Workbench (this leaves your task list unchanged). It switches to Free Cook, selects **All** at the top of the category strip, and reads the whole ingredient list from top to bottom.
@@ -129,9 +129,9 @@ The task counts stacks by their position in the list and checks the row two neig
 
 This experimental task is rewritten on the new layered agent framework and does not affect **Recipe discovery and hints**.
 
-## Scan Cooking Recipes (Refactored)
+## Scan Cooking Recipes
 
-**Scan Cooking Recipes (Refactored)** in the **Experimental Tasks** group reads the unlock status and proficiency of every dish in the stove's recipe list into the current account's cooking record. The status labels and filters of the Cooking Recipe Workbench use this record.
+**Scan Cooking Recipes** in the **Experimental Tasks** group reads the unlock status and proficiency of every dish in the stove's recipe list into the current account's cooking record. The status labels and filters of the Cooking Recipe Workbench use this record.
 
 1. Open the recipe list or Free Cook at the stove and keep the game in the foreground.
 2. Run the task, either from your task flow or with **Sync cooking station** at the top of the Recipes tab of the Cooking Recipe Workbench (this leaves your task list unchanged). It returns to the recipe list, opens the Simple, Signature, Banquet and Secret tabs in turn, and from the top names each card from its dish picture. The proficiency comes from the bottom of each card: To master, Beginner, Proficient, Skilled or Perfect.

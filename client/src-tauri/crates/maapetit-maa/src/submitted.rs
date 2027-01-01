@@ -85,14 +85,14 @@ const ORDINARY: &[BuiltinTask] = &[
     BuiltinTask {
         key: "cooking_inventory_scan_next",
         entry: "MaaPetit_CookingInventoryScanNext",
-        zh: "扫描料理库存（重构版）",
-        en: "Scan Cooking Inventory (Refactored)",
+        zh: "扫描料理库存",
+        en: "Scan Cooking Inventory",
     },
     BuiltinTask {
         key: "cooking_recipe_scan_next",
         entry: "MaaPetit_CookingRecipeScanNext",
-        zh: "扫描料理菜谱（重构版）",
-        en: "Scan Cooking Recipes (Refactored)",
+        zh: "扫描料理菜谱",
+        en: "Scan Cooking Recipes",
     },
     BuiltinTask {
         key: "shop_bulk_buy",
