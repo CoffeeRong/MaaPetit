@@ -24,14 +24,16 @@ export function FloatingScroll({ as: Viewport = 'div', frameClassName = 'flex-1'
     pane.dataset.floating = '';
 
     let ratio = 0;
+    let range = 0;
     let idle: number;
     const position = () => {
       pane.toggleAttribute('data-scrolled', pane.scrollTop > 0);
+      pane.toggleAttribute('data-scroll-more', pane.scrollTop + 1 < range);
       thumb.style.transform = 'translateY(' + pane.scrollTop * ratio + 'px)';
     };
     const measure = () => {
       const height = pane.clientHeight;
-      const range = pane.scrollHeight - height;
+      range = pane.scrollHeight - height;
       // Keep the thumb below sticky page headers and queue controls.
       const inset = parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0;
       const track = Math.max(0, height - inset);
@@ -81,6 +83,7 @@ export function FloatingScroll({ as: Viewport = 'div', frameClassName = 'flex-1'
     };
     return () => {
       delete pane.dataset.floating;
+      pane.removeAttribute('data-scroll-more');
       window.clearTimeout(idle);
       resize.disconnect();
       mutations.disconnect();

@@ -1038,20 +1038,54 @@ html.dark .has-background-image[data-winter-sky] .mp-window-controls {
   --color-bg-hover: rgba(142, 212, 255, 0.18);
 }
 
+/* Fade clipped rows only while the menu can still scroll down. */
+[data-winter-sky] .mp-nav-rail nav[data-scroll-more]:not(:has(:focus-visible)) {
+  mask-image: linear-gradient(to bottom, black calc(100% - 22px), transparent);
+}
+[data-winter-sky] .mp-nav-rail nav {
+  scroll-padding-bottom: 22px;
+}
+
 /* Consume only spare rail height. Cancel the nav gap even if no room remains. */
 .winter-drift, .winter-friends { display: none; }
 [data-winter-sky] [data-collapsed="false"] .winter-drift {
   display: block;
-  container-type: size;
+  container: winter-rail / size;
+  position: relative;
+  min-height: 0;
+  overflow: clip;
   flex: 1 0 0;
   margin-top: -1rem;
   width: calc(100cqw - 1.5rem);
   pointer-events: none;
 }
-@container (min-height: 90px) and (min-width: 132px) {
+/* The footer stays visible even when there is no spare room for the pair. */
+[data-winter-sky] [data-collapsed="false"] .mp-conn-card {
+  background:
+    radial-gradient(ellipse 86% 64% at 92% 122%, var(--mp-glass-color) 98%, transparent),
+    linear-gradient(135deg, var(--mp-glass-color), var(--mxu-bg-chrome));
+  border-color: color-mix(in srgb, var(--color-accent) 24%, var(--color-border));
+}
+[data-winter-sky] .mp-nav-rail {
+  --mp-glass-color: rgb(224 241 253 / 86%);
+}
+.dark [data-winter-sky] .mp-nav-rail {
+  --mp-glass-color: rgb(13 39 68 / 86%);
+}
+.winter-connection-flake { display: none; }
+@container (min-width: 156px) {
+  [data-winter-sky] [data-collapsed="false"] .winter-connection-flake {
+    display: block;
+    color: var(--color-accent);
+    opacity: .7;
+  }
+}
+@container winter-rail (min-height: 44px) and (min-width: 112px) {
   .winter-friends {
     position: absolute;
-    inset: auto 0 8px;
+    inset: auto 0 2px;
+    transform: scale(.52);
+    transform-origin: center bottom;
     display: flex;
     align-items: end;
     justify-content: center;
@@ -1063,6 +1097,12 @@ html.dark .has-background-image[data-winter-sky] .mp-window-controls {
   .dark .winter-friends {
     background: radial-gradient(ellipse 46% 12% at 50% 88%, rgba(124, 194, 236, 0.22) 45%, transparent 100%);
   }
+}
+@container winter-rail (min-height: 62px) {
+  .winter-friends { transform: scale(.76); }
+}
+@container winter-rail (min-height: 84px) {
+  .winter-friends { transform: none; bottom: 8px; }
 }
 .winter-snowman {
   --knit: #468ac1;

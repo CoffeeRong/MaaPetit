@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
   Gamepad2,
+  Snowflake,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -306,6 +307,7 @@ export function DesktopSidebar() {
               <span className="mp-nav-fade flex-1 min-w-0 truncate text-caption font-semibold text-text-primary">
                 {connectionPill.label}
               </span>
+              <Snowflake className="winter-connection-flake size-4 shrink-0" aria-hidden="true" />
             </button>
           </Tooltip>
           {tauriRuntime && (
