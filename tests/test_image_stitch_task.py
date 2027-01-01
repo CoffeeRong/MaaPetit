@@ -162,6 +162,30 @@ def test_hd_export_closes_the_map_before_composition(tmp_path, camera):
     assert not list(tmp_path.rglob("*.npz"))
 
 
+@pytest.mark.parametrize("gap", [0, 1, 31])
+def test_flat_png_uses_coverage_and_keeps_the_visible_south_shore(tmp_path, camera, monkeypatch, gap):
+    from maapetit.agent.action import _island_stitch as export
+
+    # The corner and the visible pier are both black. Only the coverage mask
+    # distinguishes absent observations from legitimately dark map pixels.
+    color = np.zeros((16, 48, 3), np.uint8)
+    color[-1, -1] = (90, 110, 150)
+    mask = np.full(color.shape[:2], 255, np.uint8)
+    mask[-4:, :gap] = 0
+    monkeypatch.setattr(export, "capture_wasd", lambda *a, **kw: [[color]])
+    monkeypatch.setattr(export, "stitch_frames", lambda *a: (color, mask, {}))
+
+    output = Path(scan(camera, tmp_path, "stitch_flat").diagnostic_path)
+    png = cv2.imdecode(np.frombuffer(output.read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
+    assert np.array_equal(png[:, :, :3], color)
+    if gap:
+        assert png.shape[2] == 4 and np.array_equal(png[:, :, 3], mask)
+    else:
+        assert png.shape[2] == 3
+    info = json.loads(output.with_name("manifest.json").read_text("utf-8"))
+    assert info["quality"]["transparent_pixels"] == gap * 4
+
+
 def test_write_failure_cannot_publish_half_an_export(tmp_path, monkeypatch):
     from maapetit.agent.action._island_stitch import _publish
 
@@ -186,3 +210,12 @@ def test_export_modes_are_explicit_and_never_become_the_default():
         for locale in ("zh_cn", "zh_tw", "en_us", "ja_jp", "ko_kr"):
             labels = json.loads((root / "resource" / "i18n" / f"{locale}.json").read_text("utf-8"))
             assert labels[entry["label"][1:]]
+
+
+def test_task_help_identifies_the_export_directory_before_opening_the_source_picker():
+    root = Path(__file__).resolve().parents[1]
+    tasks = json.loads((root / "tasks/Gathering.json").read_text("utf-8"))["task"]
+    init = next(t for t in tasks if t["entry"] == "MaaPetit_IslandMapInit")
+    for locale in ("zh_cn", "zh_tw", "en_us", "ja_jp", "ko_kr"):
+        labels = json.loads((root / "resource" / "i18n" / f"{locale}.json").read_text("utf-8"))
+        assert "cache/islands/_stitches" in labels[init["description"][1:]], locale
