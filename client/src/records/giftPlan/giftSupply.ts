@@ -5,7 +5,7 @@ import { craftsFromStock } from '@/records/crafts';
 import { craftProfit } from '@/catalog/craftProfit';
 import { dishesFromStock } from '@/records/recipeStatus';
 import { entryOf, heldCount, type Inventory } from '@/records/inventory';
-import { possibleLikes, type GiftLike, type GiftUnlockHint, type GiftSupply, type HeldGift, type MadeGift, type Receiver } from './giftPlan';
+import { observedOverlap, possibleLikes, type GiftLike, type GiftUnlockHint, type GiftSupply, type HeldGift, type MadeGift, type Receiver } from './giftPlan';
 import { giftPrice } from '@/catalog/handbookGiftItems';
 import { giftPreferenceItems } from '@/catalog/handbookGiftTags';
 import type { neighbors } from '@/catalog/handbookNeighbors';
@@ -43,7 +43,7 @@ export function giftReceiver(neighbor: Neighbor, found: FoundGifts | undefined, 
 
 export type PreferenceStock = Pick<GiftStock, 'inventory' | 'living'> & { ids: BackpackItemIds | null };
 
-/** 实测只改变清单的第一排序条件。仍保留多重匹配提示，不改变自动推荐。 */
+/** 实测只改变清单的第一排序条件，仍保留多重匹配提示。 */
 function unlockRank(hint: GiftUnlockHint | undefined) {
   if (hint?.kind === 'clear') return 0;
   if (hint?.kind === 'inferred') return 1;
@@ -148,7 +148,7 @@ const moneyNeeded = ({ glenn = Infinity, neighborPrice = Infinity }: LivingItem,
  * 确定还没解锁、只有服饰能解锁的喜好（拖鞋、连衣裙、点名的几件），背包里又没有友邻版：先要有普通款，友邻衣橱才会刷出友邻版。
  * 每条挑一件：先看送出去会不会算成别的（`possibleLikes`），一定会的不列；再是已经有普通款的，最后是花得最少的
  */
-export function outfitsToPrepare({ likes, dislikes }: Receiver, { bag }: GiftSupply, living: LivingEntries, owned: ReadonlySet<string>): OutfitToPrepare[] {
+export function outfitsToPrepare({ id, likes, dislikes }: Receiver, { bag }: GiftSupply, living: LivingEntries, owned: ReadonlySet<string>): OutfitToPrepare[] {
   return likes.flatMap((like) => {
     const { name, found, unsure, items, inferred } = like;
     if (found || unsure || inferred.size || [...items].some((item) => living.get(item)?.catalog.id !== 'clothing')) return [];
@@ -156,8 +156,11 @@ export function outfitsToPrepare({ likes, dislikes }: Receiver, { bag }: GiftSup
     const outfits = [...items].flatMap((outfit) => {
       const possible = possibleLikes(likes, outfit);
       if (!possible.includes(like) || dislikes.some((dislike) => dislike.items.has(outfit))) return [];
+      const seen = observedOverlap(id, outfit, possible);
+      if (seen?.other === like) return [];
       const { item } = living.get(outfit)!;
-      return [{ item, held: bag.has(outfit), doubtful: possible.length > 1, owned: has(item), cost: moneyNeeded(item, has(item)) }];
+      const doubtful = possible.length > 1 && seen?.credited !== like;
+      return [{ item, held: bag.has(outfit), doubtful, owned: has(item), cost: moneyNeeded(item, has(item)) }];
     });
     if (outfits.some(({ held, doubtful }) => held && !doubtful)) return [];
     const [best] = outfits.filter(({ held }) => !held).sort((a, b) => Number(a.doubtful) - Number(b.doubtful) || Number(b.owned) - Number(a.owned)

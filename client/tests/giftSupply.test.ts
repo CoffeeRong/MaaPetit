@@ -6,7 +6,7 @@ import { neighbors } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries, type LivingEntries } from '@/catalog/livingLookup';
 import { getMaterialByName, getMaterialSellPrice } from '@/catalog/materialPrices';
 import { giftUnlockHints, planGifts, type GiftUnlockHint, type Receiver } from '@/records/giftPlan/giftPlan';
-import { giftReceiver, giftSupply, givenName, orderPreferenceItems } from '@/records/giftPlan/giftSupply';
+import { giftReceiver, giftSupply, givenName, orderPreferenceItems, outfitsToPrepare } from '@/records/giftPlan/giftSupply';
 import { giftKey } from '@/records/neighbors/neighborProgress';
 import type { CookingRecord } from '@/records/cooking/cookingRecord';
 import type { Inventory } from '@/records/inventory/inventory';
@@ -20,20 +20,23 @@ let living: LivingEntries;
 let ids: BackpackItemIds;
 beforeAll(async () => { [living, ids] = await Promise.all([loadLivingEntries(), loadBackpackItemIds()]); });
 
-// 实测每次只计入一条。蛮蛮和鹤玉计入已解锁的颜色，绵朵莉却新解锁了连衣裙。
+// 实测每次只计入一条。即使友邻和两条喜好相同，送不同物品也可能计入不同的喜好。
 it.each([
   ['缇卡', '拾穗丰收谷仓', '木制', '农牧装饰'],
   ['蛮蛮', '黑色暖绒拖鞋', '黑色', '拖鞋'],
   ['鹤玉', '蓝色拼花瓷浴缸', '白色', '浴缸'],
   ['鹤玉', '沐芒浴缸', '白色', '浴缸'],
+  ['鹤玉', '不知寒梅浴桶', '浴缸', '白色'],
   ['缇卡', '白色编织挂毯', '木制', '毛线'],
   ['绵朵莉', '冬日雪宴裙', '连衣裙', '蓝色'],
   ['哈佩诺', '映央小圆桌', '木制', '彩色'],
-])('keeps both matches possible for %s when giving %s', (name, item, credited, other) => {
+])('uses the observation for %s receiving %s without guaranteeing the result', (name, item, credited, other) => {
   const neighbor = neighbors.find(n => n.names['zh-CN'] === name)!;
   const receiver = giftReceiver(neighbor, undefined, living);
   const hits = receiver.likes.filter(like => like.items.has(item));
   expect(hits.map(like => like.name)).toEqual(expect.arrayContaining([credited, other]));
+  const have = supply(stock({}), {});
+  const available = { ...have, bag: new Map([[item, { id: have.ids.get(item)!, known: 1, possible: 1, value: 10 }]]) };
   for (const hit of hits) {
     for (const found of [true, false]) {
       const mixed = { ...receiver, likes: receiver.likes.map(like => ({ ...like, found: like === hit ? found : !found })) };
@@ -41,8 +44,49 @@ it.each([
       expect(hint?.kind).toBe('possible');
       if (hit.name === credited) expect(hint).toEqual({ kind: 'possible', by: other, observed: 'hit' });
       if (hit.name === other) expect(hint).toEqual({ kind: 'possible', by: credited, observed: 'miss' });
+      const fresh = !mixed.likes.find(like => like.name === credited)!.found;
+      expect(planGifts([mixed], available, 'cost').gifts.get(receiver.id)).toMatchObject({
+        name: item, match: { name: credited }, fresh, doubtful: fresh,
+      });
     }
   }
+});
+
+it.each(['cost', 'visits'] as const)('keeps the shop bathtubs as regular white gifts when optimizing %s', goal => {
+  const heyu = neighbors.find(n => n.id === 'heyu')!;
+  const receiver = giftReceiver(heyu, { like: { '#白色': true, '#浴缸': false } }, living);
+  const names = ['蓝色拼花瓷浴缸', '沐芒浴缸'];
+  const have = supply(stock({}), {});
+  const shop = new Map(names.map(item => [item, have.shop.get(item)!]));
+  const plan = planGifts([receiver], { ...have, shop, purchases: 1 }, goal);
+  expect(plan.gifts.get('heyu')).toMatchObject({ source: 'shop', match: { name: '白色' }, fresh: false });
+});
+
+it('does not prepare the only available slippers for a tag they missed for this neighbor', () => {
+  const item = '黑色暖绒拖鞋';
+  const receiver = giftReceiver(neighbors.find(n => n.id === 'manna')!, undefined, living);
+  const likes = receiver.likes.filter(like => like.items.has(item)).map(like => ({
+    ...like, items: new Set([item]), found: like.name !== '拖鞋',
+  }));
+  const prepare = (id: string) => outfitsToPrepare({ ...receiver, id, likes }, supply(stock({}), {}), living, new Set());
+  expect(prepare('manna')).toEqual([]);
+  expect(prepare('other')).toMatchObject([{ gift: '拖鞋', item: { name: item } }]);
+});
+
+it('counts an observed dress like an unambiguous one when deciding what to prepare for Medowlyn', () => {
+  const winter = '冬日雪宴裙', red = '榴红背带裙';
+  const receiver = giftReceiver(neighbors.find(n => n.id === 'medowlyn')!, { like: { '#蓝色': true, '#连衣裙': false } }, living);
+  const likes = receiver.likes.filter(like => like.name === '蓝色' || like.name === '连衣裙').map(like => ({
+    ...like, items: new Set([winter, red].filter(item => like.items.has(item))),
+  }));
+  const empty = supply(stock({}), {});
+  const prepare = (have: typeof empty, ...owned: string[]) => outfitsToPrepare(
+    { ...receiver, likes }, have, living, new Set(owned.map(name => String(living.get(name)!.item.id))),
+  );
+  const held = supply(stock({ [empty.ids.get(winter)!]: [1] }), {});
+  expect(prepare(held)).toEqual([]);
+  expect(prepare(empty, winter)).toMatchObject([{ gift: '连衣裙', item: { name: winter }, owned: true }]);
+  expect(prepare(empty, winter, red)).toMatchObject([{ gift: '连衣裙', item: { name: red }, owned: true }]);
 });
 
 it.each(['hit', 'miss'] as const)('treats an observed %s as a tie with its tier before comparing stock and price', observed => {

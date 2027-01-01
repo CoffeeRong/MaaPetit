@@ -149,15 +149,29 @@ export function possibleLikes(likes: readonly GiftLike[], item: string): readonl
   return loved.length ? loved : likes.filter(({ items, inferred }) => items.has(item) || inferred.has(item));
 }
 
-/** 赠送该物品所针对的喜好：在可能计入的几条中，未解锁且把握较大的优先。不符合任何一条时为 null */
-function hopedFor(likes: readonly GiftLike[], item: string): Pick<GiftChoice, 'match' | 'fresh' | 'doubtful'> | null {
-  const possible = possibleLikes(likes, item);
+/** 同一位友邻收到同一件物品，且两个标签今天仍都匹配，才参考这次实测。 */
+export function observedOverlap(neighborId: string, item: string, possible: readonly GiftLike[]) {
+  if (possible.length < 2) return;
+  const seen = observedGiftCredit(neighborId, item);
+  if (!seen) return;
+  const credited = possible.find(like => like.key === `#${seen.credited}`);
+  const other = possible.find(like => like.key === `#${seen.other}`);
+  if (credited && other) return { credited, other };
+}
+
+/** 实测命中与单一匹配同档，但多重匹配仍提示「可能」，送出后不自动登记解锁。 */
+function hopedFor(receiver: Receiver, item: string) {
+  const possible = possibleLikes(receiver.likes, item);
   if (!possible.length) return null;
   // 资料中明确符合的优先于按花色推测的，已记录未解锁的优先于没有记录的
   const rank = ({ found, items, unsure }: GiftLike) => Number(found) * 4 + Number(!items.has(item)) * 2 + Number(unsure === true);
-  const match = possible.reduce((best, like) => (rank(like) < rank(best) ? like : best));
+  const seen = observedOverlap(receiver.id, item, possible);
+  const match = seen?.credited
+    ?? possible.reduce((best, like) => (rank(like) < rank(best) ? like : best));
   const fresh = !match.found;
-  return { match, fresh, doubtful: !match.items.has(item) || (fresh && (possible.length > 1 || match.unsure === true)) };
+  const uncertain = !match.items.has(item) || (fresh && match.unsure === true);
+  const overlap = fresh && possible.length > 1;
+  return { match, fresh, doubtful: uncertain || overlap, lowerPriority: uncertain || (overlap && !seen) };
 }
 
 /** 两个价格中的较低者；未知的不参与比较 */
@@ -208,10 +222,11 @@ export function giftUnlockHints(receiver: Receiver, reaction: GiftReaction, key:
         hints.set(item, { kind: 'blocked', by: other.name });
         continue;
       }
-      // 仅给仍同时匹配这两个标签的候选加实测提示。自动推荐继续按原规则计算。
-      const seen = target.key.startsWith('#') && observedGiftCredit(receiver.id, item, target.name);
-      if (seen && possible.some(like => like.key === `#${seen.also}`)) {
-        hints.set(item, { kind: 'possible', by: seen.also, observed: seen.result });
+      const seen = observedOverlap(receiver.id, item, possible);
+      if (seen?.credited === target) {
+        hints.set(item, { kind: 'possible', by: seen.other.name, observed: 'hit' });
+      } else if (seen?.other === target) {
+        hints.set(item, { kind: 'possible', by: seen.credited.name, observed: 'miss' });
       } else {
         hints.set(item, { kind: 'possible', by: other.name });
       }
@@ -227,8 +242,8 @@ function options(receiver: Receiver, supply: GiftSupply): Option[] {
   const found: Option[] = [];
   for (const [name, opinion] of opinionsOf(receiver)) {
     if (!worthGiving(opinion) || receiver.skipped.has(name)) continue;
-    const { match, fresh, doubtful } = hopedFor(receiver.likes, name)!;
-    const base = GIVEN + (fresh ? FRESH : 0) - (doubtful ? DOUBT : 0) + (match.reaction === 'love' ? LOVED : 0);
+    const { match, fresh, doubtful, lowerPriority } = hopedFor(receiver, name)!;
+    const base = GIVEN + (fresh ? FRESH : 0) - (lowerPriority ? DOUBT : 0) + (match.reaction === 'love' ? LOVED : 0);
     const add = (source: GiftSource, cost: number | null, count: number, untried = false, weight = cost) => {
       if (count <= 0) return;
       const value = base - (untried ? DOUBT : 0) + HANDY[source] - COIN * Math.min(UNKNOWN_COST, weight ?? UNKNOWN_COST);

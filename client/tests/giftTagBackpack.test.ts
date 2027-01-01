@@ -76,12 +76,13 @@ describe('the item list of a gift tag', () => {
     const row = (name: string) => rows().find(text => text.startsWith(name))!;
     for (const state of ['locked', 'found', 'unknown'] as const) {
       await show('浴缸', state);
-      expect(rows()[0]).toContain('不知寒梅浴桶handbook.giftAlsoMatches(name=白色)*');
+      expect(rows()[0]).toBe('不知寒梅浴桶handbook.giftObservedHere*handbook.giftAlsoMatches(name=白色)');
       expect(rows()[1]).toBe('蓝色拼花瓷浴缸handbook.giftObservedOther(name=白色)*×1');
       expect(rows()[2]).toBe('沐芒浴缸handbook.giftObservedOther(name=白色)*');
       expect(attribute('data-gift-unlock-note')?.textContent).toContain('handbook.giftObservedNote');
     }
     await show('白色', 'found');
+    expect(row('不知寒梅浴桶')).toBe('不知寒梅浴桶handbook.giftObservedOther(name=浴缸)*');
     expect(row('蓝色拼花瓷浴缸')).toContain('handbook.giftObservedHere*handbook.giftAlsoMatches(name=浴缸)');
     expect(row('沐芒浴缸')).not.toContain('handbook.giftCanUnlock');
   });

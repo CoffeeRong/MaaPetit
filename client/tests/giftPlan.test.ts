@@ -51,6 +51,49 @@ describe('what to give the neighbors today', () => {
     expect(names([heyu], supply({ bag: { 石头: [9, 1], 水缸: [1, 76] } }))).toEqual({ heyu: '水缸', 花费: 76, 家数: 0 });
   });
 
+  it.each(['蓝色拼花瓷浴缸', '沐芒浴缸'])('counts %s toward white for Heyu even when only bathtubs are new', (item) => {
+    const have = supply({ bag: { [item]: [1, 10] } });
+    const gift = (whiteFound: boolean) => planGifts([person('heyu', [
+      like('浴缸', [item], { found: !whiteFound }), like('白色', [item], { found: whiteFound }),
+    ])], have, 'cost').gifts.get('heyu');
+    expect(gift(true)).toMatchObject({ name: item, match: { name: '白色' }, fresh: false, doubtful: false });
+    expect(gift(false)).toMatchObject({ name: item, match: { name: '白色' }, fresh: true, doubtful: true });
+  });
+
+  it('prefers the costlier bath that counted as a bathtub without promising a discovery', () => {
+    const baths = ['蓝色拼花瓷浴缸', '沐芒浴缸', '不知寒梅浴桶'];
+    const heyu = person('heyu', [like('白色', baths, { found: true }), like('浴缸', baths)]);
+    const have = supply({ bag: { 蓝色拼花瓷浴缸: [1, 10], 沐芒浴缸: [1, 20], 不知寒梅浴桶: [1, 90] } });
+    expect(planGifts([heyu], have, 'cost').gifts.get('heyu')).toMatchObject({
+      name: '不知寒梅浴桶', match: { name: '浴缸' }, fresh: true, doubtful: true,
+    });
+  });
+
+  it.each(['cost', 'visits'] as const)('ranks observed hits with clear matches before optimizing %s', goal => {
+    const tub = '不知寒梅浴桶';
+    const untested = '未实测浴缸';
+    const heyu = (unsure = false) => person('heyu', [
+      like('白色', [tub, untested], { found: true }), like('浴缸', [tub, untested], { unsure }), like('水景', ['水缸']),
+    ]);
+    const pick = (price: number, unsure = false) => planGifts([heyu(unsure)], supply({
+      bag: { [tub]: [1, 114], 水缸: [1, price], [untested]: [1, 1] },
+    }), goal).gifts.get('heyu');
+    expect(pick(150)).toMatchObject({ name: tub, fresh: true, doubtful: true });
+    expect(pick(75)).toMatchObject({ name: '水缸', fresh: true, doubtful: false });
+    expect(pick(150, true)?.name).toBe('水缸');
+  });
+
+  it('uses a credit observation only for the same neighbor, item and matching pair of tags', () => {
+    const gift = (id: string, item: string, other: string) => {
+      const receiver = person(id, [like('浴缸', [item]), like(other, [item], { found: true })]);
+      return planGifts([receiver], supply({ bag: { [item]: [1, 10] } }), 'cost').gifts.get(id);
+    };
+    const possible = { match: { name: '浴缸' }, fresh: true, doubtful: true };
+    expect(gift('a', '沐芒浴缸', '白色')).toMatchObject(possible);
+    expect(gift('heyu', '未实测浴缸', '白色')).toMatchObject(possible);
+    expect(gift('heyu', '沐芒浴缸', '水景')).toMatchObject(possible);
+  });
+
   it('does not promise something new when nobody noted whether it was found out', () => {
     const heyu = person('heyu', [like('白色', ['石头'], { unsure: true }), like('水景', ['水缸'])]);
     const gift = (receiver: Receiver, bag: Record<string, [number, number]>) => planGifts([receiver], supply({ bag }), 'cost').gifts.get('heyu');
@@ -145,7 +188,7 @@ describe('what to give the neighbors today', () => {
   });
 
   it.each([
-    // In the game it was one of the two each time: black slippers counted as black, a blue dress counted as a dress.
+    // These examples have no recorded result for the particular item.
     ['the one found out before is further up on the page', [like('黑色', ['黑拖鞋', '黑板'], { found: true }), like('拖鞋', ['黑拖鞋', '黄拖鞋'])]],
     ['the one found out before is further down', [like('拖鞋', ['黑拖鞋', '黄拖鞋']), like('黑色', ['黑拖鞋', '黑板'], { found: true })]],
     ['neither was found out', [like('拖鞋', ['黑拖鞋', '黄拖鞋']), like('黑色', ['黑拖鞋'])]],

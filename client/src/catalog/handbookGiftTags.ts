@@ -47,16 +47,16 @@ const observedCredits: readonly [neighbor: string, item: string, credited: strin
   ['manna', '黑色暖绒拖鞋', '黑色', '拖鞋'],
   ['heyu', '蓝色拼花瓷浴缸', '白色', '浴缸'],
   ['heyu', '沐芒浴缸', '白色', '浴缸'],
+  ['heyu', '不知寒梅浴桶', '浴缸', '白色'],
   ['medowlyn', '冬日雪宴裙', '连衣裙', '蓝色'],
   ['harpeno', '映央小圆桌', '木制', '彩色'],
 ];
 
-export function observedGiftCredit(neighborId: string, item: string, tag: string) {
+export function observedGiftCredit(neighborId: string, item: string) {
   const row = observedCredits.find(([id, name]) => id === neighborId && name === item);
   if (!row) return;
   const [, , credited, other] = row;
-  if (tag === credited) return { result: 'hit' as const, also: other };
-  if (tag === other) return { result: 'miss' as const, also: credited };
+  return { credited, other };
 }
 
 /** 标签卡片上的示例最多取这么多：只露出一行，最宽的时候（窗口窄，三栏叠成一栏）放得下 22 个 */
