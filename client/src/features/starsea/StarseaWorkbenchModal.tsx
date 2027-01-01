@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
-import { Check, Map as MapIcon } from 'lucide-react';
+import { Check, Map as MapIcon, UsersRound } from 'lucide-react';
+import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgress';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { IsletChestBadge, IsletChestCardLabel, IsletChestFilter } from './IsletChest';
@@ -19,7 +20,6 @@ import {
   HandbookChoice,
   HandbookLayoutToggle,
   HandbookModal,
-  HandbookProgressPill,
   HandbookSearch,
   HandbookViewButton,
   handbookControl,
@@ -93,7 +93,7 @@ export function StarseaWorkbenchModal({
     highlighted, changeRegion, selectIslet, showHighlight,
   } = useStarseaNavigation({ open, isPage, initialIsletId, initialHighlightCreatureId, jumpSeq });
   const {
-    owned, notice, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, total,
+    owned, notice, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, batch, isletIds,
   } = useStarseaProgress(open, locale);
   const oldMarks = useOldMarksNotice();
   const [unopenedOnly, setUnopenedOnly] = useState(false);
@@ -108,18 +108,14 @@ export function StarseaWorkbenchModal({
     const definition = regions.find((entry) => entry.id === id);
     return definition ? handbookName(definition.names, locale) : t('handbook.encounters');
   };
+  const regionTabs = [...regions.map((entry) => entry.id), 'encounter'].map((id) => {
+    const members = filterIslets(id, '');
+    const name = getRegion(id);
+    return { id, members, name, label: `${name} (${members.length})` };
+  });
   if (isPage) {
-    const regionTabs = [...regions.map((entry) => entry.id), 'encounter'];
-    const regionRailItems = regionTabs.map((id) => ({
-      id,
-      content: (
-        <span>
-          {getRegion(id)} ({filterIslets(id, '').length})
-        </span>
-      ),
-    }));
-    const regionRailLayoutKey = `${locale}|${regionRailItems
-      .map((item) => `${item.id}:${filterIslets(item.id, '').length}`)
+    const regionRailLayoutKey = `${locale}|${regionTabs
+      .map(({ id, members }) => `${id}:${members.length}`)
       .join('|')}`;
     return (
       <HandbookModal
@@ -135,17 +131,20 @@ export function StarseaWorkbenchModal({
             overflowLabel={t('common.more')}
             ariaLabel={t('handbook.labels.area')}
             activeId={region}
-            items={regionRailItems}
+            items={regionTabs.map(({ id, label }) => ({ id, content: <span>{label}</span> }))}
             layoutKey={regionRailLayoutKey}
             onSelect={changeRegion}
           />
         }
         context={
-          <HandbookProgressPill
-            label={t('handbook.isletVisitPill', '星屿探访')}
-            current={owned && owned.size}
-            total={total}
-          />
+          <HandbookProgress label={t('handbook.isletVisitPill')} marked={owned} total={isletIds.length} batch={batch} ids={isletIds}>
+            {(marked) => <ProgressGrid marked={marked} batch={batch} columns={2} rows={regionTabs.map(({ id, name, members }) => ({
+              id,
+              label: name,
+              icon: id === 'encounter' ? <UsersRound size={18} /> : <MapIcon size={18} />,
+              ids: members.map((item) => item.id),
+            }))} />}
+          </HandbookProgress>
         }
         actions={<AlbumControls />}
       >
@@ -200,7 +199,7 @@ export function StarseaWorkbenchModal({
             )}
 
             {effectiveView !== 'map' && (
-              <CollectIconHint known={owned !== null}>{t('handbook.collectIconHint', { state: t('handbook.visited') })}</CollectIconHint>
+              <CollectIconHint known={owned !== null} count={visible.length} kind="visited" />
             )}
 
             {map && effectiveView === 'map' ? (
@@ -634,10 +633,7 @@ export function StarseaWorkbenchModal({
               value={region}
               onChange={changeRegion}
               label={t('handbook.labels.area')}
-              options={[...regions.map((entry) => entry.id), 'encounter'].map((id) => ({
-                id,
-                label: `${getRegion(id)} (${filterIslets(id, '').length})`,
-              }))}
+              options={regionTabs}
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-text-secondary">
@@ -689,7 +685,7 @@ export function StarseaWorkbenchModal({
             </>
           ) : (
             <>
-              <CollectIconHint known={owned !== null}>{t('handbook.collectIconHint', { state: t('handbook.visited') })}</CollectIconHint>
+              <CollectIconHint known={owned !== null} count={visible.length} kind="visited" />
               <div className={effectiveView === 'grid' ? handbookGrid : 'space-y-2'}>
                 {visible.map((item) => (
                   <HandbookCard

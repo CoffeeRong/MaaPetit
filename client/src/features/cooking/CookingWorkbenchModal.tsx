@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import {
@@ -14,7 +14,6 @@ import {
 import { AlbumControls } from '@/components/items/AlbumControls';
 import {
   HandbookBack,
-  HandbookProgressPill,
   HandbookTabLabel,
   WorkbenchBackPill,
   WorkbenchNavigationBack,
@@ -175,7 +174,6 @@ export function CookingWorkbenchModal({
   const body = useTabEntry(isPage ? tab : undefined);
 
   const dialog = useRef<HTMLDivElement>(null);
-  const [showCollection, setShowCollection] = useState(false);
 
   // 按账号的两份记录：料理的烹饪等级、每道菜的状态和图鉴收集，背包里的食材（切换账号时跟着换）
   const backpackState = useBackpack();
@@ -216,19 +214,7 @@ export function CookingWorkbenchModal({
     { id: 'explore', label: t('cookingWorkbench.tabExplore'), badge: exploreCount || undefined, icon: Compass },
   ];
 
-  // 食谱收集进度，点击展开收集明细（页面放在页头，弹窗放在菜谱页顶部）
-  const collectionPill = (
-    <HandbookProgressPill
-      label={t('handbook.recipeCollectionPill', '食谱收集')}
-      current={owned && owned.size}
-      total={RECIPES.length}
-      expanded={showCollection}
-      onClick={owned ? () => {
-        openTab('recipes');
-        setShowCollection((value) => !value);
-      } : undefined}
-    />
-  );
+  const collectionPill = <CookingRecipeCollection owned={owned} />;
 
   const detail = detailRecipe && (
     <CookingHandbookDetail
@@ -294,7 +280,6 @@ export function CookingWorkbenchModal({
                 <AlbumControls />
               </div>
             )}
-            {showCollection && owned && <CookingRecipeCollection owned={owned} onClose={() => setShowCollection(false)} />}
             <CookingHandbook filterState={filterState} statuses={statuses} known={known} onOpen={openDetail} onToggleOwned={toggleOwned} />
           </div>
         )}

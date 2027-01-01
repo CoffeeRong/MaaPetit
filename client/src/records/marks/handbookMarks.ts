@@ -75,6 +75,11 @@ export const isMarked = <Id extends MarkId>(marked: Marked<Id>, id: Id): boolean
 /** How many of these are marked; null when nobody knows */
 export const countMarked = <Id extends MarkId>(marked: Marked<Id>, ids: readonly Id[]): number | null => marked && ids.filter((id) => marked.has(id)).length;
 
+/** Only these IDs need a write, and only these can be reversed by undo. */
+export function changedMarkIds<Id extends MarkId>(marked: ReadonlySet<Id>, ids: Iterable<Id>, on: boolean): Id[] {
+  return [...new Set(ids)].filter((id) => marked.has(id) !== on);
+}
+
 /** Whether a thing is in a list that shows all, only the missing, or only the collected ones. When nobody knows, the list shows all: it leaves nothing out for it */
 export function matchesProgress(mode: 'all' | 'missing' | 'owned', marked: boolean | null): boolean {
   return mode === 'all' || marked === null || marked === (mode === 'owned');

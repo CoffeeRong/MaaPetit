@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Award, Sprout } from 'lucide-react';
 import clsx from 'clsx';
 import { CROP_CATALOG } from '@/catalog/cropPlanting';
 import { cropDetails } from '@/catalog/handbookCrops';
@@ -9,6 +10,7 @@ import { countText } from '@/utils/uiText';
 import { CollectIcon, CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { HandbookChoice, HandbookLayoutToggle, HandbookSearch, type HandbookLayout, type ProgressFilter } from '@/components/ui/HandbookUI';
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useCropLabels } from './useCropLabels';
 import { ProgressPanel } from './ProgressPanel';
 import type { useCropProgress } from './useCropProgress';
@@ -57,7 +59,7 @@ export function CropCatalog({ filters, progress, onDetail }: {
   onDetail: (seedId: number) => void;
 }) {
   const { t, cropName, cycleTextFor } = useCropLabels();
-  const { ownedFruits, toggleOwnedFruit: onToggle } = progress;
+  const { ownedFruits, toggleOwnedFruit: onToggle, codexPanel, togglePanel, plantingLevel } = progress;
   const { query, setQuery, layout, setLayout, progressFilter, setProgressFilter } = filters;
 
   const rows = CROP_CATALOG.map(crop => {
@@ -97,11 +99,37 @@ export function CropCatalog({ filters, progress, onDetail }: {
             ]}
           />
         </div>
-        <HandbookLayoutToggle value={layout} onChange={setLayout} />
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => togglePanel('forms')}
+              aria-expanded={codexPanel === 'forms'}
+              className={clsx('mp-btn mp-btn-sm max-sm:gap-1 max-sm:px-1.5', codexPanel === 'forms' && 'mp-btn-selected')}
+              data-crop-forms-toggle
+            >
+              <Award className="hidden h-3.5 w-3.5 text-accent sm:block" />
+              {t('cropWorkbench.formsToggle')}
+              <DisclosureChevron expanded={codexPanel === 'forms'} />
+            </button>
+            <button
+              type="button"
+              onClick={() => togglePanel('levels')}
+              aria-expanded={codexPanel === 'levels'}
+              className={clsx('mp-btn mp-btn-sm max-sm:gap-1 max-sm:px-1.5', codexPanel === 'levels' && 'mp-btn-selected')}
+              data-crop-levels-toggle
+            >
+              <Sprout className="hidden h-3.5 w-3.5 text-accent sm:block" />
+              {t('cropWorkbench.levelsToggle', { lv: plantingLevel })}
+              <DisclosureChevron expanded={codexPanel === 'levels'} />
+            </button>
+          </div>
+          <HandbookLayoutToggle value={layout} onChange={setLayout} />
+        </div>
       </div>
 
       <ProgressPanel progress={progress} />
-      <CollectIconHint known={ownedFruits !== null}>{t('handbook.collectIconHint', { state: t('handbook.planted') })}</CollectIconHint>
+      <CollectIconHint known={ownedFruits !== null} count={visibleCrops.length} kind="planted" />
 
       {visibleCrops.length ? (
         layout === 'list' ? (

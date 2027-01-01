@@ -9,12 +9,14 @@ import { FlowerWorkbenchModal } from '@/features/flowers/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/features/creatures/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/features/starsea/StarseaWorkbenchModal';
-import { isletById, islets } from '@/catalog/handbookStarsea';
+import { isletById, isletHandbook, islets } from '@/catalog/handbookStarsea';
 import { RECIPES } from '@/catalog/recipes';
 import { MAX_FERTILIZER_INPUT_ITEMS } from '@/catalog/fertilizer';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { cookingDetails } from '@/catalog/handbookCooking';
-import { cropDetails } from '@/catalog/handbookCrops';
+import { cropDetails, cropHandbook } from '@/catalog/handbookCrops';
+import { flowerHandbook } from '@/catalog/handbookFlowers';
+import { useFlowerInventory } from '@/records/flowerInventory/store';
 import { RecipePeekCard } from '@/components/items/RecipePeekCard';
 import { CropHandbookDetail } from '@/features/crops/CropHandbookDetail';
 import { giftReactions } from '@/catalog/giftReactions';
@@ -22,6 +24,7 @@ import { creatureById, creatures, isCreatureAvailableInSeason } from '@/catalog/
 import { CROP_CATALOG } from '@/catalog/cropPlantingData';
 import i18n, { setLanguage } from '@/i18n';
 import { notSavedText } from '@/records/account/recordNotice';
+import { showAccount } from '@/records/account/shownAccount';
 import { FLOWER_INVENTORY_KEY, readFlowers } from './stubs/flowers';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
@@ -65,6 +68,11 @@ async function render(element: React.ReactElement) {
 
 const buttons = () => dom.document.body.elements('button');
 const text = (element: WorkbenchElement) => element.textContent.trim();
+const fruitProgress = () => buttons().find((entry) => entry.getAttribute('aria-haspopup') === 'dialog'
+  && text(entry).startsWith(i18n.t('handbook.fruitIndexPill')))!;
+const wholeBook = () => buttons().find((entry) => entry.getAttribute('data-progress-all') !== null)!;
+const progressGroup = (id: string) => dom.document.body.elements().find((el) => el.getAttribute('data-progress-group') === id)!
+  .elements('button').find((entry) => entry.getAttribute('data-progress-batch') !== null)!;
 
 function button(match: string | RegExp) {
   const target = buttons().find((entry) => typeof match === 'string' ? text(entry) === match : match.test(text(entry)));
@@ -75,6 +83,14 @@ function button(match: string | RegExp) {
 async function click(target: WorkbenchElement) {
   await React.act(async () => target.click());
   dom.flushFrames();
+}
+
+async function rightClick(target: WorkbenchElement) {
+  const event = new WorkbenchEvent('contextmenu');
+  event.button = 2;
+  await React.act(async () => { target.dispatchEvent(event); });
+  dom.flushFrames();
+  expect(event.defaultPrevented).toBe(true);
 }
 
 async function escape() {
@@ -88,6 +104,90 @@ function expectBackCount(count: number) {
   if (count === 1) expect(dom.document.activeElement).toBe(back[0]);
   expect(dom.pendingFrames()).toBe(0);
 }
+
+describe('handbook progress', () => {
+  const page = () => ({ open: true, onClose, variant: 'page' as const });
+  const hint = () => dom.document.body.elements().find((el) => el.getAttribute('data-collect-icon-hint') !== null);
+  const dialog = () => dom.document.body.elements().find((el) => el.getAttribute('data-testid') === 'handbook-progress');
+
+  it.each([
+    [cropHandbook, () => React.createElement(CropWorkbenchModal, { ...page(), initialTab: 'handbook' }), 'chrome.crop.searchPlaceholder'],
+    [flowerHandbook, () => React.createElement(FlowerWorkbenchModal, page()), 'flowerWorkbench.searchPlaceholder'],
+    [isletHandbook, () => React.createElement(StarseaWorkbenchModal, page()), 'handbook.search'],
+  ] as const)('shows the entire $0.id handbook after a search and keeps the search on close', async (book, element, placeholder) => {
+    const [first] = book.ids;
+    marksHost.mark(book.id, [first]);
+    await render(element());
+    if (book === isletHandbook) {
+      expect(hint()).toBeUndefined(); // Clicking the map selects an islet, it does not mark it.
+      await click(buttons().find((entry) => entry.getAttribute('aria-label') === i18n.t('handbook.grid'))!);
+    }
+    expect(hint()).toBeDefined();
+    if (book === flowerHandbook) expect(hint()!.textContent).toBe(i18n.t('flowerWorkbench.cardHint'));
+    const search = () => dom.document.body.elements('input').find((el) => el.getAttribute('placeholder') === i18n.t(placeholder))!;
+    await React.act(async () => search().input('no-matching-items'));
+    expect(hint()).toBeUndefined();
+    expect(dialog()).toBeUndefined();
+    await click(buttons().find((el) => el.textContent.endsWith(`1/${book.ids.size}`))!);
+    const bars = dialog()!.elements().filter((el) => el.getAttribute('role') === 'progressbar');
+    const sum = (key: string) => bars.reduce((n, el) => n + Number(el.getAttribute(key)), 0);
+    expect(bars.length).toBeGreaterThan(1);
+    expect(sum('aria-valuemax')).toBe(book.ids.size);
+    expect(sum('aria-valuenow')).toBe(1);
+    await escape();
+    expect(dialog()).toBeUndefined();
+    expect(search().value).toBe('no-matching-items');
+    expect(marksHost.asked).toHaveLength(0);
+
+    // The header batch operates on the entire handbook, not the empty result.
+    await click(buttons().find((el) => el.textContent.endsWith(`1/${book.ids.size}`))!);
+    const all = wholeBook();
+    await click(all);
+    expect(new Set(marksHost.marked(book.id))).toEqual(new Set([...book.ids].map(String)));
+    expect(wholeBook()).toBe(all);
+    expect(all.getAttribute('data-batch-action')).toBe('undo');
+    await rightClick(all);
+    expect(marksHost.marked(book.id)).toEqual([String(first)]);
+    expect(all.getAttribute('data-batch-action')).toBe('select');
+    expect(marksHost.asked).toHaveLength(2);
+  });
+
+  it('changes only the marked flower colors in the chosen family, keeping plant counts intact', async () => {
+    const inventory = { 'lily:white': 4, 'daisy:white': 6 };
+    readFlowers(new Map([[FLOWER_INVENTORY_KEY, JSON.stringify(inventory)]]));
+    marksHost.mark('flower', Object.keys(inventory));
+    await render(React.createElement(FlowerWorkbenchModal, page()));
+    await click(buttons().find((el) => el.getAttribute('aria-haspopup') === 'dialog'
+      && text(el).startsWith(i18n.t('handbook.flowerColorPill')))!);
+    const group = progressGroup('lily');
+    await rightClick(group);
+    expect(marksHost.marked('flower')).toEqual(['daisy:white']);
+    expect(useFlowerInventory.getState().inventory).toEqual(inventory);
+    expect(group.getAttribute('data-batch-action')).toBe('undo');
+    await click(group);
+    expect(new Set(marksHost.marked('flower'))).toEqual(new Set(Object.keys(inventory)));
+    expect(useFlowerInventory.getState().inventory).toEqual(inventory);
+  });
+
+  it('marks visits for one region without changing chests or creatures', async () => {
+    const target = islets.find((item) => item.region)!;
+    const region = islets.filter((item) => item.region === target.region);
+    marksHost.mark('chest', ['heartsea']);
+    marksHost.mark('creature', ['41009']);
+    marksHost.mark('islet', [target.id]);
+    await render(React.createElement(StarseaWorkbenchModal, page()));
+    await click(buttons().find((el) => el.getAttribute('aria-haspopup') === 'dialog'
+      && text(el).startsWith(i18n.t('handbook.isletVisitPill')))!);
+    const group = progressGroup(target.region!);
+    await click(group);
+    expect(new Set(marksHost.marked('islet'))).toEqual(new Set(region.map(({ id }) => id)));
+    await rightClick(group);
+    expect(marksHost.marked('islet')).toEqual([target.id]);
+    expect(marksHost.marked('chest')).toEqual(['heartsea']);
+    expect(marksHost.marked('creature')).toEqual(['41009']);
+    for (const { changes } of marksHost.asked) expect(Object.keys(changes.ticked!)).toEqual(['islet']);
+  });
+});
 
 describe('workbench detail navigation', () => {
   it('keeps a single recipe back button across repeat entry, related recipes and Escape', { timeout: 30_000 }, async () => {
@@ -363,18 +463,28 @@ describe('workbench detail navigation', () => {
     expect(grid.className).toContain('grid-cols-2');
   });
 
-  it('folds the fruit index and level roadmap into the crop page', async () => {
+  it('keeps forms and planting levels in the crop toolbar without repeating the progress row', async () => {
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
-    // No separate index tab any more: its progress, forms and level roadmap sit above the cards.
     expect(buttons().some((entry) => text(entry) === i18n.t('cropWorkbench.tabCodex'))).toBe(true);
     const toggle = (attr: string) => buttons().find((entry) => entry.getAttribute(attr) !== null)!;
     const section = (attr: string) => dom.document.body.elements('div').find((entry) => entry.getAttribute(attr) !== null);
+    expect(fruitProgress()).toBeDefined();
+    expect(section('data-crop-progress')).toBeUndefined();
+    expect(wholeBook()).toBeUndefined();
+    expect(section('data-crop-levels')).toBeUndefined();
     expect(section('data-crop-forms')).toBeUndefined();
+    expect(toggle('data-crop-forms-toggle').parentNode).toBe(toggle('data-crop-levels-toggle').parentNode);
     await click(toggle('data-crop-forms-toggle'));
-    expect(section('data-crop-forms')?.textContent).toContain(i18n.t('cropWorkbench.selectAllCrop'));
+    expect(toggle('data-crop-forms-toggle').getAttribute('aria-expanded')).toBe('true');
+    expect(section('data-crop-forms')!.elements('button').filter((entry) =>
+      entry.getAttribute('data-progress-batch') !== null)).toHaveLength(CROP_CATALOG.length);
+    expect(section('data-crop-forms')!.textContent).toContain(i18n.t('cropWorkbench.selectAllCrop'));
     await click(toggle('data-crop-levels-toggle'));
     expect(section('data-crop-forms')).toBeUndefined();
     expect(section('data-crop-levels')?.textContent).toContain('Lv.12');
+    await click(toggle('data-crop-levels-toggle'));
+    expect(toggle('data-crop-levels-toggle').getAttribute('aria-expanded')).toBe('false');
+    expect(section('data-crop-levels')).toBeUndefined();
   });
 
   it('mounts and removes the crop detail back button on repeated opens', async () => {
@@ -799,45 +909,44 @@ describe('crop workbench navigation', () => {
   function failFirstCodexSave() {
     marksHost.mark('crop', [30215]);
     marksHost.unwritable = 'disk full';
-    return () => buttons().find(entry => entry.getAttribute('data-crop-codex-clear') !== null)!;
   }
 
   it('shows the last fruit as collected again, and says why, when unchecking it could not be saved', async () => {
-    const clear = failFirstCodexSave();
+    failFirstCodexSave();
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     const wheat = () => buttons().find(entry =>
       entry.getAttribute('aria-label') === `${i18n.t('handbook.markPlanted')} · 小麦`)!;
     expect(wheat().getAttribute('aria-pressed')).toBe('true');
-    expect(clear().getAttribute('disabled')).toBeNull();
+    await click(fruitProgress());
+    expect(wholeBook().getAttribute('disabled')).toBeNull();
+    await escape();
     await click(wheat());
     expect(wheat().getAttribute('aria-pressed')).toBe('true');
     expect(dom.document.body.textContent).toContain(notSavedText('marks'));
     expect(marksHost.marked('crop')).toEqual(['30215']);
-    expect(clear().getAttribute('disabled')).toBeNull();
+    await click(fruitProgress());
+    expect(wholeBook().getAttribute('disabled')).toBeNull();
   });
 
   it('retries clearing the fruit index after a failed save', async () => {
-    const clear = failFirstCodexSave();
-    const dialog = () => dom.document.body.elements('div').find(entry =>
-      entry.getAttribute('role') === 'dialog' && text(entry).startsWith(i18n.t('cropWorkbench.codexClear')));
+    failFirstCodexSave();
     const warning = notSavedText('marks');
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
 
-    await click(clear());
-    expect(text(dialog()!)).toContain(i18n.t('cropWorkbench.codexClearConfirm', { count: 1 }));
-    await click(dialog()!.elements('button').find(entry => text(entry) === i18n.t('cropWorkbench.codexClear'))!);
-    expect(dialog()).toBeUndefined();
+    await click(fruitProgress());
+    await rightClick(wholeBook());
     expect(marksHost.marked('crop')).toEqual(['30215']);
     expect(dom.document.body.textContent).toContain(warning);
-    expect(clear().getAttribute('disabled')).toBeNull();
+    expect(wholeBook().getAttribute('disabled')).toBeNull();
+    expect(wholeBook().getAttribute('data-batch-action')).toBe('select');
 
     marksHost.unwritable = null;
-    await click(clear());
-    await click(dialog()!.elements('button').find(entry => text(entry) === i18n.t('cropWorkbench.codexClear'))!);
-    expect(dialog()).toBeUndefined();
+    await rightClick(wholeBook());
     expect(marksHost.of()).toEqual({ marks: {}, whole: { crop: true }, old_lists: { crop: ['30215'] } });
     expect(dom.document.body.textContent).not.toContain(warning);
-    expect(clear().getAttribute('disabled')).not.toBeNull();
+    expect(wholeBook().getAttribute('data-batch-action')).toBe('undo');
+    await click(wholeBook());
+    expect(marksHost.marked('crop')).toEqual(['30215']);
   });
 
   it('pauses the market clock when its tab or page is hidden and keeps the quantity', async () => {
@@ -1444,20 +1553,111 @@ describe('neighbor gift tags', () => {
   });
 });
 
-describe('crop codex clear', () => {
-  it('asks before clearing every form of every crop, and cancel keeps the progress', async () => {
-    marksHost.mark('crop', [CROP_CATALOG[0].fruits[0].id, CROP_CATALOG[1].fruits[0].id]);
+describe('crop codex batches', () => {
+  const forms = () => buttons().find((entry) => entry.getAttribute('data-crop-forms-toggle') !== null)!;
+  const batch = (name: string) => buttons().find((entry) => entry.getAttribute('data-progress-batch') === name)!;
+
+  it('expires the old clear when leaving an account and starts a fresh undo on return', async () => {
+    const first = marksHost.inUse();
+    const other = 'CN:500000002';
+    marksHost.mark('crop', [CROP_CATALOG[0].fruits[0].id]);
+    marksHost.mark('crop', [CROP_CATALOG[1].fruits[0].id], { account: other });
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook', variant: 'page' }));
+    await click(fruitProgress());
+    await rightClick(wholeBook());
+    expect(wholeBook().getAttribute('data-batch-action')).toBe('undo');
+    await React.act(async () => showAccount(other));
+    expect(wholeBook()).toBeUndefined();
+    await click(fruitProgress());
+    expect(wholeBook().getAttribute('data-batch-action')).toBe('select');
+    expect(marksHost.marked('crop', first)).toEqual([]);
+    expect(marksHost.marked('crop', other)).toEqual([String(CROP_CATALOG[1].fruits[0].id)]);
+    await React.act(async () => showAccount(first));
+    await click(fruitProgress());
+    expect(wholeBook().getAttribute('data-batch-action')).toBe('select');
+    expect(marksHost.marked('crop', first)).toEqual([]);
+    await click(wholeBook());
+    expect(wholeBook().getAttribute('data-batch-action')).toBe('undo');
+    await click(wholeBook());
+    expect(marksHost.marked('crop', first)).toEqual([]);
+    expect(marksHost.asked.map(({ account }) => account)).toEqual([first, first, first]);
+  });
+
+  it('disables form batches and keeps the progress dialog unavailable without a readable account', async () => {
+    marksHost.unreadable = 'unavailable';
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
-    const clear = () => buttons().find((entry) => entry.getAttribute('data-crop-codex-clear') !== null)!;
-    const dialog = () => dom.document.body.elements('div').find((entry) =>
-      entry.getAttribute('role') === 'dialog' && text(entry).startsWith(i18n.t('cropWorkbench.codexClear')));
-    await click(clear());
-    expect(text(dialog()!)).toContain(i18n.t('cropWorkbench.codexClearConfirm', { count: 2 }));
-    await click(dialog()!.elements('button').find((entry) => text(entry) === i18n.t('common.cancel'))!);
-    expect(dialog()).toBeUndefined();
-    expect(clear().getAttribute('disabled')).toBeNull(); // nothing cleared
-    await click(clear());
-    await click(dialog()!.elements('button').find((entry) => text(entry) === i18n.t('cropWorkbench.codexClear'))!);
-    expect(clear().getAttribute('disabled')).not.toBeNull();
+    expect(fruitProgress()).toBeUndefined();
+    expect(wholeBook()).toBeUndefined();
+    await click(forms());
+    const group = batch(CROP_CATALOG[0].name);
+    expect(group.getAttribute('disabled')).not.toBeNull();
+    await click(group);
+    await rightClick(group);
+    expect(marksHost.asked).toHaveLength(0);
+  });
+
+  it('undoes only the newly selected forms from the same crop button', async () => {
+    const [crop, other] = CROP_CATALOG;
+    const sticky = [crop.fruits[0].id, other.fruits[0].id];
+    marksHost.mark('crop', sticky);
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
+    await click(forms());
+    const action = batch(crop.name);
+    expect(action.getAttribute('data-batch-action')).toBe('select');
+    await click(action);
+    expect(batch(crop.name)).toBe(action);
+    expect(action.getAttribute('data-batch-action')).toBe('undo');
+    expect(text(action)).toBe(i18n.t('handbook.batchUndo'));
+    expect(action.getAttribute('aria-label')).toContain(i18n.t('handbook.undoSelection'));
+    expect(new Set(marksHost.marked('crop'))).toEqual(new Set([...crop.fruits.map((fruit) => String(fruit.id)), String(sticky[1])]));
+    await click(action);
+    expect(new Set(marksHost.marked('crop'))).toEqual(new Set(sticky.map(String)));
+    expect(batch(crop.name).getAttribute('data-batch-action')).toBe('select');
+    expect(marksHost.asked).toHaveLength(2);
+  });
+
+  it('keeps a full crop on left click, clears only that crop on right click and undoes in place', async () => {
+    const [crop, other] = CROP_CATALOG;
+    const ids = crop.fruits.map((fruit) => fruit.id);
+    const initial = [...ids, other.fruits[0].id];
+    marksHost.mark('crop', initial);
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook', variant: 'page' }));
+    await click(forms());
+    const action = batch(crop.name);
+    expect(action.getAttribute('data-batch-action')).toBe('select');
+    await click(action);
+    expect(marksHost.asked).toHaveLength(0);
+    await rightClick(action);
+    expect(marksHost.marked('crop')).toEqual([String(other.fruits[0].id)]);
+    expect(batch(crop.name)).toBe(action);
+    expect(action.getAttribute('data-batch-action')).toBe('undo');
+    await rightClick(action);
+    expect(new Set(marksHost.marked('crop'))).toEqual(new Set(initial.map(String)));
+  });
+
+  it('keeps the radiant count current and restores the exact set after clearing the whole book', async () => {
+    const initial = [CROP_CATALOG[0].mutants[0].fruitId, CROP_CATALOG[1].fruits[0].id];
+    marksHost.mark('crop', initial);
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook', variant: 'page' }));
+    const summary = () => dom.document.body.elements().find((entry) => entry.getAttribute('data-testid') === 'handbook-progress')!;
+    const radiantTotal = CROP_CATALOG.reduce((n, crop) => n + crop.mutants.length, 0);
+    const count = (radiantOwned: number) => i18n.t('cropWorkbench.codexSub', { radiantOwned, radiantTotal });
+    expect(wholeBook()).toBeUndefined();
+    expect(dom.document.body.textContent).not.toContain(count(1));
+    await click(fruitProgress());
+    expect(text(summary())).toContain(count(1));
+    const action = wholeBook();
+    expect(marksHost.asked).toHaveLength(0);
+    await rightClick(action);
+    expect(wholeBook()).toBe(action);
+    expect(action.getAttribute('data-batch-action')).toBe('undo');
+    expect(action.getAttribute('aria-label')).toContain(i18n.t('handbook.undoClear'));
+    expect(summary().elements('button').some((entry) => entry.getAttribute('data-progress-undo') !== null)).toBe(false);
+    expect(text(summary())).toContain(count(0));
+    expect(marksHost.marked('crop')).toHaveLength(0);
+    await click(action);
+    expect(new Set(marksHost.marked('crop'))).toEqual(new Set(initial.map(String)));
+    expect(text(summary())).toContain(count(1));
+    expect(action.getAttribute('data-batch-action')).toBe('select');
   });
 });

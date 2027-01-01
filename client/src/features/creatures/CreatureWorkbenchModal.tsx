@@ -1,3 +1,5 @@
+import { HandbookProgress, ProgressBreakdown } from '@/components/items/HandbookProgress';
+import { useProgressBatch } from '@/components/items/ProgressBatch';
 import { useAppStore } from '@/stores/appStore';
 import { undoToast } from '@/components/ui/undoToast';
 import { CollectIconHint } from '@/components/items/CollectIcon';
@@ -22,7 +24,7 @@ import { CreatureWhen } from '@/components/items/CreatureThumb';
 import { ProgressSummary } from '@/components/ui/StatusBadge';
 import { CatchIcon, CreatureCard } from './CreatureCard';
 import { CreatureAlbum } from './CreatureAlbum';
-import { albumKindLabel, albumKinds } from '@/catalog/creatureAlbum';
+import { albumKindLabel, albumKinds, indexCreatureAlbum } from '@/catalog/creatureAlbum';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { BackpackControls, BackpackLine, useBackpackEntry } from '@/components/items/BackpackControls';
 import { loadBackpack, useBackpack } from '@/records/inventory/store';
@@ -32,14 +34,13 @@ import { countText } from '@/utils/uiText';
 import { handbookCreatureDescription, handbookName, isVietnameseLanguage } from '@/catalog/gameNames';
 import {
   creatureAreas, creatureById, creatureCatalog, creatureHandbook, creatureHabitats, creatureSeasons,
-  creatureSets, creatureStarseaScopes, type Creature,
+  creatures, creatureSets, creatureStarseaScopes, type Creature,
 } from '@/catalog/handbookCreatures';
 import { isletById, isletsForCreature } from '@/catalog/handbookStarsea';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { CreaturePlannerPanel } from './CreaturePlannerPanel';
 import {
   HandbookChoice,
-  HandbookProgressPill,
   HandbookLayoutToggle,
   HandbookModal,
   HandbookSearch,
@@ -121,6 +122,9 @@ interface Props {
   onJumpToStarsea?: (isletId: string, highlightCreatureId?: string) => void;
 }
 
+// Season limits the list and the pool, never the book or its progress actions.
+const allCreatureIds = [...creatureHandbook.ids];
+
 export function CreatureWorkbenchModal({
   open,
   onClose,
@@ -138,7 +142,8 @@ export function CreatureWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout | 'album'>('grid');
   const [albumMode, setAlbumMode] = useState<'detailed' | 'compact'>('detailed');
   const inAlbum = layout === 'album';
-  const { marked: owned, account, toggle, mark, notice, radiant, toggleRadiant } = useCreatureMarks(open);
+  const { marked: owned, account, toggle, mark, markBatch, notice, radiant, toggleRadiant } = useCreatureMarks(open);
+  const batch = useProgressBatch(account, owned, markBatch);
   const undoRadiant = useRef<(() => void) | null>(null);
   const isOpen = useRef(open);
   useEffect(() => {
@@ -404,13 +409,22 @@ export function CreatureWorkbenchModal({
       tabKey={mode}
       navigation={isPage ? modeNavigation : undefined}
 
-      context={isPage && (
-        <HandbookProgressPill
-          label={t('handbook.creatureCollectionPill', '生物收集')}
-          current={owned?.size ?? null}
-          total={creatureHandbook.ids.size}
-        />
-      )}
+      context={
+        isPage ? (
+          <HandbookProgress label={t('handbook.creatureCollectionPill')} marked={owned} total={creatures.length}
+            batch={batch} ids={allCreatureIds}>
+            {marked => {
+              const row = (id: string, label: string, members: Creature[]) => ({
+                id, label, icon: members[0]?.names['zh-CN'], ids: members.map(item => item.id),
+              });
+              return <ProgressBreakdown batch={batch} categoryLabel={t('filters.category')} marked={marked} setLabel={t('filters.set')}
+                categories={albumKinds.map(kind => row(kind, t(albumKindLabel[kind]), creatures.filter(item => item.kind === kind)))}
+                sets={indexCreatureAlbum(creatures).map(({ id, kind, names, slots }) =>
+                  row(kind + ':' + id, names ? handbookName(names, language) : t('handbook.otherCreatures'), slots.map(s => s.item)))} />;
+            }}
+          </HandbookProgress>
+        ) : undefined
+      }
       actions={isPage ? <><BackpackControls section="creatures" /><AlbumControls /></> : undefined}
     >
       {!isPage && detailContent ? (

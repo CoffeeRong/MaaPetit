@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { countText } from '@/utils/uiText';
+import { ProgressBar } from './Progress';
 
 export type StatusTone =
   | 'neutral'
@@ -47,7 +48,6 @@ export interface ProgressSummaryProps {
   /** null when nobody knows */
   current: number | null;
   total: number;
-  tone?: 'accent' | 'success';
   showBar?: boolean;
   tooltip?: string;
   className?: string;
@@ -58,13 +58,10 @@ export function ProgressSummary({
   label,
   current,
   total,
-  tone = 'accent',
   showBar = true,
   tooltip,
   className,
 }: ProgressSummaryProps) {
-  const safeTotal = Math.max(1, total);
-  const pct = Math.max(0, Math.min(100, Math.round(((current ?? 0) / safeTotal) * 100)));
   return (
     <span
       className={clsx('mp-progress-summary', className)}
@@ -76,14 +73,7 @@ export function ProgressSummary({
         {countText(current)}
         <span className="mp-progress-summary-total">/{total}</span>
       </span>
-      {showBar && (
-        <span className="mp-progress-summary-track" aria-hidden="true">
-          <span
-            className={clsx('mp-progress-summary-fill', tone === 'success' && 'is-success')}
-            style={{ width: `${pct}%` }}
-          />
-        </span>
-      )}
+      {showBar && <ProgressBar current={current} total={total} className="mp-progress-summary-track" />}
     </span>
   );
 }

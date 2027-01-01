@@ -11,8 +11,9 @@ import { WorkbenchModalShell } from '@/components/ui/WorkbenchModalShell';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { AlbumControls } from '@/components/items/AlbumControls';
+import { CropCollectionProgress } from './ProgressPanel';
 import { CropHandbookDetail } from './CropHandbookDetail';
-import { HandbookBack, HandbookProgressPill, WorkbenchNavigationBack } from '@/components/ui/HandbookUI';
+import { HandbookBack, WorkbenchNavigationBack } from '@/components/ui/HandbookUI';
 import { CropCatalog, useCatalogFilters } from './CropCatalog';
 import { RadiantPanel, useRadiantInputs } from './RadiantPanel';
 import { FertilizerPanel, useFertilizerInputs } from './FertilizerPanel';
@@ -69,7 +70,7 @@ export function CropWorkbenchModal({
   const market = useMarketInputs();
   const cropProgress = useCropProgress(open);
   const {
-    ownedFruits, totalFruitsCount, plantingLevel, pityCount, notice, toggleOwnedFruit, setLevel, setPity,
+    ownedFruits, plantingLevel, pityCount, notice, toggleOwnedFruit, setLevel, setPity,
   } = cropProgress;
 
   const lastJump = useRef(0);
@@ -114,7 +115,7 @@ export function CropWorkbenchModal({
       onSelect={selectTab}
     />
   );
-  const progress = <HandbookProgressPill label={t('handbook.fruitIndexPill')} current={ownedFruits && ownedFruits.size} total={totalFruitsCount} />;
+  const progress = <CropCollectionProgress key={cropProgress.accountKey} progress={cropProgress} />;
   const detail = detailCrop && (
     <CropHandbookDetail
       key={detailCrop.seedId}
@@ -146,7 +147,7 @@ export function CropWorkbenchModal({
             <h2 className="min-w-0 flex-1 truncate text-base font-bold text-text-primary">
               {t('cropWorkbench.title')}
             </h2>
-            <div className="hidden sm:flex">{progress}</div>
+            {progress}
             <button type="button" onClick={onClose} aria-label={t('cropWorkbench.closeAria')}
               className="rounded-lg p-2 text-text-secondary hover:bg-bg-hover hover:text-text-primary">
               <X className="h-5 w-5" />

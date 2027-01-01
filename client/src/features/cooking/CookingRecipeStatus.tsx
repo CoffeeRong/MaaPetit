@@ -3,7 +3,6 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { ChefHat, ChevronDown, Loader2, Lock, Square } from 'lucide-react';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/ui/SelectDropdown';
-import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useProficiencyLabel } from '@/components/items/useProficiencyLabel';
 import type { ProficiencyLevel, RecipeStateChange } from '@/records/cooking';
 import { useCookingRecordStore } from '@/records/cooking/store';
@@ -179,106 +178,6 @@ export function CookingLevelInput() {
         className="mp-input mp-control-xs w-16 tabular-nums"
       />
     </label>
-  );
-}
-
-export interface ProgressStat {
-  id: string;
-  label: string;
-  owned: number;
-  total: number;
-}
-
-/** 图鉴收集明细（原「图鉴收集」页签）：从顶栏的「食谱收集」打开，按厨具和分类看进度、批量标记 */
-export function CookingCollectionPanel({
-  owned,
-  total,
-  appliances,
-  categories,
-  onMarkZeroRare,
-  onClearOwned,
-  onToggleCategory,
-  onClose,
-}: {
-  owned: number;
-  total: number;
-  appliances: ProgressStat[];
-  categories: ProgressStat[];
-  onMarkZeroRare: () => void;
-  onClearOwned: () => void;
-  onToggleCategory: (id: string, selectAll: boolean) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const percent = Math.round((owned / Math.max(1, total)) * 100);
-  const bar = (value: number, max: number) => (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-tertiary">
-      <div
-        className={clsx('h-full rounded-full transition-all duration-200', value === max ? 'bg-success' : 'bg-accent')}
-        style={{ width: `${Math.round((value / Math.max(1, max)) * 100)}%` }}
-      />
-    </div>
-  );
-  return (
-    <section className="mp-card p-3 space-y-3" data-cooking-collection>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-bold text-text-primary">
-            {t('cookingWorkbench.collectionTitle')}{' '}
-            <span className="tabular-nums text-text-secondary font-semibold">
-              {owned} / {total} ({percent}%)
-            </span>
-          </h3>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onMarkZeroRare} className="mp-btn mp-btn-sm mp-btn-ghost">
-            {t('cookingWorkbench.selectZeroRare')}
-          </button>
-          <button type="button" onClick={onClearOwned} disabled={owned === 0} className="mp-btn mp-btn-sm mp-btn-ghost">
-            {t('cookingWorkbench.clearProgress')}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="mp-btn mp-btn-sm mp-btn-ghost"
-            aria-label={t('cookingWorkbench.progressCollapse')}
-          >
-            <DisclosureChevron expanded />
-            {t('cookingWorkbench.progressCollapse')}
-          </button>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {appliances.map((stat) => (
-          <div key={stat.id} className="p-2.5 space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-text-primary">{stat.label}</span>
-              <span className="tabular-nums text-text-secondary">{stat.owned} / {stat.total}</span>
-            </div>
-            {bar(stat.owned, stat.total)}
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-1 gap-x-6 gap-y-2 md:grid-cols-2">
-        {categories.map((stat) => {
-          const all = stat.owned === stat.total;
-          return (
-            <div key={stat.id} className="flex items-center gap-3 text-xs">
-              <span className="w-20 shrink-0 font-semibold text-text-primary">{stat.label}</span>
-              <span className="w-14 shrink-0 tabular-nums text-text-secondary">{stat.owned} / {stat.total}</span>
-              <span className="flex-1">{bar(stat.owned, stat.total)}</span>
-              <button
-                type="button"
-                onClick={() => onToggleCategory(stat.id, !all)}
-                className="mp-btn mp-btn-xs mp-btn-ghost shrink-0"
-              >
-                {all ? t('cookingWorkbench.unselectAll') : t('cookingWorkbench.selectAllCategory')}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </section>
   );
 }
 

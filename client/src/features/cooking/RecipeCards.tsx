@@ -24,7 +24,7 @@ import { cookingMaterialName } from '@/catalog/cookingMaterialName';
 import { cookingProfit, recipeValue, staminaPerCoin, type RecipeValue } from '@/catalog/recipeValue';
 import { signed } from '@/utils/signed';
 
-const APPLIANCE_ICON_MAP: Partial<Record<CookingApplianceId, string>> = {
+export const APPLIANCE_ICON_MAP: Partial<Record<CookingApplianceId, string>> = {
   pot: GAME_ICONS.appliancePot,
   oven: GAME_ICONS.applianceOven,
   juicer: GAME_ICONS.applianceJuicer,

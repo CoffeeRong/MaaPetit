@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowRight, Check, ChevronDown, Droplets, Eraser, Info, RotateCcw, Sparkles, Sprout, Wand2,
+  ArrowRight, Check, ChevronDown, Droplets, Eraser, RotateCcw, Sparkles, Sprout, Wand2,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { WATER_BONUS_INFO } from '@/catalog/flowerGarden';
@@ -23,6 +23,7 @@ import { ColorChip } from './FlowerColorChip';
 import { FlowerScanButton } from './FlowerPlacementPanel';
 import { RouteDetails } from './FlowerStock';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
+import { CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import {
   HandbookFilterRow,
@@ -38,7 +39,6 @@ import { BreedingTreeView, FlowerRecipeCard, FlowerRecipeListRow } from './Recip
 
 /** 花系点选按这三类各占一行 */
 const FLOWER_FAMILY_GROUPS = ['permanent', 'starsea', 'seasonal'] as const;
-export const totalCatalogColors = FLOWER_FAMILIES.reduce((sum, fam) => sum + getFamilyColorTiers(fam.id).length, 0);
 
 // 入口持有筛选和反查目标，切回图鉴时恢复选择。
 export function useCatalogFilters() {
@@ -412,12 +412,7 @@ export function FlowerCatalog({
       </div>
 
       {/* 自适应网格 / 容器响应列表；先说明卡片图标的用法，不然看不出能点 */}
-      {visibleColors.length > 0 && owned && (
-        <p className="flex items-center gap-1.5 text-caption text-text-muted" data-flower-card-hint>
-          <Info className="h-3.5 w-3.5 shrink-0" />
-          {t('flowerWorkbench.cardHint')}
-        </p>
-      )}
+      <CollectIconHint known={owned !== null} count={visibleColors.length} hint={t('flowerWorkbench.cardHint')} />
       {visibleColors.length > 0 ? (
         layout === 'list' ? (
           <div className="@container w-full" data-flower-list-stage="true">

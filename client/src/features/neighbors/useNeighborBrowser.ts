@@ -16,7 +16,7 @@ export function useNeighborBrowser(
   const [id, setId] = useState(initialNeighborId);
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<ProgressFilter>('all');
-  const { marked, unmarked, notice, toggle, markWithUndo: mark } = useHandbookMarks(neighborHandbook, open);
+  const { marked, unmarked, notice, toggle, markWithUndo: mark, accountKey } = useHandbookMarks(neighborHandbook, open);
 
   const record = useNeighborRecord(lastRead);
   const loadRecord = useNeighborRecord((state) => state.load);
@@ -51,5 +51,5 @@ export function useNeighborBrowser(
       message: t('handbook.metChangedItem', { name: handbookName(item.names, language) }),
     });
   }
-  return { neighbor, select: setId, query, setQuery, mode, setMode, visible, known, record, notice, mark, toggleNeighbor };
+  return { neighbor, select: setId, query, setQuery, mode, setMode, visible, known, record, notice, mark, accountKey: unmarked ? accountKey : undefined, toggleNeighbor };
 }

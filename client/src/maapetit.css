@@ -779,15 +779,18 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   background: var(--color-bg-panel);
   flex-shrink: 0;
 }
-.mp-progress-summary-fill {
+.mp-dex-prog-fill {
   display: block;
   height: 100%;
   border-radius: inherit;
   background: var(--color-accent);
   transition: width 180ms var(--mp-ease);
 }
-.mp-progress-summary-fill.is-success {
+.mp-dex-prog-fill.ok {
   background: var(--color-success);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-dex-prog-fill { transition: none; }
 }
 /* Shared 1080px header breakpoint: reveal progress details at 1080px and above. */
 @container mp-viewport (min-width: 1080px) {
@@ -1725,16 +1728,6 @@ html.dark .mp-accent-orb.is-selected .mp-accent-orb-orb {
   background: var(--color-bg-panel);
   overflow: hidden;
   display: inline-block;
-}
-.mp-dex-prog-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--color-accent);
-  transition: width 180ms var(--mp-ease);
-}
-.mp-dex-prog-fill.ok {
-  background: var(--color-success);
 }
 .mp-dex-crumb {
   display: inline-flex;

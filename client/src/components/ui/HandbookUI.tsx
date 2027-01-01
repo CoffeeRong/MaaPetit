@@ -62,7 +62,6 @@ export function HandbookProgressPill({
   label,
   current,
   total,
-  tone = 'accent',
   onClick,
   expanded,
 }: {
@@ -70,24 +69,17 @@ export function HandbookProgressPill({
   /** null when nobody knows */
   current: number | null;
   total: number;
-  tone?: 'accent' | 'ok';
   /** 传入时渲染成按钮（例如点开收集明细），expanded 表示明细是否展开 */
   onClick?: () => void;
   expanded?: boolean;
 }) {
-  const summary = (
-    <ProgressSummary
-      label={label}
-      current={current}
-      total={total}
-      tone={tone === 'ok' || (current !== null && current >= total) ? 'success' : 'accent'}
-    />
-  );
+  const summary = <ProgressSummary label={label} current={current} total={total} />;
   if (!onClick) return summary;
   return (
     <button
       type="button"
       className="mp-btn mp-btn-sm mp-btn-ghost"
+      aria-haspopup="dialog"
       aria-expanded={expanded}
       onClick={onClick}
     >

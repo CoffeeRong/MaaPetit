@@ -6,10 +6,10 @@ import i18n, { setLanguage } from '@/i18n';
 import type { NeighborChanges, NeighborsFound } from '@/records/neighbors/neighborRecordStore';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries } from '@/catalog/livingLookup';
-import { foundCount } from '@/records/neighbors/neighborProgress';
+import { foundCount, giftKey } from '@/records/neighbors/neighborProgress';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 type Found = Record<string, Record<string, Record<string, boolean>>>;
 const ACCOUNT = 'CN:100000001';
@@ -17,6 +17,7 @@ const OTHER = 'CN:100000002';
 /** The records of the host by account, the account of the game, and what tells the page of a change. */
 const host = vi.hoisted(() => ({
   records: {} as Record<string, Found>, account: 'CN:100000001', broken: false, unreadable: '', watching: [] as (() => void)[], asked: vi.fn(),
+  settled: {} as Record<string, Record<string, boolean>>, writes: [] as NeighborChanges[],
 }));
 const changed = () => host.watching.forEach((refresh) => refresh());
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
@@ -30,12 +31,13 @@ vi.mock('@/utils/hostClient', async (original) => {
     account_key: key,
     accounts: Object.keys(host.records).map((account) => ({ key: account, uid: account.slice(3), is_active: account === host.account })),
     found: structuredClone(host.records[key] ?? {}),
-    settled: {},
+    settled: host.settled[key] ?? {},
     sent: {},
   });
   return withMarks({
     ...real,
     apiGet: async (path: string) => {
+      if (path === '/maa/state') return { instances: {} };
       const { record, accountKey } = askedRecord(path);
       if (record !== 'neighbors') return real.apiGet(path);
       host.asked(path);
@@ -44,6 +46,7 @@ vi.mock('@/utils/hostClient', async (original) => {
     },
     apiPost: async (path: string, body: { record?: string; accountKey: string; changes: NeighborChanges }) => {
       if (body.record !== 'neighbors') return real.apiPost(path, body);
+      host.writes.push(body.changes);
       if (host.broken || host.unreadable) throw new Error('refused');
       const found = (host.records[body.accountKey] ??= {});
       const some = <T>(entries: Record<string, T>, keep: (value: T) => boolean) => Object.fromEntries(Object.entries(entries).filter(([, value]) => keep(value)));
@@ -75,7 +78,8 @@ let root: Root;
 
 beforeEach(async () => {
   setLanguage('zh-CN');
-  Object.assign(host, { records: {}, account: ACCOUNT, broken: false, unreadable: '' });
+  Object.assign(host, { records: {}, settled: {}, writes: [], account: ACCOUNT, broken: false, unreadable: '' });
+  toast.error.mockClear();
   useNeighborRecord.setState(useNeighborRecord.getInitialState(), true);
   freshMarks();
   Object.assign(marksHost, { active: ACCOUNT, accounts: [ACCOUNT, OTHER] });
@@ -121,6 +125,216 @@ async function open(neighbor: string | null, variant: 'modal' | 'page' = 'modal'
   })));
   await React.act(async () => { await loadLivingEntries(); });
 }
+
+describe('preference progress in the neighbor handbook', () => {
+  const button = (label: string) => dom.document.body.elements('button').find((item) => item.textContent === label)!;
+  const progress = (count: number) => button(`喜好解锁${count}/109`);
+  const row = (id: string) => marked('data-progress-group', id)!;
+  const group = (id: string) => row(id).elements('button').find((item) => item.getAttribute('data-progress-batch') !== null)!;
+  const all = () => marked('data-progress-all')!;
+  const rightClick = async (element: WorkbenchElement) => {
+    const event = new WorkbenchEvent('contextmenu');
+    event.button = 2;
+    await React.act(async () => { element.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
+  };
+  const everyPreference = (id: string, value: boolean) => Object.fromEntries(
+    Object.entries(neighborById.get(id)!.gifts).map(([kind, gifts]) => [kind, Object.fromEntries(gifts.map((gift) => [giftKey(gift), value]))]),
+  );
+  const mixed = { heyu: { love: { 2289: true }, like: { '#浴缸': false } } };
+
+  afterEach(() => {
+    // A preference edit must never move someone in or record a gift (which can consume stock).
+    for (const changes of host.writes) expect(Object.keys(changes)).toEqual(['found']);
+  });
+
+  it('counts all preferences despite the filter and distinguishes unknown from unmet', async () => {
+    marksHost.mark('neighbor', ['manna']);
+    host.records[ACCOUNT] = structuredClone(mixed);
+    await open(null, 'page');
+    const before = marksHost.asked.length;
+    await click(button(`未结识 ${neighborById.size - 2}`));
+    expect(marked('data-collect-icon-hint')).toBeDefined();
+    await click(progress(1));
+    expect(elements().filter((item) => item.getAttribute('data-progress-group') !== null)).toHaveLength(neighborById.size);
+    expect(group('heyu').getAttribute('data-progress-batch')).toBe('鹤玉');
+    expect(row('heyu').textContent).toContain('1 / 10');
+    expect(row('manna').textContent).toContain('? / 9');
+    expect(row('tika').textContent).toContain('0 / 12');
+    await React.act(async () => dom.document.escape());
+    expect(marked('data-testid', 'handbook-progress')).toBeUndefined();
+    expect(button(`未结识 ${neighborById.size - 2}`).getAttribute('aria-pressed')).toBe('true');
+    expect(marksHost.asked).toHaveLength(before);
+    expect(host.writes).toHaveLength(0);
+    const input = dom.document.body.elements('input').find((item) => item.getAttribute('placeholder') === i18n.t('handbook.neighborSearchPlaceholder'))!;
+    await React.act(async () => input.input('no-matching-neighbor'));
+    expect(marked('data-collect-icon-hint')).toBeUndefined();
+  });
+
+  it('does not restore a closed dialog snapshot over preferences refreshed while the handbook stays mounted', async () => {
+    host.records[ACCOUNT] = structuredClone(mixed);
+    await open(null, 'page');
+    await click(progress(1));
+    await click(group('heyu'));
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('undo');
+    await React.act(async () => dom.document.escape());
+    const refreshed = { heyu: { love: { 2289: true }, like: { '#浴缸': true } } };
+    host.records[ACCOUNT] = structuredClone(refreshed);
+    await React.act(async () => { await useNeighborRecord.getState().load(); });
+    await click(progress(2));
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('select');
+    await rightClick(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({ heyu: everyPreference('heyu', false) });
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual(refreshed);
+  });
+
+  it('restores a mix of unlocked, locked and unrecorded preferences and the original inferred acquaintance', async () => {
+    host.records[ACCOUNT] = structuredClone(mixed);
+    await open(null, 'page');
+    await click(progress(1));
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({ heyu: everyPreference('heyu', true) });
+    expect(host.writes[0].found!.heyu.love).not.toHaveProperty('2289');
+    expect(row('heyu').textContent).toContain('10 / 10');
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('undo');
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual(mixed);
+    await rightClick(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({ heyu: everyPreference('heyu', false) });
+    expect(host.writes[2].found!.heyu.like).not.toHaveProperty('#浴缸');
+    expect(row('heyu').textContent).toContain('0 / 10');
+    expect(button('已结识 1')).toBeDefined();
+    expect(marksHost.marked('neighbor')).toEqual(['heyu']);
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual(mixed);
+    expect(marksHost.marked('neighbor')).toEqual([]);
+    expect(button('已结识 1')).toBeDefined();
+  });
+
+  it('can meet a neighbor for the first time and undo both changes, even with a not-moved-in record', async () => {
+    host.settled[ACCOUNT] = { heyu: false };
+    host.records[ACCOUNT] = {};
+    await open(null, 'page');
+    await click(progress(0));
+    await click(group('heyu'));
+    expect(progress(10)).toBeDefined();
+    expect(button('已结识 1')).toBeDefined();
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({});
+    expect(button('已结识 0')).toBeDefined();
+    await rightClick(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({ heyu: everyPreference('heyu', false) });
+    expect(button('已结识 0')).toBeDefined();
+    await rightClick(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({});
+    expect(marksHost.marked('neighbor')).toEqual([]);
+    expect(marksHost.marked('neighbor-unmet')).toEqual([]);
+  });
+
+  it('can meet and undo a manually unmarked neighbor even if every preference was already recorded as unlocked', async () => {
+    marksHost.mark('neighbor-unmet', ['heyu']);
+    host.records[ACCOUNT] = { heyu: everyPreference('heyu', true) };
+    await open(null, 'page');
+    await click(progress(0));
+    expect(row('heyu').textContent).toContain('0 / 10');
+    await click(group('heyu'));
+    expect(progress(10)).toBeDefined();
+    expect(button('已结识 1')).toBeDefined();
+    await click(group('heyu'));
+    expect(progress(0)).toBeDefined();
+    expect(marksHost.marked('neighbor-unmet')).toEqual(['heyu']);
+    expect(host.writes).toHaveLength(0);
+  });
+
+  it('keeps later discoveries and corrections when undoing a batch', async () => {
+    host.records[ACCOUNT] = structuredClone(mixed);
+    await open(null, 'page');
+    await click(progress(1));
+    await click(group('heyu'));
+    host.records[ACCOUNT].heyu.like['#白色'] = false;
+    delete host.records[ACCOUNT].heyu.love[2010075];
+    await React.act(async () => changed());
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual({ heyu: { love: { 2289: true }, like: { '#浴缸': false, '#白色': false } } });
+    expect(host.writes[1].found!.heyu.like).not.toHaveProperty('#白色');
+    expect(host.writes[1].found!.heyu.love).not.toHaveProperty('2010075');
+  });
+
+  it('selects and clears all 109 preferences regardless of the filter and restores both kinds of marks', async () => {
+    marksHost.mark('neighbor', ['manna']);
+    marksHost.mark('neighbor-unmet', ['tika']);
+    const found = { ...mixed, tika: { like: { '#绿色': true } } };
+    host.records[ACCOUNT] = structuredClone(found);
+    await open(null, 'page');
+    await click(button('未结识 ' + (neighborById.size - 2)));
+    await click(progress(1));
+    for (const select of [true, false]) {
+      await (select ? click(all()) : rightClick(all()));
+      expect(progress(select ? 109 : 0)).toBeDefined();
+      expect(button('已结识 ' + (select ? neighborById.size : 2))).toBeDefined();
+      for (const id of neighborById.keys()) expect(host.records[ACCOUNT][id]).toEqual(everyPreference(id, select));
+      expect(all().getAttribute('data-batch-action')).toBe('undo');
+      await click(all());
+      expect(host.records[ACCOUNT]).toEqual(found);
+      expect(marksHost.marked('neighbor')).toEqual(['manna']);
+      expect(marksHost.marked('neighbor-unmet')).toEqual(['tika']);
+      expect(progress(1)).toBeDefined();
+    }
+    expect(host.writes).toHaveLength(4);
+  });
+
+  it('leaves preferences untouched when the accompanying acquaintance cannot be saved', async () => {
+    host.records[ACCOUNT] = {};
+    await open(null, 'page');
+    await click(progress(0));
+    marksHost.unwritable = 'refused';
+    await click(group('heyu'));
+    expect(host.writes).toHaveLength(0);
+    expect(marksHost.marked('neighbor')).toEqual([]);
+    expect(button('已结识 0')).toBeDefined();
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('select');
+  });
+
+  it('rolls back marks if saving fails and keeps undo available if restoring fails', async () => {
+    host.records[ACCOUNT] = structuredClone(mixed);
+    await open(null, 'page');
+    await click(progress(1));
+    host.broken = true;
+    await rightClick(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual(mixed);
+    expect(marksHost.marked('neighbor')).toEqual([]);
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('select');
+    host.broken = false;
+    await rightClick(group('heyu'));
+    host.broken = true;
+    await click(group('heyu'));
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('undo');
+    expect(button('已结识 1')).toBeDefined();
+    host.broken = false;
+    await click(group('heyu'));
+    expect(host.records[ACCOUNT]).toEqual(mixed);
+    expect(marksHost.marked('neighbor')).toEqual([]);
+  });
+
+  it('does not carry an undo or a new acquaintance over to another account', async () => {
+    host.records = { [ACCOUNT]: structuredClone(mixed), [OTHER]: {} };
+    await open(null, 'page');
+    await click(progress(1));
+    await rightClick(group('heyu'));
+    await React.act(async () => dom.document.escape());
+    await React.act(async () => showAccount(OTHER));
+    await click(progress(0));
+    expect(group('heyu').getAttribute('data-batch-action')).toBe('select');
+    await click(group('heyu'));
+    expect(host.records[OTHER]).toEqual({ heyu: everyPreference('heyu', true) });
+    await click(group('heyu'));
+    expect(host.records[OTHER]).toEqual({});
+    expect(marksHost.marked('neighbor', OTHER)).toEqual([]);
+    expect(host.records[ACCOUNT]).toEqual({ heyu: everyPreference('heyu', false) });
+    expect(marksHost.marked('neighbor', ACCOUNT)).toEqual(['heyu']);
+  });
+});
 
 describe('what the player has found out about a neighbor', () => {
   it('says nothing about a neighbor without a record', async () => {

@@ -1,5 +1,5 @@
-import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
+import clsx from 'clsx';
 import type { ReactNode } from 'react';
 
 /**
@@ -49,25 +49,25 @@ const iconStates = {
   owned: 'handbook.labels.owned', planted: 'handbook.planted', met: 'handbook.met', visited: 'handbook.visited',
 } as const;
 
-/** 列表紧上方，左侧放统计或本页说明，右侧说明图标。 */
-export function CollectIconHint({ known, count, total, kind = 'owned', children }: {
+/** 列表上方共用一行。左侧可放统计，右侧只在图标可操作时说明用法。 */
+export function CollectIconHint({ known, count, total, kind = 'owned', hint, children }: {
   known: boolean;
   count?: number;
   total?: number;
   kind?: keyof typeof iconStates;
+  hint?: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  if (count === undefined) return known && <p className="text-caption text-text-muted" data-collect-icon-hint>{children}</p>;
-  const showHint = known && count > 0;
-  const summary = children ?? (total !== undefined && (showHint || count !== total) &&
+  const showHint = known && count !== 0;
+  const summary = children ?? (count !== undefined && total !== undefined && (showHint || count !== total) &&
     <span aria-live="polite">{t('filters.summary', { count, total })}</span>);
   if (!showHint && !summary) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-text-secondary tabular-nums" data-handbook-caption>
       {summary}
       {showHint && <span className="ml-auto text-right" data-collect-icon-hint>
-        {t('handbook.collectIconHint', { state: t(iconStates[kind]) })}
+        {hint ?? t('handbook.collectIconHint', { state: t(iconStates[kind]) })}
       </span>}
     </div>
   );

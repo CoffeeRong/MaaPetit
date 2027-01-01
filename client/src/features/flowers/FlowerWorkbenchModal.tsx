@@ -8,12 +8,13 @@ import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame
 import { useFlowerDye } from '@/features/flowers/dye';
 
 import {
-  buildBreedingTree, flowerKey, type FlowerColorId, type FlowerFamilyId, type FlowerRecipe,
+  FLOWER_FAMILIES, buildBreedingTree, flowerKey, getFamilyColorTiers, getFlowerIconName,
+  type FlowerColorId, type FlowerFamilyId, type FlowerRecipe,
 } from '@/catalog/flowerHybrid';
-import { getFlowerDisplayName } from '@/catalog/flowerLabels';
+import { getFamilyName, getFlowerDisplayName } from '@/catalog/flowerLabels';
 import { flowerHandbook } from '@/catalog/handbookFlowers';
 import { flowersTyped } from '@/flows/flowerCounted';
-import { FlowerCatalog, totalCatalogColors, useCatalogFilters } from './FlowerCatalog';
+import { FlowerCatalog, useCatalogFilters } from './FlowerCatalog';
 import { BreedingTreeView } from './RecipeItems';
 import type { StockControls } from './SimulatorControls';
 import { SimulatorPanel } from './SimulatorPanel';
@@ -22,8 +23,9 @@ import { useFlowerOptimization } from './FlowerOptimization';
 import { useFlowerPlan } from './useFlowerPlan';
 import { useGardenView } from './useGardenView';
 import { AlbumControls } from '@/components/items/AlbumControls';
+import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgress';
 import { FlowerHandbookDetail } from './FlowerHandbookDetail';
-import { HandbookBack, HandbookProgressPill, HandbookSection, WorkbenchNavigationBack, handbookSelected } from '@/components/ui/HandbookUI';
+import { HandbookBack, HandbookSection, WorkbenchNavigationBack, handbookSelected } from '@/components/ui/HandbookUI';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { stockFromTrial } from '@/records/flowerInventory';
 import { useFlowerInventory } from '@/records/flowerInventory/store';
@@ -33,6 +35,8 @@ import { countText } from '@/utils/uiText';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { useModalFocusTrap } from '@/components/ui/Modal';
 import { WorkbenchModalShell } from '@/components/ui/WorkbenchModalShell';
+
+const flowerIds = [...flowerHandbook.ids];
 
 type WorkbenchTab = 'recipes' | 'simulator' | 'dye';
 type FlowerTarget = { family: FlowerFamilyId; color: FlowerColorId };
@@ -107,7 +111,7 @@ export function FlowerWorkbenchModal({
     onEscape: detail ? () => setDetail(null) : navigationBack ?? onClose,
   });
 
-  const { owned, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice } = useFlowerMarks(open);
+  const { owned, batch, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice } = useFlowerMarks(open);
   const { inventory, ledger, available, setNote, keepTrial, clear } = useFlowerInventory();
   const planModel = useFlowerPlan(open, tab === 'simulator');
   const {
@@ -172,7 +176,7 @@ export function FlowerWorkbenchModal({
     {
       id: 'recipes',
       label: t('flowerWorkbench.tabRecipes'),
-      badge: `${countText(owned && owned.size)}/${totalCatalogColors}`,
+      badge: `${countText(owned && owned.size)}/${flowerIds.length}`,
       icon: BookOpen,
     },
     { id: 'simulator', label: t('flowerWorkbench.tabSimulator'), icon: Grid3X3 },
@@ -198,11 +202,17 @@ export function FlowerWorkbenchModal({
             />
           }
           context={
-            <HandbookProgressPill
-              label={t('handbook.flowerColorPill', '花色收集')}
-              current={owned && owned.size}
-              total={totalCatalogColors}
-            />
+            <HandbookProgress label={t('handbook.flowerColorPill')} marked={owned} total={flowerIds.length} batch={batch} ids={flowerIds}>
+              {(marked) => <ProgressGrid marked={marked} batch={batch} rows={FLOWER_FAMILIES.map(({ id }) => {
+                const colors = getFamilyColorTiers(id);
+                return {
+                  id,
+                  label: getFamilyName(id),
+                  icon: colors.length ? getFlowerIconName(id, colors[0].color) : <Flower2 size={18} />,
+                  ids: colors.map(({ color }) => flowerKey(id, color)),
+                };
+              })} />}
+            </HandbookProgress>
           }
           actions={<AlbumControls />}
         />

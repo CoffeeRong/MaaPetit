@@ -19,9 +19,11 @@ import type { BackpackSectionId } from '@/catalog/backpackTabs';
 import type { Inventory } from '@/records/inventory';
 import { handbookReactions, livingGiftReactions } from '@/catalog/giftReactions';
 import { NEIGHBOR_SIZES } from '@/catalog/handbookGiftTags';
-import { livingItemName, livingLabel, type LivingCatalog } from '@/catalog/livingCatalog';
+import { livingItemName, livingLabel, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 import { emptySelection, hasGifts, replaceRow, type Selection } from '@/records/handbookFilters';
 import { browseLiving, changeLivingTags, livingSorts, type LivingSort } from '@/records/living';
+import { HandbookProgress, ProgressBreakdown } from '@/components/items/HandbookProgress';
+import { useProgressBatch } from '@/components/items/ProgressBatch';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { SortControl } from '@/components/ui/SortControl';
@@ -34,7 +36,6 @@ import {
   HandbookViewButton,
   HandbookLayoutToggle,
   HandbookModal,
-  HandbookProgressPill,
   HandbookSearch,
   HandbookTabLabel,
   handbookControl,
@@ -96,9 +97,11 @@ export function LivingHandbook({
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const isPage = variant === 'page';
-  const { notice, toggle, mark } = useHandbookMarks(catalog, open);
+  const { notice, toggle, mark, accountKey, markBatch } = useHandbookMarks(catalog, open);
   // 只照这个账号本次读到的记录筛选。读不到时保留条件，等记录到齐再算。
   const owned = useMarks(open ? catalog : undefined);
+  const batch = useProgressBatch(accountKey, owned, markBatch);
+  const allIds = useMemo(() => [...catalog.ids], [catalog]);
   const oldMarks = useOldMarksNotice();
   const backpack = useBackpack(state => state.record);
   useEffect(() => {
@@ -167,7 +170,23 @@ export function LivingHandbook({
           onSelect={setTab}
         />
       ) : undefined}
-      context={isPage ? <HandbookProgressPill label={pillLabel} current={owned && owned.size} total={catalog.items.length} /> : undefined}
+      context={isPage ? (
+        <HandbookProgress label={pillLabel} marked={owned} total={catalog.items.length} batch={batch} ids={allIds}>
+          {marked => {
+            const row = (id: string, label: string, items: readonly LivingItem[]) => ({
+              id, label, icon: items[0]?.name, ids: items.map(item => String(item.id)),
+            });
+            return <ProgressBreakdown batch={batch} categoryLabel={t('filters.category')} marked={marked} setLabel={t('handbook.living.set')}
+              categories={catalog.groups.map(group => row(group.id,
+                catalog.id === 'clothing' ? t('handbook.living.groups.' + group.id) : livingLabel(group.id, language),
+                catalog.items.filter(item => group.kinds.includes(item.kind))))}
+              sets={[
+                ...Array.from(catalog.sets, ([id, items]) => row(id, livingLabel(id, language), items)),
+                row('?', t('filters.noSet'), catalog.items.filter(item => !item.set)),
+              ]} />;
+          }}
+        </HandbookProgress>
+      ) : undefined}
       actions={isPage ? <><BackpackControls section={extraTab?.bagSections ?? catalog.id} /><AlbumControls section={catalog.id} /></> : undefined}
     >
       {!isPage && detail ? detail : tab === WISHLIST ? wishlist && (

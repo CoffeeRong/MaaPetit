@@ -31,6 +31,18 @@ export function useCreatureMarks(open: boolean) {
     return tick(book, difference, whose);
   }, [t]);
   const collected = useHandbookMarks(creatureHandbook, open, undefined, tickCollected);
+  // Progress groups can include radiant catches. Clear the editable subset, including on undo,
+  // and let tickCollected recheck protection at the write boundary.
+  const { markBatch } = collected;
+  const markProgress = useCallback<typeof markBatch>(async (ids, on, expected = account) => {
+    if (on) return markBatch(ids, true, expected);
+    const current = useMarksStore.getState().record;
+    if (!current || current.accountKey !== expected || account !== expected) return null;
+    const protectedIds = marksOf(current, creatureRadiantHandbook).marked;
+    const editable = ids.filter(id => !protectedIds.has(id));
+    if (ids.length && !editable.length) notifyToast('info', t('filters.sparkProtected'));
+    return markBatch(editable, false, expected);
+  }, [account, markBatch, t]);
 
   const toggleRadiant = useCallback(async (id: string) => {
     const { record: current, change } = useMarksStore.getState();
@@ -39,5 +51,5 @@ export function useCreatureMarks(open: boolean) {
     if (!await change(edit.change, account)) return;
     return { on: edit.on, undo: () => change(edit.undo, account) };
   }, [account]);
-  return { ...collected, marked: record && collected.marked, account, radiant, toggleRadiant };
+  return { ...collected, marked: record && collected.marked, markBatch: markProgress, account, radiant, toggleRadiant };
 }

@@ -78,6 +78,12 @@ const accountMarks = (record: AccountRecord<MarksRecord>): AccountMarks => ({
   whole: (handbook, kinds) => wholeMarks(record, handbook, kinds),
 });
 
+/** The marks actually shown, only while both sides of a multi-record edit refer to the same account. */
+export function shownMarks(key: string): AccountMarks | null {
+  const { record } = useMarksStore.getState();
+  return record?.accountKey === key ? accountMarks(record) : null;
+}
+
 /** The marks of an account as they are now, or of the one in use. Rejects when they cannot be read */
 export async function readMarks(account: string | null): Promise<AccountMarks> {
   await handedOver();
@@ -114,11 +120,16 @@ export async function markSeen<Id extends MarkId>(handbook: Handbook<Id>, ids: I
 export async function tick<Id extends MarkId>(
   handbook: Handbook<Id>, difference: MarksDifference<Id>, whose = lastRead(useMarksStore.getState())?.accountKey,
 ): Promise<boolean> {
-  const state = useMarksStore.getState();
   const ticked = [{ handbook, ...difference }];
   if (handbook.unmarked) {
     ticked.push({ handbook: handbook.unmarked, add: difference.remove, remove: difference.add });
   }
+  return tickTogether(ticked, whose);
+}
+
+/** Apply several manual choices in the same write, with the usual error notice. */
+export async function tickTogether(ticked: MarksToSave['ticked'], whose: string | undefined): Promise<boolean> {
+  const state = useMarksStore.getState();
   const { changes } = changesFor(lastRead(state) ?? { marks: {}, whole: {}, old_lists: {} }, { ticked });
   return Object.keys(changes).length === 0 || state.change(changes, whose ?? null);
 }

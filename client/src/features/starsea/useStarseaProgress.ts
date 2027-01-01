@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useProgressBatch } from '@/components/items/ProgressBatch';
 import type { ChestMark } from './IsletChest';
 import { caughtProgress, isMarked } from '@/records/marks';
 import { useHandbookMarks, useMarks } from '@/records/marks/store';
@@ -7,10 +8,12 @@ import { handbookName } from '@/catalog/gameNames';
 import { creatureHandbook } from '@/catalog/handbookCreatures';
 import { chestHandbook, chestIsletIds, getIsletChestCard, getIsletCreatureIds, isletById, isletHandbook, type Islet } from '@/catalog/handbookStarsea';
 
+const isletIds = [...isletHandbook.ids];
+
 export function useStarseaProgress(open: boolean, locale: string) {
   const { t } = useTranslation();
   // 只记星屿去没去过；批量标记也只改这一份，不会把岛上的生物记成已收集
-  const { marked: owned, notice, toggle, mark } = useHandbookMarks(
+  const { marked: owned, notice, toggle, mark, accountKey, markBatch } = useHandbookMarks(
     isletHandbook,
     open,
     (isletId) => {
@@ -18,6 +21,7 @@ export function useStarseaProgress(open: boolean, locale: string) {
       return islet ? handbookName(islet.names, locale) : undefined;
     },
   );
+  const batch = useProgressBatch(accountKey, owned, markBatch);
   // 生物的收集标记在这一页只看不改，标星屿去过不会动它
   const caught = useMarks(creatureHandbook);
   const chests = useHandbookMarks(chestHandbook, open);
@@ -40,6 +44,6 @@ export function useStarseaProgress(open: boolean, locale: string) {
   };
 
   return {
-    owned, notice, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, total: isletHandbook.ids.size,
+    owned, notice, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, batch, isletIds,
   };
 }

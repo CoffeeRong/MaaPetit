@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { CollectIconHint } from '@/components/items/CollectIcon';
 import { HandbookBatchMarkButton } from '@/components/items/HandbookBatchMarkButton';
+import { NeighborPreferenceProgress } from './NeighborPreferenceProgress';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
 import { NeighborScanControls } from './NeighborScanControls';
 import { BackpackControls } from '@/components/items/BackpackControls';
@@ -12,7 +13,7 @@ import { NeighborDetail } from './NeighborDetail';
 import { NeighborGiftPlan } from './NeighborGiftPlan';
 import { useNeighborBrowser } from './useNeighborBrowser';
 import {
-  HandbookChoice, HandbookLayoutToggle, HandbookModal, HandbookProgressPill, HandbookSearch, HandbookTabLabel,
+  HandbookChoice, HandbookLayoutToggle, HandbookModal, HandbookSearch, HandbookTabLabel,
   type HandbookLayout,
 } from '@/components/ui/HandbookUI';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
@@ -55,7 +56,7 @@ export function NeighborWorkbenchModal({
   const [tab, setTab] = useState<(typeof TABS)[number]>('browse');
   const choosing = isPage && tab === 'gifts';
   const [layout, setLayout] = useState<HandbookLayout>('grid');
-  const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, toggleNeighbor } =
+  const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, accountKey, toggleNeighbor } =
     useNeighborBrowser(open, isPage, language, initialNeighborId, jumpSeq);
   const { met: owned, count: metCount } = known;
   const recordNotice = useRecordNotice(useNeighborRecord);
@@ -84,9 +85,13 @@ export function NeighborWorkbenchModal({
           onSelect={setTab}
         />
       ) : undefined}
-      context={isPage && !choosing ? <HandbookProgressPill label={t('handbook.met')} current={metCount} total={neighbors.length} tone="ok" /> : undefined}
+
+      context={isPage && !choosing ? (
+        <NeighborPreferenceProgress met={owned} accountKey={accountKey} language={language} />
+      ) : undefined}
       actions={isPage ? <>{choosing && <BackpackControls section={BACKPACK_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >
+
       {choosing ? (
         <NeighborGiftPlan
           open={open}
@@ -126,7 +131,7 @@ export function NeighborWorkbenchModal({
             </div>
           </div>
 
-          <CollectIconHint known={owned !== null}>{t('handbook.collectIconHint', { state: t('handbook.met') })}</CollectIconHint>
+          <CollectIconHint known={owned !== null} count={visible.length} kind="met" />
 
           {visible.length ? (
             <Collection

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { lastRead } from '@/records/account';
 import { useRecordNotice } from '@/records/account/store';
-import { differenceOf, marksOf, type Handbook, type Marked, type MarkId } from './handbookMarks';
+import { changedMarkIds, differenceOf, marksOf, type Handbook, type Marked, type MarkId } from './handbookMarks';
 import { loadMarks, rememberOverrides, tick, useMarksStore } from './handbookMarksStore';
 
 function useMarksRecord(open: boolean) {
@@ -22,7 +22,7 @@ export function useMarks<Id extends MarkId>(handbook: Handbook<Id> | undefined):
  * What the page of a handbook works with. `marked` is null before anything was read; when it cannot be read any more, it is what was there before. A tick
  * shows at once, and no more when it could not be saved: whoever speaks of it waits until it is. `notice`: what the page says of the marks.
  */
-export function useEditableMarks<Id extends MarkId>(handbook: Handbook<Id>, open: boolean) {
+export function useEditableMarks<Id extends MarkId>(handbook: Handbook<Id>, open: boolean, change: typeof tick<Id> = tick) {
   const record = lastRead(useMarksRecord(open));
   const notice = useRecordNotice(useMarksStore);
   const marked = useMemo((): Marked<Id> => record && marksOf(record, handbook).marked, [handbook, record]);
@@ -32,7 +32,17 @@ export function useEditableMarks<Id extends MarkId>(handbook: Handbook<Id>, open
     const before = now ? marksOf(now, handbook).marked : new Set<Id>();
     return tick(handbook, differenceOf(before, typeof next === 'function' ? next(before) : next));
   }, [handbook]);
-  return { marked, setMarked, notice };
+  const accountKey = record?.accountKey;
+  const mark = useCallback(async (ids: readonly Id[], on: boolean, expected = accountKey) => {
+    const now = useMarksStore.getState().record;
+    if (!now || now.accountKey !== accountKey || accountKey !== expected) return null;
+    const changed = changedMarkIds(marksOf(now, handbook).marked, ids, on);
+    if (!changed.length) return changed;
+    const saved = await change(handbook, on ? { add: changed, remove: [] } : { add: [], remove: changed }, accountKey);
+    return saved ? changed : null;
+  }, [accountKey, handbook, change]);
+  const unmarked = useMemo(() => record && handbook.unmarked ? marksOf(record, handbook.unmarked).marked : null, [handbook, record]);
+  return { marked, unmarked, setMarked, mark, accountKey, notice };
 }
 
 /** `marked` with these ticked, or unticked */
@@ -52,11 +62,7 @@ export function useHandbookMarks(
   change: typeof tick<string> = tick,
 ) {
   const { t } = useTranslation();
-  const record = lastRead(useMarksRecord(open));
-  const notice = useRecordNotice(useMarksStore);
-  const marked = useMemo((): Marked => record && marksOf(record, handbook).marked, [handbook, record]);
-  const unmarked = useMemo(() => record && handbook.unmarked
-    ? marksOf(record, handbook.unmarked).marked : null, [handbook, record]);
+  const { marked, unmarked, mark: markBatch, notice, accountKey: whose } = useEditableMarks(handbook, open, change);
   const openRef = useRef(false);
   const toastId = `workbench-progress-${handbook.id}`;
   const toastActive = useRef(false);
@@ -75,7 +81,6 @@ export function useHandbookMarks(
   }, [open, toastId]);
 
   /** Whose marks are shown. Whoever undoes a tick does so for that account, though the page may show another one by then */
-  const whose = record?.accountKey;
   const mark = useCallback((ids: readonly string[], on: boolean): Promise<boolean> =>
     change(handbook, { add: on ? ids : [], remove: on ? [] : ids }, whose), [change, handbook, whose]);
 
@@ -107,5 +112,5 @@ export function useHandbookMarks(
       });
   }, [getLabel, handbook, markWithUndo, t, toastId]);
 
-  return { marked, unmarked, notice, toggle, mark, markWithUndo };
+  return { marked, unmarked, notice, toggle, mark, markWithUndo, accountKey: whose, markBatch };
 }
