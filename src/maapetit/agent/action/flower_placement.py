@@ -911,6 +911,8 @@ class FlowerPlacement:
 
         def stacks():
             found = False
+            seen: dict[tuple[str, bool], int] = {}
+            uncertain: set[tuple[str, bool]] = set()
             for page in self.pages(frame):
                 cards = read(page)
                 if required is None:
@@ -922,6 +924,20 @@ class FlowerPlacement:
                         self.unreadable += 1
                     found = True
                     yield stack
+                    if required is not None and stack.name in required:
+                        key = stack.name, stack.bud
+                        if not stack.count:
+                            uncertain.add(key)
+                        elif key not in seen:
+                            seen[key] = stack.count
+                if required:
+                    incomplete = {name for name, bud in uncertain if (name, bud) not in seen}
+                    totals: Counter[str] = Counter()
+                    for (name, _), count in seen.items():
+                        if name not in incomplete:
+                            totals[name] += count
+                    if all(name not in incomplete and totals[name] >= need for name, need in required.items()):
+                        break
             if self.rt.stopped:
                 raise TaskStopped("已停止扫描。")
             if not found:

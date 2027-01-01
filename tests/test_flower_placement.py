@@ -702,21 +702,47 @@ def test_shortage_in_later_cells_blocks_whole_layout_and_reports_each_color(monk
     action.write_json.assert_not_called()
 
 
-@pytest.mark.parametrize(("pages", "message"), [
-    ([[]], "未识别到花卡"),
-    ([[], []], "未识别到花卡"),
-    ([[], [stack(1, name="黄百合")]], "白百合需 1 株，识别到 0 株，缺 1 株"),
-    ([[stack(None)]], "白百合需 1 株，库存数量未读清"),
-    ([[stack(1)], [stack(2)]], "白百合的两次库存读数不一致"),
+@pytest.mark.parametrize(("pages", "message", "reserve"), [
+    ([[]], "未识别到花卡", {}),
+    ([[], []], "未识别到花卡", {}),
+    ([[], [stack(1, name="黄百合")]], "白百合需 1 株，识别到 0 株，缺 1 株", {}),
+    ([[stack(None)]], "白百合需 1 株，库存数量未读清", {}),
+    ([[stack(1)], [stack(2)]], "白百合的两次库存读数不一致", {"白百合": 2}),
 ])
-def test_unconfirmed_stock_never_starts_placement(monkeypatch, pages, message):
+def test_unconfirmed_stock_never_starts_placement(monkeypatch, pages, message, reserve):
     run = layout_with_inventory(monkeypatch, pages)
     with pytest.raises(PlacementError, match=message):
-        run.run(dict(mode="place", rows=1, cols=1, cells=["白百合"]))
+        run.run(dict(mode="place", rows=1, cols=1, cells=["白百合"], reserve=reserve))
     run.prepare_camera.assert_not_called()
     run.place.assert_not_called()
     run.find_site.assert_not_called()
     action.write_json.assert_not_called()
+
+
+def test_read_inventory_stops_immediately_once_required_stock_is_satisfied():
+    cards = [[stack(5, name="白百合")], [stack(3, name="黄百合")], [stack(4, name="青百合")]]
+    run, turns = three_page_inventory(cards)
+    # Page 0 already satisfies 白百合: 5 -> zero page turns.
+    assert run.read_inventory(0, Counter({"白百合": 5})) == {"白百合": 5}
+    assert turns == []
+    # Needs 白百合 + 黄百合 -> stops at page 1, never visits page 2.
+    assert run.read_inventory(0, Counter({"白百合": 5, "黄百合": 3})) == {"白百合": 5, "黄百合": 3}
+    assert turns == [1]
+    # Full scan (required=None) still visits all pages.
+    turns.clear()
+    assert run.read_inventory(0) == {"白百合": 5, "黄百合": 3, "青百合": 4}
+    assert turns == [1, 2]
+
+
+def test_read_inventory_does_not_stop_early_while_required_color_has_unreadable_stack():
+    cards = [
+        [stack(5, True, "白百合"), stack(None, False, "白百合")],
+        [stack(2, False, "白百合")],
+        [stack(4, True, "青百合")],
+    ]
+    run, turns = three_page_inventory(cards)
+    assert run.read_inventory(0, Counter({"白百合": 5})) == {"白百合": 7}
+    assert turns == [1]
 
 
 def test_exact_combined_stock_allows_placement_without_changing_board(monkeypatch):
