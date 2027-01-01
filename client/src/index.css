@@ -1022,12 +1022,81 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
   box-shadow: inset 0 1px 0 rgba(186, 232, 255, 0.18);
 }
 
+/* Shared workspace surfaces. Preserve the user's wallpaper and the solid
+   control backgrounds needed for keyboard focus and selection contrast. */
+:is([data-window-platform]:not(.has-background-image), [data-winter-sky]) {
+  .mp-page {
+    --mp-workspace-tint: color-mix(in srgb, var(--color-accent) 9%, var(--color-bg-elevated));
+    --mp-workspace-edge: color-mix(in srgb, var(--color-accent) 20%, var(--color-border));
+    --mp-workspace-card: color-mix(in srgb, var(--color-accent) 5%, var(--color-bg-elevated));
+    --mp-workspace-wash: linear-gradient(116deg, var(--mp-workspace-tint), var(--mp-workspace-card) 62%,
+      color-mix(in srgb, var(--color-accent-secondary) 7%, var(--mp-workspace-card)));
+  }
+  .mp-page .mp-page-header {
+    background-image: var(--mp-workspace-wash);
+  }
+  .mp-flow-layout .mp-island-pane {
+    background-image: var(--mp-workspace-wash);
+    border-color: var(--mp-workspace-edge);
+  }
+  .mp-flow-layout .mp-island-pane .mp-card {
+    background-color: var(--mp-workspace-card);
+  }
+  .mp-flow-layout .mp-queue-toolbar {
+    background-color: var(--mp-workspace-tint);
+  }
+  .mp-flow-layout .mp-island-logs {
+    --mxu-bg-elevated: var(--mp-workspace-card);
+  }
+  .mp-page [data-checklist-completed="false"] {
+    background-image: var(--mp-workspace-wash);
+  }
+  .mp-page [data-checklist-completed="false"]:not(:hover) {
+    border-color: var(--mp-workspace-edge);
+  }
+}
+
 /* Tint the shared glass without disabling its blur or scroll state. */
-[data-winter-sky] .mp-page {
+[data-winter-sky].has-background-image .mp-page {
   --mp-glass-color: rgb(224 241 253 / 72%);
+  --mp-snow-bank: rgb(249 253 255 / 62%);
+  --mp-snow-ridge: rgb(142 192 228 / 30%);
+  --mp-workspace-tint: color-mix(in srgb, var(--color-accent) 9%, var(--mp-glass-color));
+  --mp-workspace-card: color-mix(in srgb, var(--color-bg-elevated) 55%, var(--mp-workspace-tint));
+  --mp-workspace-wash: linear-gradient(114deg, var(--mp-workspace-tint), var(--mp-workspace-card));
+  --mp-log-bg: var(--mp-glass-color);
 }
 .dark [data-winter-sky] .mp-page {
   --mp-glass-color: rgb(13 39 68 / 68%);
+  --mp-snow-bank: rgb(116 176 219 / 14%);
+  --mp-snow-ridge: rgb(73 144 202 / 18%);
+}
+/* Paint the drifts behind the queue and options, never above controls or logs. */
+[data-winter-sky].has-background-image .mp-flow-layout .mp-island-pane {
+  background-color: transparent;
+  background-image:
+    radial-gradient(ellipse 76% 72% at 16% 142%, var(--mp-snow-bank) 99%, transparent 100%),
+    radial-gradient(ellipse 86% 78% at 94% 134%, var(--mp-snow-bank) 99%, transparent 100%),
+    radial-gradient(ellipse 98% 96% at 32% 140%, var(--mp-snow-ridge) 99%, transparent 100%),
+    var(--mp-workspace-wash);
+  background-size: 100% min(34%, 190px), 100% min(34%, 190px), 100% min(34%, 190px), cover;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+[data-winter-sky] .mp-page :is(.mp-card, .mp-surface, .mp-rail, .mp-segmented) {
+  --color-bg-panel: var(--mp-workspace-tint);
+  --mxu-bg-elevated: var(--mp-workspace-card);
+}
+[data-winter-sky] .mp-page .mp-dex-chip:not(.active, :hover, :disabled) {
+  background-color: var(--mp-workspace-card);
+  border-color: var(--mp-workspace-edge);
+}
+[data-winter-sky] .mp-page-header {
+  background-color: var(--color-bg-panel);
+  border-color: var(--mp-workspace-edge);
+}
+[data-winter-sky].has-background-image .mp-page [data-checklist-completed="false"] {
+  background-color: transparent;
 }
 .has-background-image[data-winter-sky] .mp-window-controls {
   --color-text-secondary: #163756;
