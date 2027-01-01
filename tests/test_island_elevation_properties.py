@@ -77,6 +77,19 @@ def test_layer_index_never_wraps_an_imported_height(floor):
     assert not grid.get(nav.CellId(2, 3, floor + 65536))
 
 
+@pytest.mark.parametrize("vertical", [False, True])
+def test_indexed_queries_agree_with_materialized_edges_at_any_floor(vertical):
+    grid = _grid(np.array([0., 0., .16, .44, .60, .60]) + 7 * .6, vertical=vertical)
+    plain = replace(grid, cells=dict(grid.cells), edges_by_src=dict(grid.edges_by_src))
+    for x, y in product(range(-1, 8), repeat=2):
+        for layer in (None, -1, 0, 7, 8, 9):
+            assert grid.find_cell_at(x, y, layer) == plain.find_cell_at(x, y, layer)
+    for a in plain.cells:
+        for b in plain.cells:
+            expected = any(e.dst == b and e.kind == nav.SegmentKind.STAIR for e in plain.edges_by_src[a])
+            assert grid.has_stair(a, b) == plain.has_stair(a, b) == expected
+
+
 @pytest.mark.parametrize("floor", [-2, 0, 7])
 def test_same_layer_number_cannot_hide_an_unwalkable_height_change(floor):
     # Both cells round to the same layer, but the in-between lip exceeds the walking limit.
