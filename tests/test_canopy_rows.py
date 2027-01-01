@@ -132,6 +132,27 @@ def test_a_repeating_face_alone_does_not_prove_an_orchard(fault):
         assert not detect_scan_crowns(image, valid, unit/10., planar=True)[0]
 
 
+
+@pytest.mark.parametrize("r", [8, 10, 13])
+@pytest.mark.parametrize("saturation", [215, 222, 245, 255])
+def test_a_bright_stem_needs_a_distinct_shadow_and_textured_golden_crown(r, saturation):
+    from maapetit.agent.navigation._orchard import _face_type
+
+    # White balancing and height rectification change the saturation of a
+    # sunlit face even when the neck and the trunk are still separable.
+    patch = np.full((3*r, 2*r, 3), (29, saturation, 250), np.uint8)
+    patch[r+round(1.18*r):] = (18, 250, 236)
+    assert not _face_type(patch, r)
+    shadow = slice(r+round(.8*r), r+round(1.15*r))
+    patch[shadow] = (15, 211, 125)
+    if saturation < 246:
+        assert not _face_type(patch, r)
+    patch[:r+r//2+1, r-2:r+2:2, 1] = saturation - 25
+    assert _face_type(patch, r) == "fruit"
+    patch[shadow] = (29, saturation, 250)
+    assert not _face_type(patch, r)
+
+
 @pytest.mark.parametrize("mode", ["flat_wasd_rows", "planar_grid"])
 def test_standalone_scans_use_optical_evidence_without_inventing_a_grid(mode):
     strip, targets = _row(10, 22, False)
