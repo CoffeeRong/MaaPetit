@@ -90,6 +90,9 @@ class Region(IntFlag):
     BRIDGE = 16
 
 
+_NON_GROUND = int(Region.BRIDGE | Region.WATER | Region.OCEAN)
+
+
 class KeyMask(IntFlag):
     NONE = 0
     W = 1 << 0
@@ -255,9 +258,12 @@ class NavCell:
     passage: Passage = Passage.ROAD
 
     @property
+    def dry_ground(self) -> bool:
+        return not (int(self.region) & _NON_GROUND)
+
+    @property
     def safe_anchor(self) -> bool:
-        return (not self.narrow and not self.step_seam and self.passage.can_stop
-                and not self.region & (Region.BRIDGE | Region.WATER | Region.OCEAN))
+        return not self.narrow and not self.step_seam and self.passage.can_stop and self.dry_ground
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,6 +317,8 @@ class NavGridSnapshot:
     def find_cell_at(self, col: int, row: int, preferred_layer: int | None = None) -> NavCell | None:
         if preferred_layer is not None:
             return self.cells.get(CellId(col, row, preferred_layer))
+        if isinstance(self.cells, _Cells):
+            return self.cells.find_at(col, row)
         for ly in self.layers:
             hit = self.cells.get(CellId(col, row, ly))
             if hit is not None:
@@ -318,7 +326,10 @@ class NavGridSnapshot:
         return None
 
     def has_stair(self, src: CellId, dst: CellId) -> bool:
-        return any(e.kind is SegmentKind.STAIR and e.dst == dst for e in self.edges_by_src.get(src, ()))
+        edges = self.edges_by_src
+        if isinstance(edges, _Edges):
+            return edges.has_stair(src, dst)
+        return any(e.kind is SegmentKind.STAIR and e.dst == dst for e in edges.get(src, ()))
 
     def nearest_walkable(
         self,
@@ -674,6 +685,12 @@ class _Cells(Mapping[CellId, NavCell]):
             raise KeyError(key)
         return self._topology.index(key.col, key.row, key.layer)
 
+    def find_at(self, col: int, row: int) -> NavCell | None:
+        # The raster stores one measured floor per pixel. Imported multi-layer
+        # mappings keep their explicit layer search in NavGridSnapshot.
+        i = self._topology.locate(col, row)
+        return self.at(i) if i is not None else None
+
     def __getitem__(self, key: CellId) -> NavCell:
         return self.at(self.index(key))
 
@@ -711,6 +728,18 @@ class _Edges(Mapping[CellId, tuple[NavEdge, ...]]):
         if cells is not self._cells:
             return True
         return self._topology.may_reach(self._cells.index(start), self._cells.index(goal))
+
+    def has_stair(self, src: CellId, dst: CellId) -> bool:
+        """Inspect just this crossing without expanding or caching adjacent routes."""
+        dc, dr = dst.col - src.col, dst.row - src.row
+        if src.layer == dst.layer or abs(dc) + abs(dr) != 1:
+            return False
+        try:
+            i, j = self._cells.index(src), self._cells.index(dst)
+        except KeyError:
+            return False
+        return ((dc, dr, 1., False) in self._topology.walks(i)
+                and self._cells.at(i).safe_anchor and self._cells.at(j).safe_anchor)
 
     def _expand(self, source: NavCell, i: int) -> Iterator[NavEdge]:
         src = source.id
@@ -782,7 +811,7 @@ def build_nav_grid_from_weighted(
     def make_cell(cid: CellId) -> NavCell:
         col, row = cid.col, cid.row
         tc = int(codes[row, col])
-        elev = float(height[row, col]) if height is not None and np.isfinite(height[row, col]) else None
+        elev = float(height[row, col]) if height is not None else math.nan
         region = Region.LAND
         if tc == TERRAIN_WATER_DEEP:
             region = Region.OCEAN
@@ -811,7 +840,7 @@ def build_nav_grid_from_weighted(
             id=cid,
             surface=surface,
             region=region,
-            elevation_m=elev,
+            elevation_m=elev if math.isfinite(elev) else None,
             cost_weight=max(0.5, cost_w),
             narrow=bool(narrow[row, col]),
             passage=passage,

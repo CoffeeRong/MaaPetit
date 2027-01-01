@@ -7,7 +7,7 @@ import math
 from maapetit.agent.navigation.jump_edges import WALK_STEP_TOL
 from maapetit.agent.navigation.nav_events import NavEventWriter
 from maapetit.agent.navigation.v2_contracts import (
-    CellId, GridPoint, NavGridSnapshot, NavPlanError, PositionFix, Region, Surface,
+    CellId, GridPoint, NavGridSnapshot, NavPlanError, PositionFix, Surface,
     bearing_deg, wrap_180,
 )
 from maapetit.agent.next.l3.nav_executors import ReversibleCamera
@@ -69,14 +69,15 @@ def _can_face(
                     return False
             tread = True
         if (cell in blocked or neighbor.id in blocked or neighbor.narrow or neighbor.surface is Surface.BLOCKED
-                or neighbor.region & (Region.WATER | Region.OCEAN | Region.BRIDGE)
+                or not neighbor.dry_ground
                 or (not node.safe_anchor and neighbor.surface is Surface.BUFFER)):
             return False
         if node.elevation_m is not None and (neighbor.elevation_m is None
                 or not abs(neighbor.elevation_m - node.elevation_m) <= WALK_STEP_TOL):
             return False
-        clear &= neighbor.safe_anchor and neighbor.surface is Surface.CLEAR and neighbor.elevation_m is not None
-        dry |= neighbor.safe_anchor
+        anchor = neighbor.safe_anchor
+        clear &= anchor and neighbor.surface is Surface.CLEAR and neighbor.elevation_m is not None
+        dry |= anchor
     return dry and (not tread or clear)
 
 

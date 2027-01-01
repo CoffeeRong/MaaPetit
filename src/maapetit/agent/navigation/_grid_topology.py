@@ -98,7 +98,7 @@ class TerrainIndex:
         # Geometry needs double precision only until quantization. Never wrap
         # a distant floor into a different layer on an imported grid.
         compact = -32768 <= self._levels[0] and self._levels[-1] <= 32767
-        self._layers = layers.ravel().astype(np.int16) if compact else layers.ravel()
+        self._layers = memoryview(layers.ravel().astype(np.int16) if compact else layers.ravel())
         self._size = int(np.count_nonzero(walk))
         self._width = w
         self._jumps: dict[int, tuple[tuple[int, float], ...]] = {}
@@ -140,9 +140,15 @@ class TerrainIndex:
     def indices(self):
         return (i for i, value in enumerate(self._walk) if value)
 
-    def index(self, col: int, row: int, layer: int) -> int:
+    def locate(self, col: int, row: int) -> int | None:
         i = row * self._width + col
-        if not (0 <= col < self._width and 0 <= i < len(self._walk) and self._walk[i] and layer == self._layers[i]):
+        if 0 <= col < self._width and 0 <= i < len(self._walk) and self._walk[i]:
+            return i
+        return None
+
+    def index(self, col: int, row: int, layer: int) -> int:
+        i = self.locate(col, row)
+        if i is None or layer != self._layers[i]:
             raise KeyError((col, row, layer))
         return i
 
