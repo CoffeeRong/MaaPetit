@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 import math
 
+from maapetit.agent.navigation.jump_edges import WALK_STEP_TOL
 from maapetit.agent.navigation.nav_events import NavEventWriter
 from maapetit.agent.navigation.v2_contracts import (
     CellId, GridPoint, NavGridSnapshot, NavPlanError, PositionFix, Region, Surface,
@@ -33,21 +34,50 @@ def _footprint(grid: NavGridSnapshot, fix: PositionFix, travel_m: float) -> Iter
                 yield CellId(col, row, fix.layer or 0)
 
 
-def _can_face(grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId]) -> bool:
-    """A 60 ms alignment pulse can straddle a raster seam on the same dry terrace."""
-    center = grid.metadata.spec.clamp_cell(fix.point.col, fix.point.row, fix.layer or 0)
+def _can_face(
+    grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId], *,
+    blocked_steps: frozenset[tuple[CellId, CellId]] = frozenset(),
+) -> bool:
+    """A short turn may touch one confirmed tread, never an unlinked lip."""
+    if fix.layer is None:
+        return False
+    center = grid.metadata.spec.clamp_cell(fix.point.col, fix.point.row, fix.layer)
     node = grid.get(center)
     if not node or (not node.safe_anchor and (node.surface is not Surface.SUPPORTED_EDGE or fix.score < .7)):
         return False
     dry = False
+    tread = False
+    clear = True
     for cell in _footprint(grid, fix, .18):
         neighbor = grid.get(cell)
-        if (not neighbor or cell in blocked or neighbor.narrow or neighbor.surface is Surface.BLOCKED
+        if neighbor is None:
+            # The observation itself must still be on one floor. Only the
+            # extra reach of the 60 ms pulse may extend onto an adjacent step.
+            distance = math.hypot(max(0., abs(fix.point.col-cell.col)-.5),
+                                  max(0., abs(fix.point.row-cell.row)-.5))
+            if (tread or not fix.reliable or fix.elevation_m is None or not math.isfinite(fix.elevation_m)
+                    or distance <= fix.error_cells + _CELL_EPS
+                    or abs(center.col-cell.col) + abs(center.row-cell.row) != 1):
+                return False
+            neighbor = grid.find_cell_at(cell.col, cell.row)
+            if neighbor is None or abs(neighbor.id.layer - center.layer) != 1:
+                return False
+            if node.elevation_m is None or abs(fix.elevation_m - node.elevation_m) > WALK_STEP_TOL:
+                return False
+            for a, b in ((center, neighbor.id), (neighbor.id, center)):
+                if (a, b) in blocked_steps or not grid.has_stair(a, b):
+                    return False
+            tread = True
+        if (cell in blocked or neighbor.id in blocked or neighbor.narrow or neighbor.surface is Surface.BLOCKED
                 or neighbor.region & (Region.WATER | Region.OCEAN | Region.BRIDGE)
                 or (not node.safe_anchor and neighbor.surface is Surface.BUFFER)):
             return False
+        if node.elevation_m is not None and (neighbor.elevation_m is None
+                or not abs(neighbor.elevation_m - node.elevation_m) <= WALK_STEP_TOL):
+            return False
+        clear &= neighbor.safe_anchor and neighbor.surface is Surface.CLEAR and neighbor.elevation_m is not None
         dry |= neighbor.safe_anchor
-    return dry
+    return dry and (not tread or clear)
 
 
 def _has_arrow(fix: PositionFix) -> bool:
@@ -90,6 +120,7 @@ class HeadingGuard:
     def reference(
         self, start: PositionFix, observe: Callable[[], PositionFix], blocked: frozenset[CellId],
         *, verify_contact: bool = False,
+        blocked_steps: frozenset[tuple[CellId, CellId]] = frozenset(),
     ) -> PositionFix:
         # Share one stationary retry between the initial and post-turn readings.
         rechecked = not verify_contact and (not start.reliable or not _has_arrow(start))
@@ -97,7 +128,11 @@ class HeadingGuard:
             start = _stationary_arrow(start, observe())
         if not _has_arrow(start):
             raise NavPlanError("HeadingUnconfirmed")
-        if not _can_face(self._grid, start, blocked):
+
+        def can_face(fix: PositionFix) -> bool:
+            return _can_face(self._grid, fix, blocked, blocked_steps=blocked_steps)
+
+        if not can_face(start):
             raise NavPlanError("UnsafeEndpoint")
         # Only a forward pulse ties the avatar's arrow to the camera. The first
         # map observation alone cannot tell which way a strafe will move.
@@ -108,11 +143,11 @@ class HeadingGuard:
                                or aligned.body_yaw_deg is None or not math.isfinite(aligned.body_yaw_deg)):
             raise NavPlanError("AnchorUnavailable")
         if (aligned.layer != start.layer or _distance(start.point, aligned.point) > 1.5
-                or not (aligned.reliable or verify_contact) or not _can_face(self._grid, aligned, blocked)):
+                or not (aligned.reliable or verify_contact) or not can_face(aligned)):
             raise NavPlanError("HeadingUnconfirmed")
         if not rechecked and not _has_arrow(aligned):
             aligned = _stationary_arrow(aligned, observe())
-            if _distance(start.point, aligned.point) > 1.5 or not _can_face(self._grid, aligned, blocked):
+            if _distance(start.point, aligned.point) > 1.5 or not can_face(aligned):
                 raise NavPlanError("HeadingUnconfirmed")
         yaw = aligned.body_yaw_deg
         if yaw is None or not math.isfinite(yaw):

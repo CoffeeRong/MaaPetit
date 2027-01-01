@@ -334,6 +334,7 @@ class RouteExecutor:
                     self._anchor.reset_motion()
                     last_fix = self._heading.reference(
                         last_fix, self._observe_heading, ov_snap.blocked | request.policy.forbidden,
+                        blocked_steps=ov_snap.blocked_steps,
                     )
                     # Alignment may have changed both the player cell and the
                     # world direction of the movement keys. Compile afresh.
@@ -884,9 +885,10 @@ class RouteExecutor:
                         or segment.kind not in (SegmentKind.AXIS, SegmentKind.DIAGONAL45)):
                     raise NavPlanError("AnchorUnavailable")
                 self._anchor.reset_motion()
+                view = self._overlay.snapshot()
                 fix = self._heading.reference(
                     fix, lambda: self._observe_heading(require_reliable=False),
-                    self._overlay.snapshot().blocked | forbidden, verify_contact=True,
+                    view.blocked | forbidden, verify_contact=True, blocked_steps=view.blocked_steps,
                 )
             current = self._current_cell(self._twin.current)
             node = self._grid.get(current) if current is not None else None

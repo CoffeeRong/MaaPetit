@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -34,6 +35,7 @@ from maapetit.agent.img_types import F32Array, Frame, MaskBool
 # 常数（实测 / 用户实机确认 / 推导；数据见 .build/pathfind/ALGO_REPORT.md §1.3 §8）
 # --------------------------------------------------------------------------------------
 LEVEL_M: float = 0.60               # 实测：高度直方图 0.6 m 成峰（层数残差 p50 = 25 mm）
+LEVEL_TOL_M: float = .055           # Residual allowed on one complete ledge.
 WALK_STEP_TOL: float = 0.33         # 实测：12,363 对 navmesh 连通多边形 max|Δh| = 0.325 m
 STEP_DOWN_FREE: float = LEVEL_M + WALK_STEP_TOL        # 0.93 推导 step_down_levels=1：可直接走下去
 JUMP_UP_MAX: float = LEVEL_M + WALK_STEP_TOL           # 0.93 **用户实机确认** jump_up_levels=1：只能跳上一格台阶
@@ -75,6 +77,12 @@ class JumpTable:
     @property
     def count(self) -> int:
         return len(self.edges)
+
+    @staticmethod
+    def matches_step(kind: int, rise: float, cost: float) -> bool:
+        """Only a directed single ledge can authorize the V2 jump executor."""
+        return (math.isfinite(cost) and cost >= 0 and abs(abs(rise) - LEVEL_M) <= LEVEL_TOL_M
+                and kind == (_KIND_UP if rise > 0 else _KIND_DOWN))
 
     def successors(self, index: int) -> tuple[tuple[int, float, int], ...]:
         return self.by_src.get(index, ())
@@ -393,7 +401,7 @@ def build_grid_terrain(
 __all__ = [
     "DEGRADE_NOTE", "FALL_PEN_PER_M", "GAP_CELLS", "HeightTerrain", "JUMP_DOWN_MAX", "JUMP_LANDING_S",
     "JUMP_RISK_S", "JUMP_SPEED_MPS", "JUMP_TAKEOFF_S", "JUMP_UP_MAX", "JumpTable", "LANDING_MIN_COMP",
-    "LANDING_MIN_WALK_NB", "LEVEL_M", "MIN_HEIGHT_COVER", "STEP_DOWN_FREE", "WALK_STEP_TOL",
+    "LANDING_MIN_WALK_NB", "LEVEL_M", "LEVEL_TOL_M", "MIN_HEIGHT_COVER", "STEP_DOWN_FREE", "WALK_STEP_TOL",
     "WorldJumpEdges", "build_grid_terrain", "build_jump_edges", "height_cover", "jump_cost_units",
     "load_or_build_jump_edges", "remap_jump_edges", "resample_height",
 ]

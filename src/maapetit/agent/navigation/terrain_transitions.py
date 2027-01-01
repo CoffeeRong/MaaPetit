@@ -6,7 +6,7 @@ import math
 import numpy as np
 from numpy.typing import NDArray
 
-from .jump_edges import LEVEL_M, WALK_STEP_TOL
+from .jump_edges import LEVEL_M, LEVEL_TOL_M, WALK_STEP_TOL
 
 
 class TerrainTransitions:
@@ -52,15 +52,47 @@ class TerrainTransitions:
             return None
         return a, b, c, d
 
+    def _continuous_grade(self, x: int, y: int, dx: int, dy: int, sign: int) -> bool:
+        """One extra sample on each side of a shallow crossing, with no missing tread."""
+        profile = self._profile(x, y, dx, dy)
+        if profile is None:
+            return False
+        a, b, c, d = profile
+        if not all(.06 < rise * sign <= WALK_STEP_TOL for rise in (b-a, c-b, d-c)):
+            return False
+        start = self._sample(x - 2*dx, y - 2*dy)
+        end = self._sample(x + 3*dx, y + 3*dy)
+        if start is None or end is None:
+            return False
+        if not (.06 < (a-start)*sign <= WALK_STEP_TOL and .06 < (end-d)*sign <= WALK_STEP_TOL):
+            return False
+        # The half-level rounding boundary may fall on either side of the
+        # midpoint. Count one more contiguous tread, never a flat shore.
+        before = self._sample(x - 3*dx, y - 3*dy)
+        after = self._sample(x + 4*dx, y + 4*dy)
+        if before is not None and .06 < (start-before)*sign <= WALK_STEP_TOL:
+            start = before
+        if after is not None and .06 < (after-end)*sign <= WALK_STEP_TOL:
+            end = after
+        return abs((end-start)*sign - LEVEL_M) <= LEVEL_TOL_M
+
     def stair(self, x: int, y: int, dx: int, dy: int) -> bool:
-        """The ramp must continue on both sides, along the direction of travel."""
+        """Short grades need a full rise. Longer ones need an independent parallel lane."""
+        if abs(dx) + abs(dy) != 1:
+            return False
         profile = self._profile(x, y, dx, dy)
         if profile is None:
             return False
         a, b, c, d = profile
         sign = 1 if c > b else -1
-        return (abs(c - b) <= WALK_STEP_TOL and -.035 <= (b - a) * sign <= WALK_STEP_TOL
-                and -.035 <= (d - c) * sign <= WALK_STEP_TOL and (d - a) * sign >= LEVEL_M * .65)
+        if not (0 < abs(c-b) <= WALK_STEP_TOL and -.035 <= (b-a)*sign <= WALK_STEP_TOL
+                and -.035 <= (d-c)*sign <= WALK_STEP_TOL):
+            return False
+        if (d-a)*sign >= LEVEL_M * .65:
+            return True
+        return self._continuous_grade(x, y, dx, dy, sign) and any(
+            self._continuous_grade(x+side*dy, y-side*dx, dx, dy, sign) for side in (-1, 1)
+        )
 
     def margin_cost(self, x: int, y: int, dx: int, dy: int) -> float:
         """A central lane leaves room for error on both sides of the stairs."""
@@ -76,6 +108,6 @@ class TerrainTransitions:
             return False
         a, b, c, d = profile
         # A double step shares an intermediate seam with a second validated step.
-        return (abs(abs(c - b) - LEVEL_M) <= .055
+        return (abs(abs(c - b) - LEVEL_M) <= LEVEL_TOL_M
                 and (abs(b - a) <= WALK_STEP_TOL or takeoff_seam)
                 and (abs(d - c) <= WALK_STEP_TOL or landing_seam))

@@ -151,7 +151,10 @@ def _face_type(patch: Frame, r: int) -> str:
         # A clipped golden crown can have a sunlit trunk, separated by
         # a dark waist. Solid yellow panels have neither feature.
         waist = strip[r+round(.8*r):r+round(1.3*r), :, 2]
-        if val < 239 or sat < 232 or waist.mean(axis=1).min() > shade-28:
+        # White balance may lower saturation on the top while the exposed
+        # stem stays bright. Require both a darker neck and the warm stem.
+        warm_stem = hue >= 22 and lower < hue and strength >= 232
+        if val < 239 or (sat < 232 and not warm_stem) or waist.mean(axis=1).min() > shade-28:
             return ""
     if hue < 22:
         # Blossom centers must be redder and more saturated than the petals.

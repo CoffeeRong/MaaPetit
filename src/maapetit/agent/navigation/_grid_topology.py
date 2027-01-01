@@ -56,7 +56,8 @@ def _axial(z: NDArray[np.float64], valid: Mask, layers: NDArray[np.float64],
     # are checked again when emitting edges, never by modifying the slope.
     for r, c in np.argwhere(ok & (layers[a] != layers[b])):
         x, y = int(c), int(r)
-        ok[r, c] = terrain.stair(x, y, dx, dy) or terrain.stair(x+dx, y+dy, -dx, -dy)
+        # The grade predicate is symmetric. No session policy enters this index.
+        ok[r, c] = terrain.stair(x, y, dx, dy)
     return ok
 
 
@@ -93,8 +94,11 @@ class TerrainIndex:
         south = _axial(z, valid, layers, terrain, 0, 1)
         self._flags = _steps(z, layers, east, south, terrain.level_ground())
         self._walk = walk.tobytes()
-        self._layers = layers.ravel()
         self._levels = tuple(map(int, np.unique(layers[walk]))) or (0,)
+        # Geometry needs double precision only until quantization. Never wrap
+        # a distant floor into a different layer on an imported grid.
+        compact = -32768 <= self._levels[0] and self._levels[-1] <= 32767
+        self._layers = layers.ravel().astype(np.int16) if compact else layers.ravel()
         self._size = int(np.count_nonzero(walk))
         self._width = w
         self._jumps: dict[int, tuple[tuple[int, float], ...]] = {}
@@ -115,12 +119,14 @@ class TerrainIndex:
                     continue
                 options = []
                 y, x = divmod(u, w)
-                for dst, cost, _ in links:
+                for dst, cost, kind in links:
                     v = int(dst)
                     if not 0 <= v < walk.size or not labels[v]:
                         continue
                     yy, xx = divmod(v, w)
-                    if abs(x-xx) + abs(y-yy) != 1 or abs(self._layers[u] - self._layers[v]) != 1:
+                    if abs(x-xx) + abs(y-yy) != 1 or abs(layers[y, x] - layers[yy, xx]) != 1:
+                        continue
+                    if not jumps.matches_step(kind, float(z[yy, xx] - z[y, x]), cost):
                         continue
                     options.append((v, float(cost)))
                     if labels[u] != labels[v]:

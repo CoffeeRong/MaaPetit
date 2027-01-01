@@ -317,6 +317,9 @@ class NavGridSnapshot:
                 return hit
         return None
 
+    def has_stair(self, src: CellId, dst: CellId) -> bool:
+        return any(e.kind is SegmentKind.STAIR and e.dst == dst for e in self.edges_by_src.get(src, ()))
+
     def nearest_walkable(
         self,
         point: GridPoint,
@@ -718,7 +721,8 @@ class _Edges(Mapping[CellId, tuple[NavEdge, ...]]):
             landing = self._cells.at(v)
             extra = max(0.0, (landing.cost_weight - 1.0) * .12)
             if landing.id.layer != src.layer:
-                if not (source.safe_anchor and landing.safe_anchor and self._terrain.stair(col, row, dc, dr)):
+                # The immutable axial index already proved the grade both ways.
+                if not (source.safe_anchor and landing.safe_anchor):
                     continue
                 kind = SegmentKind.STAIR
                 extra += self._terrain.margin_cost(col, row, dc, dr)
