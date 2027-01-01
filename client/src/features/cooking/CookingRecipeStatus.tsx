@@ -15,7 +15,7 @@ import { useCookingRecordStore } from '@/records/cooking/store';
 import { cookingRunAvailable, stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { startRecipeScan } from '@/flows/cookingScan';
 import type { ProficiencyFilter } from '@/records/recipeFilters';
-import { PROFICIENCY_LEVELS, isCookableNow, isInferred, type RecipeStatusInfo, type UncookedReason, type UnlockStatus } from '@/records/recipeStatus';
+import { PROFICIENCY_LEVELS, isCookableNow, isInferred, type RecipeStatusInfo, type UnlockStatus } from '@/records/recipeStatus';
 
 type StatusValue = 'auto' | 'locked' | 'unlocked' | 'p0' | 'p1' | 'p2' | 'p3' | 'p4';
 
@@ -31,34 +31,16 @@ function changeFor(value: StatusValue): RecipeStateChange | null {
   return { state: 'unlocked', proficiency: Number(value.slice(1)) as ProficiencyLevel };
 }
 
-/** 「未烹饪」小标记；悬停说明是按待掌握还是按图鉴判断的 */
-function UncookedTag({ reason, compact }: { reason: UncookedReason; compact: boolean }) {
-  const { t } = useTranslation();
-  const tooltip = {
-    pending: 'cookingWorkbench.statusUncookedPendingTooltip',
-    album: 'cookingWorkbench.statusUncookedAlbumTooltip',
-    both: 'cookingWorkbench.statusUncookedBothTooltip',
-  }[reason];
-  return (
-    <span className={clsx('mp-pill mp-pill-danger shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t(tooltip)} data-cooking-uncooked={reason}>
-      {t('cookingWorkbench.statusUncooked')}
-    </span>
-  );
-}
-
 /** 卡片和详情上的状态标签；点击后改状态 */
 export function RecipeStatusControl({
   recipeId,
   info,
   cookable,
-  uncooked = null,
   compact = false,
 }: {
   recipeId: string;
   info: RecipeStatusInfo;
   cookable: boolean | null;
-  /** 未烹饪的依据，null 表示不标 */
-  uncooked?: UncookedReason | null;
   compact?: boolean;
 }) {
   const { t } = useTranslation();
@@ -107,7 +89,6 @@ export function RecipeStatusControl({
         <span className={clsx('mp-pill mp-pill-neutral opacity-75 shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t('cookingWorkbench.statusNotApplicableTooltip')}>
           {t('cookingWorkbench.statusNotApplicable')}
         </span>
-        {uncooked && <UncookedTag reason={uncooked} compact={compact} />}
         {isCookableNow(info, cookable) && (
           <span className={clsx('mp-pill mp-pill-warn shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t('cookingWorkbench.statusCookableTooltip')}>
             {compact ? t('cookingWorkbench.statusCookableShort') : t('cookingWorkbench.statusCookable')}
@@ -122,7 +103,7 @@ export function RecipeStatusControl({
       className={clsx(
         'mp-pill mp-cook-status shrink-0',
         compact && 'mp-pill-sm',
-        // 未解锁中性色，已解锁强调色；入门到熟练绿色，完美金色。待掌握（0）和没记熟练度的已解锁一样，旁边的「未烹饪」标记会标出它
+        // 未解锁中性色，已解锁强调色；入门到熟练绿色，完美金色。待掌握和未记录熟练度的已解锁菜谱使用同一底色
         info.status === 'locked'
           ? 'mp-pill-neutral'
           : info.status === 'unknown'
@@ -157,7 +138,6 @@ export function RecipeStatusControl({
       ) : (
         pill
       )}
-      {uncooked && <UncookedTag reason={uncooked} compact={compact} />}
       {isCookableNow(info, cookable) && (
         <span className={clsx('mp-pill mp-pill-warn shrink-0', compact && 'mp-pill-sm')} data-mp-tooltip={t('cookingWorkbench.statusCookableTooltip')}>
           {compact ? t('cookingWorkbench.statusCookableShort') : t('cookingWorkbench.statusCookable')}

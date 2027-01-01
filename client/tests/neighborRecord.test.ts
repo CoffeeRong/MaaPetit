@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLanguage } from '@/i18n';
+import i18n, { setLanguage } from '@/i18n';
 import type { NeighborChanges, NeighborsFound } from '@/records/neighbors/neighborRecordStore';
 import { neighborById } from '@/catalog/handbookNeighbors';
 import { loadLivingEntries } from '@/catalog/livingLookup';
@@ -209,17 +209,28 @@ describe('who has been met', () => {
     expect(cards()).not.toContain('heyu');
   });
 
-  it('cannot be denied where something was discovered, and is marked by hand elsewhere', async () => {
+  it('can be corrected in the handbook and the detail without losing a discovery', async () => {
     await show(null, found);
-    expect(icon('heyu')).toBeUndefined();
+    expect(icon('heyu')?.getAttribute('aria-pressed')).toBe('true');
     await click(icon('tika')!);
     expect(met()).toEqual(['tika']);
     expect(button('已结识 2')).toBeDefined();
     await click(marked('data-testid', 'handbook-batch-mark-btn')!);
     expect(met()).toHaveLength(9);
     expect(met()).not.toContain('heyu');
+    await click(icon('heyu')!);
+    expect(button('已结识 9')).toBeDefined();
+    expect(icon('heyu')?.getAttribute('aria-pressed')).toBe('false');
+    await click(button('未结识 1')!);
+    expect(marked('data-neighbor-card', 'heyu')).toBeDefined();
+    await click(marked('data-testid', 'handbook-batch-mark-btn')!);
+    expect(met()).toHaveLength(10);
+    await React.act(async () => root.render(null));
     await open('heyu');
-    expect(button('已结识')).toBeUndefined();
+    await click(button('已结识')!);
+    expect(button('标记已结识')?.getAttribute('aria-pressed')).toBe('false');
+    expect(state('白色')).toBe('found');
+    expect(host.records[ACCOUNT]).toEqual(found);
   });
 
   it('is marked for the account whose record the page shows', async () => {
@@ -227,6 +238,74 @@ describe('who has been met', () => {
     await click(marked('data-option', OTHER)!);
     await click(icon('tika')!);
     expect([met(), met(OTHER)]).toEqual([[], ['tika']]);
+  });
+
+  it('toggles a portrait in the list and opens details only with the name', async () => {
+    await show(null, found);
+    await click(marked('aria-label', i18n.t('handbook.list'))!);
+    const row = () => marked('data-neighbor-list-row', 'heyu')!;
+    const portrait = () => row().elements('button').find((item) => item.getAttribute('data-collect-icon') !== null)!;
+    await click(portrait());
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    expect(toast.mock.lastCall![0]).toBe(i18n.t('handbook.metChangedItem', { name: '鹤玉' }));
+    await click(button('鹤玉')!);
+    expect(button('标记已结识')?.getAttribute('aria-pressed')).toBe('false');
+    expect(state('白色')).toBe('found');
+  });
+
+  it.each(['unknown', 'inferred', 'manual yes', 'manual no'])('undo restores both sets on the original account (%s)', async (source) => {
+    const manual = source === 'manual yes' ? 'neighbor' : source === 'manual no' ? 'neighbor-unmet' : null;
+    if (manual) marksHost.mark(manual, ['heyu']);
+    marksHost.mark('neighbor', ['tika'], { account: OTHER });
+    const inferred = source === 'inferred' || source === 'manual no';
+    await show(null, inferred ? found : {}, { [OTHER]: {} });
+    const first = source === 'manual yes' || source === 'inferred';
+    expect(icon('heyu')?.getAttribute('aria-pressed')).toBe(String(first));
+    await click(icon('heyu')!);
+    expect(icon('heyu')?.getAttribute('aria-pressed')).toBe(String(!first));
+    const undo = toast.mock.lastCall![1].action.onClick;
+    await click(marked('data-option', OTHER)!);
+    marksHost.also('neighbor', ['yunguo'], { account: ACCOUNT });
+    await React.act(async () => undo());
+    expect(marksHost.asked.map(({ account }) => account)).toEqual([ACCOUNT, ACCOUNT]);
+    expect(met(OTHER)).toEqual(['tika']);
+    expect(marksHost.marked('neighbor-unmet', OTHER)).toEqual([]);
+    expect(met().sort()).toEqual(manual === 'neighbor' ? ['heyu', 'yunguo'] : ['yunguo']);
+    expect(marksHost.marked('neighbor-unmet')).toEqual(manual === 'neighbor-unmet' ? ['heyu'] : []);
+    host.records[ACCOUNT] = inferred ? {} : found;
+    await click(marked('data-option', ACCOUNT)!);
+    expect(icon('heyu')?.getAttribute('aria-pressed')).toBe(String(manual ? first : !inferred));
+  });
+
+  it.each(['add', 'remove'])('undo restores independent overrides after a mixed batch (%s)', async (action) => {
+    const clearing = action === 'remove';
+    marksHost.mark('neighbor', ['tika']);
+    marksHost.mark('neighbor-unmet', ['harpeno']);
+    await show(null, found, { [OTHER]: {} });
+    if (clearing) await click(button('已结识 2')!);
+    await click(marked('data-testid', 'handbook-batch-mark-btn')!);
+    if (clearing) {
+      expect(dom.document.body.textContent).toContain(i18n.t('handbook.unmarkMetMessage', { count: 2 }));
+      await click(button(i18n.t('handbook.batchClearConfirmAction', { count: 2 }))!);
+    }
+    expect(met()).toHaveLength(clearing ? 0 : neighborById.size - 1);
+    const undo = toast.success.mock.lastCall![1].action.onClick;
+    await click(marked('data-option', OTHER)!);
+    await React.act(async () => undo());
+    expect(marksHost.asked.map(({ account }) => account)).toEqual([ACCOUNT, ACCOUNT]);
+    expect(met()).toEqual(['tika']);
+    expect(marksHost.marked('neighbor-unmet')).toEqual(['harpeno']);
+    expect(met(OTHER)).toEqual([]);
+    expect(marksHost.marked('neighbor-unmet', OTHER)).toEqual([]);
+  });
+
+  it('keeps the saved correction if the host refuses to undo it', async () => {
+    await show(null, found);
+    await click(icon('heyu')!);
+    marksHost.unwritable = 'disk full';
+    await React.act(async () => toast.mock.lastCall![1].action.onClick());
+    expect(marksHost.marked('neighbor-unmet')).toEqual(['heyu']);
+    expect(icon('heyu')?.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('is taken back with the last discovery, when that was a slip', async () => {

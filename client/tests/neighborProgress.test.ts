@@ -14,6 +14,13 @@ describe('who the player has met', () => {
     expect([ids(met!), ids(certain)]).toEqual([['isaki', 'tika', 'yunguo'], ['isaki', 'tika']]); // 还没入住 alone does not say so
   });
 
+  it('respects a manual removal even when preferences and settlement are read again', () => {
+    const record = recordOf({ found: { tika: { love: { '#黄色': true } }, heyu: {} }, settled: { isaki: true, heyu: false } });
+    const removed = new Set(['tika', 'heyu', 'isaki']);
+    expect(metNeighbors(new Set(['yunguo']), record, removed)).toEqual({ met: new Set(['yunguo']), certain: new Set(), count: 1 });
+    expect(metNeighbors(new Set(['tika']), record, new Set(['heyu', 'isaki'])).count).toBe(1);
+  });
+
   it('is nobody the handbook does not have, and there is no number as long as one of the two was not read', () => {
     const settled = recordOf({ settled: { isaki: true } });
     expect(metNeighbors(new Set(['yunguo']), settled)).toMatchObject({ met: new Set(['yunguo', 'isaki']), count: 2 });

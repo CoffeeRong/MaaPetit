@@ -20,6 +20,8 @@ export interface Handbook<Id extends MarkId = string> extends Things<Id> {
   readonly id: string;
   /** What counts as collected as long as nobody marked anything */
   readonly assumed?: readonly Id[];
+  /** Where to keep explicit removals when another record also implies a mark. Both lists are saved in one change. */
+  readonly unmarked?: Handbook<Id>;
 }
 
 /** All the marks of an account, as the host tells them */

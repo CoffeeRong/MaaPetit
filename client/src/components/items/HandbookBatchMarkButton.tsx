@@ -10,8 +10,9 @@ export interface HandbookBatchMarkButtonProps {
   ids: readonly string[];
   /** 还不知道标了哪些时不能点 */
   owned: Marked;
-  /** 返回存下了没有 */
-  onApply: (ids: readonly string[], checked: boolean) => Promise<boolean>;
+  /** 保存失败返回 false。需要恢复原状态的返回撤销方法，其余成功返回 true。 */
+  onApply: (ids: readonly string[], checked: boolean) => Promise<boolean | (() => Promise<boolean>)>;
+  clearMessage?: (count: number) => string;
   className?: string;
   showWhenEmpty?: boolean;
   /** ids 还没跟上屏幕上的筛选条件（搜索结果还在更新）时不能点 */
@@ -22,6 +23,7 @@ export function HandbookBatchMarkButton({
   ids,
   owned,
   onApply,
+  clearMessage,
   className,
   showWhenEmpty = false,
   pending = false,
@@ -53,9 +55,11 @@ export function HandbookBatchMarkButton({
     // 撤销用的也是现在这个：过一会儿页面上可能已经是另一个账号的标记
     const applyNow = onApplyRef.current;
     dismissRef.current();
-    if (!(await applyNow(changed, checked)) || !here.current) return;
+    const saved = await applyNow(changed, checked);
+    if (!saved || !here.current) return;
+    const undo = typeof saved === 'function' ? saved : () => applyNow(changed, !checked);
     dismissRef.current = undoToast(t(checked ? 'handbook.batchMarkedToast' : 'handbook.batchClearedToast', { count }), async () => {
-      if (await applyNow(changed, !checked)) notifyToast('info', t('handbook.batchUndoneToast', { count }));
+      if (await undo()) notifyToast('info', t('handbook.batchUndoneToast', { count }));
     }, t);
   };
 
@@ -106,7 +110,7 @@ export function HandbookBatchMarkButton({
       <ConfirmDialog
         open={pendingClearIds !== null}
         title={t('handbook.batchClearConfirmTitle')}
-        message={t('handbook.batchClearConfirmMessage', {
+        message={clearMessage?.(pendingClearIds?.length ?? 0) ?? t('handbook.batchClearConfirmMessage', {
           count: pendingClearIds?.length ?? 0,
         })}
         confirmText={t('handbook.batchClearConfirmAction', {

@@ -319,6 +319,76 @@ describe('what to give today', () => {
     expect(card('harpeno').textContent).not.toContain('新喜好');
   });
 
+  it('lets the handbook portrait override a scan without erasing preferences, settlement or sent gifts', async () => {
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) },
+      sent: { yunguo: { day: '2020-01-01', gift: '30109' } } });
+    const before = structuredClone([host.found, host.settled, host.sent]);
+    const browse = () => click(elements().find((el) => el.localName === 'button' && el.textContent === i18n.t('giftPlan.tabs.browse'))!);
+    const portrait = () => marked('data-collect-icon', undefined, marked('data-neighbor-card', 'yunguo') ?? marked('data-neighbor-list-row', 'yunguo'))!;
+    await show();
+    expect(card('yunguo')).toBeDefined();
+    await browse();
+    expect(portrait()?.getAttribute('aria-pressed')).toBe('true');
+    await click(portrait());
+    expect(toast.mock.lastCall?.[0]).toBe(i18n.t('handbook.metChangedItem', { name: neighborById.get('yunguo')!.names['zh-CN'] }));
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    expect(marked('data-gifts-hint')).toBeUndefined();
+    expect(marksHost.asked).toHaveLength(1);
+    await React.act(async () => root.render(null));
+    await show();
+    expect(card('yunguo')).toBeUndefined();
+    await browse();
+    await click(marked('aria-label', i18n.t('handbook.list'))!);
+    expect(marked('data-neighbor-list-row', 'yunguo')).toBeDefined();
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    await click(portrait());
+    expect(toast.mock.lastCall?.[0]).toBe(i18n.t('handbook.metChangedItem', { name: neighborById.get('yunguo')!.names['zh-CN'] }));
+    expect(portrait().getAttribute('aria-pressed')).toBe('true');
+    await show();
+    expect(card('yunguo')).toBeDefined();
+    expect([host.found, host.settled, host.sent]).toEqual(before);
+    expect(host.asked).toEqual([]);
+  });
+
+  it('keeps a manual removal on its account and rolls back when the change cannot be saved', async () => {
+    const mine = 'CN:100000001';
+    const other = 'CN:100000002';
+    Object.assign(host, { account: mine, accounts: [mine, other], settled: { yunguo: true } });
+    Object.assign(marksHost, { active: mine, accounts: [mine, other] });
+    const portrait = () => marked('data-collect-icon', undefined, marked('data-neighbor-card', 'yunguo'))!;
+    await show();
+    await click(elements().find((el) => el.localName === 'button' && el.textContent === i18n.t('giftPlan.tabs.browse'))!);
+    marksHost.unwritable = 'disk full';
+    await click(portrait());
+    expect(portrait().getAttribute('aria-pressed')).toBe('true');
+    marksHost.unwritable = null;
+    await click(portrait());
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    await click(marked('data-option', other)!);
+    expect(portrait().getAttribute('aria-pressed')).toBe('true');
+    await click(marked('data-option', mine)!);
+    expect(portrait().getAttribute('aria-pressed')).toBe('false');
+    await show();
+    expect(card('yunguo')).toBeUndefined();
+    await click(marked('data-option', other)!);
+    expect(card('yunguo')).toBeDefined();
+  });
+
+  it('follows the next scan after undo and keeps a gift given today', async () => {
+    await show();
+    await click(elements().find((el) => el.localName === 'button' && el.textContent === i18n.t('giftPlan.tabs.browse'))!);
+    await click(marked('data-collect-icon', undefined, marked('data-neighbor-card', 'yunguo'))!);
+    await React.act(async () => toast.mock.lastCall![1].action.onClick());
+    const sent = { yunguo: { day: today(), gift: '30109' } };
+    Object.assign(host, { settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) }, sent: structuredClone(sent) });
+    await React.act(async () => { await useNeighborRecord.getState().load(); });
+    await show();
+    expect(marked('data-gift-given', 'yunguo')).toBeDefined();
+    expect(card('yunguo')).toBeUndefined();
+    expect(host.sent).toEqual(sent);
+    expect(host.asked).toEqual([]);
+  });
+
   it('counts everyone the scan saw as met, moved in or not', async () => {
     Object.assign(host, { settled: { yunguo: true, harpeno: false }, found: { yunguo: { like: { '#绿色': false } }, harpeno: { like: { '#木制': false } } } });
     await show();

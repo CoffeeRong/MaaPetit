@@ -364,8 +364,8 @@ describe('handbook batch mark/clear guard (#996)', () => {
     expect(recorded('creature')).toEqual([]);
   });
 
-  it('works identically across locales using the real i18n instance', async () => {
-    setLanguage('en-US');
+  it.each(['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN'] as const)('explains the effect of unmarking neighbors in %s', async (language) => {
+    setLanguage(language);
     const handbook = 'neighbor';
     const allIds = neighbors.map((item) => item.id);
     marksHost.mark(handbook, allIds);
@@ -375,11 +375,12 @@ describe('handbook batch mark/clear guard (#996)', () => {
     expect(text(batchButton())).toBe(i18n.t('handbook.unmarkAll', { count: allIds.length }));
     await click(batchButton());
     expect(confirmDialogs()).toHaveLength(1);
-    expect(text(confirmDialogs()[0])).toContain(
-      i18n.t('handbook.batchClearConfirmMessage', { count: allIds.length }),
-    );
+    const message = i18n.t('handbook.unmarkMetMessage', { count: allIds.length });
+    expect(message).toContain(String(allIds.length));
+    expect(text(confirmDialogs()[0])).toContain(message);
     await click(button(i18n.t('common.cancel')));
     expect(confirmDialogs()).toHaveLength(0);
     expect(recorded(handbook)).toHaveLength(allIds.length);
+    expect(recorded('neighbor-unmet')).toHaveLength(0);
   });
 });

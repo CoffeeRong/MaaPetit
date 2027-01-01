@@ -20,7 +20,7 @@ export default {
   neighborBirthdayToday: 'Hôm nay là sinh nhật! Nhớ tặng món yêu thích và trò chuyện',
   neighborDailyHint: 'Trò chuyện, tặng quà hằng ngày để tăng thân mật',
   noOwnedNeighborsTitle: 'Chưa đánh dấu hàng xóm nào đã có',
-  noOwnedNeighborsHint: 'Hãy tích chọn các hàng xóm đang ở trên hành tinh trong Sổ tay hàng xóm để checklist chỉ hiển thị đúng những hàng xóm đó.',
+  noOwnedNeighborsHint: 'Trong Sổ tay hàng xóm, nhấn vào ảnh đại diện để đánh dấu Đã gặp và hiển thị hàng xóm đó tại đây.',
   openNeighborHandbook: 'Mở Sổ tay hàng xóm',
   customizeTitle: 'Tùy chỉnh Checklist Hằng Ngày',
   customizeDesc: 'Ẩn/hiện các mục, thêm việc cá nhân và bật tự đồng bộ với quy trình tự động.',

@@ -58,7 +58,7 @@ export function NeighborWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout>('grid');
   const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, toggleNeighbor } =
     useNeighborBrowser(open, isPage, language, initialNeighborId, jumpSeq);
-  const { met: owned, certain, count: metCount } = known;
+  const { met: owned, count: metCount } = known;
   const recordNotice = useRecordNotice(useNeighborRecord);
   // 礼物推荐照这两份挑
   const [backpackNotice, cookingNotice] = [useRecordNotice(useBackpack), useRecordNotice(useCookingRecordStore)];
@@ -122,9 +122,10 @@ export function NeighborWorkbenchModal({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <HandbookBatchMarkButton
-                ids={visible.map((item) => item.id).filter((id) => !certain.has(id))}
+                ids={visible.map((item) => item.id)}
                 owned={owned}
                 onApply={mark}
+                clearMessage={(count) => t('handbook.unmarkMetMessage', { count })}
               />
               <HandbookLayoutToggle value={layout} onChange={setLayout} />
             </div>

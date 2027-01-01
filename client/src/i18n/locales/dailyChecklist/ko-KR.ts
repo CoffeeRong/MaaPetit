@@ -20,7 +20,7 @@ export default {
   neighborBirthdayToday: '오늘이 생일이에요! 좋아하는 선물을 전하고 대화해 보세요',
   neighborDailyHint: '매일 대화하고 선물하며 친밀도 쌓기',
   noOwnedNeighborsTitle: '아직 만난 이웃이 표시되지 않았습니다',
-  noOwnedNeighborsHint: '「이웃 도감」에서 행성에 함께하는 이웃을 체크하면 여기에 해당 이웃만 표시됩니다.',
+  noOwnedNeighborsHint: '「이웃 도감」에서 초상화를 눌러 만남 완료로 표시하면 여기에 나타납니다.',
   openNeighborHandbook: '이웃 도감 열기',
   customizeTitle: '일일 체크리스트 맞춤 설정',
   customizeDesc: '항목 표시 여부를 조정하고, 나만의 일과 추가 및 자동 작업 연동을 설정합니다.',

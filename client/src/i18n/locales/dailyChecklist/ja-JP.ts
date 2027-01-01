@@ -20,7 +20,7 @@ export default {
   neighborBirthdayToday: '今日は誕生日！好きなプレゼントを渡して話しかけよう',
   neighborDailyHint: '毎日の会話・プレゼントで親密度アップ',
   noOwnedNeighborsTitle: 'お迎え済みのご近所さんが未選択です',
-  noOwnedNeighborsHint: '「ご近所さん図鑑」で星にいるご近所さんをマークすると、ここに該当するご近所さんだけが表示されます。',
+  noOwnedNeighborsHint: '「ご近所さん図鑑」で顔アイコンを押して「交流済み」にすると、ここに表示されます。',
   openNeighborHandbook: 'ご近所さん図鑑を開く',
   customizeTitle: 'デイリーチェックリストをカスタマイズ',
   customizeDesc: '項目の表示切替、カスタム項目の追加、自動タスク連携を設定できます。',

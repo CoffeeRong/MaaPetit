@@ -20,7 +20,7 @@ export default {
   neighborBirthdayToday: '今天是生日！記得送上最愛的禮物並聊天',
   neighborDailyHint: '每日聊天、送禮與互動，提升好感度',
   noOwnedNeighborsTitle: '尚未標記已結識的友鄰',
-  noOwnedNeighborsHint: '在「友鄰手冊」中勾選目前已在星球的友鄰，每日清單會自動只顯示這些友鄰。',
+  noOwnedNeighborsHint: '在「友鄰手冊」中點選頭像標記「已結識」，每日清單就會顯示這位友鄰。',
   openNeighborHandbook: '前往友鄰手冊勾選',
   customizeTitle: '自訂每日清單',
   customizeDesc: '控制顯示項目、新增個人日常，並設定與自動任務的連動。',

@@ -32,7 +32,7 @@ interface DetailProps {
 }
 
 export function NeighborDetail({
-  open, isPage, neighbor, known: { met, certain }, language, onSelect, onToggle, onJumpToRecipe, onJumpToStarsea, onSearchAggregator,
+  open, isPage, neighbor, known: { met }, language, onSelect, onToggle, onJumpToRecipe, onJumpToStarsea, onSearchAggregator,
 }: DetailProps) {
   const { t } = useTranslation();
   const living = useLivingEntries(open);
@@ -65,17 +65,15 @@ export function NeighborDetail({
             .join(' · ')}
         </p>
         {playerNicknames.length > 0 && <p className="text-sm text-text-secondary">{playerNicknames.join(' · ')}</p>}
-        {certain.has(neighbor.id) ? <p className="text-sm text-text-secondary">{t('handbook.met')}</p> : (
-          <button
-            type="button"
-            onClick={() => onToggle(neighbor.id)}
-            aria-pressed={isMarked(met, neighbor.id) ?? undefined}
-            disabled={!met}
-            className={handbookControl}
-          >
-            {t(isMarked(met, neighbor.id) ? 'handbook.met' : 'handbook.markMet')}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => onToggle(neighbor.id)}
+          aria-pressed={isMarked(met, neighbor.id) ?? undefined}
+          disabled={!met}
+          className={handbookControl}
+        >
+          {t(isMarked(met, neighbor.id) ? 'handbook.met' : 'handbook.markMet')}
+        </button>
       </HandbookHero>
 
       <HandbookSection

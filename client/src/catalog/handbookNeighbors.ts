@@ -35,8 +35,9 @@ interface Neighbor {
 
 export const neighbors: readonly Neighbor[] = data;
 export const neighborById = new Map(neighbors.map((neighbor) => [neighbor.id, neighbor]));
-/** Who can be marked as met, and what the record of the marks calls it (`records/marks/handbookMarks.ts`) */
-export const neighborHandbook = { id: 'neighbor', ids: new Set(neighborById.keys()) };
+/** A manual choice of not met applies to the same neighbors as a choice of met. */
+const ids = new Set(neighborById.keys());
+export const neighborHandbook = { id: 'neighbor', ids, unmarked: { id: 'neighbor-unmet', ids } };
 
 /** By name, nickname and hobby */
 export function filterNeighbors(query: string) {

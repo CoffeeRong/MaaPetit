@@ -115,8 +115,24 @@ export async function tick<Id extends MarkId>(
   handbook: Handbook<Id>, difference: MarksDifference<Id>, whose = lastRead(useMarksStore.getState())?.accountKey,
 ): Promise<boolean> {
   const state = useMarksStore.getState();
-  const { changes } = changesFor(lastRead(state) ?? { marks: {}, whole: {}, old_lists: {} }, { ticked: [{ handbook, ...difference }] });
+  const ticked = [{ handbook, ...difference }];
+  if (handbook.unmarked) {
+    ticked.push({ handbook: handbook.unmarked, add: difference.remove, remove: difference.add });
+  }
+  const { changes } = changesFor(lastRead(state) ?? { marks: {}, whole: {}, old_lists: {} }, { ticked });
   return Object.keys(changes).length === 0 || state.change(changes, whose ?? null);
+}
+
+/** A tick can override an inferred value. Undo only these ids, restoring both sets as they were for that account. */
+export function rememberOverrides(handbook: Handbook, ids: readonly string[], whose?: string) {
+  const before = lastRead(useMarksStore.getState());
+  if (!before || before.accountKey !== whose || !handbook.unmarked) return;
+  const ticked = [handbook, handbook.unmarked].map((book) => {
+    const prior = marksOf(before, book).marked;
+    return { handbook: book, add: ids.filter((id) => prior.has(id)), remove: ids.filter((id) => !prior.has(id)) };
+  });
+  const { changes } = changesFor(before, { ticked });
+  return () => useMarksStore.getState().change(changes, whose);
 }
 
 /**

@@ -20,7 +20,7 @@ export default {
   neighborBirthdayToday: '今天是生日！记得送上最爱的礼物并聊天',
   neighborDailyHint: '每日聊天、送礼与互动，提升好感度',
   noOwnedNeighborsTitle: '暂未标记已结识的友邻',
-  noOwnedNeighborsHint: '在「友邻手册」中勾选当前已入住星球的友邻，每日清单将自动只显示这些友邻。',
+  noOwnedNeighborsHint: '在「友邻手册」中点头像标记「已结识」，每日清单就会显示这位友邻。',
   openNeighborHandbook: '前往友邻手册勾选',
   customizeTitle: '自定义每日清单',
   customizeDesc: '控制显示项目、添加个人日常，并配置与自动任务的联动。',

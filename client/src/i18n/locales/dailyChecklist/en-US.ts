@@ -20,7 +20,7 @@ export default {
   neighborBirthdayToday: 'Birthday today! Bring a favorite gift and chat',
   neighborDailyHint: 'Daily chat, gift, and hangout to raise affinity',
   noOwnedNeighborsTitle: 'No neighbors marked as met yet',
-  noOwnedNeighborsHint: 'Mark the neighbors currently living on your planet in the Neighbor Handbook so only they appear here.',
+  noOwnedNeighborsHint: 'In the Neighbor Handbook, click a portrait to mark a Neighbor as met and show them here.',
   openNeighborHandbook: 'Open Neighbor Handbook',
   customizeTitle: 'Customize Daily Checklist',
   customizeDesc: 'Show or hide items, add personal dailies, and configure task auto-sync.',

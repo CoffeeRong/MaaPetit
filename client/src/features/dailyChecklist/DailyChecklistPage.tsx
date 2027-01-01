@@ -56,6 +56,7 @@ export default function DailyChecklistPage({ open }: PageProps) {
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const markedNeighbors = useMarks(open ? neighborHandbook : undefined);
+  const unmarked = useMarks(open ? neighborHandbook.unmarked : undefined);
   const neighborRecord = useNeighborRecord(lastRead);
   const loadNeighborRecord = useNeighborRecord((state) => state.load);
 
@@ -69,10 +70,10 @@ export default function DailyChecklistPage({ open }: PageProps) {
   }, [open, loadNeighborRecord]);
 
   const metNeighborIds = useMemo<ReadonlySet<string>>(() => {
-    const known = metNeighbors(markedNeighbors, neighborRecord);
+    const known = metNeighbors(markedNeighbors, neighborRecord, unmarked);
     if (known.met) return known.met;
     return known.certain;
-  }, [markedNeighbors, neighborRecord]);
+  }, [markedNeighbors, neighborRecord, unmarked]);
 
   const progressByBucket = useDailyChecklistStore((s) => s.progressByBucket);
   const autoSyncedByBucket = useDailyChecklistStore((s) => s.autoSyncedByBucket);

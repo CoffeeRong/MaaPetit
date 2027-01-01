@@ -24,16 +24,18 @@ import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const mockState = vi.hoisted(() => ({
   markedNeighbors: new Set<string>(),
+  unmarked: new Set<string>(),
+  record: null as { found: object; settled: Record<string, boolean> } | null,
   loadNeighborRecord: () => Promise.resolve(),
 }));
 
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 vi.mock('@/records/marks/store', () => ({
-  useMarks: () => mockState.markedNeighbors,
+  useMarks: (book?: { id: string }) => !book ? null : book.id === 'neighbor-unmet' ? mockState.unmarked : mockState.markedNeighbors,
 }));
 vi.mock('@/records/neighbors/store', () => ({
-  useNeighborRecord: (selector: (state: { load: () => Promise<void>; record: null }) => unknown) =>
-    selector({ load: mockState.loadNeighborRecord, record: null }),
+  useNeighborRecord: (selector: (state: { load: () => Promise<void>; record: typeof mockState.record }) => unknown) =>
+    selector({ load: mockState.loadNeighborRecord, record: mockState.record }),
 }));
 
 describe('daily checklist model', () => {
@@ -246,6 +248,8 @@ describe('DailyChecklistPage UI', () => {
   beforeEach(async () => {
     setLanguage('vi-VN');
     mockState.markedNeighbors = new Set<string>();
+    mockState.unmarked = new Set<string>();
+    mockState.record = null;
     storageData = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => storageData.get(key) ?? null,
@@ -302,6 +306,20 @@ describe('DailyChecklistPage UI', () => {
     await React.act(async () => el!.click());
     dom.flushFrames();
   };
+
+  it('uses the same manual overrides as the handbook for a settled neighbor', async () => {
+    const id = neighbors[0].id;
+    mockState.record = { found: {}, settled: { [id]: true } };
+    await renderPage(true);
+    const entry = () => byAttr('data-checklist-item', 'neighbor:' + id);
+    expect(entry()).toBeDefined();
+    mockState.unmarked = new Set([id]);
+    await renderPage(true);
+    expect(entry()).toBeUndefined();
+    mockState.unmarked = new Set<string>();
+    await renderPage(true);
+    expect(entry()).toBeDefined();
+  });
 
   it('shows empty neighbor guidance when 0 neighbors are met, and syncs when 4 are met', async () => {
     await renderPage(true);
