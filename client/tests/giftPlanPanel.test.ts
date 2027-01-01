@@ -1,3 +1,4 @@
+import { showAccount, useAccounts } from '@/records/account/shownAccount';
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,12 +43,6 @@ const host = vi.hoisted(() => ({
   changed: {} as Record<string, (() => void)[]>,
 }));
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
-vi.mock('@/components/ui/SelectDropdown', async (original) => ({
-  ...await original<object>(),
-  SelectDropdown: ({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) =>
-    React.createElement('div', { 'data-selected': value }, options.map((option) =>
-      React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => onChange(option.value) }, option.label))),
-}));
 /** The records as the host keeps them; of these only that of the neighbors is changed here. */
 vi.mock('@/utils/hostClient', async (original) => {
   const { toldRecord, withRecords } = await import('./stubs/accountRecord');
@@ -364,13 +359,13 @@ describe('what to give today', () => {
     marksHost.unwritable = null;
     await click(portrait());
     expect(portrait().getAttribute('aria-pressed')).toBe('false');
-    await click(marked('data-option', other)!);
+    await React.act(async () => showAccount(other));
     expect(portrait().getAttribute('aria-pressed')).toBe('true');
-    await click(marked('data-option', mine)!);
+    await React.act(async () => showAccount(mine));
     expect(portrait().getAttribute('aria-pressed')).toBe('false');
     await show();
     expect(card('yunguo')).toBeUndefined();
-    await click(marked('data-option', other)!);
+    await React.act(async () => showAccount(other));
     expect(card('yunguo')).toBeDefined();
   });
 
@@ -778,16 +773,16 @@ describe('what to give today', () => {
     expect(host.asked.map(([account]) => account)).toEqual(['CN:100000002']);
   });
 
-  it('keeps to the account chosen on the page, also after a task, and goes by the backpack of that one', async () => {
+  it('keeps to the account chosen in the sidebar, also after a task, and goes by the backpack of that one', async () => {
     const [mine, other] = ['CN:100000001', 'CN:100000002'];
     Object.assign(host, { account: mine, accounts: [mine, other], settled: { yunguo: true }, found: { yunguo: allBut('yunguo', ['竹子']) } });
     Object.assign(marksHost, { active: mine, accounts: [mine, other] });
     host.otherBag = { furniture: { [String((await loadLivingEntries()).get('深绿街心栅栏')!.item.id)]: 1 } };
     await show();
-    expect([marked('data-selected')!.getAttribute('data-selected'), gift('yunguo')]).toEqual([mine, '竹子']);
-    await click(marked('data-option', other)!);
+    expect([useAccounts.getState().shown, gift('yunguo')]).toEqual([mine, '竹子']);
+    await React.act(async () => showAccount(other));
     await React.act(async () => { for (const refresh of host.changed['records-written']) refresh(); await new Promise((done) => setTimeout(done, 0)); });
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(other);
+    expect(useAccounts.getState().shown).toBe(other);
     expect([gift('yunguo'), marked('data-gift-from', undefined, card('yunguo'))!.getAttribute('data-gift-from')]).toEqual(['深绿街心栅栏', 'bag']);
     await click(marked('data-gift-sent', undefined, card('yunguo'))!);
     expect(host.asked.map(([account]) => account)).toEqual([other]);
@@ -805,7 +800,7 @@ describe('what to give today', () => {
     await click(marked('data-gift-away')!.elements('button')[0] as WorkbenchElement);
     const taken = () => [marked('data-gift-not-settled', undefined, card('harpeno')) !== undefined, marked('data-gift-from', 'shop') !== undefined];
     expect(taken()).toEqual([true, false]);
-    await click(marked('data-option', other)!);
+    await React.act(async () => showAccount(other));
     expect(taken()).toEqual([false, true]);
   });
 
@@ -818,11 +813,11 @@ describe('what to give today', () => {
     await click(marked('data-gift-another', undefined, card('tika'))!);
     const second = gift('tika');
     expect([first, second]).toEqual([expect.any(String), expect.not.stringMatching(`^${first}$`)]);
-    await click(marked('data-option', other)!);
+    await React.act(async () => showAccount(other));
     expect(gift('tika')).toBe(first);
     await click(marked('data-gift-another', undefined, card('tika'))!);
     await click(marked('data-gift-another', undefined, card('tika'))!);
-    await click(marked('data-option', mine)!);
+    await React.act(async () => showAccount(mine));
     expect(gift('tika')).toBe(second);
   });
 

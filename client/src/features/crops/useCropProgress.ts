@@ -7,7 +7,7 @@ import { ticked, useEditableMarks } from '@/records/marks/store';
 /** 收集了哪些果实，和玩家自己记的种植等级、果王保底 */
 export function useCropProgress(open: boolean) {
   const [codexPanel, setCodexPanel] = useState<'forms' | 'levels' | null>(null);
-  const { marked: ownedFruits, setMarked: setOwnedFruits, notice, otherAccount } = useEditableMarks(cropHandbook, open);
+  const { marked: ownedFruits, setMarked: setOwnedFruits, notice } = useEditableMarks(cropHandbook, open);
   const { plantingLevel, pityCount, setLevel, setPity } = useCropNotes();
   const toggleOwnedFruit = (fruitId: number) => {
     setOwnedFruits((prev) => ticked(prev, [fruitId], !prev.has(fruitId)));
@@ -28,7 +28,7 @@ export function useCropProgress(open: boolean) {
     plantingLevel,
     pityCount,
     notice,
-    otherAccount,
+
     toggleOwnedFruit,
     toggleWholeCropOwned,
     clearOwned: ownedFruits?.size ? () => setOwnedFruits(new Set()) : undefined,

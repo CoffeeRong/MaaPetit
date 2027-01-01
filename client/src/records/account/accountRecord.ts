@@ -13,7 +13,7 @@ import { loggers } from '@/utils/logger';
 import { notifyToast } from '@/utils/notifyToast';
 import { createHostRecord } from './hostRecord';
 import { notSavedText } from './recordNotice';
-import { follow, heard, isOutdated, question, useAccounts, type Question, type RecordAccount } from './shownAccount';
+import { follow, heard, isOutdated, question, selectKnown, useAccounts, type Question, type RecordAccount } from './shownAccount';
 
 /** 是不是宿主当作当前的账号，`accounts` 是随记录给的那份。它还不知道有哪些账号时谁都算 */
 export function isActive(accountKey: string, accounts: readonly RecordAccount[]): boolean {
@@ -197,3 +197,19 @@ export function createAccountRecordStore<Row extends object, Changes extends obj
   });
   return store;
 }
+
+/** The host lists accounts without opening a handbook or claiming any legacy files. */
+export interface RecordDirectory {
+  accounts: readonly RecordAccount[];
+  account_key: string;
+}
+
+export function selectListed(directory: RecordDirectory, key: string | null) {
+  if (isKnown(key ?? directory.account_key, directory.accounts)) selectKnown(directory.account_key, key);
+}
+
+export const watchRecordDirectory = (refresh: () => void) => {
+  const off = watchJournal('records-written', refresh);
+  const changed = watchJournal('account-record-changed', refresh);
+  return () => { off(); changed(); };
+};

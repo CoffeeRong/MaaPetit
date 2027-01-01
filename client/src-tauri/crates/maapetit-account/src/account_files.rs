@@ -229,6 +229,17 @@ fn listed_accounts(root: &Path, selected: &str, default_record: bool) -> Vec<Val
         .collect()
 }
 
+/// The sidebar can open before any handbook. Listing must never open, create or take over a record.
+fn record_accounts(root: &Path) -> Value {
+    let in_use = account_in_use(root);
+    let unclaimed = RECORDS.iter().any(|files| files.for_all.is_none() && files.made_without_account(root));
+    json!({ "account_key": in_use, "accounts": listed_accounts(root, &in_use, unclaimed) })
+}
+
+pub async fn get_record_accounts() -> Result<Value, String> {
+    with_data_dir(|root| Ok(record_accounts(root))).await
+}
+
 impl AccountFiles {
     pub(crate) fn dir(&self, root: &Path) -> PathBuf {
         root.join("config").join(self.folder)
@@ -417,6 +428,26 @@ mod tests {
     use super::*;
     use crate::entries::as_it_stands;
     use crate::make_temp_root;
+
+    #[test]
+    fn sidebar_lists_records_across_folders_without_taking_them_over() {
+        let root = make_temp_root("record-accounts");
+        assert_eq!(record_accounts(&root)["accounts"][0]["key"], DEFAULT_KEY);
+        let add = |file: &str| {
+            let path = root.join("config").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "{}").unwrap();
+        };
+        add("backpack/CN/100000001.json");
+        add("cuisine/CN/100000002.json");
+        add("backpack/default.json");
+        let menu = record_accounts(&root);
+        let keys: Vec<_> = menu["accounts"].as_array().unwrap().iter().map(|v| v["key"].as_str().unwrap()).collect();
+        assert_eq!(keys, ["CN:100000001", "CN:100000002", DEFAULT_KEY]);
+        assert_eq!(menu["account_key"], account_in_use(&root));
+        assert_eq!(std::fs::read_to_string(root.join("config/backpack/default.json")).unwrap(), "{}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn the_client_chooses_the_account_the_agent_does() {

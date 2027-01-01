@@ -11,7 +11,6 @@ import { countMarked, isMarked } from '@/records/marks';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { useOldMarksNotice } from '@/components/items/oldMarksNotice';
 import { filterIslets, getIsletChestCard, regions, starItems } from '@/catalog/handbookStarsea';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -94,7 +93,7 @@ export function StarseaWorkbenchModal({
     highlighted, changeRegion, selectIslet, showHighlight,
   } = useStarseaNavigation({ open, isPage, initialIsletId, initialHighlightCreatureId, jumpSeq });
   const {
-    owned, notice, otherAccount, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, total,
+    owned, notice, toggle, mark, caught, opened, chestOf, caughtLabel, caughtShort, visitedText, total,
   } = useStarseaProgress(open, locale);
   const oldMarks = useOldMarksNotice();
   const [unopenedOnly, setUnopenedOnly] = useState(false);
@@ -141,7 +140,6 @@ export function StarseaWorkbenchModal({
             onSelect={changeRegion}
           />
         }
-        account={otherAccount && <AccountPicker {...otherAccount} />}
         context={
           <HandbookProgressPill
             label={t('handbook.isletVisitPill', '星屿探访')}

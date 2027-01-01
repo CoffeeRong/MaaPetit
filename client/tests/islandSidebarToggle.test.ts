@@ -50,7 +50,8 @@ describe('sidebar dynamic island quick toggle', () => {
     expect(sidebar).toContain('<IslandToolbarButton />');
     expect(sidebar.indexOf('<IslandToolbarButton />')).toBeLessThan(sidebar.indexOf('<MinimapToolbarButtons'));
     expect(sidebar).toContain('mp-conn-card');
-    expect(sidebar).toContain('grid-cols-3 gap-1');
+    expect(sidebar).toContain("clsx('mp-conn-tools', tauriRuntime ? 'justify-between' : 'justify-evenly')");
+    expect(sidebar).toMatch(/<WindowPinControl[^>]*\/>\s*<span className="mp-conn-divider"[^>]*\/>[\s\S]*data-selection-key="settings"[\s\S]*data-testid="sidebar-collapse-toggle"/);
     expect(minimapButtons).toContain('const showMenu = visible;');
     expect(minimapButtons).toContain('collapsed={collapsed}');
   });

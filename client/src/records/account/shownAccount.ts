@@ -4,10 +4,12 @@
  * the backpack of another.
  *
  * As long as nobody is picked the pages go along with the game: they show the account in use. The host knows which that is, the same one for every
- * record (`account_in_use` in `maapetit-account/src/account_files.rs`), and after a task it may be another. Whoever is picked, on whichever page,
- * stays, whoever signs in to the game.
+ * record (`account_in_use` in `maapetit-account/src/account_files.rs`). A manual sidebar choice survives game sign-ins and task results.
  */
 import { create } from 'zustand';
+import i18n from '@/i18n';
+import { notifyToast } from '@/utils/notifyToast';
+import { accountName } from './accountName';
 
 /** An account the pages can show the things of. */
 export interface RecordAccount {
@@ -25,6 +27,8 @@ interface Accounts {
   inUse: string | null;
   /** The account that was picked. The pages show it once the host has answered; null while they go along with the one in use */
   picked: string | null;
+  /** Explicit sidebar selection, as opposed to showing a task result temporarily. */
+  pinned?: boolean;
 }
 
 export const useAccounts = create<Accounts>(() => ({ shown: null, inUse: null, picked: null }));
@@ -80,9 +84,24 @@ export function heard({ account, picked, number }: Question, told: string, accou
   const active = accounts.find((one) => one.is_active)?.key;
   // First nobody has anything of the other one any more, then the new one is shown: there is no moment at which the two are side by side
   if (shown !== null) for (const store of stores) store.leave(shown);
-  useAccounts.setState({ shown, inUse: active ?? (isInUse ? told : now.inUse), picked: isInUse ? null : picked });
+  useAccounts.setState({ shown, inUse: active ?? (isInUse ? told : now.inUse), picked: isInUse ? null : picked, pinned: isInUse ? undefined : now.pinned });
   if (shown !== now.shown) for (const store of stores) void store.ask(true);
 }
+
+/** The account record module verified this key against the host directory. Null resumes following the game. */
+export function selectKnown(inUse: string, key: string | null) {
+  const selected = key ?? inUse;
+  // Release old data before changing the caption, including in an open editor.
+  for (const store of stores) store.leave(selected);
+  const before = useAccounts.getState();
+  latest = ++questions;
+  useAccounts.setState({ shown: selected, inUse, picked: key, pinned: key !== null || undefined });
+  if (before.shown !== selected || before.picked !== key) {
+    for (const store of stores) void store.ask(true);
+  }
+}
+
+export const useShownAccount = () => useAccounts(state => state.shown);
 
 /** Whether what the pages show is of whoever is in the game, as far as the host can tell. Not as long as nothing was read */
 export function showsAccountInUse(): boolean {
@@ -96,18 +115,18 @@ export function showsAccountInUse(): boolean {
  */
 export function showAccount(account: string | null): void {
   if (account === useAccounts.getState().picked) return;
-  useAccounts.setState({ picked: account });
+  useAccounts.setState({ picked: account, pinned: undefined });
   for (const store of stores) void store.ask(false);
 }
 
-/**
- * A task has ended that a page had started, and what it found or made is in the records of this account, or goes there now. That is what the player wants to see, so the
- * pages show this account, whoever was picked before. Where nobody is named it is the one in use, and with that one they go along with the game again.
- * `in_use`: whether it is, where the host has said so with the task. Only `runs/` tells this, for every task in the same way.
- *
- * It does not have the records read again: before anybody hears that a task has ended, the host says that records were written, and every store that is
- * open reads its own (`handle_task_callback` in `maapetit-maa/src/commands/utils.rs`).
- */
+/** A task writes to its detected account. Preserve a manual selection across scans. */
 export function taskEnded({ account = null, in_use: inUse = account === null || account === useAccounts.getState().inUse }: { account?: string | null; in_use?: boolean }): void {
+  const { picked, pinned } = useAccounts.getState();
+  if (pinned && picked !== null) {
+    if (account && picked !== account) {
+      notifyToast('info', i18n.t('records.savedElsewhere', { account: accountName(account) }));
+    }
+    return;
+  }
   showAccount(inUse ? null : account);
 }

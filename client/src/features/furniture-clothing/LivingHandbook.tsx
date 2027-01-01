@@ -22,7 +22,6 @@ import { NEIGHBOR_SIZES } from '@/catalog/handbookGiftTags';
 import { livingItemName, livingLabel, type LivingCatalog } from '@/catalog/livingCatalog';
 import { emptySelection, hasGifts, replaceRow, type Selection } from '@/records/handbookFilters';
 import { browseLiving, changeLivingTags, livingSorts, type LivingSort } from '@/records/living';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { SortControl } from '@/components/ui/SortControl';
@@ -97,7 +96,7 @@ export function LivingHandbook({
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const isPage = variant === 'page';
-  const { notice, toggle, mark, otherAccount } = useHandbookMarks(catalog, open);
+  const { notice, toggle, mark } = useHandbookMarks(catalog, open);
   // 只照这个账号本次读到的记录筛选。读不到时保留条件，等记录到齐再算。
   const owned = useMarks(open ? catalog : undefined);
   const oldMarks = useOldMarksNotice();
@@ -168,7 +167,6 @@ export function LivingHandbook({
           onSelect={setTab}
         />
       ) : undefined}
-      account={otherAccount && <AccountPicker {...otherAccount} />}
       context={isPage ? <HandbookProgressPill label={pillLabel} current={owned && owned.size} total={catalog.items.length} /> : undefined}
       actions={isPage ? <><BackpackControls section={extraTab?.bagSections ?? catalog.id} /><AlbumControls section={catalog.id} /></> : undefined}
     >

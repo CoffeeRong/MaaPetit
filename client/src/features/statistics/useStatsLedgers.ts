@@ -1,3 +1,4 @@
+import { useShownAccount } from '@/records/account/store';
 /**
  * The ledgers that the statistics page shows, of fishing, beachcombing and insects: whose, as they stand, and what the player does to them. When they are read again,
  * which answer still counts when several are under way, and whose ledger is shown while a task runs, is decided here. The page only shows them.
@@ -27,7 +28,7 @@ import { apiGet, apiPost, query, watchJournal } from '@/utils/hostClient';
 import { mark, tracing, useIslandTrace } from '@/utils/islandTrace';
 import { isTauri } from '@/utils/paths';
 
-// 切号时清空报表，但为选择器保留各账本最近一次返回的账号列表。
+// 切号时清空报表，但为账号标签保留各账本最近一次返回的账号列表。
 // 有新响应就替换该列表（包括空列表），清空、移除及导出仍只使用实际加载的报表。
 function useStatsLedger<T extends FishingStatsResponse | HarvestStatsResponse>() {
   return useReducer(
@@ -47,6 +48,8 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
   const [todayKey, setTodayKey] = useState(() => petitServerDayKey(Date.now(), server));
   const anyTaskRunning = useAppStore((state) => state.instances.some((inst) => inst.isRunning));
   const multiAccountStats = useAppStore((state) => state.multiAccountStats ?? true);
+  const shown = useShownAccount();
+  const selectedRecord = multiAccountStats ? shown : null;
   const multiAccountStatsRef = useRef(multiAccountStats);
   multiAccountStatsRef.current = multiAccountStats;
   const assistRunning = useExplorationStore((state) => state.enabled && state.status === 'running');
@@ -60,7 +63,6 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
   const [selectedAccountKey, setSelectedAccountKey] = useState<string | null>(null);
   const selectedAccountKeyRef = useRef<string | null>(null);
   const prevMultiAccountStatsRef = useRef(multiAccountStats);
-  const manualAccountRef = useRef(false);
   const requestSeqRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
@@ -106,7 +108,7 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
       if (!silent) setLoading(true);
       try {
         const requestedKey =
-          targetAccountKey !== undefined ? targetAccountKey : selectedAccountKeyRef.current;
+          selectedRecord ?? (targetAccountKey !== undefined ? targetAccountKey : selectedAccountKeyRef.current);
         const [fishSettled, harvestSettled] = await Promise.allSettled([
           fetchStatsByKey(requestedKey),
           fetchHarvestStatsByKey(requestedKey),
@@ -123,7 +125,7 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
         }
         const mergedAccounts = mergeStatsAccounts(fishRes?.accounts, harvestRes?.accounts);
         const effectiveMultiAccount = multiAccountStatsRef.current;
-        const explicit = manualAccountRef.current || targetAccountKey !== undefined;
+        const explicit = !!selectedRecord || targetAccountKey !== undefined;
         const { run: runId, taskRun: activeTask } = liveRunRef.current;
         const day = petitServerDayKey(Date.now(), server);
         if (!explicit && effectiveMultiAccount && fishRes && runId && activeTask) {
@@ -135,7 +137,7 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
           if (owned && owned !== fishRes) fishRes = { ...owned, accounts: fishRes.accounts };
         }
         const activeFish = activeTask && runSession(fishRes?.stats.days[day]?.sessions, activeTask);
-        const preferredKey = resolvePreferredAccountKey(
+        const preferredKey = selectedRecord ?? resolvePreferredAccountKey(
           mergedAccounts,
           explicit || !fishRes || !harvestRes ? requestedKey :
             (activeFish && activeFish.status === 'running' ? fishRes.selected_key : null),
@@ -163,7 +165,6 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
         const resolvedKey = preferredKey;
         if (fishRes?.selected_key !== resolvedKey) fishRes = null;
         if (harvestRes?.selected_key !== resolvedKey) harvestRes = null;
-        if (resolvedKey !== requestedKey) manualAccountRef.current = false;
         selectedAccountKeyRef.current = resolvedKey;
         setSelectedAccountKey(resolvedKey);
 
@@ -194,22 +195,7 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
         }
       }
     },
-    [fetchHarvestStatsByKey, fetchStatsByKey, server],
-  );
-
-  const changeAccount = useCallback(
-    (nextKey: string) => {
-      settling.current = null;
-      manualAccountRef.current = true;
-      setData(null);
-      setHarvestData(null);
-      selectedAccountKeyRef.current = nextKey;
-      setSelectedAccountKey(nextKey);
-      // 只记录用户显式选择，加载时自动解析的账号不作为 Bot 的持久回退。
-      rememberSelectedFishingAccountKey(nextKey);
-      void loadStats(false, nextKey);
-    },
-    [loadStats],
+    [fetchHarvestStatsByKey, fetchStatsByKey, selectedRecord, server],
   );
 
   const finishMutation = useCallback((seq: number) => {
@@ -314,6 +300,13 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
 
   useEffect(() => {
     let disposed = false;
+    if (selectedRecord && selectedRecord !== selectedAccountKeyRef.current) {
+      settling.current = null;
+      setData(null);
+      setHarvestData(null);
+      selectedAccountKeyRef.current = selectedRecord;
+      setSelectedAccountKey(selectedRecord);
+    }
     void loadStats();
     const refresh = () => { if (!disposed) void loadStats(true); };
     const fishing = watchJournal('fishing-stats-changed', refresh);
@@ -332,19 +325,18 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
       harvest();
       reconnect?.();
     };
-  }, [loadStats, tauriRuntime]);
+  }, [loadStats, tauriRuntime, selectedRecord]);
 
   useEffect(() => {
     if (prevMultiAccountStatsRef.current === multiAccountStats) return;
     settling.current = null;
     prevMultiAccountStatsRef.current = multiAccountStats;
-    manualAccountRef.current = false;
-    const targetKey = multiAccountStats ? null : 'default';
+    const targetKey = multiAccountStats ? selectedRecord : 'default';
     if (targetKey === null) rememberSelectedFishingAccountKey(null);
     selectedAccountKeyRef.current = targetKey;
     setSelectedAccountKey(targetKey);
     void loadStats(false, targetKey);
-  }, [loadStats, multiAccountStats]);
+  }, [loadStats, multiAccountStats, selectedRecord]);
 
   // An unchanged ledger may skip every React update, including across 06:00.
   useEffect(() => {
@@ -398,9 +390,10 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
     };
   }, [liveActive, liveRun, reportKind, loadStats]);
 
-  const reportRun = manualAccountRef.current ? undefined : taskRun ?? (
-    residentRun && runSession(data?.stats.days[todayKey]?.sessions, residentRun) ? residentRun : undefined
-  );
+  const sessions = !selectedRecord || data?.selected_key === selectedRecord ? data?.stats.days[todayKey]?.sessions : undefined;
+  const reportRun = taskRun
+    ? (!selectedRecord || runSession(sessions, taskRun) ? taskRun : undefined)
+    : (residentRun && runSession(sessions, residentRun) ? residentRun : undefined);
   const traceRun = liveRun ?? previousLive.current.run ?? (
     settling.current?.account === selectedAccountKey ? settling.current?.run : undefined
   );
@@ -414,16 +407,18 @@ export function useStatsLedgers(reportKind: StatsReportKind) {
     [fishingAccounts, harvestAccounts],
   );
   const activeAccountKey =
-    selectedAccountKey ?? data?.selected_key ?? harvestData?.selected_key ?? 'default';
+    selectedRecord ?? selectedAccountKey ?? data?.selected_key ?? harvestData?.selected_key ?? 'default';
   const activeAccount = useMemo(
     () => sortedAccounts.find((acc) => acc.key === activeAccountKey) ?? null,
     [activeAccountKey, sortedAccounts],
   );
 
   return {
-    todayKey, data, harvestData, error, harvestError, loading, clearing, removingUid, sortedAccounts, activeAccountKey, activeAccount, liveActive,
+    todayKey, data: selectedRecord && data?.selected_key !== selectedRecord ? null : data,
+    harvestData: selectedRecord && harvestData?.selected_key !== selectedRecord ? null : harvestData,
+    error, harvestError, loading, clearing, removingUid, sortedAccounts, activeAccountKey, activeAccount, liveActive,
     /** The run whose session the report of the day follows */
     reportRun,
-    loadStats, changeAccount, removeUid, clear,
+    loadStats, removeUid, clear,
   };
 }

@@ -7,7 +7,6 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import clsx from 'clsx';
-import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { useStatsTab } from '@/hooks/useStatsTab';
 import { TabRail } from '@/components/ui/TabRail';
 import { ActionMenu, type ActionMenuItem } from '@/components/ui/ActionMenu';
@@ -80,7 +79,6 @@ import {
   buildFishingStatsExportFilename,
   formatFishingAccountOption,
   formatStatsError,
-  localizeFishingAccountLabel,
   rememberSelectedFishingAccountKey,
   resolveClearAccountTarget,
   resolveRemovableUidTarget,
@@ -160,7 +158,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
   const {
     todayKey, data, harvestData, error, harvestError, loading, clearing, removingUid,
     sortedAccounts, activeAccountKey, activeAccount, liveActive, reportRun,
-    loadStats, changeAccount, removeUid, clear,
+    loadStats, removeUid, clear,
   } = useStatsLedgers(reportKind);
 
   const [monthKey, setMonthKey] = useState<string>(() => todayKey.slice(0, 7));
@@ -210,11 +208,11 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
     saveFishingProfitSettings(next);
   }, []);
 
-  const handleAccountChange = (nextKey: string) => {
+  useEffect(() => {
     setPendingClearTarget(null);
     setPendingRemoveUidTarget(null);
-    changeAccount(nextKey);
-  };
+    setRevealUid(false);
+  }, [activeAccountKey]);
 
   const totals = data?.stats?.totals;
   const totalCatches = totals?.total_catches ?? 0;
@@ -528,12 +526,9 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
     },
   ];
 
-  // 眼睛按钮只在确实渲染了 UID 账号标签时出现：多账号看下拉选项，单账号看当前徽标。
-  const showUidToggle =
-    sortedAccounts.length > 1
-      ? sortedAccounts.some((acc) => acc.uid)
-      : Boolean(activeAccount?.uid);
-
+  const showUidToggle = Boolean(activeAccount?.uid);
+  const confirmForBot = botQueriesEnabled && effectiveMultiAccount && activeAccount?.uid;
+  const AccountLabel = confirmForBot ? 'button' : 'span';
   const reportToolbar = (
     <>
       {/* 报告类型切换条：渔获报告 / 赶海报告 / 捕虫报告 */}
@@ -543,30 +538,14 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
           <div className={`flex min-w-0 flex-nowrap items-center gap-2 max-w-full ${
             sortedAccounts.length > 1 || activeAccount?.uid ? '' : 'max-lg:hidden empty:hidden'
           }`}>
-            {sortedAccounts.length > 1 || (botQueriesEnabled && effectiveMultiAccount && activeAccount?.uid) ? (
-              <SelectDropdown
-                ariaLabel={t('stats.page.header.switchAccount')}
-                value={activeAccountKey}
-                onChange={handleAccountChange}
-                onReselect={botQueriesEnabled ? rememberSelectedFishingAccountKey : undefined}
-                align="start"
-                minMenuWidth={220}
-                title={activeAccount ? formatFishingAccountOption(activeAccount, revealUid) : undefined}
-                className="@container w-[176px] max-w-full sm:w-[208px] xl:w-[248px]"
-                triggerClassName="!h-8 !rounded-md !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !font-semibold !text-text-primary"
-                triggerLeading={<User className="h-3.5 w-3.5 shrink-0 text-accent" />}
-                options={sortedAccounts.map((acc) => ({
-                  value: acc.key,
-                  label: formatFishingAccountOption(acc, revealUid),
-                }))}
-              />
-            ) : (
-              activeAccount?.uid && (
-                <span className="inline-flex min-w-0 h-8 items-center gap-1.5 rounded-md border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums">
-                  <User className="h-3.5 w-3.5 text-accent" />
-                  <span className="truncate">{localizeFishingAccountLabel(activeAccount.key, activeAccount.label, revealUid)}</span>
-                </span>
-              )
+            {activeAccount && (activeAccount.uid || sortedAccounts.length > 1) && (
+              <AccountLabel
+                {...(confirmForBot ? { type: 'button' as const, onClick: () => rememberSelectedFishingAccountKey(activeAccount.key) } : {})}
+                className="inline-flex min-w-0 h-8 items-center gap-1.5 rounded-md border border-border bg-bg-elevated px-2.5 text-xs font-medium text-text-secondary tabular-nums"
+              >
+                <User className="h-3.5 w-3.5 shrink-0 text-accent" />
+                <span className="truncate">{formatFishingAccountOption(activeAccount, revealUid)}</span>
+              </AccountLabel>
             )}
             {showUidToggle && (
               <Button

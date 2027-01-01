@@ -24,7 +24,6 @@ import { useGardenView } from './useGardenView';
 import { AlbumControls } from '@/components/items/AlbumControls';
 import { FlowerHandbookDetail } from './FlowerHandbookDetail';
 import { HandbookBack, HandbookProgressPill, HandbookSection, WorkbenchNavigationBack, handbookSelected } from '@/components/ui/HandbookUI';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { stockFromTrial } from '@/records/flowerInventory';
 import { useFlowerInventory } from '@/records/flowerInventory/store';
@@ -108,7 +107,7 @@ export function FlowerWorkbenchModal({
     onEscape: detail ? () => setDetail(null) : navigationBack ?? onClose,
   });
 
-  const { owned, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice, otherAccount } = useFlowerMarks(open);
+  const { owned, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice } = useFlowerMarks(open);
   const { inventory, ledger, available, setNote, keepTrial, clear } = useFlowerInventory();
   const planModel = useFlowerPlan(open, tab === 'simulator');
   const {
@@ -198,7 +197,6 @@ export function FlowerWorkbenchModal({
               onSelect={openTab}
             />
           }
-          account={otherAccount && <AccountPicker {...otherAccount} />}
           context={
             <HandbookProgressPill
               label={t('handbook.flowerColorPill', '花色收集')}

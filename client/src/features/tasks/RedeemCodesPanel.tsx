@@ -1,8 +1,8 @@
+import { useShownAccount } from '@/records/account/store';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { watchJournal } from '@/utils/hostClient';
 import clsx from 'clsx';
-import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
@@ -52,7 +52,7 @@ export function RedeemCodesPanel({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const {
-    data,
+    data: loaded,
     selectedAccountKey,
     loading,
     refreshing,
@@ -77,11 +77,12 @@ export function RedeemCodesPanel({
     })),
   );
 
+  const shown = useShownAccount();
+  const data = !shown || loaded?.selected_key === shown ? loaded : null;
   useEffect(() => {
-    if (!initialized) {
-      void fetchState();
-    }
-  }, [initialized, fetchState]);
+    if (shown && selectedAccountKey !== shown) void selectAccount(shown);
+    else if (!initialized && !loading) void fetchState();
+  }, [initialized, loading, selectedAccountKey, shown, selectAccount, fetchState]);
 
   useEffect(() => {
     return watchJournal('redeem-codes-changed', () => void fetchState({ silent: true }));
@@ -219,35 +220,15 @@ export function RedeemCodesPanel({
           {accounts.length > 0 && (
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg-primary px-2 py-1 text-xs">
               <User className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
-              {accounts.length > 1 ? (
-                <SelectDropdown
-                  ariaLabel={t('redeemCodes.accountSelectorLabel')}
-                  value={activeKey}
-                  onChange={(val) => void selectAccount(val)}
-                  align="end"
-                  minMenuWidth={180}
-                  className="max-w-[200px] min-w-[120px]"
-                  triggerClassName="!h-6 !border-0 !bg-transparent !px-1 !py-0 !text-xs !font-medium !text-text-primary !shadow-none"
-                  options={accounts.map((acc) => ({
-                    value: acc.key,
-                    label: formatRedeemAccountOption(
-                      acc,
+              <span className="text-xs font-medium text-text-primary">
+                {currentAccount
+                  ? formatRedeemAccountOption(
+                      currentAccount,
                       t('redeemCodes.defaultAccount'),
                       t('redeemCodes.activeTag'),
-                    ),
-                  }))}
-                />
-              ) : (
-                <span className="text-xs font-medium text-text-primary">
-                  {currentAccount
-                    ? formatRedeemAccountOption(
-                        currentAccount,
-                        t('redeemCodes.defaultAccount'),
-                        t('redeemCodes.activeTag'),
-                      )
-                    : t('redeemCodes.defaultAccount')}
-                </span>
-              )}
+                    )
+                  : t('redeemCodes.defaultAccount')}
+              </span>
             </div>
           )}
 

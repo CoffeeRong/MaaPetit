@@ -28,6 +28,7 @@ mod wishlist;
 pub use account_records::{
     AccountRecord, AccountRecordError, get_account_record, update_account_record,
 };
+pub use account_files::get_record_accounts;
 pub use account_state::get_account_state;
 pub use bot_stats::{resolve_bot_stats_account, BotStatsAccount};
 pub use bot_today::{read_today_fishing_summary, TodayFishingSummary};

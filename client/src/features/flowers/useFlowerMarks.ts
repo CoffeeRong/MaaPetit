@@ -4,7 +4,7 @@ import { ticked, useEditableMarks } from '@/records/marks/store';
 
 /** 收集了哪些花色，和在这一页上怎么改：一种，几种，整个花系，全部退回基础花色 */
 export function useFlowerMarks(open: boolean) {
-  const { marked: owned, setMarked, notice, otherAccount } = useEditableMarks(flowerHandbook, open);
+  const { marked: owned, setMarked, notice } = useEditableMarks(flowerHandbook, open);
 
   const toggleOwned = (family: FlowerFamilyId, color: FlowerColorId) => {
     const key = flowerKey(family, color);
@@ -25,5 +25,5 @@ export function useFlowerMarks(open: boolean) {
     });
   };
 
-  return { owned, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice, otherAccount };
+  return { owned, toggleOwned, markOwned, resetOwned, setFamilyOwnedAll, notice };
 }

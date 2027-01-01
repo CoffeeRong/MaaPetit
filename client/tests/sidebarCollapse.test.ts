@@ -174,9 +174,9 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain('aria-expanded={!collapsed}');
     expect(sidebar).toContain('aria-controls="desktop-sidebar"');
     expect(sidebar).toContain('onClick={toggleSidebarCollapsed}');
-    // Same row contract as the settings entry, so it inherits the rail surface and padding.
+    // Settings and collapse share the same icon target, including on the expanded rail.
     const toggleButton = sidebar.slice(sidebar.indexOf('data-testid="sidebar-collapse-toggle"'));
-    expect(toggleButton).toContain('RAIL_ROW');
+    expect(toggleButton).toContain('className={TOOL_BUTTON}');
     expect(toggleButton.split('</button>')[0]).not.toContain('RAIL_LABEL');
     // No pin timer or duration probe: the row moves with the rail instead of being chased.
     expect(sidebar).not.toContain('railTransitionMs');
@@ -206,7 +206,9 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain("const RAIL_LABEL = 'mp-nav-fade flex-1 min-w-0 truncate';");
     expect(sidebar).toContain('content={collapsed ? label : undefined}');
     expect(sidebar).toContain('<span className={RAIL_LABEL}>{label}</span>');
-    expect(sidebar).toContain("<span className={RAIL_LABEL}>{t('settings.title', '设置')}</span>");
+    expect(sidebar).toContain("const settingsLabel = t('settings.title', '设置');");
+    expect(sidebar).toContain('aria-label={settingsLabel}');
+    expect(sidebar).toContain('data-mp-tooltip={settingsLabel}');
     expect(sidebar).toContain("<NavGroupHeading label={t('redesign.nav.planning', '规划')} />");
     // Expanded and collapsed states now share one row layout, so the label never enters/leaves the DOM.
     expect(sidebar).not.toContain("'sr-only' : 'flex-1 min-w-0 truncate'");
@@ -267,19 +269,21 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain('mp-conn-card');
     expect(sidebar).toContain('<Gamepad2');
     expect(sidebar).toContain('{connectionPill.label}');
-    expect(sidebar).toContain('aria-label={connectionPill.label}');
+    expect(sidebar).toContain('aria-label={connectionLabel}');
   });
 
-  it('removes the docs shortcut and footer divider while keeping standard nav spacing', () => {
+  it('keeps the navigation spacing and separates the compact footer with one hairline', () => {
     expect(sidebar).not.toContain('data-testid="sidebar-docs-entry"');
     expect(sidebar).not.toContain('openDocsPage');
     expect(sidebar).not.toContain('border-t border-border-chrome');
     expect(sidebar).toContain('px-3 pt-1 pb-3 flex flex-col gap-1.5');
+    expect(css).toMatch(/\.mp-conn-card\s*\{[^}]*border-top: 1px solid var\(--color-border\);[^}]*padding-top: 5px;[^}]*gap: 2px;/s);
   });
 
-  it('uses the current connection state as the connection tooltip text when collapsed', () => {
-    expect(sidebar).toContain('content={collapsed ? connectionPill.label : undefined}');
-    expect(sidebar).toContain('aria-label={connectionPill.label}');
+  it('describes the action and the full connection state even if a localized label is truncated', () => {
+    expect(sidebar).toContain("const connectionLabel = t('connection.title') + ' · ' + connectionPill.label;");
+    expect(sidebar).toContain('content={connectionLabel}');
+    expect(sidebar).toContain('aria-label={connectionLabel}');
     expect(sidebar).not.toContain('deviceLabel');
     expect(sidebar).not.toContain('connectionTitle');
     expect(sidebar).not.toContain("t('controller.idleStandbyHint')");
@@ -290,10 +294,28 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain('mp-conn-card relative z-[1]');
     // The selectable settings row stays above the indicator, just like the nav items.
     const settingsButton = sidebar.slice(sidebar.indexOf('data-selection-key="settings"'));
-    expect(settingsButton).toContain("'relative z-[1]'");
+    expect(settingsButton).toContain('className={TOOL_BUTTON}');
+    expect(sidebar).toContain("const TOOL_BUTTON = 'relative z-[1] inline-flex size-8 shrink-0");
     // Filter would create a stacking context and bring the status surface back over the indicator.
     expect(css).not.toMatch(/\.mp-nav-conn\s*\{[^}]*filter/s);
     expect(css).not.toMatch(/\.mp-nav-conn:hover\s*\{[^}]*filter:/s);
+  });
+
+  it('fits both rows at 196px and keeps seven centered targets on the 56px rail', () => {
+    const token = (name: string) => Number(css.match(new RegExp('--mp-sidebar-' + name + ': (\\d+)px;'))?.[1]);
+    const rem = 16;
+    const button = 2 * rem;
+    const expanded = token('width') - 2 - 2 * 12; // frame and px-3
+    expect(sidebar).toContain("collapsed ? 'size-8' : 'h-8 w-[66px] gap-[5px]'");
+    expect(css).toMatch(/\.mp-conn-context\s*\{\s*gap: 3px;/s);
+    expect(css).toMatch(/\.mp-conn-divider\s*\{[^}]*width: 1px;[^}]*height: 16px;/s);
+    expect(css).toMatch(/\.mp-conn-tools \.mp-conn-divider\s*\{\s*margin-inline: 2px;/s);
+    expect(expanded - 66 - 2 * 3 - 1).toBeGreaterThanOrEqual(97);
+    expect(expanded).toBeGreaterThanOrEqual(5 * button + 1 + 2 * 2);
+    expect(css).toMatch(/\[data-nav-collapsed='true'\] \.mp-conn-card\s*\{[^}]*align-self: center;[^}]*width: 2rem;/s);
+    expect(css).toMatch(/\[data-nav-collapsed='true'\] :is\(\.mp-conn-context, \.mp-conn-tools\)\s*\{[^}]*flex-direction: column;[^}]*gap: 4px;/s);
+    expect(css).toMatch(/\[data-nav-collapsed='true'\] \.mp-conn-divider\s*\{\s*display: none;/s);
+    expect((token('collapsed-width') - 2 - button) / 2).toBe(11);
   });
 
   it('uses a nav-shaped rounded rectangle and brighter connected state for the connection row', () => {

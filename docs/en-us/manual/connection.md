@@ -4,7 +4,11 @@ Reliable recognition and input depend on clean frame capture, matching aspect-ra
 
 ## Window Binding & Permissions
 
-The **Connection Settings** panel in the right column defaults to the **Petit Planet PC (Windows)** controller and **Default Resource (Simplified Chinese)**. When you start a task queue or toggle **Resident Assist**, MaaPetit automatically locates the active game window (`UnityWndClass` or `UnrealWindow` titled `Petit Planet`, `PetitPlanet` (international build, no space), or `星布谷地`), attaches to it, and scales captured frames to a `720`-pixel short side.
+On desktop, click the gamepad at the bottom left of the sidebar to open Connection Settings. The account button next to it selects the records you view and leaves the game login unchanged. Collapsing the sidebar stacks the two buttons vertically.
+
+The app follows the game account by default. Choosing a UID switches the handbooks, inventory and wishlist together. The sidebar masks the middle digits. Even if you choose the current account, the app keeps displaying it when you switch accounts in game. Select **Follow game account** to resume automatic switching. You can also open **Default records** when there are unassigned records.
+
+The **Connection Settings** panel defaults to the **Petit Planet PC (Windows)** controller and **Default Resource (Simplified Chinese)**. When you start a task queue or toggle **Resident Assist**, MaaPetit automatically locates the active game window (`UnityWndClass` or `UnrealWindow` titled `Petit Planet`, `PetitPlanet` (international build, no space), or `星布谷地`), attaches to it, and scales captured frames to a `720`-pixel short side.
 
 Keep two Windows rules in mind during any run:
 

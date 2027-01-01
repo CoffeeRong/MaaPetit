@@ -1141,14 +1141,6 @@ html.dark .has-background-image[data-winter-sky] .mp-window-controls {
 .dark [data-winter-sky] .mp-nav-rail {
   --mp-glass-color: rgb(13 39 68 / 86%);
 }
-.winter-connection-flake { display: none; }
-@container (min-width: 156px) {
-  [data-winter-sky] [data-collapsed="false"] .winter-connection-flake {
-    display: block;
-    color: var(--color-accent);
-    opacity: .7;
-  }
-}
 @container winter-rail (min-height: 44px) and (min-width: 112px) {
   .winter-friends {
     position: absolute;

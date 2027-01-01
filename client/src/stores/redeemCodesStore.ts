@@ -167,7 +167,7 @@ export const useRedeemCodesStore = create<RedeemCodesStoreState>((set, get) => (
   },
 
   selectAccount: async (accountKey: string) => {
-    set({ selectedAccountKey: accountKey });
+    set({ selectedAccountKey: accountKey, data: null, error: null, loading: true });
     await get().fetchState({ accountKey, forceRefresh: false });
   },
 

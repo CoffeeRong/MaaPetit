@@ -1,14 +1,16 @@
-import { useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiGet } from '@/utils/hostClient';
+import { isKnown, selectListed, watchRecordDirectory, type RecordDirectory } from './accountRecord';
 import { showAccount, useAccounts, type RecordAccount } from './shownAccount';
 
-/** What the picker of a page takes (`components/ui/AccountPicker.tsx`) */
-export interface AccountChoice {
+/** Account choice used by the migration of marks saved before they belonged to an account. */
+interface AccountChoice {
   accounts: readonly RecordAccount[];
   selected: string;
   onSelect: (account: string) => void;
 }
 
-/** Whose things this page shows, and who else there is, as its record says (`accounts`). Whoever is picked is shown by all pages. Null before anything was read */
+/** Keep the choices that came with a record while its next read is pending. */
 export function useAccountChoice(accounts: readonly RecordAccount[] | undefined): AccountChoice | null {
   const { shown } = useAccounts();
   // The record of the one just picked is still to be read, and the picker stays all the same
@@ -18,14 +20,37 @@ export function useAccountChoice(accounts: readonly RecordAccount[] | undefined)
   return { accounts: last.current, selected: shown, onSelect: showAccount };
 }
 
-/**
- * For a page where nobody has to pick an account: null as long as it shows the one in use, for then it is not worth a word. Unless there is something from before
- * an account was known (`uid` null), which none has taken over since nobody can say whose it is: only the player can, and gets to it here
- */
-export function useOtherAccount(accounts: readonly RecordAccount[] | undefined): AccountChoice | null {
-  const choice = useAccountChoice(accounts);
-  const inUse = useAccounts((state) => state.inUse);
-  if (!choice) return null;
-  const unclaimed = choice.accounts.length > 1 && choice.accounts.some(({ uid }) => uid === null);
-  return unclaimed || choice.selected !== inUse ? choice : null;
+/** The sidebar is always mounted, including when no record has been opened yet. */
+export function useRecordDirectory() {
+  const [directory, setDirectory] = useState<RecordDirectory | null>(null);
+  const [failed, setFailed] = useState(false);
+  const request = useRef(0);
+  const { picked, shown, pinned } = useAccounts();
+  const refresh = useCallback(async () => {
+    const seq = ++request.current;
+    try {
+      const menu = await apiGet<RecordDirectory>('/record-accounts');
+      if (seq !== request.current) return;
+      setDirectory(menu);
+      setFailed(false);
+      const current = useAccounts.getState();
+      const key = current.pinned && current.picked && isKnown(current.picked, menu.accounts) ? current.picked : null;
+      if (current.shown !== (key ?? menu.account_key) || current.picked !== key || current.inUse !== menu.account_key) {
+        selectListed(menu, key);
+      }
+    } catch {
+      if (seq === request.current) setFailed(true);
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const stop = watchRecordDirectory(refresh);
+    return () => { request.current++; stop(); };
+  }, [refresh]);
+  return {
+    directory, failed, refresh, picked: pinned ? picked : null, shown,
+    select: (key: string | null) => {
+      if (directory && !failed) selectListed(directory, key);
+    },
+  };
 }

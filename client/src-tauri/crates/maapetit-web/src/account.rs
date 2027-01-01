@@ -3,6 +3,13 @@ use maapetit_account::{AccountRecordError, ScanReport, ScanReportError};
 
 use super::*;
 
+pub(super) async fn get_record_accounts() -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    maapetit_account::get_record_accounts()
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
 pub(super) async fn get_account_state() -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     maapetit_account::get_account_state()
         .await

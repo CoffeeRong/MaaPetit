@@ -12,4 +12,12 @@ export default {
   unsaved: '{{record}}儲存失敗，剛才的變更沒有存下。',
   leftOut: '{{record}}裡有 {{count}} 筆讀不出來，沒有顯示。它們原樣留在存檔裡。',
   ingredientsDamaged: '存著的食材讀不出來，在灶台完整掃描一次庫存就能恢復。',
+  account: '記錄帳號',
+  follow: '跟隨遊戲帳號',
+  defaultRecord: '預設記錄',
+  manual: '手動選擇',
+  fetching: '讀取中',
+  retry: '重新讀取',
+  accountTip: '切換查看和編輯的記錄，不改變遊戲登入。',
+  savedElsewhere: '本次記錄已儲存到 {{account}}，保留目前查看的帳號。',
 };

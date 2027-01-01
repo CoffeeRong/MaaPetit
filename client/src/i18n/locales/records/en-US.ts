@@ -12,4 +12,12 @@ export default {
   unsaved: '{{record}}: could not be saved. Your last change was not kept.',
   leftOut: '{{record}}: entries that could not be read and are not shown: {{count}}. They stay in the file as they are.',
   ingredientsDamaged: 'Saved ingredients: cannot be read. A full inventory scan at the stove restores them.',
+  account: 'Record account',
+  follow: 'Follow game account',
+  defaultRecord: 'Default records',
+  manual: 'Manual',
+  fetching: 'Loading',
+  retry: 'Retry',
+  accountTip: 'Choose which records to view and edit. Your game login stays the same.',
+  savedElsewhere: 'Saved to {{account}}. Your viewing account stayed the same.',
 };

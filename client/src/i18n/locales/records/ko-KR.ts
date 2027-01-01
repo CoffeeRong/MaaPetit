@@ -12,4 +12,12 @@ export default {
   unsaved: '{{record}}: 저장하지 못했습니다. 방금 변경한 내용은 저장되지 않았습니다.',
   leftOut: '{{record}}: 읽지 못한 항목이 {{count}}개 있어 표시하지 않았습니다. 파일에는 그대로 남아 있습니다.',
   ingredientsDamaged: '저장된 식재료: 읽을 수 없습니다. 조리대에서 재고를 끝까지 스캔하면 복구됩니다.',
+  account: '기록 계정',
+  follow: '게임 계정 따르기',
+  defaultRecord: '기본 기록',
+  manual: '직접 선택',
+  fetching: '읽는 중',
+  retry: '다시 읽기',
+  accountTip: '확인하고 편집할 기록을 전환합니다. 게임 로그인은 유지됩니다.',
+  savedElsewhere: '{{account}}에 저장했습니다. 보고 있는 계정은 유지됩니다.',
 };

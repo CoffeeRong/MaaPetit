@@ -8,7 +8,6 @@ import type { FlowerColorId, FlowerFamilyId } from '@/catalog/flowerHybrid';
 import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame';
 import { useModalFocusTrap } from '@/components/ui/Modal';
 import { WorkbenchModalShell } from '@/components/ui/WorkbenchModalShell';
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { PageNotices } from '@/components/ui/PageNotices';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { AlbumControls } from '@/components/items/AlbumControls';
@@ -70,7 +69,7 @@ export function CropWorkbenchModal({
   const market = useMarketInputs();
   const cropProgress = useCropProgress(open);
   const {
-    ownedFruits, totalFruitsCount, plantingLevel, pityCount, notice, toggleOwnedFruit, setLevel, setPity, otherAccount,
+    ownedFruits, totalFruitsCount, plantingLevel, pityCount, notice, toggleOwnedFruit, setLevel, setPity,
   } = cropProgress;
 
   const lastJump = useRef(0);
@@ -115,7 +114,6 @@ export function CropWorkbenchModal({
       onSelect={selectTab}
     />
   );
-  const account = otherAccount && <AccountPicker {...otherAccount} />;
   const progress = <HandbookProgressPill label={t('handbook.fruitIndexPill')} current={ownedFruits && ownedFruits.size} total={totalFruitsCount} />;
   const detail = detailCrop && (
     <CropHandbookDetail
@@ -138,7 +136,6 @@ export function CropWorkbenchModal({
           title={t('redesign.nav.crop')}
           navigation={navigation}
           context={progress}
-          account={account}
           actions={<AlbumControls />}
         />
       ) : (
@@ -149,7 +146,7 @@ export function CropWorkbenchModal({
             <h2 className="min-w-0 flex-1 truncate text-base font-bold text-text-primary">
               {t('cropWorkbench.title')}
             </h2>
-            <div className="hidden sm:flex">{account}{progress}</div>
+            <div className="hidden sm:flex">{progress}</div>
             <button type="button" onClick={onClose} aria-label={t('cropWorkbench.closeAria')}
               className="rounded-lg p-2 text-text-secondary hover:bg-bg-hover hover:text-text-primary">
               <X className="h-5 w-5" />

@@ -22,13 +22,6 @@ const changed = () => host.watching.forEach((refresh) => refresh());
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
-vi.mock('@/components/ui/SelectDropdown', async (original) => ({
-  ...await original<object>(),
-  SelectDropdown: ({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) =>
-    React.createElement('div', { 'data-selected': value }, options.map((option) =>
-      // As the real one: the option that is selected already changes nothing
-      React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => { if (option.value !== value) onChange(option.value); } }, option.label))),
-}));
 vi.mock('@/utils/hostClient', async (original) => {
   const real = await original<typeof import('@/utils/hostClient')>();
   const { withMarks } = await import('./stubs/marksHost');
@@ -73,7 +66,8 @@ vi.mock('@/utils/hostClient', async (original) => {
 
 import { NeighborWorkbenchModal } from '@/features/neighbors/NeighborWorkbenchModal';
 import { AccountPicker } from '@/components/ui/AccountPicker';
-import { showAccount } from '@/records/account/shownAccount';
+import { accountName } from '@/records/account';
+import { showAccount, useAccounts } from '@/records/account/shownAccount';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 
 let dom: ReturnType<typeof makeWorkbenchDom>;
@@ -195,7 +189,7 @@ describe('who has been met', () => {
     await show(null, found, { [OTHER]: {} });
     expect(button('已结识 1')).toBeDefined();
     expect(met()).toEqual([]);
-    await click(marked('data-option', OTHER)!);
+    await React.act(async () => showAccount(OTHER));
     expect(button('已结识 0')).toBeDefined();
   });
 
@@ -235,7 +229,7 @@ describe('who has been met', () => {
 
   it('is marked for the account whose record the page shows', async () => {
     await show(null, {}, { [OTHER]: {} });
-    await click(marked('data-option', OTHER)!);
+    await React.act(async () => showAccount(OTHER));
     await click(icon('tika')!);
     expect([met(), met(OTHER)]).toEqual([[], ['tika']]);
   });
@@ -264,7 +258,7 @@ describe('who has been met', () => {
     await click(icon('heyu')!);
     expect(icon('heyu')?.getAttribute('aria-pressed')).toBe(String(!first));
     const undo = toast.mock.lastCall![1].action.onClick;
-    await click(marked('data-option', OTHER)!);
+    await React.act(async () => showAccount(OTHER));
     marksHost.also('neighbor', ['yunguo'], { account: ACCOUNT });
     await React.act(async () => undo());
     expect(marksHost.asked.map(({ account }) => account)).toEqual([ACCOUNT, ACCOUNT]);
@@ -273,7 +267,7 @@ describe('who has been met', () => {
     expect(met().sort()).toEqual(manual === 'neighbor' ? ['heyu', 'yunguo'] : ['yunguo']);
     expect(marksHost.marked('neighbor-unmet')).toEqual(manual === 'neighbor-unmet' ? ['heyu'] : []);
     host.records[ACCOUNT] = inferred ? {} : found;
-    await click(marked('data-option', ACCOUNT)!);
+    await React.act(async () => showAccount(ACCOUNT));
     expect(icon('heyu')?.getAttribute('aria-pressed')).toBe(String(manual ? first : !inferred));
   });
 
@@ -290,7 +284,7 @@ describe('who has been met', () => {
     }
     expect(met()).toHaveLength(clearing ? 0 : neighborById.size - 1);
     const undo = toast.success.mock.lastCall![1].action.onClick;
-    await click(marked('data-option', OTHER)!);
+    await React.act(async () => showAccount(OTHER));
     await React.act(async () => undo());
     expect(marksHost.asked.map(({ account }) => account)).toEqual([ACCOUNT, ACCOUNT]);
     expect(met()).toEqual(['tika']);
@@ -362,13 +356,13 @@ describe('a record that cannot be read or saved', () => {
     const [mine, theirs] = [{ heyu: { love: { 2289: true } } }, { heyu: { like: { '#白色': true } } }];
     await show('heyu', mine, { [OTHER]: theirs });
     host.unreadable = '友邻记录文件格式无效。';
-    await click(marked('data-option', OTHER)!);
+    await React.act(async () => showAccount(OTHER));
     expect([alerts(), states(), marked('data-gifts-found')]).toEqual([[unread], [], undefined]);
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(OTHER);
+    expect(useAccounts.getState().shown).toBe(OTHER);
     expect(await useNeighborRecord.getState().change({ found: { heyu: { love: { 2010075: true } } } })).toBe(false);
     expect(host.records).toEqual({ [ACCOUNT]: mine, [OTHER]: theirs });
     host.unreadable = '';
-    await click(marked('data-option', ACCOUNT)!);
+    await React.act(async () => showAccount(ACCOUNT));
     expect([alerts(), state('得闲茶炉')]).toEqual([[], 'found']);
   });
 
@@ -393,15 +387,20 @@ describe('whose record the page shows', () => {
 
   it('is not worth a word with one account', async () => {
     await show(null, mine);
-    expect(marked('data-selected')).toBeUndefined();
+    expect(marked('aria-label', i18n.t('records.account'))).toBeUndefined();
   });
 
   it('is written there with several, and another one can be chosen', async () => {
     await show('heyu', mine, { [OTHER]: theirs });
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(ACCOUNT);
-    expect(marked('data-selected')!.elements('button').map((option) => option.textContent)).toEqual(['UID 100000001 · 当前', 'UID 100000002']);
-    await click(marked('data-option', OTHER)!);
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(OTHER);
+    expect(useAccounts.getState().shown).toBe(ACCOUNT);
+    const options = renderToStaticMarkup(React.createElement(AccountPicker, {
+      accounts: [ACCOUNT, OTHER].map(key => ({ key, label: accountName(key), active: key === ACCOUNT })), selected: OTHER, onSelect: vi.fn(),
+    }));
+    expect(options).toContain('UID 100***001');
+    expect(options).toContain('UID 100***002');
+    expect(options).not.toContain(OTHER.slice(3));
+    await React.act(async () => showAccount(OTHER));
+    expect(useAccounts.getState().shown).toBe(OTHER);
     expect([state('得闲茶炉'), state('白色')]).toEqual(['unknown', 'found']);
     await click(toggle('地三鲜'));
     expect(host.records).toEqual({ [ACCOUNT]: mine, [OTHER]: { heyu: { like: { '#白色': true }, love: { 2010075: true } } } });
@@ -414,17 +413,18 @@ describe('whose record the page shows', () => {
       changed();
       await useNeighborRecord.getState().load();
     });
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(OTHER);
+    expect(useAccounts.getState().shown).toBe(OTHER);
     // It is remembered for the next time, although the game has another account.
     await React.act(async () => root.render(null));
     await open('heyu');
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(OTHER);
+    expect(useAccounts.getState().shown).toBe(OTHER);
   });
 
-  it('is in the header of the desktop page', async () => {
+  it('is not duplicated in the header of the desktop page', async () => {
     host.records = { [ACCOUNT]: mine, [OTHER]: theirs };
     await open(null, 'page');
-    expect(elements().find((element) => element.localName === 'header')!.elements().includes(marked('data-selected')!)).toBe(true);
+    expect(marked('aria-label', i18n.t('records.account'))).toBeUndefined();
+    expect(useAccounts.getState().shown).toBe(ACCOUNT);
   });
 
   it('is asked for by its key', async () => {
@@ -440,12 +440,12 @@ describe('whose record the page shows', () => {
     host.account = marksHost.active = OTHER;
     await click(toggle('地三鲜'));
     await React.act(async () => changed()); // the host tells every page of the change
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(ACCOUNT);
+    expect(useAccounts.getState().shown).toBe(ACCOUNT);
     expect([state('地三鲜'), host.records[ACCOUNT].heyu.love[2010075]]).toEqual(['found', true]);
-    expect(marked('data-selected')!.textContent).toContain('UID 100000002 · 当前');
+    expect(useAccounts.getState().inUse).toBe(OTHER);
     // Opened again, the page shows the account of the game.
     await React.act(async () => root.render(null));
     await open('heyu');
-    expect(marked('data-selected')!.getAttribute('data-selected')).toBe(OTHER);
+    expect(useAccounts.getState().shown).toBe(OTHER);
   });
 });

@@ -48,11 +48,13 @@
 
 ### 账号与统计
 
-- `GET /fertilizer-timer`、`POST /fertilizer-timer/clear`、`GET /account-state`、`GET /redeem-codes`、`POST /redeem-codes/status`、`GET /fishing-stats`、`POST /fishing-stats/clear`、`GET /harvest-stats`、`POST /harvest-stats/clear`、`GET /neighbor-stats`、`POST /neighbor-stats/update`、`POST /stats-accounts/delete`、`POST /fishing/flick-calibration/reset`、`POST /fishing/cast-aim-calibration/reset`、`GET /scan-report`、`GET /album-sync`、`GET /bag-scan`、`GET /living-icons`、`POST /living-icons/download`、`POST /living-icons/stop`、`GET /account-record`、`POST /account-record`
+- `GET /fertilizer-timer`、`POST /fertilizer-timer/clear`、`GET /account-state`、`GET /record-accounts`、`GET /redeem-codes`、`POST /redeem-codes/status`、`GET /fishing-stats`、`POST /fishing-stats/clear`、`GET /harvest-stats`、`POST /harvest-stats/clear`、`GET /neighbor-stats`、`POST /neighbor-stats/update`、`POST /stats-accounts/delete`、`POST /fishing/flick-calibration/reset`、`POST /fishing/cast-aim-calibration/reset`、`GET /scan-report`、`GET /album-sync`、`GET /bag-scan`、`GET /living-icons`、`POST /living-icons/download`、`POST /living-icons/stop`、`GET /account-record`、`POST /account-record`
 
 友邻日报查询返回当前账号按日期归档的 `days` 和版本号 `revision`。手动修改时在 `edit` 中传入 `revision`、`day`、`name`、`task` 和 `status`，成功后返回更新的日报。切换账号或记录已变化时，更新请求返回 409，客户端应重新读取后再修改。
 
 配肥计时查询返回当前记录或 `null`。`hostNow`、`startedAt` 和 `dueAt` 均为 Unix 毫秒时间戳。客户端按宿主时间显示倒计时，收到 `fertilizer-timer-changed` 后重新查询，只有 `handled` 为真时才直接清除完成记录。取消计时或清除记录均需传入对应的 `id`。
+
+`GET /record-accounts` 返回游戏当前的 `account_key` 和可切换的 `accounts`，由侧栏使用。只列出主机端已知的账号和可用的默认记录，不打开记录文件，也不认领存档。
 
 `GET /account-record` 返回一份按账号存的记录，`record` 是它的名字；有哪些记录见 `maapetit-account/src/account_records.rs`，每种存什么、能改什么写在同名的模块开头，一问一答的样子见 `tests/fixtures/records/`。`accountKey` 省略时是当前账号的，点名的账号这里还没有时也可能是；不是账号时 HTTP 返回 400。要给一个账号存东西、先看它现在有什么时，带上 `toChange=true`：返回的是存的时候从哪一份改起，这个账号这里还没有也答得出。只是问，什么也不改，存下东西以后它才进 `accounts`。返回里 `account_key` 是实际读的账号，`accounts` 是能选的账号，`left_out` 是读不出来、没有给出的条数，其余是记录里的内容。几个账号共用一份的记录，`account_key` 是 `default`，`accounts` 是空的。`POST /account-record` 照 `changes` 逐项修改，返回同样的内容，并发出 `account-record-changed`：收到的客户端照原来的账号重读。智能体自己写了记录，或者它的一个任务结束了，发出 `records-written`：游戏里可能换了账号，没有挑过账号的客户端要重新问当前账号的。
 

@@ -1,36 +1,28 @@
 import { useTranslation } from 'react-i18next';
-import { SelectDropdown } from './SelectDropdown';
+import { Check } from 'lucide-react';
+import clsx from 'clsx';
 
-/** 后端列出的账号；uid 为 null 的是没有识别到账号时记的 */
-interface RecordAccount {
-  key: string;
-  uid: string | null;
-  is_active: boolean;
-}
-
-/** 页面上的记录是哪个账号的，有几个账号时可以换着看。在页头里交给 `PageHeader` 的 `account`，手机上放不下时由它换行 */
+/** 空选择表示跟随游戏账号。手动指定当前 UID 和跟随游戏是两个选项。 */
 export function AccountPicker({ accounts, selected, onSelect }: {
-  accounts: readonly RecordAccount[];
+  accounts: readonly { key: string; label: string; active: boolean }[];
   selected: string;
   onSelect: (key: string) => void;
 }) {
   const { t } = useTranslation();
-  const label = ({ uid, is_active: active }: RecordAccount) => {
-    const name = uid === null ? t('cookingWorkbench.accountDefault') : t('cookingWorkbench.accountUid', { uid });
-    return active ? `${name} · ${t('cookingWorkbench.accountActive')}` : name;
-  };
   if (!accounts.length) return null;
-  if (accounts.length === 1) return <span className="font-medium text-text-primary">{label(accounts[0])}</span>;
-  return (
-    <SelectDropdown
-      value={selected}
-      options={accounts.map((account) => ({ value: account.key, label: label(account) }))}
-      onChange={onSelect}
-      ariaLabel={t('cookingWorkbench.accountLabel')}
-      minMenuWidth={240}
-      align="start"
-      className="w-[200px]"
-      triggerClassName="mp-control-xs"
-    />
-  );
+  const options = [
+    { key: '', label: t('records.follow'), active: false },
+    ...accounts,
+  ];
+  return <div className="space-y-1" role="group" aria-label={t('records.account')}>
+    {options.map(({ key, label, active }) => (
+      <button key={key} type="button" className={clsx('flex w-full items-center rounded-md px-2 py-2 gap-2 text-sm hover:bg-bg-hover',
+        selected === key ? 'text-accent bg-[var(--mp-accent-soft)]' : 'text-text-primary')}
+        aria-pressed={selected === key} onClick={() => onSelect(key)}>
+        <Check size={14} className={selected === key ? '' : 'invisible'} />
+        <span className="truncate tabular-nums">{label}</span>
+        {active && <span className="ml-auto text-caption text-text-secondary">{t('cookingWorkbench.accountActive')}</span>}
+      </button>
+    ))}
+  </div>;
 }

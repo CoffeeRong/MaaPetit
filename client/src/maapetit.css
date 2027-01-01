@@ -1912,21 +1912,43 @@ html.dark .mp-conn-pill-connecting {
   height: 2rem;
 }
 
-/* Readable bottom Game Connection Status Card inside Direction B sidebar island */
+/* 两行各 32px，顶部细线和留白共 6px，行间 2px。 */
 .mp-conn-card {
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-panel);
-  padding: 6px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 5px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
+.mp-conn-context,
+.mp-conn-tools {
+  display: flex;
+  align-items: center;
+}
+.mp-conn-context {
+  gap: 3px;
+}
+.mp-conn-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--color-border-strong);
+}
+.mp-conn-tools .mp-conn-divider {
+  margin-inline: 2px;
+}
+/* 56px 导轨两边的边框也占空间。单列居中，避免两侧 12px 留白把按钮挤到 30px。 */
 .mp-nav-shell[data-nav-collapsed='true'] .mp-conn-card {
-  border-color: transparent;
-  background: transparent;
-  padding: 0;
+  align-self: center;
+  width: 2rem;
   gap: 4px;
+}
+.mp-nav-shell[data-nav-collapsed='true'] :is(.mp-conn-context, .mp-conn-tools) {
+  flex-direction: column;
+  gap: 4px;
+}
+.mp-nav-shell[data-nav-collapsed='true'] .mp-conn-divider {
+  display: none;
 }
 
 /* 展开态可见的内容（入口名称、分组标题、运行徽标、连接信息）：收起时先快速隐形，

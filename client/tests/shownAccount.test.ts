@@ -27,7 +27,8 @@ vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')
 
 import i18n from '@/i18n';
 import { accountName } from '@/records/account';
-import { showAccount, useAccounts } from '@/records/account/shownAccount';
+import { selectListed } from '@/records/account/accountRecord';
+import { taskEnded, showAccount, useAccounts } from '@/records/account/shownAccount';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { useIngredientGroupStore } from '@/records/ingredientGroups/ingredientGroupStore';
 import { useBackpack } from '@/records/inventory/backpackStore';
@@ -76,6 +77,29 @@ afterEach(() => {
 const openAll = () => Object.values(STORES).forEach((store) => void store.getState().load());
 
 describe('whose things the pages show', () => {
+  it('clears the previous records immediately, pins only explicit choices and ignores superseded responses', async () => {
+    const directory = { account_key: ANNA, accounts: [ANNA, BEN, CARL].map(key => ({ key, uid: key.slice(3), is_active: key === ANNA })) };
+    openAll();
+    await answerAll();
+    selectListed(directory, 'unknown');
+    expect(whose()).toEqual(everybody(ANNA));
+    selectListed(directory, CARL);
+    expect(whose()).toEqual(everybody(null));
+    selectListed(directory, BEN);
+    host.asked.reverse();
+    await answerAll();
+    taskEnded({ account: ANNA, in_use: true });
+    expect(useAccounts.getState().picked).toBe(BEN);
+    expect(whose()).toEqual(everybody(BEN));
+    selectListed(directory, null);
+    await answerAll();
+    expect(whose()).toEqual(everybody(ANNA));
+    taskEnded({ account: CARL, in_use: false });
+    await answerAll();
+    taskEnded({ account: ANNA, in_use: true });
+    await answerAll();
+    expect(whose()).toEqual(everybody(ANNA));
+  });
   it('is said by the first record that is read, and all others are of the same account', async () => {
     openAll();
     expect(host.asked.map(({ account }) => account)).toEqual(Object.values(everybody(null)));

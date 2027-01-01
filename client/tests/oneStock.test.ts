@@ -24,7 +24,7 @@ vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')
 }));
 
 import { CookingWorkbenchModal } from '@/features/cooking/CookingWorkbenchModal';
-import { showAccount } from '@/records/account/shownAccount';
+import { showAccount, useAccounts } from '@/records/account/shownAccount';
 import i18n from '@/i18n';
 import { cookingDetails, recipeByName } from '@/catalog/handbookCooking';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
@@ -100,16 +100,36 @@ it('is not known before anybody looked, and the level and the dishes do not depe
   expect([useCookingRecordStore.getState().record?.cooking_level, kitchen.statusById.size > 0]).toEqual([7, true]);
 });
 
-it.each(['page', 'modal'] as const)('is of the account that is named beside it, on each tab that has a number of it (%s)', { timeout: 15000 }, async (variant) => {
+const recipeToolbar = () => dom.document.body.elements('div').find((element) => element.getAttribute('data-handbook-toolbar') !== null)!;
+
+it.each(['page', 'modal'] as const)('keeps the level and hides the only account on recipes (%s)', async (variant) => {
+  await React.act(async () => root.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => undefined, variant })));
+  const toolbar = recipeToolbar();
+  expect(toolbar.elements('label').find(el => el.textContent.includes(i18n.t('cookingWorkbench.cookingLevel')))?.elements('input')[0]?.value).toBe('7');
+  expect(toolbar.elements('input').some(el => el.getAttribute('placeholder') === i18n.t('cookingWorkbench.searchPlaceholder'))).toBe(true);
+  expect(toolbar.elements('button').filter(el => el.getAttribute('data-cooking-sync-station') !== null)).toHaveLength(1);
+  expect(dom.document.body.textContent).not.toContain(i18n.t('cookingWorkbench.accountUid', { uid: '1' }));
+});
+
+it.each(['page', 'modal'] as const)('follows the sidebar with no duplicate picker, on each tab that has a number of it (%s)', { timeout: 15000 }, async (variant) => {
   host.accounts = ['CN:1', 'CN:2'];
   await React.act(async () => root.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => undefined, variant })));
   const body = () => dom.document.body.elements() as WorkbenchElement[];
-  const picker = () => body().filter((element) => element.getAttribute('aria-label')?.startsWith(i18n.t('cookingWorkbench.accountLabel')));
+  const picker = () => body().filter((element) => element.getAttribute('aria-label')?.startsWith(i18n.t('records.account')));
   const tab = (name: string) => React.act(async () => body().find((element) => element.localName === 'button' && element.textContent.startsWith(i18n.t(`cookingWorkbench.${name}`)))!.click());
-  /** How often, and the last time whom */
-  const named = async (name: string) => { await tab(name); return [picker().length, picker()[0]?.textContent ?? null]; };
+  expect(picker()).toHaveLength(0);
+  const named = async (name: string) => { await tab(name); return [picker().length, useAccounts.getState().shown]; };
   const tabs = ['tabInventory', 'tabAutoCook', 'tabExplore'];
-  for (const name of tabs) expect(await named(name), name).toEqual([0, null]); // the one in use is not worth a word
+  for (const name of tabs) expect(await named(name), name).toEqual([0, 'CN:1']);
   await React.act(async () => showAccount('CN:2'));
-  for (const name of ['tabRecipes', ...tabs]) expect(await named(name), name).toEqual([1, 'UID 2']);
+  for (const name of ['tabRecipes', ...tabs]) expect(await named(name), name).toEqual([0, 'CN:2']);
+});
+
+it('keeps unclaimed records reachable even when the cooking record cannot be read', async () => {
+  host.accounts = ['CN:1', 'default'];
+  delete host.records.cooking;
+  await React.act(async () => root.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => undefined, variant: 'page' })));
+  expect(useAccounts.getState().shown).toBe('CN:1');
+  await React.act(async () => showAccount('default'));
+  expect(useAccounts.getState().shown).toBe('default');
 });

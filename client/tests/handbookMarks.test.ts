@@ -15,7 +15,7 @@ import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { commitAlbumSync, planAlbumSync } from '@/flows/albumMarks';
 import type { AlbumResults } from '@/records/album/albumSync';
 import type { Handbook, MarkId } from '@/records/marks/handbookMarks';
-import { showAccount } from '@/records/account/shownAccount';
+import { showAccount, useAccounts } from '@/records/account/shownAccount';
 import { loadMarks, marked, markSeen, readMarks, saveMarks, useMarksStore } from '@/records/marks/handbookMarksStore';
 import { useHandbookMarks, useMarks } from '@/records/marks/useHandbookMarks';
 import { useOldMarks } from '@/records/marks/useOldMarks';
@@ -302,8 +302,8 @@ describe('a page that is open', () => {
     marksHost.mark('furniture', [chair], { account: ANNA });
     marksHost.mark('furniture', [stool], { account: BEN });
     const page = await furniturePage();
-    const shown = () => [[...page.now.marked!].sort(), page.now.otherAccount?.selected];
-    expect(shown()).toEqual([[chair], undefined]);
+    const shown = () => [[...page.now.marked!].sort(), useAccounts.getState().shown];
+    expect(shown()).toEqual([[chair], ANNA]);
     await page.act(() => showAccount(BEN)); // on whichever page
     expect(shown()).toEqual([[stool], BEN]);
     await page.act(() => page.now.toggle(lamp));
@@ -313,9 +313,9 @@ describe('a page that is open', () => {
     await signIn('CN:500000003');
     expect(shown()).toEqual([[stool, lamp].sort(), BEN]);
     await page.act(() => showAccount(null));
-    expect(shown()).toEqual([[], undefined]);
+    expect(shown()).toEqual([[], 'CN:500000003']);
     await signIn(ANNA);
-    expect(shown()).toEqual([[chair], undefined]);
+    expect(shown()).toEqual([[chair], ANNA]);
   });
 });
 
@@ -324,9 +324,9 @@ describe('what was marked before an account was known', () => {
     Object.assign(marksHost, { active: ANNA, accounts: [ANNA, BEN, 'default'] });
     marksHost.mark('furniture', [chair], { account: 'default' });
     const page = await furniturePage();
-    const shown = () => [[...page.now.marked!], page.now.otherAccount?.selected];
+    const shown = () => [[...page.now.marked!], useAccounts.getState().shown];
     expect(shown()).toEqual([[], ANNA]);
-    await page.act(() => page.now.otherAccount!.onSelect('default'));
+    await page.act(() => showAccount('default'));
     expect(shown()).toEqual([[chair], 'default']);
   });
 });
@@ -455,7 +455,7 @@ describe('the lists from before each account had its own', () => {
       await page.act(() => page.now.old!.give());
       expect([ids(ANNA), ids(BEN)]).toEqual([{}, EVERYTHING]);
       expect(marksHost.of(BEN).whole).toEqual({ creature: false, crop: false, furniture: true, neighbor: false, islet: false, chest: false });
-      expect([page.now.old, [...page.now.page.marked!], page.now.page.otherAccount?.selected]).toEqual([null, [chair], BEN]);
+      expect([page.now.old, [...page.now.page.marked!], useAccounts.getState().shown]).toEqual([null, [chair], BEN]);
       await page.act(() => showAccount(null));
     });
 

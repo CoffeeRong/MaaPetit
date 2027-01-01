@@ -12,4 +12,12 @@ export default {
   unsaved: '{{record}}を保存できませんでした。直前の変更は保存されていません。',
   leftOut: '{{record}}に読み込めないものが {{count}} 件あり、表示していません。ファイルにはそのまま残っています。',
   ingredientsDamaged: '保存済みの食材を読み込めません。コンロで在庫を最後までスキャンすると復旧できます。',
+  account: '記録アカウント',
+  follow: 'ゲームに追従',
+  defaultRecord: '既定の記録',
+  manual: '手動選択',
+  fetching: '読込中',
+  retry: '再読込',
+  accountTip: '閲覧・編集する記録を切り替えます。ゲームのログインは変わりません。',
+  savedElsewhere: '{{account}} に保存しました。表示中のアカウントは変わりません。',
 };

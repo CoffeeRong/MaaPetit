@@ -1,4 +1,3 @@
-import { AccountPicker } from '@/components/ui/AccountPicker';
 import { useAppStore } from '@/stores/appStore';
 import { undoToast } from '@/components/ui/undoToast';
 import { CollectIconHint } from '@/components/items/CollectIcon';
@@ -139,7 +138,7 @@ export function CreatureWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout | 'album'>('grid');
   const [albumMode, setAlbumMode] = useState<'detailed' | 'compact'>('detailed');
   const inAlbum = layout === 'album';
-  const { marked: owned, account, toggle, mark, notice, otherAccount, radiant, toggleRadiant } = useCreatureMarks(open);
+  const { marked: owned, account, toggle, mark, notice, radiant, toggleRadiant } = useCreatureMarks(open);
   const undoRadiant = useRef<(() => void) | null>(null);
   const isOpen = useRef(open);
   useEffect(() => {
@@ -405,7 +404,6 @@ export function CreatureWorkbenchModal({
       tabKey={mode}
       navigation={isPage ? modeNavigation : undefined}
 
-      account={otherAccount && <AccountPicker {...otherAccount} />}
       context={isPage && (
         <HandbookProgressPill
           label={t('handbook.creatureCollectionPill', '生物收集')}

@@ -2,7 +2,6 @@ import { FloatingScroll } from './FloatingScroll';
 import { TabRail, type TabRailProps } from './TabRail';
 import { createContext, useCallback, useContext, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { useIsMobile } from '@/hooks/useIsMobile';
 
 type PageFrameProps = ComponentPropsWithoutRef<'section'> & {
   as?: 'div' | 'section';
@@ -43,8 +42,6 @@ interface PageHeaderProps {
   navigation?: ReactNode;
   /** Read-only status, progress, or other compact metadata. */
   context?: ReactNode;
-  /** Whose things the page shows, where it has to say so. On a phone it has a row of its own under the header, where it takes no room from the tabs and the commands. */
-  account?: ReactNode;
   /** Page-level commands. Keep at most one primary action. */
   actions?: ReactNode;
   className?: string;
@@ -55,13 +52,11 @@ export function PageHeader({
   leading,
   navigation,
   context,
-  account,
   actions,
   className,
 }: PageHeaderProps) {
   const back = useContext(PageBack);
   const banner = useContext(PageBanner);
-  const below = useIsMobile() && Boolean(account);
   // Tauri stops at the nearest drag attribute. A bare attribute on a layout
   // wrapper would mask "deep" for its descendants. Buttons and tabs opt out automatically.
   return (
@@ -76,9 +71,9 @@ export function PageHeader({
             <div className="mp-page-header-nav">{navigation}</div>
           </>
         )}
-        {(context || account || actions) && (
+        {(context || actions) && (
           <div className="mp-page-header-right">
-            {(context || (account && !below)) && <div className="mp-page-header-context">{!below && account}{context}</div>}
+            {context && <div className="mp-page-header-context">{context}</div>}
             {actions && <div className="mp-page-header-actions">{actions}</div>}
           </div>
         )}
@@ -89,7 +84,6 @@ export function PageHeader({
           {back}
         </div>
       )}
-      {below && <div data-page-account className="shrink-0 flex items-center border-b border-border bg-bg-elevated/60 px-3 py-1.5">{account}</div>}
     </>
   );
 }

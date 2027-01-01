@@ -1,10 +1,10 @@
+import { RecordAccountMenu } from './RecordAccountMenu';
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
   Gamepad2,
-  Snowflake,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -36,6 +36,7 @@ const RAIL_ROW = 'mp-nav-row';
 const RAIL_ICON = 'w-[18px] h-[18px] shrink-0';
 const RAIL_GLYPH = 'w-[17px] h-[17px] shrink-0';
 const RAIL_LABEL = 'mp-nav-fade flex-1 min-w-0 truncate';
+const TOOL_BUTTON = 'relative z-[1] inline-flex size-8 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent';
 
 /**
  * 导航分组标题：展开时显示文字，收起为图标栏时退化为一条居中细横线。两层标记同时常驻，
@@ -142,6 +143,8 @@ export function DesktopSidebar() {
       label: t('controller.disconnected'),
     },
   }[connectionState];
+  const connectionLabel = t('connection.title') + ' · ' + connectionPill.label;
+  const settingsLabel = t('settings.title', '设置');
 
   const renderNavItem = ({ page, title, shortTitle = title, icon }: MenuPage & { page: PageView }) => {
     const active = currentPage === page;
@@ -268,100 +271,81 @@ export function DesktopSidebar() {
         </span>
       </FloatingScroll>
 
-      {/* Direction B readable game connection status card + utility actions */}
+      {/* 展开时两行，收起时同一组按钮依次排列。 */}
       <div className="shrink-0 px-3 pt-1 pb-3 flex flex-col gap-1.5">
         <div className="relative z-[1] flex flex-wrap items-center gap-1 empty:hidden">
           {tauriRuntime && <TopBarUpdateIndicator placement="sidebar" />}
           <IntegrityBadge />
         </div>
         <div className="mp-conn-card relative z-[1]">
-          <Tooltip
-            content={collapsed ? connectionPill.label : undefined}
-            className={connectPopoverOpen ? 'hidden' : undefined}
-          >
-            <button
-              id="connection-panel"
-              ref={connectAnchorRef}
-              type="button"
-              data-connect-trigger="true"
-              onClick={(event) => toggleConnectPopover(event.currentTarget)}
-              aria-expanded={connectPopoverOpen}
-              aria-label={connectionPill.label}
-              className={clsx(
-                'relative w-full rounded-md flex items-center text-left',
-                collapsed ? 'size-8 justify-center' : 'h-8 px-2 gap-2',
-                'mp-nav-conn',
-                connectionPill.className,
-              )}
-            >
-              <span className="relative inline-flex shrink-0 items-center justify-center">
-                <Gamepad2 className="size-[17px]" aria-hidden="true" />
-                <span
-                  aria-hidden="true"
-                  className={clsx(
-                    'absolute -top-0.5 -right-0.5 size-[7px] rounded-full ring-2 ring-bg-panel',
-                    connectionPill.dotClassName,
-                  )}
-                />
-              </span>
-              <span className="mp-nav-fade flex-1 min-w-0 truncate text-caption font-semibold text-text-primary">
-                {connectionPill.label}
-              </span>
-              <Snowflake className="winter-connection-flake size-4 shrink-0" aria-hidden="true" />
-            </button>
-          </Tooltip>
-          {tauriRuntime && (
-            <div className={clsx(
-              'grid justify-items-center',
-              collapsed ? 'grid-cols-1 gap-1' : 'grid-cols-3 gap-1 pt-0.5 border-t border-border/70',
-            )}>
+          <div className="mp-conn-context">
+            <Tooltip content={connectionLabel} className={connectPopoverOpen ? 'hidden' : undefined}>
+              <button
+                id="connection-panel"
+                ref={connectAnchorRef}
+                type="button"
+                data-connect-trigger="true"
+                onClick={(event) => toggleConnectPopover(event.currentTarget)}
+                aria-haspopup="dialog"
+                aria-expanded={connectPopoverOpen}
+                aria-label={connectionLabel}
+                className={clsx(
+                  'mp-nav-conn',
+                  'inline-flex min-w-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-accent',
+                  collapsed ? 'size-8' : 'h-8 w-[66px] gap-[5px]',
+                  connectionPill.className,
+                )}
+              >
+                <span className="relative inline-flex shrink-0 items-center justify-center">
+                  <Gamepad2 className="size-[17px]" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className={clsx(
+                      'absolute -top-0.5 -right-0.5 size-[7px] rounded-full ring-2 ring-bg-panel',
+                      connectionPill.dotClassName,
+                    )}
+                  />
+                </span>
+                <span className="mp-nav-fade min-w-0 truncate text-caption font-semibold">
+                  {connectionPill.label}
+                </span>
+              </button>
+            </Tooltip>
+            <span className="mp-conn-divider" aria-hidden="true" />
+            <RecordAccountMenu collapsed={collapsed} />
+          </div>
+          <div className={clsx('mp-conn-tools', tauriRuntime ? 'justify-between' : 'justify-evenly')}>
+            {tauriRuntime && <>
               <IslandToolbarButton />
               <MinimapToolbarButtons placement="sidebar" collapsed={collapsed} />
               <WindowPinControl collapsed={collapsed} />
-            </div>
-          )}
-        </div>
-        <div className={clsx('flex gap-1', collapsed && 'flex-col')}>
-          <button
-            type="button"
-            onClick={() => navigateRootPage('settings')}
-            aria-current={currentPage === 'settings' ? 'page' : undefined}
-            data-selection-key="settings"
-            data-mp-tooltip={collapsed ? t('settings.title', '设置') : undefined}
-            className={clsx(
-              'min-w-0 rounded-md flex items-center text-reading select-none text-left focus-visible:outline-2 focus-visible:outline-accent',
-              RAIL_ROW,
-              collapsed ? 'w-full' : 'flex-1',
-              'relative z-[1]',
-              currentPage === 'settings'
-                ? 'text-accent font-semibold'
-                : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium',
-            )}
-          >
-            <Settings
-              className={clsx(RAIL_GLYPH, currentPage === 'settings' ? 'text-accent' : 'text-text-muted')}
-              strokeWidth={1.75}
-            />
-            <span className={RAIL_LABEL}>{t('settings.title', '设置')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleSidebarCollapsed}
-            aria-label={toggleLabel}
-            aria-expanded={!collapsed}
-            aria-controls="desktop-sidebar"
-            data-mp-tooltip={toggleLabel}
-            data-testid="sidebar-collapse-toggle"
-            data-mp-no-press
-            className={clsx(
-              'group relative z-[1] flex shrink-0 rounded-md text-text-muted hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent',
-              collapsed ? '-mx-3 px-3' : 'w-8',
-            )}
-          >
-            <span className={clsx(RAIL_ROW, 'flex w-full items-center rounded-md group-hover:bg-bg-hover', !collapsed && 'justify-center')}>
+              <span className="mp-conn-divider" aria-hidden="true" />
+            </>}
+            <button
+              type="button"
+              onClick={() => navigateRootPage('settings')}
+              aria-current={currentPage === 'settings' ? 'page' : undefined}
+              aria-label={settingsLabel}
+              data-selection-key="settings"
+              data-mp-tooltip={settingsLabel}
+              className={TOOL_BUTTON}
+            >
+              <Settings className={clsx(RAIL_GLYPH, currentPage === 'settings' && 'text-accent')} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              aria-label={toggleLabel}
+              aria-expanded={!collapsed}
+              aria-controls="desktop-sidebar"
+              data-mp-tooltip={toggleLabel}
+              data-testid="sidebar-collapse-toggle"
+              data-mp-no-press
+              className={TOOL_BUTTON}
+            >
               <ToggleIcon className={RAIL_GLYPH} strokeWidth={1.75} aria-hidden="true" />
-            </span>
-          </button>
+            </button>
+          </div>
         </div>
       </div>
     </>

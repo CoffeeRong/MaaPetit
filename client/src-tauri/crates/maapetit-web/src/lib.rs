@@ -832,6 +832,7 @@ protected_routes! {
     post "/aggregator/cache/clear" => aggregator::aggregator_clear,
     get "/runs" => project::history,
     get "/account-state" => account::get_account_state,
+    get "/record-accounts" => account::get_record_accounts,
     get "/scan-report" => account::read_scan_report,
     get "/album-sync" => account::read_album_sync,
     get "/bag-scan" => account::read_bag_scan,

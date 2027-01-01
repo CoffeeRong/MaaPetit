@@ -12,6 +12,7 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { SortControl } from '@/components/ui/SortControl';
 import type { Breakdown } from '@/records/handbookFilters';
 import { PROFICIENCY_LEVELS } from '@/records/recipeStatus';
+import { CookingLevelInput, SyncCookingStationButton } from './CookingRecipeStatus';
 import type { RecipeFilterState } from './useRecipeFilters';
 
 const unlock = { locked: 'statusLocked', unlocked: 'statusUnlocked', unknown: 'statusUnknown', na: 'statusNotApplicable' };
@@ -65,7 +66,11 @@ export function CookingRecipeFilters({ filterState, result, albumKnown }: {
               { value: 'profit_desc', label: t('cookingWorkbench.sortProfit') },
             ]}
           />
-          <div className="ml-auto"><HandbookLayoutToggle value={layout} onChange={setLayout} /></div>
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+            <CookingLevelInput />
+            <SyncCookingStationButton />
+            <HandbookLayoutToggle value={layout} onChange={setLayout} />
+          </div>
         </>}
         category={{ key: 'category', title: t('cookingWorkbench.category'), ...labels(DISH_CATEGORIES, getCategoryLabel, getCategoryHint) }}
         fields={[

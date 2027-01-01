@@ -12,4 +12,12 @@ export default {
   unsaved: '{{record}}: không lưu được. Thay đổi vừa rồi chưa được lưu.',
   leftOut: '{{record}}: có {{count}} mục không đọc được nên không hiển thị. Chúng vẫn được giữ nguyên trong tệp.',
   ingredientsDamaged: 'Nguyên liệu đã lưu: không đọc được. Quét toàn bộ kho tại bếp một lần để khôi phục.',
+  account: 'Tài khoản dữ liệu',
+  follow: 'Theo tài khoản game',
+  defaultRecord: 'Dữ liệu mặc định',
+  manual: 'Chọn thủ công',
+  fetching: 'Đang đọc',
+  retry: 'Thử lại',
+  accountTip: 'Đổi dữ liệu xem và chỉnh sửa. Đăng nhập game không thay đổi.',
+  savedElsewhere: 'Đã lưu vào {{account}}. Vẫn xem tài khoản cũ.',
 };
