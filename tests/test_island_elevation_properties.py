@@ -29,7 +29,7 @@ def _fix(grid, x, y):
     return nav.PositionFix(point, layer, h, 90., .25, .91, 100)
 
 
-@pytest.mark.parametrize("vertical,reverse,level", product([False, True], [False, True], [-3, 0, 6, 12]))
+@pytest.mark.parametrize("vertical,reverse,level", list(product([False, True], [False, True], [-3, 0, 6, 12])))
 def test_a_short_turn_can_touch_a_reciprocal_stair_but_cannot_confirm_a_floor_across_it(vertical, reverse, level):
     z = np.array([0., 0., .16, .44, .60, .60]) + level * .6
     grid = _grid(z[::-1] if reverse else z, vertical=vertical)
@@ -42,6 +42,7 @@ def test_a_short_turn_can_touch_a_reciprocal_stair_but_cannot_confirm_a_floor_ac
         assert not _can_face(grid, replace(fix, error_cells=.6), frozenset())
         assert not _can_face(grid, replace(fix, score=.65), frozenset())
         assert not _can_face(grid, replace(fix, elevation_m=None), frozenset())
+        assert not _can_face(grid, replace(fix, elevation_m=fix.elevation_m + .6), frozenset())
         peer = grid.find_cell_at(3, end) if vertical else grid.find_cell_at(end, 3)
         assert peer and not _can_face(grid, fix, frozenset({peer.id}))
         origin = grid.metadata.spec.clamp_cell(fix.point.col, fix.point.row, fix.layer)
@@ -68,6 +69,14 @@ def test_cross_floor_turn_requires_the_whole_disc_and_both_directions(fault):
     assert not _can_face(replace(grid, cells=cells, edges_by_src=edges), fix, frozenset())
 
 
+@pytest.mark.parametrize("floor", [-50000, -32768, 0, 32767, 50000])
+def test_layer_index_never_wraps_an_imported_height(floor):
+    grid = _grid([floor * .6] * 5)
+    assert grid.layers == (floor,)
+    assert grid.get(nav.CellId(2, 3, floor))
+    assert not grid.get(nav.CellId(2, 3, floor + 65536))
+
+
 @pytest.mark.parametrize("floor", [-2, 0, 7])
 def test_same_layer_number_cannot_hide_an_unwalkable_height_change(floor):
     # Both cells round to the same layer, but the in-between lip exceeds the walking limit.
@@ -76,7 +85,7 @@ def test_same_layer_number_cannot_hide_an_unwalkable_height_change(floor):
     assert fix.layer == floor and not _can_face(grid, fix, frozenset())
 
 
-@pytest.mark.parametrize("reverse,vertical", product([False, True], repeat=2))
+@pytest.mark.parametrize("reverse,vertical", list(product([False, True], repeat=2)))
 def test_extended_grade_needs_continuous_treads_and_parallel_support(reverse, vertical):
     profile = np.array([0., 0., .1, .2, .3, .4, .5, .6, .6])
     for z, expected in [(profile, True), (np.array([0, 0, .2, .2, .2, .4, .4, .4, .6]), False)]:
@@ -87,6 +96,15 @@ def test_extended_grade_needs_continuous_treads_and_parallel_support(reverse, ve
             assert len(transitions) == 1
             a, b = transitions[0]
             assert any(e.dst == b and e.kind == nav.SegmentKind.STAIR for e in grid.edges_by_src[a]) == expected
+
+
+@pytest.mark.parametrize("level", [-2, 0, 7])
+def test_parallel_banks_without_a_full_rise_are_not_stairs(level):
+    profile = np.array([-.50, -.43, -.335, -.235, -.14, -.07, -.056, -.042]) + level * .6
+    for z in (profile, profile[::-1]):
+        grid = _grid(z)
+        for node in grid.cells.values():
+            assert all(e.kind != nav.SegmentKind.STAIR for e in grid.edges_by_src[node.id])
 
 
 def test_a_single_strip_of_small_gradients_is_not_a_staircase():

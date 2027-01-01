@@ -711,8 +711,10 @@ def test_impossible_floor_on_final_fix_cannot_be_replaced_by_a_replan(tmp_path):
 
 
 @pytest.mark.parametrize("down", [False, True])
-@pytest.mark.parametrize("fault", ["none", "approach", "landing", "shift", "other_floor"])
-def test_stairs_need_two_reliable_endpoints_before_next_hold(tmp_path, down, fault):
+@pytest.mark.parametrize("start,fault", [
+    (2., "none"), (2., "approach"), (2., "landing"), (2., "shift"), (2., "other_floor"), (6., "none"),
+])
+def test_stairs_need_two_reliable_endpoints_before_next_hold(tmp_path, down, start, fault):
     cache, cid = _setup_island_cache(tmp_path)
     store = IslandCacheStore(cache / "islands")
     terrain = _make_sample_grid()
@@ -742,7 +744,7 @@ def test_stairs_need_two_reliable_endpoints_before_next_hold(tmp_path, down, fau
                 fix = replace(fix, score=.65, error_cells=.65)
             return replace(fix, layer=level, elevation_m=level * .6)
 
-    loc = Stairs(bus, GridPoint(2., 5.))
+    loc = Stairs(bus, GridPoint(start, 5.))
     result = run_nav_v2_goto(NavLiveDriver(bus, localizer=loc), island_id=cid, target_x=216,
                              target_y=88, cache_root=cache / "islands")
     assert not lease.held and KeyMask.SPACE not in lease.tapped_keys
