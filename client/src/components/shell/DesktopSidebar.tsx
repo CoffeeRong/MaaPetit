@@ -69,7 +69,7 @@ export function DesktopSidebar() {
     connectPopoverOpen,
     toggleConnectPopover,
   } = useShell();
-  const asideRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
   const tauriRuntime = isTauri();
 
   const {
@@ -193,8 +193,16 @@ export function DesktopSidebar() {
 
   const sidebarBody = () => (
     <>
-      <FloatingScroll as="nav" className="relative z-[1] pl-3 flex flex-col gap-4">
-        {/* Pinned primary entry: 自动流 */}
+      <FloatingScroll as="nav" ref={navRef} className="relative z-[1] pl-3 flex flex-col gap-4">
+        {/* Keep the animated layer out of FloatingScroll's measured row sizes. */}
+        <div aria-hidden="true" className="mp-nav-indicator">
+          <SelectionIndicator
+            containerRef={navRef}
+            activeKey={currentPage}
+            variant="nav"
+            traverseOrdered
+          />
+        </div>
         <div className="mp-nav-primary">
           <button
             id="sidebar-autoflow-entry"
@@ -328,7 +336,7 @@ export function DesktopSidebar() {
               aria-label={settingsLabel}
               data-selection-key="settings"
               data-mp-tooltip={settingsLabel}
-              className={TOOL_BUTTON}
+              className={clsx(TOOL_BUTTON, currentPage === 'settings' && 'mp-row-selected')}
             >
               <Settings className={clsx(RAIL_GLYPH, currentPage === 'settings' && 'text-accent')} strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -354,7 +362,6 @@ export function DesktopSidebar() {
   return (
     <aside
       id="desktop-sidebar"
-      ref={asideRef}
       data-collapsed={collapsed ? 'true' : 'false'}
       aria-label={t('redesign.nav.sidebarLabel', 'Navigation')}
       className={clsx(
@@ -366,12 +373,6 @@ export function DesktopSidebar() {
     >
       <div className="mp-sidebar-content relative flex flex-col min-h-0 flex-1 w-full">
         <div className="mp-sidebar-caption" data-tauri-drag-region />
-        <SelectionIndicator
-          containerRef={asideRef}
-          activeKey={currentPage}
-          variant="nav"
-          traverseOrdered
-        />
         {sidebarBody()}
       </div>
     </aside>

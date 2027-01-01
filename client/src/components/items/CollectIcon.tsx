@@ -50,11 +50,13 @@ const iconStates = {
 } as const;
 
 /** 列表上方共用一行。左侧可放统计，右侧只在图标可操作时说明用法。 */
-export function CollectIconHint({ known, count, total, kind = 'owned', hint, children }: {
+export function CollectIconHint({ known, count, total, kind = 'owned', hint, children, spacing }: {
   known: boolean;
   count?: number;
   total?: number;
   kind?: keyof typeof iconStates;
+  /** Tailwind space-y uses sibling margins, while flex and grid use gaps. */
+  spacing?: 'stack' | 'region';
   hint?: ReactNode;
   children?: ReactNode;
 }) {
@@ -64,7 +66,9 @@ export function CollectIconHint({ known, count, total, kind = 'owned', hint, chi
     <span aria-live="polite">{t('filters.summary', { count, total })}</span>);
   if (!showHint && !summary) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-text-secondary tabular-nums" data-handbook-caption>
+    <div className={clsx('flex flex-wrap items-center gap-x-4 gap-y-1 px-0.5 text-caption text-text-secondary tabular-nums',
+      spacing === 'stack' ? '-mt-1 !mb-2' : spacing === 'region' ? '-my-1.5' : '-my-1')}
+      data-handbook-caption>
       {summary}
       {showHint && <span className="ml-auto text-right" data-collect-icon-hint>
         {hint ?? t('handbook.collectIconHint', { state: t(iconStates[kind]) })}

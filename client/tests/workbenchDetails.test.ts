@@ -1286,7 +1286,8 @@ describe('creature album layout', () => {
     const page = (open: boolean) => render(React.createElement(CreatureWorkbenchModal, { open, onClose, variant: 'page' }));
     await page(true);
     const body = dom.document.body;
-    expect(body.textContent).toContain('当前季节：冬');
+    expect(body.textContent).not.toContain('当前季节：');
+    expect(body.textContent).toContain('当前池子共 255 种');
     expect(buttons().some(item => item.getAttribute('role') === 'switch' || /当前季节/.test(item.getAttribute('aria-label') ?? ''))).toBe(false);
     expect(body.elements('div').filter(item => item.getAttribute('data-filter-group') === 'season')).toHaveLength(1);
     await click(button(i18n.t('handbook.next')));
@@ -1294,17 +1295,17 @@ describe('creature album layout', () => {
     clock.mockReturnValue(new Date(2026, 2, 1).getTime());
     const tick = timer.mock.calls.find(([, delay]) => delay === 1_250)![0] as () => void;
     await React.act(async () => tick());
-    expect(body.textContent).toContain('当前季节：春');
+    expect(body.textContent).not.toContain('当前季节：');
     expect(body.textContent).toContain('当前池子共 282 种');
     expect(pagination()).toContain('1 / 8');
     await page(false);
     clock.mockReturnValue(new Date(2026, 6, 15).getTime());
     await page(true);
-    expect(body.textContent).toContain('当前季节：夏');
+    expect(body.textContent).not.toContain('当前季节：');
     expect(body.textContent).toContain('当前池子共 257 种');
     clock.mockReturnValue(new Date(2026, 8, 1).getTime());
     await React.act(async () => { dom.document.dispatchEvent(new WorkbenchEvent('visibilitychange')); });
-    expect(body.textContent).toContain('当前季节：秋');
+    expect(body.textContent).not.toContain('当前季节：');
     expect(body.textContent).toContain('当前池子共 210 种');
     expect(pagination()).toContain('1 / 6');
   });
@@ -1357,7 +1358,8 @@ describe('creature album layout', () => {
     await click(live());
     await clear();
     expect(pagination()).toContain('1 / 8');
-    expect(body.textContent).toContain('当前季节：冬');
+    expect(body.textContent).not.toContain('当前季节：');
+    expect(body.textContent).toContain('当前池子共 255 种');
     await view('creatureAlbum');
     expect(body.elements('nav')).toHaveLength(0);
     expect(body.elements('details')).toHaveLength(24);
@@ -1467,6 +1469,22 @@ describe('starsea bountiful chests', () => {
   const filter = () => buttons().find((entry) => entry.getAttribute('data-islet-chest-filter') !== null);
   const cards = () => dom.document.body.elements('article').map((entry) => entry.getAttribute('data-starsea-card')).filter(Boolean);
   const page = (props = {}) => React.createElement(StarseaWorkbenchModal, { open: true, onClose, variant: 'page', ...props });
+
+  it.each(['page', 'modal'] as const)('shows one visit total for encounters and keeps distinct filtered totals in the %s', async variant => {
+    const encounters = islets.filter(item => !item.region);
+    const first = encounters[0];
+    marksHost.mark('islet', [first.id]);
+    await render(page({ variant }));
+    await click(button(new RegExp(i18n.t('handbook.encounters'))));
+    const visits = () => dom.document.body.textContent.match(/去过 \d+\/\d+/g);
+    const total = `去过 1/${encounters.length}`;
+    expect(visits()).toEqual([total]);
+    const input = searchInput(i18n.t('handbook.search'));
+    await React.act(async () => input.input(first.names['zh-CN']));
+    expect(visits()).toEqual([total, '去过 1/1']);
+    await React.act(async () => input.input(''));
+    expect(visits()).toEqual([total]);
+  });
 
   it('are kept apart from visits', async () => {
     await render(page({ initialIsletId: 'heartsea' }));

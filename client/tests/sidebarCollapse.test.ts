@@ -193,9 +193,17 @@ describe('desktop navigation collapse', () => {
     );
   });
 
+  it('keeps the selection within the menu scrollport and settings in the footer', () => {
+    const menu = sidebar.slice(sidebar.indexOf('<FloatingScroll as="nav"'), sidebar.indexOf('</FloatingScroll>'));
+    expect(menu).toContain('ref={navRef}');
+    expect(menu).toContain('containerRef={navRef}');
+    expect(menu).not.toContain('data-selection-key="settings"');
+    expect(sidebar).toContain("currentPage === 'settings' && 'mp-row-selected'");
+  });
+
   it('asks the navigation indicator to visit entries in their rendered order', () => {
     expect(sidebar).toMatch(
-      /<SelectionIndicator\s+containerRef={asideRef}\s+activeKey={currentPage}\s+variant="nav"\s+traverseOrdered\s+\/>/s,
+      /<SelectionIndicator\s+containerRef={navRef}\s+activeKey={currentPage}\s+variant="nav"\s+traverseOrdered\s+\/>/s,
     );
   });
 

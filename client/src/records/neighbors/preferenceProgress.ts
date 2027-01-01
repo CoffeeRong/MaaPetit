@@ -1,24 +1,39 @@
 import { neighbors } from '@/catalog/handbookNeighbors';
 import { GIFT_REACTIONS, type GiftReaction } from '@/catalog/neighborGifts';
 import type { FoundGifts, GiftKey, NeighborRecord } from './neighborRecordStore';
-import { giftKey, metNeighbors } from './neighborProgress';
+import { foundState, giftKey, metNeighbors } from './neighborProgress';
 
 /** 进度条里的同名标签按友邻和反应分别计数。组合编号只在界面内使用，存档仍用原来的键。 */
 export const preferenceGroups = neighbors.map(neighbor => {
   const entries = GIFT_REACTIONS.flatMap(reaction => neighbor.gifts[reaction].map(gift => {
     const key = giftKey(gift);
-    return { reaction, key, id: `${neighbor.id}:${reaction}:${key}` };
+    return { reaction, gift, key, id: `${neighbor.id}:${reaction}:${key}` };
   }));
   return { neighbor, entries, ids: entries.map(entry => entry.id) };
 });
 export const preferenceIds = preferenceGroups.flatMap(group => group.ids);
 
+/** Only the met neighbors in the current result contribute. An absent entry is not a locked preference. */
+export function preferenceSummary(visible: readonly { id: string }[], met: ReadonlySet<string>, { found }: NeighborRecord) {
+  const included = new Set(visible.filter(n => met.has(n.id)).map(n => n.id));
+  let locked = 0, unknown = 0;
+  for (const { neighbor, entries } of preferenceGroups) {
+    if (!included.has(neighbor.id)) continue;
+    for (const { reaction, gift } of entries) {
+      const state = foundState(found[neighbor.id], reaction, gift);
+      if (state === 'locked') locked++;
+      if (state === 'unknown') unknown++;
+    }
+  }
+  return { met: included.size, locked, unknown };
+}
+
 export function unlockedPreferences(met: ReadonlySet<string>, { found }: NeighborRecord) {
   const unlocked = new Set<string>();
   for (const { neighbor, entries } of preferenceGroups) {
     if (!met.has(neighbor.id)) continue;
-    for (const { reaction, key, id } of entries) {
-      if (found[neighbor.id]?.[reaction]?.[key]) unlocked.add(id);
+    for (const { reaction, gift, id } of entries) {
+      if (foundState(found[neighbor.id], reaction, gift) === 'found') unlocked.add(id);
     }
   }
   return unlocked;

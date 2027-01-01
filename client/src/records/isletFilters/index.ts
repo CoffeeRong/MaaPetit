@@ -1,1 +1,1 @@
-export { isletResults } from './isletResults';
+export { chestSummary, isletResults } from './isletResults';

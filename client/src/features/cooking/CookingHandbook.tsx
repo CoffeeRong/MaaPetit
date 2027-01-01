@@ -62,7 +62,12 @@ export function CookingHandbook({ filterState, statuses, known, onOpen, onToggle
 
       {known && filters.value.tags.explore?.include.includes('yes') && recipes.length > 0 && <ExploreAllButton recipes={recipes} />}
 
-      {!result.waiting?.length && <CollectIconHint known={known} count={recipes.length} total={RECIPES.length} />}
+      {!result.waiting?.length && <CollectIconHint known={known} count={recipes.length} total={RECIPES.length}>
+        {result.summary && recipes.length > 0 ? <span aria-live="polite">
+          {recipes.length < RECIPES.length && <>{t('filters.summary', { count: recipes.length, total: RECIPES.length })} · </>}
+          {t('handbook.recipeSummary', result.summary)}
+        </span> : null}
+      </CollectIconHint>}
       {result.waiting?.length ? null : recipes.length === 0 ? (
         <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border bg-bg-elevated p-8 text-center">
           <p className="text-sm font-medium text-text-secondary">

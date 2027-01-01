@@ -1,0 +1,45 @@
+/* Keep one set of controls in PageHeader.actions throughout the sidebar animation.
+   The header container already excludes the space reserved for window controls. */
+.stats-daily-header .mp-page-header-right,
+.stats-daily-header .mp-page-header-actions {
+  max-width: 100%;
+}
+
+@container mp-header (max-width: 32rem) {
+  /* The shared page title is already hidden at this width. */
+  .stats-daily-header .mp-page-header-sep {
+    display: none;
+  }
+}
+
+@container mp-header (max-width: 30rem) {
+  .stats-daily-header .stats-commands,
+  .stats-daily-header .stats-actions {
+    gap: 2px;
+  }
+  .stats-daily-header .stats-month {
+    gap: 0;
+    padding-inline: 2px;
+  }
+  .stats-daily-header .stats-month-label {
+    padding-inline: 2px;
+    font-size: var(--text-caption);
+  }
+  .stats-daily-header .stats-month-label > svg {
+    display: none;
+  }
+  .stats-daily-header .stats-actions .mp-action:has(.mp-action-label-collapse) {
+    width: var(--mp-action-size);
+    padding-inline: 0;
+  }
+}
+
+@container mp-header (max-width: 24rem) {
+  .stats-daily-header .stats-month-label > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .stats-daily-header .stats-month-label::after {
+    content: attr(datetime);
+  }
+}

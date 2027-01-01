@@ -1,0 +1,99 @@
+/* Keep the reserved caption area and adapt only this page's controls. */
+.mp-page-header.album-page-header {
+  height: auto;
+  min-height: var(--mp-page-inset);
+  flex-wrap: wrap;
+  padding-block: 5px;
+  row-gap: 6px;
+}
+.album-page-header .mp-page-title {
+  flex-shrink: 0;
+}
+.album-page-header .mp-page-header-nav {
+  flex: 1 1 8rem;
+  min-width: min(8rem, 100%);
+}
+.album-page-header .album-source {
+  width: 100%;
+  min-width: 0;
+  position: relative;
+}
+.album-page-header .mp-page-header-right,
+.album-page-header .mp-page-header-actions,
+.album-page-header .mp-page-header-context {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.album-page-header .mp-page-header-actions {
+  margin-left: auto;
+}
+.album-page-header .album-directory .mp-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.album-source-tabs {
+  display: flex;
+  width: max-content;
+}
+.album-source-tabs[inert],
+.album-measures {
+  display: inline-flex;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* Once secondary labels collapse or the sidebar automatically folds, keep the dropdown.
+   The extra room must not cause the source tabs to reappear. */
+@container mp-viewport (max-width: 1079px) {
+  .album-page-header .album-source-tabs,
+  .album-page-header .album-measures,
+  .album-page-header .album-readonly {
+    display: none;
+  }
+}
+@container mp-header (max-width: 56rem) {
+  .album-page-header .album-source-tabs,
+  .album-page-header .album-measures,
+  .album-page-header .album-readonly {
+    display: none;
+  }
+}
+@container mp-header (max-width: 50rem) {
+  .album-page-header .album-export {
+    width: var(--mp-action-size);
+    padding-inline: 0;
+  }
+  .album-page-header .album-count,
+  .album-page-header .album-export .mp-action-label {
+    display: none;
+  }
+}
+
+@container mp-header (max-width: 38rem) {
+  /* Let the controls use the next line together, keeping the mask next to the source. */
+  .album-page-header .mp-page-header-right {
+    display: contents;
+  }
+  .album-page-header .mp-page-header-actions {
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  .album-page-header .album-folder {
+    max-width: 6rem;
+  }
+  .album-page-header .album-account {
+    max-width: 9rem;
+  }
+  .album-page-header .album-account-count {
+    display: none;
+  }
+  .album-page-header .mp-page-title {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}

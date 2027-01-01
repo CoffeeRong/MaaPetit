@@ -795,6 +795,21 @@ describe('TaskStatsPage localization', () => {
     expect(invokeMock).toHaveBeenCalledWith('/fishing-stats', { accountKey: 'CN:100000001' });
   });
 
+  it('keeps the same daily controls in the header through month changes without measuring the tab rail', async () => {
+    const dom = await renderPage('zh-CN');
+    const header = dom.document.body.elements('header').find(el => el.className.includes('mp-page-header'))!;
+    const previous = buttonByName(dom, '上个月')!;
+    const next = buttonByName(dom, '下个月')!;
+    const controls = [previous, next, buttonByName(dom, '今天'), buttonByName(dom, '导出'), buttonByName(dom, '刷新')];
+    for (const control of controls) expect(header.elements('button')).toContain(control);
+    await React.act(async () => next.click());
+    expect(header.textContent).toContain('2027 年 1 月');
+    await React.act(async () => previous.click());
+    expect(header.textContent).toContain('2026 年 12 月');
+    for (const control of controls) expect(header.elements('button')).toContain(control);
+    expect(dom.document.body.elements('button').filter(b => b.getAttribute('aria-label') === '上个月')).toHaveLength(1);
+  });
+
   it('navigates between months on mobile when single-account badge is shown without historical UIDs', async () => {
     fixture.multiAccountStats = false;
     fixture.backendMultiAccountEnabled = false;

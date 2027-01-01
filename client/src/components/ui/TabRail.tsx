@@ -1,7 +1,9 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { TabRailSpace } from './tabRailSpace';
 import { useMenuNavigation } from './useMenuNavigation';
 import clsx from 'clsx';
 import { Check, ChevronDown, MoreHorizontal, X } from 'lucide-react';
@@ -129,8 +132,7 @@ export function computeVisibleTabCount({
     return { visibleCount: count, hasOverflow: false, activeInOverflow: false };
   }
 
-  let allWidth = railPadding + gap * Math.max(0, count - 1);
-  for (let i = 0; i < count; i++) allWidth += tabWidths[i];
+  const allWidth = fullRailWidth(tabWidths, gap, railPadding);
   if (allWidth <= availableWidth) {
     return { visibleCount: count, hasOverflow: false, activeInOverflow: false };
   }
@@ -167,8 +169,13 @@ const RAIL_MENU_GAP = 4;
 // 4px left + 4px right padding + 2px borders + 2px subpixel safety cushion.
 const RAIL_MENU_CHROME_PX = 12;
 
+function fullRailWidth(widths: readonly number[], gap: number, padding: number) {
+  return widths.reduce((sum, width) => sum + width, padding + gap * Math.max(0, widths.length - 1));
+}
+
 /** Read-only page navigation that keeps a visible prefix and collapses the rest into a menu. */
 function MenuTabRail<T extends string>(props: TabRailProps<T>) {
+  const fit = useContext(TabRailSpace);
   const {
     items,
     activeId,
@@ -212,20 +219,27 @@ function MenuTabRail<T extends string>(props: TabRailProps<T>) {
     tabProbeRefs.current.length = items.length;
     const container = containerRef.current;
     if (!container) return;
-    const availableWidth = Math.floor(container.clientWidth);
-    if (availableWidth <= 0) return;
+    if (!container.clientWidth) {
+      fit?.(container, null);
+      return;
+    }
 
+    // clientWidth is in local CSS pixels, even if the interface has been zoomed.
+    const zoom = container.currentCSSZoom || 1;
+    const widthOf = (element: HTMLElement) => Math.ceil(element.getBoundingClientRect().width / zoom);
     const tabWidths = items.map((_, index) => {
       const element = tabProbeRefs.current[index];
-      return element ? Math.ceil(element.getBoundingClientRect().width) : 0;
+      return element ? widthOf(element) : 0;
     });
     if (tabWidths.some((width) => width <= 0)) return;
+    const required = fullRailWidth(tabWidths, RAIL_MENU_GAP, RAIL_MENU_CHROME_PX);
+    const availableWidth = fit?.(container, required) ?? container.clientWidth;
 
     const compactTriggerWidth = triggerProbeRef.current
-      ? Math.ceil(triggerProbeRef.current.getBoundingClientRect().width)
+      ? widthOf(triggerProbeRef.current)
       : 60;
     const activeTriggerWidth = activeTriggerProbeRef.current
-      ? Math.ceil(activeTriggerProbeRef.current.getBoundingClientRect().width)
+      ? widthOf(activeTriggerProbeRef.current)
       : compactTriggerWidth;
 
     const next = computeVisibleTabCount({
@@ -245,15 +259,25 @@ function MenuTabRail<T extends string>(props: TabRailProps<T>) {
         ? previous
         : next,
     );
-  }, [items, activeIndex]);
+  }, [items, activeIndex, fit]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    return () => { if (container) fit?.(container, null); };
+  }, [fit]);
+
+  useLayoutEffect(() => {
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const container = containerRef.current;
     if (!container) return;
     const observer = new ResizeObserver(() => measure());
     observer.observe(container);
+    if (fit) {
+      const header = container.closest?.('.mp-page-header');
+      if (header) observer.observe(header);
+      if (document.documentElement) observer.observe(document.documentElement);
+    }
     let active = true;
     const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
     if (fonts?.ready) {

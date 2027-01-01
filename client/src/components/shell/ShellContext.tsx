@@ -12,6 +12,8 @@ import {
 import { useAppStore } from '@/stores/appStore';
 import type { SearchAggregator } from '@/components/items/ShopSearchButton';
 import { useMediaQuery } from '@/hooks/useIsMobile';
+import { TabRailSpace } from '@/components/ui/tabRailSpace';
+import { useTabSpace } from './useTabSpace';
 import type { PageView, TargetOf } from './pages';
 
 export interface ShellContextValue {
@@ -66,11 +68,22 @@ export interface ShellContextValue {
 const ShellContext = createContext<ShellContextValue | null>(null);
 
 /**
- * Shared 1080px header breakpoint: the inline navigation rail automatically collapses below
- * 1080px. Width only selects this initial state; it never changes the rail's presentation or
- * the seam toggle's visibility.
+ * Below 1080px the sidebar always starts collapsed. Longer tab bars can request
+ * this earlier, after their secondary labels have been compacted.
  */
 export const NAV_AUTO_COLLAPSE_QUERY = '(max-width: 1079px)';
+
+function useSidebarToggle(autoCollapsed: boolean) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(autoCollapsed);
+  useEffect(() => {
+    setSidebarCollapsed(autoCollapsed);
+  }, [autoCollapsed]);
+  const toggleSidebarCollapsed = useCallback(
+    () => setSidebarCollapsed((prev) => !prev),
+    [],
+  );
+  return { sidebarCollapsed, toggleSidebarCollapsed };
+}
 
 export interface ShellProviderProps {
   showAddTaskPanel: boolean;
@@ -94,12 +107,14 @@ export function ShellProvider({
   const [connectPopoverOpen, setConnectPopoverOpen] = useState(false);
   const [activeConnectAnchorEl, setActiveConnectAnchorEl] = useState<HTMLElement | null>(null);
   const autoCollapsed = useMediaQuery(NAV_AUTO_COLLAPSE_QUERY);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(autoCollapsed);
-  // Crossing the breakpoint reasserts the width-driven state. Manual toggles on the same side
-  // keep working because this effect does not depend on them.
-  useEffect(() => {
-    setSidebarCollapsed(autoCollapsed);
-  }, [autoCollapsed]);
+  const { fit, needsSpace, manual } = useTabSpace();
+  const automatic = autoCollapsed || needsSpace;
+  const { sidebarCollapsed, toggleSidebarCollapsed: toggle } = useSidebarToggle(automatic);
+  useEffect(() => { manual.current = false; }, [automatic, manual]);
+  const toggleSidebarCollapsed = useCallback(() => {
+    manual.current = automatic && sidebarCollapsed;
+    toggle();
+  }, [automatic, sidebarCollapsed, manual, toggle]);
 
   const [jump, setJump] = useState<ShellContextValue['jump']>(null);
   const jumpCount = useRef(0);
@@ -126,10 +141,6 @@ export function ShellProvider({
   }, []);
 
   const toggleLogs = useCallback(() => setLogsOpen((prev) => !prev), []);
-  const toggleSidebarCollapsed = useCallback(
-    () => setSidebarCollapsed((prev) => !prev),
-    [],
-  );
   const toggleConnectPopover = useCallback((anchor?: HTMLElement | null) => {
     const next = !connectPopoverOpenRef.current;
     connectPopoverOpenRef.current = next;
@@ -226,7 +237,11 @@ export function ShellProvider({
     ],
   );
 
-  return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
+  return (
+    <ShellContext.Provider value={value}>
+      <TabRailSpace.Provider value={fit}>{children}</TabRailSpace.Provider>
+    </ShellContext.Provider>
+  );
 }
 
 export function useShell(): ShellContextValue {

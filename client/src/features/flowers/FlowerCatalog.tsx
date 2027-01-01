@@ -6,7 +6,7 @@ import {
 import clsx from 'clsx';
 import { WATER_BONUS_INFO } from '@/catalog/flowerGarden';
 import {
-  FLOWER_FAMILIES, buildBreedingTree, flowerKey, getFamilyColorTiers, getFamilyRecipes, getFlowerIconName,
+  FLOWER_FAMILIES, buildBreedingTree, flowerColorSummary, flowerKey, getFamilyColorTiers, getFamilyRecipes, getFlowerIconName,
   type FlowerColorId, type FlowerFamilyId, type FlowerRecipe,
 } from '@/catalog/flowerHybrid';
 import { buildBreedRecommendations, nextNewFlowers } from '@/records/flowerBreeding';
@@ -412,7 +412,11 @@ export function FlowerCatalog({
       </div>
 
       {/* 自适应网格 / 容器响应列表；先说明卡片图标的用法，不然看不出能点 */}
-      <CollectIconHint known={owned !== null} count={visibleColors.length} hint={t('flowerWorkbench.cardHint')} />
+      <CollectIconHint known={owned !== null} count={visibleColors.length} hint={t('flowerWorkbench.cardHint')} spacing="stack">
+        {visibleColors.length > 0 && <span aria-live="polite">
+          {t('handbook.flowerSummary', flowerColorSummary(visibleColors))}
+        </span>}
+      </CollectIconHint>
       {visibleColors.length > 0 ? (
         layout === 'list' ? (
           <div className="@container w-full" data-flower-list-stage="true">

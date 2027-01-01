@@ -5,17 +5,16 @@ import { HandbookProgress, ProgressGrid } from '@/components/items/HandbookProgr
 import { useProgressBatch } from '@/components/items/ProgressBatch';
 import { markPreferences } from '@/flows/neighborPreferences';
 import type { Marked } from '@/records/marks';
-import { preferenceGroups, preferenceIds, unlockedPreferences } from '@/records/neighbors';
-import { useNeighborRecord } from '@/records/neighbors/store';
+import { preferenceGroups, preferenceIds, unlockedPreferences, type NeighborRecord } from '@/records/neighbors';
 
-export function NeighborPreferenceProgress({ met, accountKey, language }: {
+export function NeighborPreferenceProgress({ met, accountKey, record, language }: {
   met: Marked;
   accountKey?: string;
+  record: NeighborRecord | null;
   language: string;
 }) {
   const { t } = useTranslation();
-  const record = useNeighborRecord(state => state.record);
-  const unlocked = met && record && record.accountKey === accountKey ? unlockedPreferences(met, record) : null;
+  const unlocked = met && record ? unlockedPreferences(met, record) : null;
   const batch = useProgressBatch(accountKey, unlocked, markPreferences, t('handbook.preferenceBatchHint'));
   return (
     <HandbookProgress label={t('handbook.preferenceProgress')} marked={unlocked}

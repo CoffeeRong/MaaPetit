@@ -176,17 +176,11 @@ export function AggregatorShopFilterBar({
       </div>
 
       {/* Row 2: Dynamic hierarchical subcategories & attribute tags */}
-      {expanded && (
+      {expanded && detailRows.length > 0 && (
         <div
           data-testid="shop-filter-details"
           className="pt-2 border-t border-border/70 flex flex-col gap-2 min-w-0"
         >
-          {loading && detailRows.length === 0 && (
-            <div role="status" className="inline-flex items-center gap-1.5 text-xs text-text-muted py-0.5">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" />
-              <span>{t('aggregator.itemFilter.scanning')}</span>
-            </div>
-          )}
           {detailRows.map(({ group, options }) => {
             const selectedValues = filters[group];
             const groupLabel = t(`aggregator.itemFilter.groups.${group}`);
@@ -238,13 +232,20 @@ export function AggregatorShopFilterBar({
         </div>
       )}
 
-      {/* Row 3: Active filter chips + scope / match count summary */}
-      {(activeChips.length > 0 || (expanded && (loading || isTruncatedScope))) && (
+      {loading && (expanded || activeChips.length > 0) && (
+        <div role="status" className="flex items-center gap-1 text-caption text-text-muted">
+          <Loader2 className="w-3 h-3 animate-spin text-accent shrink-0" />
+          <span>{t('aggregator.itemFilter.scanning')}</span>
+        </div>
+      )}
+
+      {/* Active filter chips stay interactive while the results are loading. */}
+      {(activeChips.length > 0 || (expanded && !loading && isTruncatedScope)) && (
         <div
           data-testid="shop-filter-active-bar"
           className="flex flex-wrap items-center justify-between gap-2 min-w-0"
         >
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0 empty:hidden">
             {activeChips.length > 0 && (
               <>
                 <span className="text-caption font-medium text-text-muted shrink-0">
@@ -268,18 +269,13 @@ export function AggregatorShopFilterBar({
               </>
             )}
           </div>
-          <div className="flex items-center gap-1.5 text-caption text-text-muted tabular-nums ml-auto">
-            {loading ? (
-              <span className="inline-flex items-center gap-1">
-                <Loader2 className="w-3 h-3 animate-spin text-accent shrink-0" />
-                <span>{t('aggregator.itemFilter.scanning')}</span>
-              </span>
-            ) : isTruncatedScope ? (
-              <span>{t('aggregator.itemFilter.scopeHint', { scanned: scannedCount, total: upstreamTotal })}</span>
-            ) : activeChips.length > 0 ? (
-              <span>{t('aggregator.itemFilter.scopeExact', { matched: matchedCount })}</span>
-            ) : null}
-          </div>
+          {!loading && (
+            <div className="text-caption text-text-muted tabular-nums" role="status">
+              {isTruncatedScope
+                ? t('aggregator.itemFilter.scopeHint', { scanned: scannedCount, total: upstreamTotal })
+                : t('aggregator.itemFilter.scopeExact', { matched: matchedCount })}
+            </div>
+          )}
         </div>
       )}
       {uncollectedOnly && unmarkedCatalogs.map(catalog => (

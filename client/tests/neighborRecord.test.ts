@@ -153,7 +153,10 @@ describe('preference progress in the neighbor handbook', () => {
     host.records[ACCOUNT] = structuredClone(mixed);
     await open(null, 'page');
     const before = marksHost.asked.length;
+    expect(marked('data-handbook-caption')!.textContent).toContain('已结识 2 位 · 喜好未解锁 1 条 · 未记录 17 条');
     await click(button(`未结识 ${neighborById.size - 2}`));
+    expect(marked('data-handbook-caption')!.textContent).toContain('8 位尚未结识');
+    expect(marked('data-handbook-caption')!.textContent).not.toContain('喜好未解锁');
     expect(marked('data-collect-icon-hint')).toBeDefined();
     await click(progress(1));
     expect(elements().filter((item) => item.getAttribute('data-progress-group') !== null)).toHaveLength(neighborById.size);
@@ -323,7 +326,9 @@ describe('preference progress in the neighbor handbook', () => {
     await click(progress(1));
     await rightClick(group('heyu'));
     await React.act(async () => dom.document.escape());
+    expect(marked('data-handbook-caption')!.textContent).toContain('喜好未解锁 10 条');
     await React.act(async () => showAccount(OTHER));
+    expect(marked('data-handbook-caption')!.textContent).toContain('10 位尚未结识');
     await click(progress(0));
     expect(group('heyu').getAttribute('data-batch-action')).toBe('select');
     await click(group('heyu'));

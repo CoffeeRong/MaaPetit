@@ -11,3 +11,15 @@ export function isletResults(region: string, query: string, unopenedOnly: boolea
   );
   return { hasChests, visible, fullRegion };
 }
+
+/** An unmarked chest may already have been opened in the game. */
+export function chestSummary(visible: readonly { id: string }[], visited: Marked, opened: Marked) {
+  if (!visited || !opened) return null;
+  const chests = visible.filter(item => chestIsletIds.has(item.id));
+  if (!chests.length) return null;
+  return {
+    total: chests.length,
+    opened: chests.filter(item => opened.has(item.id)).length,
+    unchecked: chests.filter(item => visited.has(item.id) && !opened.has(item.id)).length,
+  };
+}

@@ -52,5 +52,7 @@ export function browseRecipes({ value, query, sortBy }: RecipeFilters, statuses:
     };
   });
   const result = browse(rows, value, recipe => !search || search.has(recipe));
-  return { ...result, found: sortRecipes(result.found, sortBy) };
+  const unlocked = recordReady ? result.found.map(item => statuses.of(item.id).info).filter(info => info.status === 'unlocked') : null;
+  const summary = unlocked && { unlocked: unlocked.length, perfect: unlocked.filter(info => info.proficiency === 4).length };
+  return { ...result, found: sortRecipes(result.found, sortBy), summary };
 }

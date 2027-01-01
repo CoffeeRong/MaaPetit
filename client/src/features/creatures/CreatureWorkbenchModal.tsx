@@ -562,7 +562,6 @@ export function CreatureWorkbenchModal({
 
               {!result.waiting.length && <CollectIconHint known={owned !== null} count={visible.length}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1" aria-live="polite">
-                  {!now && <span>{t('handbook.currentSeason', { season: label(currentSeason) })}</span>}
                   {t('handbook.poolSummary', {
                     total: poolSummary.totalCount,
                     missing: countText(poolSummary.missingCount),

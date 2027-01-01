@@ -110,8 +110,9 @@ html {
 @container mp-viewport (max-width: 959px) {
   body {
     --mp-queue-width: 260px;
-    --mp-shell-gap: 6px;
-    --mp-shell-pad: 6px;
+    /* Share the change over 48px so a narrower window never gains tab space. */
+    --mp-shell-pad: clamp(6px, calc(10px + (100cqw - 960px) / 12), 10px);
+    --mp-shell-gap: var(--mp-shell-pad);
     --mp-pane-radius: var(--radius-panel);
   }
 }
@@ -667,6 +668,13 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   filter: brightness(0.97);
   color: var(--color-warning-text);
 }
+/* A long tab strip gets the same compact actions before it starts hiding tabs. */
+.mp-page-header:is([data-compact-actions], [data-toolbar-space]) .mp-action-label-collapse {
+  @apply sr-only;
+}
+.mp-page-header:is([data-compact-actions], [data-toolbar-space]) :is(.mp-progress-summary-label, .mp-progress-summary-track) {
+  display: none;
+}
 /* Shared 1080px header breakpoint: collapse action labels below 1080px. */
 @container mp-viewport (max-width: 1079px) {
   .mp-action-label-collapse {
@@ -815,6 +823,15 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   }
   .mp-page-header {
     gap: 10px;
+  }
+}
+
+/* Ease into the small gutters rather than giving the tabs back 22px at 959px.
+   The shell, header and its gaps together grow more slowly than the window. */
+@container mp-viewport (min-width: 912px) and (max-width: 959.99px) {
+  .mp-page-header {
+    --mp-page-gutter: calc(16px + (100cqw - 912px) / 12);
+    gap: calc(10px + (100cqw - 912px) / 24);
   }
 }
 
@@ -1860,6 +1877,12 @@ html.dark .mp-conn-pill-connecting {
   container-type: inline-size;
 }
 /* 导航与底部工具共用两侧留白，滚动条出现时不挤窄导航按钮。 */
+.mp-nav-indicator {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
 .mp-sidebar-content > .mp-floating-scroll > nav > div {
   width: calc(100cqw - 1.5rem);
 }
@@ -1897,7 +1920,7 @@ html.dark .mp-conn-pill-connecting {
   padding-top: 8px;
 }
 
-/* 固定的「自动流」入口展开时高 34px，收起时回到与其它入口一致的 32px 方格。 */
+/* 「自动流」入口展开时高 34px，收起时回到与其它入口一致的 32px 方格。 */
 .mp-nav-row-primary {
   height: 2.125rem;
 }

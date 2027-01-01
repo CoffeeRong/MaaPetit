@@ -1,5 +1,7 @@
 import { PageHeader } from '@/components/ui/PageFrame';
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { albumHeaderLayout } from './albumHeaderLayout';
+import './PhotoAlbumHeader.css';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
@@ -13,7 +15,6 @@ import {
   UserRound,
 } from 'lucide-react';
 import { directoryDisplayName, maskUid, maskUidInPath } from '@/utils/photoAlbum';
-import { useMediaQuery } from '@/hooks/useIsMobile';
 import { Segmented } from '@/components/ui/Segmented';
 import type { ScreenshotFolder } from '@/services/screenshotAlbum';
 import type { PhotoAlbumAccount, PhotoAlbumSource } from '@/services/photoAlbumService';
@@ -71,14 +72,17 @@ export function PhotoAlbumHeader({
   const displayedUid = revealUid ? activeUid : maskUid(activeUid);
   const accountOptions = useMemo(
     () =>
-      accounts.map((acc) => ({
-        value: acc.uid,
-        label: `${revealUid ? acc.uid : maskUid(acc.uid)} (${acc.photoCount})`,
-      })),
+      accounts.map((acc) => {
+        const uid = revealUid ? acc.uid : maskUid(acc.uid);
+        return {
+          value: acc.uid,
+          label: `${uid} (${acc.photoCount})`,
+          renderLabel: <>{uid}<span className="album-account-count"> ({acc.photoCount})</span></>,
+        };
+      }),
     [accounts, revealUid],
   );
 
-  const compact = useMediaQuery('(max-width: 1279px)');
   const sources: { value: PhotoAlbumSource; label: string; disabled: boolean }[] = [
     { value: 'game', label: t('photoAlbum.game'), disabled: exporting },
     { value: 'fishing', label: t('photoAlbum.fishing'), disabled: exporting },
@@ -88,6 +92,41 @@ export function PhotoAlbumHeader({
   const isScreenshot = source !== 'game';
   const pickLabel = isScreenshot ? t('photoAlbum.pickFolder') : t('photoAlbum.selectGameDir');
   const menuLabel = displayDir ? directoryDisplayName(displayDir) : pickLabel;
+  const slot = useRef<HTMLDivElement>(null);
+  const sourceTabs = useRef<HTMLDivElement>(null);
+  const directory = useRef<HTMLButtonElement>(null);
+  const icon = useRef<HTMLButtonElement>(null);
+  const [layout, setLayout] = useState<ReturnType<typeof albumHeaderLayout>>('dropdown');
+  const dropdown = layout === 'dropdown';
+  const directoryIcon = <FolderSearch className="h-3.5 w-3.5" />;
+  useLayoutEffect(() => {
+    const area = slot.current, labels = sourceTabs.current, folder = directory.current;
+    const header = area?.closest('.album-page-header');
+    if (!area || !labels || !header || typeof ResizeObserver === 'undefined') return;
+    const menu = header.querySelector<HTMLElement>('.album-directory');
+    const actions = header.querySelector<HTMLElement>('.mp-page-header-right');
+    const width = (node: Element | null) => node?.getBoundingClientRect().width ?? 0;
+    const update = () => {
+      if (!area.clientWidth) return;
+      const sourceWidth = width(labels);
+      if (!sourceWidth) {
+        setLayout('dropdown');
+        return;
+      }
+      // On a large resize the previous layout can temporarily put all actions on line two.
+      // Charge their width to line one before deciding which labels still fit.
+      const slotRect = area.getBoundingClientRect();
+      const wrapped = actions && actions.getBoundingClientRect().top >= slotRect.bottom;
+      const gap = parseFloat(getComputedStyle(header).columnGap) * (header.currentCSSZoom || 1);
+      const room = slotRect.width + width(menu) - (wrapped ? width(actions) + gap : 0);
+      setLayout(albumHeaderLayout(room, sourceWidth, width(folder), width(icon.current)));
+    };
+    const observer = new ResizeObserver(update);
+    for (const element of [area, labels, folder, icon.current, menu, actions]) if (element) observer.observe(element);
+    update();
+    return () => observer.disconnect();
+  }, [isScreenshot]);
+
   const exportLabel =
     selectedCount > 0
       ? t('photoAlbum.exportSelected', { count: selectedCount })
@@ -109,27 +148,41 @@ export function PhotoAlbumHeader({
 
   return (
     <PageHeader
+      className="album-page-header"
       title={t('photoAlbum.title')}
       navigation={
-        compact ? (
-          <SelectDropdown
-            value={source}
-            disabled={exporting}
-            options={sources}
-            onChange={(value) => onSourceChange(value as PhotoAlbumSource)}
-            ariaLabel={t('photoAlbum.source')}
-            triggerClassName="mp-control-sm max-w-[160px]"
-            align="start"
-          />
-        ) : (
-          <Segmented
-            size="sm"
-            ariaLabel={t('photoAlbum.source')}
-            value={source}
-            onChange={onSourceChange}
-            options={sources}
-          />
-        )
+        <div className="album-source" ref={slot}>
+          {/* Measure the same Segmented at its natural width, even while the dropdown is in use. */}
+          <div ref={sourceTabs} className="album-source-tabs" inert={dropdown} aria-hidden={dropdown}>
+            <Segmented
+              size="sm"
+              ariaLabel={t('photoAlbum.source')}
+              value={source}
+              onChange={onSourceChange}
+              options={sources}
+            />
+          </div>
+          {!isScreenshot && (
+            <div className="album-measures" inert aria-hidden="true">
+              <Button className="max-w-[220px]" variant="quiet" ref={directory} icon={directoryIcon}>
+                <span className="truncate">{menuLabel}</span>
+              </Button>
+              <Button variant="quiet" ref={icon} icon={directoryIcon} iconOnly ariaLabel={menuLabel} />
+            </div>
+          )}
+          {dropdown && (
+            <SelectDropdown
+              value={source}
+              disabled={exporting}
+              options={sources}
+              onChange={(value) => onSourceChange(value as PhotoAlbumSource)}
+              ariaLabel={t('photoAlbum.source')}
+              className="w-fit max-w-full"
+              triggerClassName="mp-control-sm max-w-[160px]"
+              align="start"
+            />
+          )}
+        </div>
       }
       context={
         <>
@@ -137,7 +190,7 @@ export function PhotoAlbumHeader({
             tone="accent"
             icon={<ShieldCheck className="h-3 w-3 shrink-0" />}
             tooltip={t('photoAlbum.readOnlyTooltip')}
-            className="hidden xl:inline-flex"
+            className="album-readonly"
           >
             {t('photoAlbum.readOnlyBadge')}
           </StatusBadge>
@@ -151,7 +204,7 @@ export function PhotoAlbumHeader({
             </StatusBadge>
           )}
           {totalCount > 0 && (
-            <span className="hidden lg:inline text-xs text-text-muted tabular-nums shrink-0">
+            <span className="album-count text-xs text-text-muted tabular-nums shrink-0">
               {t('photoAlbum.photoCountPill', { count: totalCount })}
             </span>
           )}
@@ -161,6 +214,7 @@ export function PhotoAlbumHeader({
         <>
           {isScreenshot && folders.length > 0 && (
             <SelectDropdown
+              className="album-folder"
               value={folderKey ?? ''}
               options={folders.map((folder) => ({
                 value: folder.key,
@@ -178,6 +232,7 @@ export function PhotoAlbumHeader({
             <div className="flex items-center gap-1">
               {accounts.length > 1 ? (
                 <SelectDropdown
+                  className="album-account"
                   value={activeAccount?.uid ?? ''}
                   options={accountOptions}
                   disabled={exporting}
@@ -227,16 +282,17 @@ export function PhotoAlbumHeader({
             </>
           ) : (
             <ActionMenu
+              className="album-directory"
               label={menuLabel}
               tooltip={displayDir || pickLabel}
-              icon={<FolderSearch className="h-3.5 w-3.5" />}
+              icon={directoryIcon}
               items={sourceMenuItems}
-              showLabel
-              collapseLabel
+              showLabel={layout === 'full'}
             />
           )}
 
           <Button
+            className="album-export"
             variant="primary"
             icon={exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             collapseLabel

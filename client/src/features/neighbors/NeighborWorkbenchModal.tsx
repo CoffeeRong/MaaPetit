@@ -20,6 +20,7 @@ import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import { together, useRecordNotice } from '@/records/account/store';
 import { useCookingRecordStore } from '@/records/cooking/store';
 import { useBackpack } from '@/records/inventory/store';
+import { preferenceSummary } from '@/records/neighbors';
 import { useNeighborRecord } from '@/records/neighbors/store';
 import { countText } from '@/utils/uiText';
 import { BACKPACK_SECTIONS } from '@/catalog/backpackTabs';
@@ -59,6 +60,10 @@ export function NeighborWorkbenchModal({
   const { neighbor, select, query, setQuery, mode, setMode, visible, known, record, notice, mark, accountKey, toggleNeighbor } =
     useNeighborBrowser(open, isPage, language, initialNeighborId, jumpSeq);
   const { met: owned, count: metCount } = known;
+  // 卡片可以保留上次读到的内容，进度和筛选统计只用与结识标记同账号的当前记录。
+  const current = useNeighborRecord(({ record }) => record?.accountKey === accountKey ? record : null);
+  const summary = owned && current && visible.length
+    ? preferenceSummary(visible, owned, current) : null;
   const recordNotice = useRecordNotice(useNeighborRecord);
   // 礼物推荐照这两份挑
   const [backpackNotice, cookingNotice] = [useRecordNotice(useBackpack), useRecordNotice(useCookingRecordStore)];
@@ -87,7 +92,7 @@ export function NeighborWorkbenchModal({
       ) : undefined}
 
       context={isPage && !choosing ? (
-        <NeighborPreferenceProgress met={owned} accountKey={accountKey} language={language} />
+        <NeighborPreferenceProgress met={owned} accountKey={accountKey} record={current} language={language} />
       ) : undefined}
       actions={isPage ? <>{choosing && <BackpackControls section={BACKPACK_SECTIONS} />}<NeighborScanControls /></> : undefined}
     >
@@ -131,7 +136,11 @@ export function NeighborWorkbenchModal({
             </div>
           </div>
 
-          <CollectIconHint known={owned !== null} count={visible.length} kind="met" />
+          <CollectIconHint known={owned !== null} count={visible.length} kind="met" spacing="stack" hint={t('handbook.neighborIconHint')}>
+            {summary && <span aria-live="polite">{summary.met
+              ? t('handbook.preferenceSummary', summary)
+              : t('handbook.noMetSummary', { count: visible.length })}</span>}
+          </CollectIconHint>
 
           {visible.length ? (
             <Collection

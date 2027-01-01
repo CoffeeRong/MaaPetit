@@ -29,7 +29,7 @@ import { HandbookCard } from '@/components/items/HandbookItem';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { StarseaMap } from './StarseaMap';
 import { IsletDetails, type StarseaLinks } from '@/features/starsea/IsletDetails';
-import { isletResults } from '@/records/isletFilters';
+import { chestSummary, isletResults } from '@/records/isletFilters';
 import { useStarseaProgress } from '@/features/starsea/useStarseaProgress';
 import { useStarseaNavigation, type StarView } from '@/features/starsea/useStarseaNavigation';
 
@@ -99,6 +99,13 @@ export function StarseaWorkbenchModal({
   const [unopenedOnly, setUnopenedOnly] = useState(false);
   const { visible, fullRegion, hasChests } = isletResults(region, query, unopenedOnly, opened);
   const visitedHere = countMarked(owned, fullRegion.map((item) => item.id));
+  const chests = chestSummary(visible, owned, opened);
+  const visitedVisible = countMarked(owned, visible.map(item => item.id));
+  const caption = chests ? t('handbook.chestSummary', chests)
+    : visitedVisible !== null && visible.length ? t('handbook.visitedCount', { count: visitedVisible, total: visible.length }) : null;
+  // 列表已显示整区到访数时，筛选栏不重复。地图没有信息行，筛选后两个统计范围也可能不同。
+  const regionVisits = visitedHere !== null && (effectiveView === 'map' || chests || visible.length !== fullRegion.length)
+    ? t('handbook.visitedCount', { count: visitedHere, total: fullRegion.length }) : null;
   const chestFilter = hasChests && opened && (
     <IsletChestFilter active={unopenedOnly} onToggle={() => setUnopenedOnly((only) => !only)} />
   );
@@ -162,9 +169,9 @@ export function StarseaWorkbenchModal({
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {visitedHere !== null && (
+                {regionVisits && (
                   <span className="text-xs text-text-muted tabular-nums whitespace-nowrap">
-                    {t('handbook.visitedCount', { count: visitedHere, total: fullRegion.length })}
+                    {regionVisits}
                   </span>
                 )}
                 {chestFilter}
@@ -199,7 +206,7 @@ export function StarseaWorkbenchModal({
             )}
 
             {effectiveView !== 'map' && (
-              <CollectIconHint known={owned !== null} count={visible.length} kind="visited" />
+              <CollectIconHint known={owned !== null} count={visible.length} kind="visited" spacing="region">{caption && <span aria-live="polite">{caption}</span>}</CollectIconHint>
             )}
 
             {map && effectiveView === 'map' ? (
@@ -219,7 +226,7 @@ export function StarseaWorkbenchModal({
               />
             ) : visible.length ? (
               effectiveView === 'grid' ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2 items-stretch" data-starsea-grid="true">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pr-2 items-stretch" data-starsea-grid="true">
                   {visible.map((item) => {
                     const displayName = handbookName(item.names, locale);
                     const iconName = starItems[item.specialties[0]?.itemId]?.['zh-CN'] ?? item.names['zh-CN'];
@@ -635,14 +642,10 @@ export function StarseaWorkbenchModal({
               label={t('handbook.labels.area')}
               options={regionTabs}
             />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-text-secondary">
-                {visitedHere !== null && t('handbook.visitedCount', { count: visitedHere, total: fullRegion.length })}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                {chestFilter}
-                <HandbookBatchMarkButton ids={visible.map((item) => item.id)} owned={owned} onApply={mark} />
-              </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+              {regionVisits && <p className="mr-auto text-sm text-text-secondary">{regionVisits}</p>}
+              {chestFilter}
+              <HandbookBatchMarkButton ids={visible.map((item) => item.id)} owned={owned} onApply={mark} />
             </div>
           </>
         )}
@@ -685,7 +688,7 @@ export function StarseaWorkbenchModal({
             </>
           ) : (
             <>
-              <CollectIconHint known={owned !== null} count={visible.length} kind="visited" />
+              <CollectIconHint known={owned !== null} count={visible.length} kind="visited">{caption && <span aria-live="polite">{caption}</span>}</CollectIconHint>
               <div className={effectiveView === 'grid' ? handbookGrid : 'space-y-2'}>
                 {visible.map((item) => (
                   <HandbookCard

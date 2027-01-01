@@ -10,6 +10,8 @@ Bars and rings use the theme accent until a collection is complete, then turn gr
 
 In the progress dialog, use a group row or **All entries** at the top right. Left-click to select all or right-click to clear immediately. When the undo arrow appears, click the same control to reverse the change. Separate groups keep their own undo actions. Closing the dialog or switching accounts clears the undo history and keeps the saved changes. A later edit to the same item through another group replaces the previous undo. **All entries** includes items hidden by filters. Flower counts and islet chest records stay intact.
 
+Below the filters, the left side summarizes the current results and the right side explains the icons. Crops count completed sets of forms, flowers distinguish base colors from hybrids, dishes show unlocked and perfect counts, and creatures show the filtered pool. Only listed Neighbors you have met contribute to the locked and unrecorded preference counts. Starsea counts islets with chests. A missing mark does not prove the chest is still closed. Header progress covers the entire handbook.
+
 ## Crop & Compost Workbench
 
 [Crop & Compost Workbench](crops.md): crop index, formations and Radiant Kings, compost N-P-K and the fertilizer timer, and market profit.

@@ -143,7 +143,7 @@ export function NeighborListView({ items, known, language, found, onSelect, onTo
 export function NeighborGridView({ items, known, language, found, onSelect, onToggle }: NeighborCollectionViewProps) {
   const { t } = useTranslation();
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2 items-stretch" data-neighbor-grid="true">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pr-2 items-stretch" data-neighbor-grid="true">
       {items.map((item) => {
         const displayName = handbookName(item.names, language);
         const recipeName = handbookName(item.recipe.names, language);
