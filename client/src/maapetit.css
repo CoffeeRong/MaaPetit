@@ -305,15 +305,20 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   cursor: not-allowed;
 }
 
-/* Keep a draggable strip before the caption buttons even when every tab is occupied. */
+/* Setup screens keep their full-height caption. The workspace uses the island inset. */
 .mp-window-controls {
   top: 0;
   right: 0;
-  height: var(--mp-header-height);
+  height: var(--mp-header-height, 48px);
   padding-left: 48px;
+  align-items: center;
 }
 .mp-window-controls > button {
-  width: var(--mp-header-height);
+  width: var(--mp-header-height, 48px);
+  height: 100%;
+}
+.mp-window-grip {
+  display: none;
 }
 [data-window-platform='linux'] {
   --mp-header-height: max(48px, var(--gtk-controls-height, 0px));
@@ -323,25 +328,18 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   height: var(--gtk-left-height, 0px);
   flex-shrink: 0;
 }
-[data-window-platform='linux'] .mp-shell-banners:not(:empty) {
-  padding-left: var(--gtk-controls-left, 0px);
-}
 [data-window-platform='linux'] #desktop-sidebar {
   min-width: var(--gtk-controls-left, 0px);
 }
 [data-window-platform='windows'] {
   --mp-header-height: 48px;
-  --mp-caption-space: calc(48px + 3 * var(--mp-header-height));
+  --mp-caption-button: 32px;
+  --mp-caption-grip: 24px;
+  --mp-caption-inset: calc((var(--mp-header-height) - var(--mp-caption-button)) / 2);
+  --mp-caption-space: calc(3 * var(--mp-caption-button) + var(--mp-caption-grip) + 2 * var(--mp-caption-inset));
 }
 :is([data-window-platform='windows'], [data-window-platform='linux']) .mp-page-header {
   padding-right: var(--mp-caption-space) !important;
-}
-:is([data-window-platform='windows'], [data-window-platform='linux']) .mp-shell-banners:not(:empty) {
-  padding-right: var(--mp-caption-space);
-  min-height: var(--mp-header-height);
-}
-:is([data-window-platform='windows'], [data-window-platform='linux']) .mp-shell-banners:not(:empty) ~ * .mp-page-header {
-  padding-right: 16px !important;
 }
 /* Leave room for all three native macOS controls, including on the icon rail. */
 [data-window-platform='macos'] {
@@ -354,10 +352,6 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
 [data-window-platform='macos'] #desktop-sidebar[data-collapsed='true'] > .mp-sidebar-content {
   padding-inline: 12px;
 }
-[data-window-platform='macos'] .mp-shell-banners:not(:empty) {
-  padding-left: 80px;
-}
-
 /* Direction B: Cozy Tactile Islands layout & elevation */
 .mp-page-title {
   margin: 0;
@@ -471,14 +465,45 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
     border-radius: var(--mp-pane-radius);
     box-shadow: var(--mp-shadow-island);
   }
-  /* Align window caption buttons with the floating page-header island when no top banner sits above it. */
-  [data-window-platform] .mp-window-controls:has(+ .mp-shell-banners:empty) {
-    top: calc(var(--mp-shell-pad) + 1px);
-    right: calc(var(--mp-shell-pad) + 1px);
-    height: calc(var(--mp-header-height) - 2px);
-    border-top-right-radius: calc(var(--mp-pane-radius) - 1px);
-    border-bottom-right-radius: calc(var(--mp-pane-radius) - 1px);
-    overflow: hidden;
+  [data-window-platform='windows'] .mp-window-controls:not(.mp-startup-screen > *) {
+    top: var(--mp-shell-pad);
+    --corner-offset: calc(var(--mp-shell-pad) + var(--mp-caption-inset));
+    right: var(--corner-offset);
+    padding-left: 0;
+
+    & > button {
+      width: var(--mp-caption-button);
+      height: var(--mp-caption-button);
+      border-radius: var(--radius-md);
+    }
+    & > .mp-window-grip {
+      display: grid;
+      place-items: center;
+      width: var(--mp-caption-grip);
+      height: 100%;
+      color: var(--color-text-secondary);
+      opacity: 0.65;
+      cursor: grab;
+    }
+    & > .mp-window-grip:hover {
+      opacity: 1;
+    }
+    & > .mp-window-grip::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      height: 18px;
+      border-left: 1px solid var(--color-border-strong);
+    }
+    /* Extend only the hit target to the maximized window corner. */
+    & > button[data-maximized='true'] {
+      position: relative;
+    }
+    & > button[data-maximized='true']::after {
+      content: '';
+      position: absolute;
+      inset: calc(-1 * var(--corner-offset)) calc(-1 * var(--corner-offset)) 0 0;
+    }
   }
   .mp-page-panes {
     gap: var(--mp-shell-gap);
@@ -527,8 +552,7 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
    页头与工具条仍保持整行，页头毛玻璃背景不受影响。内缩与统计内容区一致：
    手机（<768px）12px，md 起 24px（因此 768–1179px 比原页头 gutter 的
    16/20px 各多 4–8px，是对齐内容列带来的有意变化）；手机布局不变。
-   页头规则必须留在 @layer components 内：平台规则（窗口按钮避让 caption）与
-   顶部横幅规则都是同层 !important，未分层的 !important 反而会被它们盖掉。
+   页头规则必须留在 @layer components 内：窗口按钮避让规则使用同层 !important，未分层的 !important 反而会被它盖掉。
    Windows/Linux 的 caption 留白大于内容列对齐值时，右侧以窗口按钮避让为准，
    此时页头只保证左侧与内容列对齐。 */
 .mp-stats-layout {
@@ -548,12 +572,6 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
     padding-right: max(
       var(--mp-stats-inset),
       var(--mp-caption-space, 0px),
-      calc((100% - 1280px) / 2)
-    ) !important;
-  }
-  :is([data-window-platform='windows'], [data-window-platform='linux']) .mp-shell-banners:not(:empty) ~ * .mp-page.mp-stats-layout > .mp-page-header {
-    padding-right: max(
-      var(--mp-stats-inset),
       calc((100% - 1280px) / 2)
     ) !important;
   }
@@ -2161,9 +2179,9 @@ body:has(.mp-startup-screen) .mp-window-controls:not(.mp-startup-screen > *) {
 /* 页头本身保持整行、毛玻璃背景仍是全宽；桌面端用左右内边距把标签栏与操作区
    推到内容组两侧，沿用页头原来的左右内缩（左 gutter、右 16px）。右侧再与
    窗口按钮避让留白取较大值，窄窗口下按钮不会盖住页头操作。
-   这条必须写在 @layer components 里：平台规则与横幅规则是同层的 !important，
+   这条必须写在 @layer components 里：平台规则是同层的 !important，
    而未分层的 !important 优先级低于任何分层的 !important（CSS 级联层反向排序），
-   放在层外会被它们盖掉，Tauri 下页头右侧就会掉回屏幕边缘。
+   放在层外会被它盖掉，Tauri 下页头右侧就会掉回屏幕边缘。
    Windows/Linux 的 caption 留白大于内容组对齐值时，右侧以窗口按钮避让为准，
    此时页头只保证左侧与内容组对齐。 */
 @layer components {
@@ -2179,14 +2197,6 @@ body:has(.mp-startup-screen) .mp-window-controls:not(.mp-startup-screen > *) {
         calc((100% - var(--mp-flow-group-width)) / 2 + 16px)
       ) !important;
     }
-  }
-  /* 顶部有横幅时页头已经下移到窗口按钮下方，不再需要为窗口按钮留出 caption 空间，
-     只做内容组对齐（沿用平台横幅规则的 16px 右内缩），否则右侧操作区会白缩进 176px。 */
-  :is([data-window-platform='windows'], [data-window-platform='linux']) .mp-shell-banners:not(:empty) ~ * .mp-page.mp-page-split.mp-flow-layout > .mp-page-header {
-    padding-right: max(
-      16px,
-      calc((100% - var(--mp-flow-group-width)) / 2 + 16px)
-    ) !important;
   }
 }
 /* 日志抽屉对齐整个内容组：外层背景与滚动条保持全宽，只把头部与正文的内容区

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { PageBanner, PageHeader } from '@/components/ui/PageFrame';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HandbookLink } from '@/components/items/HandbookItem';
@@ -52,17 +54,25 @@ describe('HandbookLink long label wrapping', () => {
 });
 
 describe('floating page-header window controls alignment', () => {
-  it('aligns custom desktop window controls inside the floating header island when no banner is shown', () => {
+  it('reserves one compact row including a draggable grip and a maximized corner target', () => {
     const titleBar = read('../src/components/TitleBar.tsx');
     const css = read('../src/maapetit.css');
 
-    // Utility classes `right-0 top-0` must not override the @layer components floating alignment rule.
-    expect(titleBar).toContain('className="mp-window-controls absolute z-30 flex"');
     expect(titleBar).not.toMatch(/mp-window-controls[^"]*\b(?:right-0|top-0)\b/);
+    expect(titleBar).toContain('className="mp-window-grip" data-tauri-drag-region');
+    expect(titleBar).toContain('data-maximized={isMaximized}');
+    expect(css).toMatch(/\[data-window-platform='windows'\]\s*\{[^}]*--mp-header-height: 48px;[^}]*--mp-caption-button: 32px;[^}]*--mp-caption-grip: 24px;/);
+    expect(css).toContain('--mp-caption-space: calc(3 * var(--mp-caption-button) + var(--mp-caption-grip) + 2 * var(--mp-caption-inset))');
+    expect(css).toMatch(/\.mp-window-controls:not\(\.mp-startup-screen > \*\)\s*\{[^}]*top: var\(--mp-shell-pad\);[^}]*right: var\(--corner-offset\);/);
+    expect(css).toContain("button[data-maximized='true']::after");
+  });
 
-    expect(css).toMatch(/\.mp-window-controls\s*\{[^}]*top:\s*0;[^}]*right:\s*0;/s);
-    expect(css).toMatch(
-      /\[data-window-platform\]\s+\.mp-window-controls:has\(\+\s*\.mp-shell-banners:empty\)\s*\{[^}]*top:\s*calc\(var\(--mp-shell-pad\)\s*\+\s*1px\);[^}]*right:\s*calc\(var\(--mp-shell-pad\)\s*\+\s*1px\);[^}]*height:\s*calc\(var\(--mp-header-height\)\s*-\s*2px\);/s,
-    );
+  it('keeps the warning below the active header without changing caption padding', () => {
+    expect(read('../src/components/shell/PageArea.tsx')).toContain('<PageBanner value={open ? banner : null}>');
+    const header = React.createElement(PageHeader, { title: 'Tasks' });
+    const warning = React.createElement('aside', null, 'Update');
+    const markup = renderToStaticMarkup(React.createElement(PageBanner.Provider, { value: warning }, header));
+    expect(markup).toBe(renderToStaticMarkup(header) + renderToStaticMarkup(warning));
+    expect(read('../src/maapetit.css')).not.toMatch(/\.mp-shell-banners[^{}]*\.mp-page-header/);
   });
 });

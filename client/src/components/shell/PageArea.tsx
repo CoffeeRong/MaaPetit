@@ -1,13 +1,13 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WorkbenchBackPill } from '@/components/ui/HandbookUI';
-import { PageBack } from '@/components/ui/PageFrame';
+import { PageBack, PageBanner } from '@/components/ui/PageFrame';
 import { useAppStore } from '@/stores/appStore';
 import { PAGES, worksHere, type Page, type PageView } from './pages';
 import { useShell } from './ShellContext';
 
 /** The page on screen and, hidden, the ones that were visited before and keep what was done in them. */
-export function PageArea() {
+export function PageArea({ banner }: { banner?: ReactNode }) {
   const { t } = useTranslation();
   const currentPage = useAppStore((s) => s.currentPage);
   const { jump, trail, goBack, navigateRootPage } = useShell();
@@ -30,14 +30,16 @@ export function PageArea() {
         return (
           // Hidden here as well, for a page that does not look at `open`
           <div key={page} className={open ? 'contents' : 'hidden'}>
-            <Suspense fallback={open ? loading : null}>
-              <Component
-                open={open}
-                target={jump?.page === page ? jump.target : null}
-                jumpSeq={jump?.page === page ? jump.seq : 0}
-                onClose={() => navigateRootPage('main')}
-              />
-            </Suspense>
+            <PageBanner value={open ? banner : null}>
+              <Suspense fallback={open ? loading : null}>
+                <Component
+                  open={open}
+                  target={jump?.page === page ? jump.target : null}
+                  jumpSeq={jump?.page === page ? jump.seq : 0}
+                  onClose={() => navigateRootPage('main')}
+                />
+              </Suspense>
+            </PageBanner>
           </div>
         );
       })}

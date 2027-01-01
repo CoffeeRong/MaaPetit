@@ -1021,6 +1021,7 @@ export default {
 
   // 視窗控制按鈕
   windowControls: {
+    drag: '拖曳視窗',
     minimize: '最小化',
     maximize: '最大化',
     restore: '還原',

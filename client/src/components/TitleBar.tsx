@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Minus, Square, X, Copy } from 'lucide-react';
+import { Minus, Square, X, Copy, GripVertical } from 'lucide-react';
 import { flushFileLogs, loggers } from '@/utils/logger';
 import { hasCustomTitleBar } from './TopBarUpdateIndicator';
 
@@ -74,16 +74,19 @@ function WindowControls({ canClose }: { canClose: boolean }) {
   // Above the workspace and banners (10/20), below modal backdrops (50+).
   return (
     <div className="mp-window-controls absolute z-30 flex" data-tauri-drag-region>
+      <span className="mp-window-grip" data-tauri-drag-region title={t('windowControls.drag')}>
+        <GripVertical aria-hidden="true" className="pointer-events-none" size={16} />
+      </span>
       <button
         onClick={handleMinimize}
-        className="h-full flex items-center justify-center text-text-secondary hover:bg-bg-hover transition-colors"
+        className="flex items-center justify-center text-text-secondary hover:bg-bg-hover transition-colors"
         aria-label={t('windowControls.minimize')}
       >
         <Minus className="w-4 h-4" />
       </button>
       <button
         onClick={handleToggleMaximize}
-        className="h-full flex items-center justify-center text-text-secondary hover:bg-bg-hover transition-colors"
+        className="flex items-center justify-center text-text-secondary hover:bg-bg-hover transition-colors"
         aria-label={isMaximized ? t('windowControls.restore') : t('windowControls.maximize')}
       >
         {isMaximized ? (
@@ -93,9 +96,10 @@ function WindowControls({ canClose }: { canClose: boolean }) {
         )}
       </button>
       <button
+        data-maximized={isMaximized}
         onClick={handleClose}
         disabled={!canClose}
-        className="h-full flex items-center justify-center text-text-secondary enabled:hover:bg-red-500 enabled:hover:text-white disabled:opacity-40 transition-colors"
+        className="flex items-center justify-center text-text-secondary enabled:hover:bg-red-500 enabled:hover:text-white disabled:opacity-40 transition-colors"
         aria-label={t('windowControls.close')}
       >
         <X className="w-4 h-4" />

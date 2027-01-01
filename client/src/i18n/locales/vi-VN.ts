@@ -897,6 +897,7 @@ export default {
 
   // Window controls
   windowControls: {
+    drag: 'Kéo cửa sổ',
     minimize: 'Thu nhỏ',
     maximize: 'Phóng to',
     restore: 'Khôi phục',

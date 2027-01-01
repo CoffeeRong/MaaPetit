@@ -68,10 +68,9 @@ export function DesktopAppShell({
 
       <TitleBar />
 
-      {/* Non-blocking top banners sit below blocking modals (FirstRunSetup / DialogFrame z-[150+]) */}
+      {/* Web UI notices sit below blocking modals (FirstRunSetup / DialogFrame z-[150+]) */}
       <div className="mp-shell-banners relative z-20 shrink-0">
         <WebUIBetaBanner />
-        {topBanner}
       </div>
 
       {/*
@@ -101,7 +100,7 @@ export function DesktopAppShell({
         >
           <DesktopSidebar />
           <main ref={mainRef} className="flex-1 min-w-0 flex flex-col bg-bg-canvas md:bg-transparent overflow-hidden relative">
-            <PageArea />
+            <PageArea banner={topBanner} />
           </main>
         </div>
       </div>

@@ -33,6 +33,7 @@ export function PageFrame({ as: Root = 'div', split, scrollKey, className, onScr
 
 /** The way back to the page that opened this one. The shell sets it, and the header of the page shows it. */
 export const PageBack = createContext<ReactNode>(null);
+export const PageBanner = createContext<ReactNode>(null);
 
 interface PageHeaderProps {
   title: string;
@@ -59,6 +60,7 @@ export function PageHeader({
   className,
 }: PageHeaderProps) {
   const back = useContext(PageBack);
+  const banner = useContext(PageBanner);
   const below = useIsMobile() && Boolean(account);
   // Tauri stops at the nearest drag attribute. A bare attribute on a layout
   // wrapper would mask "deep" for its descendants. Buttons and tabs opt out automatically.
@@ -81,6 +83,7 @@ export function PageHeader({
           </div>
         )}
       </header>
+      {banner}
       {back && (
         <div className="mp-page-header-back-banner md:hidden shrink-0 h-[34px] px-3 bg-[var(--mp-accent-soft)] flex items-center">
           {back}

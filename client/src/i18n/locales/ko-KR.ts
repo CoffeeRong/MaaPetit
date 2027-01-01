@@ -1021,6 +1021,7 @@ export default {
 
   // 창 컨트롤
   windowControls: {
+    drag: '창 끌기',
     minimize: '최소화',
     maximize: '최대화',
     restore: '복원',
