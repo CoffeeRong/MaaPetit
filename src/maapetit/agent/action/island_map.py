@@ -52,7 +52,7 @@ from maapetit.agent.navigation.map_rectify import (
     match_existing_island_id, rectify_map_tile, same_planet_name, slugify_planet_name,
 )
 from maapetit.agent.navigation.map_session import MapViewSession
-from ._island_stitch import PICTURE_SOURCES, UnsupportedResolution, export_picture
+from ._island_stitch import PICTURE_SOURCES, UnsupportedResolution, export_picture, map_summary
 from ._island_flat import (
     attach_terrain, attach_terrain_from_meta, filter_buildings_by_nav_world, try_flat_map_source,
 )
@@ -724,11 +724,16 @@ def run_island_map_init(
     if map_source in PICTURE_SOURCES:
         try:
             path = export_picture(runtime, map_source, map_session or MapViewSession(), cache_root)
-        except (ValueError, OSError, cv2.error) as exc:
+        except (TaskStopped, GameWindowClosed):
+            raise
+        except OSError:
+            runtime.log("地图拼图保存失败，请检查数据目录的写入权限和剩余空间。")
+            return IslandMapTaskResult(False, reason="stitch_failed")
+        except (ValueError, cv2.error) as exc:
             runtime.log(f"地图拼图失败，{exc}")
             reason = "MapResolutionUnsupported" if isinstance(exc, UnsupportedResolution) else "stitch_failed"
             return IslandMapTaskResult(False, reason=reason)
-        runtime.log(f"拼图已保存到 {path}")
+        runtime.log("拼图已保存。请在相册选择「全岛拼图」，重新扫描即可查看。")
         return IslandMapTaskResult(True, diagnostic_path=str(path), reason="stitched")
     # 判据是「M 图能不能打开」，不是「有没有回家按钮」——禾夏等主星球也带暖色按钮，
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
@@ -1172,7 +1177,7 @@ def _try_build_motion_driver(runtime: Runtime) -> Any | None:
         return None
 
 
-@agent_action("maapetit.island_map_init")
+@agent_action("maapetit.island_map_init", summary_filter=map_summary)
 class IslandMapInitAction(CustomAction):
     """岛屿 `M` 地图初始化 / 重建动作。"""
 

@@ -17,8 +17,7 @@ from ._panorama_south import SouthEdge
 from ._panorama_water import SeaModel
 from .bundle_stitcher import MIN_SCORE_CAP, extract_features, largest_valid_rect, match_overlap, solve_positions
 from .map_rectify import build_rectify_valid_mask, rectify_map_tile
-from .seam_compositor import composite_rows
-from .stitch import StitchConflict
+from .stitch import StitchConflict, visibility
 
 
 class GridAlignmentError(StitchConflict):
@@ -491,7 +490,7 @@ def format_grid_fit(quality: dict[str, Any]) -> list[str]:
 def stitch_zoom_grid(
     raw: Sequence[Frame], cells: Sequence[_Cell], rect: Frame, *,
     step: tuple[int, int], scale: float, canvas_limit: tuple[int, int], south: SouthEdge | None = None,
-    model: SeaModel | None = None,
+    model: SeaModel | None = None, private_mask: Frame | None = None,
 ) -> tuple[Frame, dict[str, Any]]:
     """在原始分辨率测位、选缝并裁边，一次性更新图块原点和输出比例。"""
     if not raw or len(raw) != len(cells) or len(set(cells)) != len(raw):
@@ -516,16 +515,24 @@ def stitch_zoom_grid(
     if max(x for x, _ in origins) + w > canvas_limit[0] or max(y for _, y in origins) + h > canvas_limit[1]:
         raise GridAlignmentError("拼接范围超出画布上限")
     model = model or SeaModel.perimeter(raw, cells)
-    canvas, mask = composite_rows(
-        tiles, origins, rows, [(e[0], e[1]) for e in edges], tile_valid_mask=valid,
-        protect_highlights=True, skip_blank_pixels=True, align_rows=True, model=model,
+    # A fixed black box would create false matches. Measure on the in-memory
+    # views first, then reject even partial bilinear samples from UID regions.
+    private = None
+    if private_mask is not None:
+        if private_mask.shape != (h, w):
+            raise GridAlignmentError("隐私遮罩与图块尺寸不一致")
+        projected = rectify_map_tile(private_mask, rect)
+        private = np.where(projected > 0, valid, np.uint8(0))
+    canvas, mask, extent = visibility.compose(
+        tiles, origins, rows, [(e[0], e[1]) for e in edges], valid=valid,
+        private=private, hd=True, model=model,
     )
-    x1, y1, x2, y2 = largest_valid_rect(mask)
+    x1, y1, x2, y2 = largest_valid_rect(extent)
     retained = (x2 - x1) * (y2 - y1) / mask.size
     if retained < .85:
         raise GridAlignmentError(f"无缺口矩形仅覆盖画布的 {retained:.1%}，请检查边缘或缺失区域")
     image = np.ascontiguousarray(canvas[y1:y2, x1:x2])
-    if np.mean(image.max(axis=2) <= 6) > .002:
+    if np.mean((image.max(axis=2) <= 6) & (mask[y1:y2, x1:x2] != 0)) > .002:
         raise GridAlignmentError("拼接内部存在未覆盖的黑色区域")
     quality["before_south_xyxy"] = [x1, y1, x2, y2]
     quality["step_px"] = list(step)
@@ -536,6 +543,7 @@ def stitch_zoom_grid(
         deltas = [abs(d[axis]) for d in offsets if abs(d[axis]) > abs(d[1-axis])]
         if deltas:
             quality[label + "_overlap"] = round(max(0., 1 - float(np.median(deltas)) / length), 4)
+    covered_bottom = y2
     if south is not None:
         image, inset, filled = south.extend(image, origins, rect, (x1, y1, x2, y2), model=model)
         added = image.shape[0] - (y2 - y1)
@@ -545,6 +553,13 @@ def stitch_zoom_grid(
             x1 += inset
             x2, y2 = x1 + image.shape[1], y1 + image.shape[0]
             quality.update(south_extension_px=added, interpolated_sea_px=filled)
+    if private is not None:
+        covered = mask[y1:covered_bottom, x1:x2]
+        # The southern strip is below the HUD crop. extend() returns only
+        # verified pixels and may trim columns on either side of the image.
+        if y2 > covered_bottom:
+            covered = np.pad(covered, ((0, y2-covered_bottom), (0, 0)), constant_values=255)
+        image, quality["transparent_pixels"] = visibility.transparent_gaps(image, covered)
     if scale != 1.:
         image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     canvas_h = max(mask.shape[0], y2)

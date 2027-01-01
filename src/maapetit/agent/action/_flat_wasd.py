@@ -23,6 +23,7 @@ from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_ro
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import CapturedRows, StitchSummary, check_first_turn, stitch_serpentine_rows
 from maapetit.agent.navigation.flat_step import probe_steps, probe_vertical, turn_shift, vertical_correction
+from maapetit.agent.navigation.stitch.visibility import uid_mask
 from maapetit.agent.navigation.stitch.zoom import ZOOM_CLICKS, confirm_maximum, maximum, zoom_fraction
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
@@ -582,12 +583,19 @@ def dump_scan_tiles(rows: Sequence[Sequence[Frame]], root: Path | str, tag: str 
     return str(out) if saved else ""
 
 
-def stitch_frames(rows: Sequence[Sequence[Frame]], hs: float) -> tuple[Frame, Frame, StitchSummary]:
+def stitch_frames(
+    rows: Sequence[Sequence[Frame]], hs: float, *, protect_uid: bool = False,
+) -> tuple[Frame, Frame, StitchSummary]:
     """Keep registration and composition independent of saving a world model."""
     if not rows or not rows[0]:
         raise ValueError("未采集到平面图块")
+    private = None
+    if protect_uid:
+        left, top, right, bottom = _crop_rect(1280, 720, hs)
+        private = uid_mask((left, top, right-left, bottom-top))
     return stitch_serpentine_rows(
         rows, phase_response_min=_PHASE_RESPONSE_MIN, tile_valid_mask=_scan_mask(rows[0][0], hs),
+        private_mask=private,
     )
 
 

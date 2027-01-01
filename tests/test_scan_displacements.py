@@ -100,7 +100,7 @@ def test_serpentine_turns_do_not_accumulate_unmeasured_widths(monkeypatch, dx, d
     plane[:, :2*dx] = np.random.default_rng(dx).integers(25, 220, plane[:, :2*dx].shape, dtype=np.uint8)
     rows = [[plane[y:y+h, c*dx:c*dx+w].copy() for c in (range(4) if r != 1 else reversed(range(4)))]
             for r, y in enumerate((2*dy, dy, 0))]
-    monkeypatch.setattr(bundle, "_rectified_planes", lambda tiles, mask, obs: (tiles, mask, w/2, 0.))
+    monkeypatch.setattr(bundle.GridObservations, "estimate", lambda self, tiles, mask: (w/2, 0.))
     bundle.check_first_turn(rows[:2], phase_response_min=.55, tile_valid_mask=None)
     _, _, meta = bundle.stitch_serpentine_rows(rows)
     assert meta["verified_tiles"] == 12

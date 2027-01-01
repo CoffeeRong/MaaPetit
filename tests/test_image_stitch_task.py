@@ -33,6 +33,15 @@ def scan(camera, folder, source, session=None):
     )
 
 
+def assert_masked_png(path, quality):
+    pixels = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)
+    assert pixels.shape[2] == 4
+    hidden = pixels[:, :, 3] == 0
+    assert np.count_nonzero(hidden) == quality["transparent_pixels"] > 0
+    assert not np.any(pixels[hidden])  # Even readers ignoring alpha cannot recover hidden RGB.
+    return pixels
+
+
 @pytest.mark.parametrize("source", ["stitch_hd", "stitch_flat"])
 @pytest.mark.parametrize("field", ["game", "capture", "content"])
 @pytest.mark.parametrize("size", [(1600, 901), (1599, 900)])
@@ -69,6 +78,7 @@ def test_no_grid_no_avatar_no_overwrite_even_when_the_picture_is_repeated(tmp_pa
         assert info["size"] == [image.shape[1], image.shape[0]]
         assert info["source"] == "stitch_flat"
         assert len(info["quality"]["turns"]) >= 1
+        assert_masked_png(path, info["quality"])
         outputs.add(path)
     assert len(outputs) == 2 and all(p.is_file() for p in outputs)
     assert old.read_bytes() == b"do not replace"
@@ -158,8 +168,29 @@ def test_hd_export_closes_the_map_before_composition(tmp_path, camera):
     assert info["source"] == "stitch_hd"
     assert info["sha256"] == sha256(path.read_bytes()).hexdigest()
     assert info["quality"]["tile_count"] == 16
+    assert_masked_png(path, info["quality"])
     assert all(actual >= .9 * expected for actual, expected in zip(info["size"], world.shape[1::-1]))
     assert not list(tmp_path.rglob("*.npz"))
+
+
+def test_projected_uid_masks_reject_interpolation_without_erasing_original_views(monkeypatch):
+    from maapetit.agent.navigation import bundle_stitcher as bundle
+    from maapetit.agent.navigation.map_panorama import PANO_VIEWPORT_ROI
+    from maapetit.agent.navigation.stitch import visibility
+
+    mask = visibility.uid_mask(PANO_VIEWPORT_ROI)
+    assert mask[148-72, 96-90] == 255 and mask[-1, -1] == 0
+    assert visibility.uid_mask((1100, 660, 180, 60))[-1, -1] == 255
+    # A cubic warp can carry private colors across the boundary. The mask
+    # must cover its entire kernel even when the output is no longer 1:1.
+    tile = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
+    for slope in (0., .00018):
+        monkeypatch.setattr(bundle.GridObservations, "estimate", lambda *args: (550., slope))
+        images, _, _, _, projected = bundle._rectified_planes([tile], None, None, mask)
+        canvas, visible, extent = visibility.compose(images, [(0, 0)], [[0]], [], valid=None, private=projected)
+        assert not canvas.any() and np.any(visible == 0) and np.any(visible == 255)
+        assert np.all(extent == 255)
+        assert tile.any()
 
 
 @pytest.mark.parametrize("gap", [0, 1, 31])
@@ -173,7 +204,11 @@ def test_flat_png_uses_coverage_and_keeps_the_visible_south_shore(tmp_path, came
     mask = np.full(color.shape[:2], 255, np.uint8)
     mask[-4:, :gap] = 0
     monkeypatch.setattr(export, "capture_wasd", lambda *a, **kw: [[color]])
-    monkeypatch.setattr(export, "stitch_frames", lambda *a: (color, mask, {}))
+    def render(rows, scale, *, protect_uid):
+        assert protect_uid
+        return color, mask, {}
+
+    monkeypatch.setattr(export, "stitch_frames", render)
 
     output = Path(scan(camera, tmp_path, "stitch_flat").diagnostic_path)
     png = cv2.imdecode(np.frombuffer(output.read_bytes(), np.uint8), cv2.IMREAD_UNCHANGED)

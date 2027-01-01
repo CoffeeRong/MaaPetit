@@ -86,7 +86,7 @@ def resolve_telemetry_url() -> str:
     return ""
 
 
-def telemetry_enabled() -> bool:
+def telemetry_enabled(*, allow_legacy: bool = True) -> bool:
     dev_env = os.environ.get("PI_MAAPETIT_DEV_MODE", "0").strip()
     if dev_env == "1" or not resolve_telemetry_url():
         return False
@@ -94,7 +94,7 @@ def telemetry_enabled() -> bool:
     if usage_raw is not None and usage_raw.strip() != "":
         return usage_raw.strip() == "1"
     # Backward compatibility with older MXU hosts that only inject PI_MAAPETIT_COASTAL_SAMPLES.
-    return os.environ.get("PI_MAAPETIT_COASTAL_SAMPLES", "0").strip() == "1"
+    return allow_legacy and os.environ.get("PI_MAAPETIT_COASTAL_SAMPLES", "0").strip() == "1"
 
 
 _WIN_DRIVE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]")

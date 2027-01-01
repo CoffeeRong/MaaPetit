@@ -22,8 +22,8 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame, MaskBool
-from .seam_compositor import composite_rows, median
-from .stitch import StitchConflict, correlation, lattice, turns
+from .seam_compositor import median
+from .stitch import StitchConflict, correlation, lattice, turns, visibility
 
 MIN_SCORE_CAP = 0.48
 REFINE_SCORE = 0.76
@@ -186,7 +186,7 @@ def rectify_tiles(
     tile_valid_mask: Frame | None = None, *, observations: GridObservations | None = None,
 ) -> tuple[list[Frame], float] | tuple[list[Frame], float, Frame | None]:
     """对所有瓦片做统一消失点逆映射，消除上窄下宽的透视收缩。"""
-    images, valid, _, slope = _rectified_planes(tiles, tile_valid_mask, observations)
+    images, valid, _, slope, _ = _rectified_planes(tiles, tile_valid_mask, observations)
     if slope == 0.:
         # The public result is editable even for an identity transform.
         images = [im.copy() for im in images]
@@ -197,9 +197,12 @@ def rectify_tiles(
 
 def _rectified_planes(
     tiles: Sequence[Frame], tile_valid_mask: Frame | None, observations: GridObservations | None,
-) -> tuple[list[Frame], Frame | None, float, float]:
+    private: Frame | None = None,
+) -> tuple[list[Frame], Frame | None, float, float, Frame | None]:
     """Keep the exact camera fit that generated these pixels, including its principal point."""
     h, w = tiles[0].shape[:2]
+    if private is not None and private.shape != (h, w):
+        raise ValueError("隐私遮罩与图块尺寸不一致")
     use_vm = tile_valid_mask if (tile_valid_mask is not None and tile_valid_mask.shape[:2] == (h, w)) else None
     cx, k = (observations or GridObservations()).estimate(tiles, use_vm)
     cy = (h - 1) / 2.0
@@ -208,7 +211,8 @@ def _rectified_planes(
     out_w = ((w - 2 * margin_x) // 2) * 2
     out_h = ((h - 2 * margin_y) // 2) * 2
     if k == 0.0 or out_w <= 8 or out_h <= 8:
-        return list(tiles), use_vm, cx, 0.0
+        images = list(tiles) if private is None else [t.copy() for t in tiles]
+        return images, use_vm, cx, 0.0, private
 
     yy = (np.arange(out_h, dtype=np.float64) + margin_y)[:, None]
     xx = (np.arange(out_w, dtype=np.float64) + margin_x)[None, :]
@@ -218,7 +222,11 @@ def _rectified_planes(
 
     out = [cv2.remap(t, map_x, map_y, interpolation=cv2.INTER_CUBIC) for t in tiles]
     out_vm = cv2.remap(use_vm, map_x, map_y, cv2.INTER_NEAREST) if use_vm is not None else None
-    return out, out_vm, cx, k
+    if private is not None:
+        # A cubic sample can touch either of the two pixels on each side.
+        padded = cv2.dilate(private, np.ones((5, 5), np.uint8))
+        private = cv2.remap(padded, map_x, map_y, cv2.INTER_NEAREST)
+    return out, out_vm, cx, k, private
 
 
 def extract_features(image: Frame) -> Frame:
@@ -490,6 +498,7 @@ def stitch_serpentine_rows(
     phase_response_min: float = 0.55,
     expected_step: tuple[float, float] | None = None,
     tile_valid_mask: Frame | None = None,
+    *, private_mask: Frame | None = None,
 ) -> tuple[Frame, Frame, StitchSummary]:
     """严格对齐 BPP `MapBundleStitcher.StitchSerpentineRows` 的蛇形行式拼接。
 
@@ -497,7 +506,7 @@ def stitch_serpentine_rows(
     `tile_valid_mask` 允许屏蔽左下角固定「友邻/设施/房屋」页签条，从而安全向下扩展视口保留完整南界地图行。
     """
     _ = expected_step
-    result = _align_rows(rows, phase_response_min, tile_valid_mask, check_turn=False)
+    result = _align_rows(rows, phase_response_min, tile_valid_mask, check_turn=False, private_mask=private_mask)
     assert result is not None
     return result
 
@@ -513,6 +522,7 @@ def check_first_turn(
 
 def _align_rows(
     rows: Sequence[Sequence[Frame]], phase_response_min: float, tile_valid_mask: Frame | None, *, check_turn: bool,
+    private_mask: Frame | None = None,
 ) -> tuple[Frame, Frame, StitchSummary] | None:
     row_ids: list[list[int]] = []
     originals: list[Frame] = []
@@ -530,7 +540,7 @@ def _align_rows(
         raise ValueError("Game viewport size changed while capturing the map.")
 
     observations = rows.observations if isinstance(rows, CapturedRows) else None
-    images, rect_vm, center_x, projection = _rectified_planes(originals, tile_valid_mask, observations)
+    images, rect_vm, center_x, projection, private = _rectified_planes(originals, tile_valid_mask, observations, private_mask)
     # Both pyramid levels are transient. A turn can only use its two
     # incident rows, never the full sweep's feature pyramid.
     @lru_cache(maxsize=2*max(map(len, rows)))
@@ -738,13 +748,15 @@ def _align_rows(
         (e[0], e[1]) for e, link, res in zip(edges, links, residuals)
         if link != "boundary" and res < RESIDUAL_REJECT
     ]
-    canvas, mask = composite_rows(images, origins, row_ids, pairs, tile_valid_mask=rect_vm)
-    rect_search_mask = mask
+    canvas, mask, rect_search_mask = visibility.compose(
+        images, origins, row_ids, pairs, valid=rect_vm, private=private,
+    )
     if rect_vm is not None and np.any(rect_vm == 0):
         # 最南行最西端瓦片（纯外海左下角）的固定页签缺口无更左侧瓦片补齐：在求整图裁剪框时豁免该左下角缺口，
         # 避免 largest_valid_rect 为避开左下角页签把整条南界地图（机场码头南端与南浅滩）整行裁掉；
         # 真实 mask 仍保留 0，交给下游区块拉正做平滑海面填充，绝不残留页签画面。
-        rect_search_mask = mask.copy()
+        if rect_search_mask is mask:
+            rect_search_mask = mask.copy()
         inv_ys, inv_xs = np.nonzero(rect_vm == 0)
         if inv_ys.size > 0:
             sw_id = min(row_ids[0], key=lambda idx: origins[idx][0])

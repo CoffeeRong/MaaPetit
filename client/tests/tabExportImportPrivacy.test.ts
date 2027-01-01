@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Instance, OptionDefinition, ProjectInterface } from '@/types/interface';
 import {
@@ -84,6 +85,25 @@ const testInterface: ProjectInterface = {
 };
 
 describe('tab share privacy filtering', () => {
+  it('cannot opt a recipient into stitch reporting even if a link supplies a switch', () => {
+    const project = {
+      ...testInterface,
+      ...JSON.parse(readFileSync(new URL('../../tasks/Gathering.json', import.meta.url), 'utf8')),
+      ...JSON.parse(readFileSync(new URL('../../options/Gathering.json', import.meta.url), 'utf8')),
+    };
+    const { tasks } = materializeImportedTabTasks([{
+      id: 'shared', taskName: 'island_map_init', enabled: true,
+      optionValues: {
+        MapSource: { type: 'select', caseName: 'stitch_hd' },
+        IslandMap_ShareStitchQuality: { type: 'switch', value: true },
+      },
+    }], project, 'MaaPetit');
+    expect(tasks[0].optionValues).toMatchObject({
+      MapSource: { type: 'select', caseName: 'stitch_hd' },
+      IslandMap_ShareStitchQuality: { type: 'switch', value: false },
+    });
+  });
+
   it('strips personal identity, redeem codes, and local filesystem paths from share links', async () => {
     const instance: Instance = {
       id: 'inst-privacy',
@@ -149,6 +169,7 @@ describe('tab share privacy filtering', () => {
               type: 'input',
               values: { path: 'C:\\Users\\AlicePrivate\\flat_map' },
             },
+            IslandMap_ShareStitchQuality: { type: 'switch', value: true },
             GameCacheRoot: {
               type: 'input',
               values: { path: 'C:\\Users\\AlicePrivate\\AppData\\LocalLow\\miHoYo\\game' },
@@ -191,6 +212,7 @@ describe('tab share privacy filtering', () => {
       'PERSONAL-GIFT-CODE-999',
       'PrivateShots',
       'flat_map',
+      'IslandMap_ShareStitchQuality',
       'LocalLow',
       'MyPrivateCharacter',
       '/Users/alice',

@@ -61,6 +61,39 @@ function makeTask(optionValues: SelectedTask['optionValues']): SelectedTask {
   };
 }
 
+describe('island map source options', () => {
+  const project = {
+    ...testInterface,
+    ...JSON.parse(readFileSync(new URL('../../tasks/Gathering.json', import.meta.url), 'utf8')),
+    ...JSON.parse(readFileSync(new URL('../../options/Gathering.json', import.meta.url), 'utf8')),
+  };
+  function parameters(source: string, share?: boolean) {
+    const task = { ...makeTask({
+      MapSource: { type: 'select', caseName: source },
+      FlatMapDir: { type: 'input', values: { path: 'D:/flat' } },
+      GameCacheRoot: { type: 'input', values: { path: 'D:/cache' } },
+      IslandMap_ExportDiagnostic: { type: 'switch', value: false },
+      IslandMap_PreserveOverrides: { type: 'switch', value: false },
+    }), taskName: 'island_map_init' };
+    if (share !== undefined) task.optionValues.IslandMap_ShareStitchQuality = { type: 'switch', value: share };
+    const overrides = JSON.parse(generateTaskPipelineOverride(task, project, 'petit_windows', 'default'));
+    return overrides.filter((o: Record<string, unknown>) => o.MaaPetit_IslandMapInit)
+      .at(-1).MaaPetit_IslandMapInit.custom_action_param;
+  }
+
+  it.each(['stitch_hd', 'stitch_flat'])('keeps %s separate from stored paths and diagnostics', (source) => {
+    expect(parameters(source)).toEqual({ map_source: source, share_stitch_quality: false });
+    expect(parameters(source, true)).toEqual({ map_source: source, share_stitch_quality: true });
+  });
+
+  it.each(['pano', 'flat', 'game_cache', 'flat_cache'])('preserves existing overrides for %s', (source) => {
+    expect(parameters(source, true)).toEqual({
+      map_source: source, flat_map_dir: 'D:/flat', game_cache_root: 'D:/cache',
+      export_diagnostic: false, preserve_overrides: false,
+    });
+  });
+});
+
 describe('DirectML global device selection', () => {
   const fragment = JSON.parse(readFileSync(new URL('../../options/Runtime.json', import.meta.url), 'utf8'));
   const project = { ...testInterface, ...fragment };
