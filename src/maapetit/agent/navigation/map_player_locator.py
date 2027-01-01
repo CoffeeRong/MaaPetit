@@ -22,10 +22,11 @@ import numpy as np
 
 from maapetit.agent import video_annotations
 from maapetit.agent.game_view import (
-    clamp_hs, click_hud, desquash_frame, horizontal_scale_of, ocr_roi, scale_swipe_x, squash_box, squash_xy,
+    clamp_hs, desquash_frame, horizontal_scale_of, ocr_roi, scale_swipe_x, squash_box, squash_xy,
 )
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation import beacon_nav as _bn
+from maapetit.agent.navigation.map_zoom import MAP_ZOOM_IN_PT, MapZoomReader, click_zoom
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 
@@ -1832,28 +1833,20 @@ def _zoom_map_to_max(runtime: Any, *, clicks: int = 8) -> Frame | None:
     click_fn = getattr(runtime, "click", None)
     if not callable(click_fn) and not callable(getattr(runtime, "click_hud", None)):
         return None
-    try:
-        from .map_zoom import MapZoomReader
-
-        zoom_reader: MapZoomReader | None = MapZoomReader()
-    except Exception:
-        zoom_reader = None
     prev_frac: float | None = None
     same_streak = 0
     last_fr: Frame | None = None
-    # 与 _flat_wasd._ZOOM_PLUS_CLICK = (0.036, 0.312) 对齐的 1280x720 归一化坐标 (46, 225)。
     hs_z = clamp_hs(horizontal_scale_of(runtime))
     vs_z = vertical_scale_of(runtime)
     for _ in range(max(1, int(clicks))):
         if getattr(runtime, "stopped", False):
             return None
-        click_hud(runtime, 46, 225, post_delay=0.09)
-        if zoom_reader is not None and callable(getattr(runtime, "capture", None)):
+        click_zoom(runtime, MAP_ZOOM_IN_PT, post_delay=0.09)
+        if callable(getattr(runtime, "capture", None)):
             fr = runtime.capture()
             last_fr = fr
             if _is_valid_bgr(fr):
-                zr = zoom_reader.read(fr, horizontal_scale=hs_z, vertical_scale=vs_z)
-                frac = float(zr.fraction) if zr.fraction is not None else None
+                frac = MapZoomReader.estimate_zoom_fraction(fr, horizontal_scale=hs_z, vertical_scale=vs_z)
                 if frac is not None:
                     if frac >= 0.94:
                         break
@@ -1922,12 +1915,6 @@ def locate_player_on_map_closed_loop(
     min_zoom_snapshot: tuple[Frame, tuple[float, float]] | None = None
     prev_step_in_view_dir: str | None = None
     offscreen_mem_left = 0
-    try:
-        from .map_zoom import MapZoomReader
-
-        live_zoom_reader: MapZoomReader | None = MapZoomReader()
-    except Exception:
-        live_zoom_reader = None
 
     try:
         for step in range(max_steps + 6):
@@ -1950,10 +1937,10 @@ def locate_player_on_map_closed_loop(
             last_frame = frame
             hs = clamp_hs(horizontal_scale_of(runtime))
             vs = vertical_scale_of(runtime)
-            if not zoomed_to_max and live_zoom_reader is not None and _is_valid_bgr(frame):
+            if not zoomed_to_max and _is_valid_bgr(frame):
                 # 游戏重开 M 图会保留上次 zoom=max：同步真实滑块状态，避免误用 zoom=0.0 大步长把屏内角色踢出视口！
-                zr_live = live_zoom_reader.read(frame, horizontal_scale=hs, vertical_scale=vs)
-                if zr_live.fraction is not None and zr_live.fraction >= 0.90:
+                zoom = MapZoomReader.estimate_zoom_fraction(frame, horizontal_scale=hs, vertical_scale=vs)
+                if zoom is not None and zoom >= 0.90:
                     zoomed_to_max = True
             result = locate_map_player(
                 frame,

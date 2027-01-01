@@ -6,6 +6,7 @@ import {
 } from '@/utils/photoAlbum';
 import {
   loadPhotoPreviewUrl,
+  photoSourceDirectory,
   type DecodedPreviewBlob,
   type PhotoAlbumFolder,
 } from '@/services/photoAlbumService';
@@ -123,7 +124,7 @@ export function usePhotoThumbCache(options: {
         gen: thumbGenRef.current,
         cacheKey,
         uid: activeFolder.uid,
-        directory: activeFolder.directory,
+        directory: photoSourceDirectory(activeFolder.directory, entry),
         fileName,
       });
       pumpThumbQueue();
@@ -149,7 +150,7 @@ export function usePhotoThumbCache(options: {
     }
     let cancelled = false;
     setPreviewLoading(true);
-    void loadPhotoPreviewUrl(activeFolder.directory, fileName, activeFolder.uid)
+    void loadPhotoPreviewUrl(photoSourceDirectory(activeFolder.directory, previewEntry), fileName, activeFolder.uid)
       .then((decoded) => {
         if (cancelled) {
           if (decoded) URL.revokeObjectURL(decoded.url);

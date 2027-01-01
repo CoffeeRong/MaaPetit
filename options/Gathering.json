@@ -9,6 +9,7 @@
         {
           "name": "pano",
           "label": "$option.MapSource.case.pano",
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
@@ -18,8 +19,35 @@
           }
         },
         {
+          "name": "stitch_hd",
+          "label": "$option.MapSource.case.stitch_hd",
+          "description": "$option.MapSource.stitch_note",
+          "option": ["IslandMap_ShareStitchQuality"],
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "map_source": "stitch_hd"
+              }
+            }
+          }
+        },
+        {
+          "name": "stitch_flat",
+          "label": "$option.MapSource.case.stitch_flat",
+          "description": "$option.MapSource.stitch_note",
+          "option": ["IslandMap_ShareStitchQuality"],
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "map_source": "stitch_flat"
+              }
+            }
+          }
+        },
+        {
           "name": "flat",
           "label": "$option.MapSource.case.flat",
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
@@ -31,6 +59,7 @@
         {
           "name": "game_cache",
           "label": "$option.MapSource.case.game_cache",
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
@@ -42,11 +71,38 @@
         {
           "name": "flat_cache",
           "label": "$option.MapSource.case.flat_cache",
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
                 "map_source": "flat_cache"
               }
+            }
+          }
+        }
+      ]
+    },
+    "IslandMap_ShareStitchQuality": {
+      "type": "switch",
+      "label": "$option.IslandMap_ShareStitchQuality.label",
+      "description": "$option.IslandMap_ShareStitchQuality.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": { "share_stitch_quality": true }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": { "share_stitch_quality": false }
             }
           }
         }

@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from threading import Event
 import time
 import traceback
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from maapetit.agent import video_annotations
 from maapetit.agent.debug_hud import debug_hud_scope, emit_log as hud_log, finish_scope as finish_debug_hud
 from maapetit.agent.performance import action_profile
@@ -83,10 +83,48 @@ def local_registration(resource: Resource) -> Generator[dict[str, Any], None, No
         _LOCAL_REGISTRATION.reset(token)
 
 
+# An action with multiple modes can keep the default report, suppress it
+# entirely (None), or supply an allowlisted summary without node or device data.
+type _SummaryFilter = Callable[[CustomAction.RunArg, dict[str, object]], Literal["default"] | dict[str, object] | None]
+
+
+def _report_action(
+    name: str, context: Context, argv: CustomAction.RunArg, outcome: str, started_at: float,
+    t_metrics: dict[str, object], summary_filter: _SummaryFilter | None,
+) -> None:
+    if name in _TELEMETRY_SILENT_ACTIONS:
+        return
+    filtered = summary_filter(argv, t_metrics) if summary_filter else "default"
+    if filtered is None:
+        return
+    standard = filtered == "default"
+    metrics = t_metrics if standard else filtered
+    duration_s = round(max(0.0, time.monotonic() - started_at), 1)
+    summary_data = {
+        "action": str(name),
+        "outcome": outcome,
+        "duration_s": duration_s if standard else round(duration_s, -1),
+        "early_stop": bool(outcome == "stopped" and duration_s <= 60.0),
+    }
+    if standard:
+        summary_data["node"] = str(argv.node_name or "")
+    if metrics:
+        summary_data["metrics"] = dict(metrics)
+    emit_event("task_summary", summary_data)
+    if not standard:
+        return
+    task_ctrl = getattr(getattr(context, "tasker", None), "controller", None)
+    if task_ctrl is not None:
+        emit_env_profile_once(controller=task_ctrl)
+    else:
+        emit_env_profile_once()
+
+
 def agent_action(
     name: str,
     *,
     stop_on_failure: bool = False,
+    summary_filter: _SummaryFilter | None = None,
 ) -> Callable[[type[_ActionT]], type[_ActionT]]:
     def register(cls: type[_ActionT]) -> type[_ActionT]:
         run = cls.run
@@ -166,26 +204,10 @@ def agent_action(
                     return False
                 finally:
                     finish_debug_hud(outcome)
-                    if name not in _TELEMETRY_SILENT_ACTIONS:
-                        try:
-                            duration_s = round(max(0.0, time.monotonic() - started_at), 1)
-                            summary_data = {
-                                "action": str(name),
-                                "node": str(argv.node_name or ""),
-                                "outcome": outcome,
-                                "duration_s": duration_s,
-                                "early_stop": bool(outcome == "stopped" and duration_s <= 60.0),
-                            }
-                            if t_metrics:
-                                summary_data["metrics"] = dict(t_metrics)
-                            emit_event("task_summary", summary_data)
-                            task_ctrl = getattr(getattr(context, "tasker", None), "controller", None)
-                            if task_ctrl is not None:
-                                emit_env_profile_once(controller=task_ctrl)
-                            else:
-                                emit_env_profile_once()
-                        except Exception:
-                            pass
+                    try:
+                        _report_action(name, context, argv, outcome, started_at, t_metrics, summary_filter)
+                    except Exception:
+                        pass
                     # Startup is a prerequisite for the entire queue. Ordinary
                     # actions retain their existing skip-on-failure behavior.
                     if stop_on_failure and not succeeded:

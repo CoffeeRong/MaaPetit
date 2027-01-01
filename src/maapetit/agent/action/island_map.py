@@ -27,7 +27,7 @@ from maapetit.agent.img_types import Frame, MaskBool, U8Array
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.diagnostics import diagnostic_image
-from maapetit.agent.game_view import click_hud, horizontal_scale_of, ocr_roi
+from maapetit.agent.game_view import horizontal_scale_of, ocr_roi
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.navigation.island_cache import (
@@ -45,13 +45,15 @@ from maapetit.agent.navigation.pose_fusion import (
 )
 from maapetit.agent.navigation._panorama_spherical import SphericalUnwarpSpec, build_rigid_valid_mask_with_unwarp, clamp_reprobe_grid
 from maapetit.agent.navigation._panorama_sweep import format_coverage_summary
-from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, MAP_ZOOM_OUT_PT, estimate_bg_shift_robust
+from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, estimate_bg_shift_robust
+from maapetit.agent.navigation.map_zoom import MAP_ZOOM_OUT_PT, click_zoom
 from maapetit.agent.navigation.map_rectify import (
     RectifyConfig, build_island_id, build_player_overlay_mask, build_trapezoid_homography,
     compute_center_dhash, estimate_trapezoid_from_image, mask_player_overlay,
     match_existing_island_id, rectify_map_tile, same_planet_name, slugify_planet_name,
 )
 from maapetit.agent.navigation.map_session import MapViewSession
+from ._island_stitch import PICTURE_SOURCES, UnsupportedResolution, export_picture, map_summary
 from ._island_flat import (
     attach_terrain, attach_terrain_from_meta, filter_buildings_by_nav_world, try_flat_map_source,
 )
@@ -172,7 +174,7 @@ def _zoom_out_to_min(runtime: Any, initial_frame: Frame, session: MapViewSession
     for _ in range(2):
         if runtime.stopped:
             return None
-        click_hud(runtime, MAP_ZOOM_OUT_PT[0], MAP_ZOOM_OUT_PT[1], post_delay=ZOOM_CLICK_POST_DELAY)
+        click_zoom(runtime, MAP_ZOOM_OUT_PT, post_delay=ZOOM_CLICK_POST_DELAY)
     nxt = wait_zoom_settle(runtime)
     return nxt if (nxt is not None and session.is_visible(nxt, runtime=runtime)) else initial_frame
 
@@ -720,6 +722,20 @@ def run_island_map_init(
     motion_driver: Any | None = None, map_source: str = "pano", flat_map_dir: str | Path | None = None, game_cache_root: str | Path | None = None,
 ) -> IslandMapTaskResult:
     """执行岛屿地图初始化/重建：开图 → 3-DOF 刚性 2D 蛇形拼接 → 识别 → 建栅格 → 可选标定 → 落盘。"""
+    if map_source in PICTURE_SOURCES:
+        try:
+            path = export_picture(runtime, map_source, map_session or MapViewSession(), cache_root)
+        except (TaskStopped, GameWindowClosed):
+            raise
+        except OSError:
+            runtime.log("地图拼图保存失败，请检查数据目录的写入权限和剩余空间。")
+            return IslandMapTaskResult(False, reason="stitch_failed")
+        except (ValueError, cv2.error) as exc:
+            runtime.log(f"地图拼图失败，{exc}")
+            reason = "MapResolutionUnsupported" if isinstance(exc, UnsupportedResolution) else "stitch_failed"
+            return IslandMapTaskResult(False, reason=reason)
+        runtime.log("拼图已保存。请在相册选择「全岛拼图」，重新扫描即可查看。")
+        return IslandMapTaskResult(True, diagnostic_path=str(path), reason="stitched")
     # 判据是「M 图能不能打开」，不是「有没有回家按钮」——禾夏等主星球也带暖色按钮，
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
@@ -1162,13 +1178,14 @@ def _try_build_motion_driver(runtime: Runtime) -> Any | None:
         return None
 
 
-@agent_action("maapetit.island_map_init")
+@agent_action("maapetit.island_map_init", summary_filter=map_summary)
 class IslandMapInitAction(CustomAction):
     """岛屿 `M` 地图初始化 / 重建动作。"""
 
     def run(self, context, argv):
         params = parse_custom_param(getattr(argv, "custom_action_param", None), "岛屿地图初始化参数")
-        run_cal = _parse_bool(params.get("run_calibration"), False)
+        source = str(params.get("map_source", "pano") or "pano")
+        run_cal = source not in PICTURE_SOURCES and _parse_bool(params.get("run_calibration"), False)
         runtime = Runtime(context)
         return run_island_map_init(
             runtime,
@@ -1177,7 +1194,7 @@ class IslandMapInitAction(CustomAction):
             run_calibration=run_cal,
             preserve_overrides=_parse_bool(params.get("preserve_overrides"), True),
             export_diagnostic=_parse_bool(params.get("export_diagnostic"), True),
-            map_source=str(params.get("map_source", "pano") or "pano"),
+            map_source=source,
             flat_map_dir=params.get("flat_map_dir") or None,
             game_cache_root=params.get("game_cache_root") or None,
             motion_driver=_try_build_motion_driver(runtime) if run_cal else None,

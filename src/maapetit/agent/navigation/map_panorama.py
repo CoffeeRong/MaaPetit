@@ -31,6 +31,8 @@ from ._panorama_graph import (
 )
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
 from ._panorama_spherical import coerce_unwarp_spec, unwarp_spherical_strip
+from ._panorama_sweep import ScanFrameReader
+from .map_zoom import MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT, click_zoom
 from ._panorama_reg import (
     _DILATE_KERNEL, _PANO_BF, _PANO_ORB, _detect_protruding_pier_x, _dynamic_label_mask,
     _highpass_map_feature, _ncc_2d, _ocr_hit_center, _orb_ransac_shift, _overlap_highpass_ncc,
@@ -42,7 +44,6 @@ from ._panorama_reg import (
 
 from maapetit.agent.game_view import (
     clamp_hs,
-    click_hud,
     desquash_frame,
     horizontal_scale_of,
     hud_x,
@@ -53,10 +54,6 @@ from maapetit.agent.game_view import (
 
 PANO_VIEWPORT_ROI: tuple[int, int, int, int] = (90, 72, 1120, 398)
 PANO_SCHEMA_VERSION: int = 1
-MAP_ZOOM_OUT_PT: tuple[int, int] = (47, 439)
-# 与 `_flat_wasd._ZOOM_PLUS = (0.036, 0.312)` 同一点，换算到 1280×720 坐标。
-# 放大后一屏是局部平面，球面拱曲带来的像素→米制畸变最小，定位比缩小时准。
-MAP_ZOOM_IN_PT: tuple[int, int] = (46, 225)
 
 _OffscreenDir = Literal["west", "east", "north", "south"]
 
@@ -90,6 +87,23 @@ ISLAND_2D_CONFIG = PanoramaConfig(
     name="island_2d", zone="inland", cache_stem="island_2d_pano", max_cross_px=120.0,
     max_canvas_w=4608, max_canvas_h=4096, max_abs_x=4000.0, max_abs_y=3600.0,
 )
+
+
+def same_map_strips(a: Frame, b: Frame, config: PanoramaConfig = ISLAND_2D_CONFIG) -> bool:
+    """Compare the cropped map background, independent of fixed HUD pixels."""
+    ga, gb = _to_gray(a), _to_gray(b)
+    if float(np.mean(cv2.absdiff(ga, gb))) < 1.5:
+        return True
+    ha, wa = ga.shape[:2]
+    mx, my = max(2, int(wa * config.inner_margin_ratio)), max(2, int(ha * 0.12))
+    if (wa - 2 * mx) < 20 or (ha - 2 * my) < 20:
+        return False
+    hpa, hpb = _highpass_map_feature(ga, as_uint8=False), _highpass_map_feature(gb, as_uint8=False)
+    pa_in, pb_in = hpa[my : ha - my, mx : wa - mx], hpb[my : ha - my, mx : wa - mx]
+    # 纯色 + 强暗角残差曲率（std < 0.18）在不同亮度帧间也会出现高 NCC，禁止误判为未移动。
+    if float(np.std(pa_in)) < 0.18 or float(np.std(pb_in)) < 0.18:
+        return False
+    return _ncc_2d(pa_in, pb_in) >= config.zero_ncc_dup_thresh
 
 
 def default_pano_cache_dir() -> Path:
@@ -775,19 +789,7 @@ class IslandPanoramaCache:
         return MapPose(zone=self.config.zone, confidence=float(conf), offscreen_dir=off_dir, mode="pano")
 
     def _is_strip_unchanged(self, a: Frame, b: Frame) -> bool:
-        ga, gb = _to_gray(self.crop_map_strip(a)), _to_gray(self.crop_map_strip(b))
-        if float(np.mean(cv2.absdiff(ga, gb))) < 1.5:
-            return True
-        ha, wa = ga.shape[:2]
-        mx, my = max(2, int(wa * self.config.inner_margin_ratio)), max(2, int(ha * 0.12))
-        if (wa - 2 * mx) < 20 or (ha - 2 * my) < 20:
-            return False
-        hpa, hpb = _highpass_map_feature(ga, as_uint8=False), _highpass_map_feature(gb, as_uint8=False)
-        pa_in, pb_in = hpa[my : ha - my, mx : wa - mx], hpb[my : ha - my, mx : wa - mx]
-        # 纯色 + 强暗角残差曲率（std < 0.18）在不同亮度帧间也会出现高 NCC，禁止误判为未移动。
-        if float(np.std(pa_in)) < 0.18 or float(np.std(pb_in)) < 0.18:
-            return False
-        return _ncc_2d(pa_in, pb_in) >= self.config.zero_ncc_dup_thresh
+        return same_map_strips(self.crop_map_strip(a), self.crop_map_strip(b), self.config)
 
     def _maybe_zoom_out(self, runtime: Any, cur: Frame, still_open: Callable[[Frame], bool], normalize_zoom: bool) -> Frame | None:
         if not normalize_zoom or not callable(getattr(runtime, "click", None)):
@@ -795,7 +797,7 @@ class IslandPanoramaCache:
         for _ in range(2):
             if runtime.stopped:
                 return None
-            click_hud(runtime, MAP_ZOOM_OUT_PT[0], MAP_ZOOM_OUT_PT[1], post_delay=0.22)
+            click_zoom(runtime, MAP_ZOOM_OUT_PT, post_delay=0.22)
         nxt = runtime.capture()
         return nxt if still_open(nxt) else cur
 
@@ -885,8 +887,11 @@ class IslandPanoramaCache:
             tiles, signs, grid_coords, eff_rows, eff_cols, expanded, south_reason = sweep_2d_grid_adaptive(
                 runtime, cur, rows=rows, cols=cols, anchor_nw=anchor_nw, half_h=half_h, half_v=half_v,
                 max_rows=max_expand_rows, max_cols=max_expand_cols,
-                crop_fn=self.crop_map_strip, still_open=still_open, unchanged_fn=self._is_strip_unchanged,
+                crop_fn=self.crop_map_strip, capture=ScanFrameReader(runtime, still_open).read,
+                unchanged_fn=self._is_strip_unchanged,
             )
+            if runtime.stopped or south_reason == "aborted":
+                return False
         else:
             tiles, signs, grid_coords = [cur], [], [(0, 0)]
             cur_r, cur_c, map_aborted = 0, 0, False
@@ -997,7 +1002,7 @@ class PanoramaMapLocator:
 
 
 __all__ = [
-    "ISLAND_2D_CONFIG", "IslandPanoramaCache", "MAP_ZOOM_OUT_PT", "NullMapLocator",
+    "ISLAND_2D_CONFIG", "IslandPanoramaCache", "MAP_ZOOM_IN_PT", "MAP_ZOOM_OUT_PT", "NullMapLocator",
     "PANO_SCHEMA_VERSION", "PANO_VIEWPORT_ROI", "PanoramaConfig", "PanoramaMapLocator",
     "SOUTH_COAST_CONFIG", "SouthCoastPanoramaCache", "default_pano_cache_dir",
     "detect_pano_coast_bounds", "estimate_bg_shift_robust", "estimate_vignette_ratio",

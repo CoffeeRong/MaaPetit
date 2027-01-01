@@ -12,13 +12,7 @@
       "controller": [
         "petit_windows"
       ],
-      "option": [
-        "MapSource",
-        "FlatMapDir",
-        "GameCacheRoot",
-        "IslandMap_PreserveOverrides",
-        "IslandMap_ExportDiagnostic"
-      ]
+      "option": ["MapSource"]
     },
     {
       "name": "island_map_update",

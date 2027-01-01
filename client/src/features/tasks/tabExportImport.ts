@@ -263,6 +263,9 @@ function fromBase64Url(str: string): Uint8Array {
 
 const NON_SHAREABLE_INPUT_TYPES = new Set(['file', 'directory', 'folder']);
 
+// A shared task describes how to scan. Only its recipient can opt into reporting.
+const STITCH_REPORTING = 'IslandMap_ShareStitchQuality';
+
 // 不随配置分享链接外泄的个人身份、兑换码与本机路径/参数字段。
 const NON_SHAREABLE_INPUT_FIELDS: Record<string, ReadonlySet<string>> = {
   __MXU_WEBHOOK_OPTION__: new Set(['url']),
@@ -280,6 +283,7 @@ function shareableOptions(
 ): Record<string, OptionValue> {
   const result: Record<string, OptionValue> = {};
   for (const [key, option] of Object.entries(options)) {
+    if (key === STITCH_REPORTING) continue;
     if (option.type !== 'input') {
       result[key] = option;
       continue;
@@ -498,6 +502,7 @@ export function materializeImportedTabTasks(
         mergedOptions,
         projectName,
       );
+      delete cleanedValues[STITCH_REPORTING];
       const mergedValues = taskDef.option
         ? initializeAllOptionValues(taskDef.option, mergedOptions, { ...cleanedValues })
         : cleanedValues;

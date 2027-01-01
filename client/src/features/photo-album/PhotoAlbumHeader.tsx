@@ -87,6 +87,7 @@ export function PhotoAlbumHeader({
     { value: 'game', label: t('photoAlbum.game'), disabled: exporting },
     { value: 'fishing', label: t('photoAlbum.fishing'), disabled: exporting },
     { value: 'feast', label: t('photoAlbum.feast'), disabled: exporting },
+    { value: 'panorama', label: t('photoAlbum.panorama'), disabled: exporting },
   ];
   const exportCount = selectedCount > 0 ? selectedCount : visibleCount;
   const isScreenshot = source !== 'game';
@@ -212,7 +213,7 @@ export function PhotoAlbumHeader({
       }
       actions={
         <>
-          {isScreenshot && folders.length > 0 && (
+          {isScreenshot && source !== 'panorama' && folders.length > 0 && (
             <SelectDropdown
               className="album-folder"
               value={folderKey ?? ''}
@@ -270,15 +271,17 @@ export function PhotoAlbumHeader({
                 disabled={scanning || exporting}
                 onClick={onRescan}
               />
-              <Button
-                variant="quiet"
-                iconOnly
-                icon={<FolderSearch className="size-4" />}
-                tooltip={pickLabel}
-                ariaLabel={pickLabel}
-                disabled={exporting}
-                onClick={onPickSourceDir}
-              />
+              {source !== 'panorama' && (
+                <Button
+                  variant="quiet"
+                  iconOnly
+                  icon={<FolderSearch className="size-4" />}
+                  tooltip={pickLabel}
+                  ariaLabel={pickLabel}
+                  disabled={exporting}
+                  onClick={onPickSourceDir}
+                />
+              )}
             </>
           ) : (
             <ActionMenu

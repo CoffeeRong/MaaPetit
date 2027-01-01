@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
@@ -17,6 +17,7 @@ import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 
 export interface PhotoLightboxModalProps {
   open: boolean;
+  panorama: boolean;
   entry: PhotoAlbumEntry | null;
   index: number;
   total: number;
@@ -34,6 +35,7 @@ export interface PhotoLightboxModalProps {
 
 export function PhotoLightboxModal({
   open,
+  panorama,
   entry,
   index,
   total,
@@ -75,6 +77,7 @@ export function PhotoLightboxModal({
 
   if (!open || !entry) return null;
 
+  const preview = previewBlob && failedUrl !== previewBlob.url ? previewBlob : null;
   const title = formatPhotoDateTime(entry.timestampMs) || entry.id;
 
   return (
@@ -171,10 +174,17 @@ export function PhotoLightboxModal({
                 <Loader2 className="h-6 w-6 animate-spin" />
                 <span className="text-body">{t('common.loading')}</span>
               </div>
-            ) : previewBlob && failedUrl !== previewBlob.url ? (
+            ) : preview && panorama ? (
+              <PanoramaPreview
+                key={preview.url}
+                url={preview.url}
+                title={title}
+                onError={() => setFailedUrl(preview.url)}
+              />
+            ) : preview ? (
               <img
-                src={previewBlob.url}
-                onError={() => setFailedUrl(previewBlob.url)}
+                src={preview.url}
+                onError={() => setFailedUrl(preview.url)}
                 alt={title}
                 className="max-h-full max-w-full rounded-sm object-contain"
               />
@@ -199,5 +209,66 @@ export function PhotoLightboxModal({
         </div>
       </div>
     </ModalPortal>
+  );
+}
+
+/** Keep the original image in the DOM while switching between fit and pixel inspection. */
+function PanoramaPreview({ url, title, onError }: { url: string; title: string; onError: () => void }) {
+  const { t } = useTranslation();
+  const [actualSize, setActualSize] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const view = viewport.current;
+    if (!view || !actualSize) return;
+    view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2;
+    view.scrollTop = (view.scrollHeight - view.clientHeight) / 2;
+  }, [actualSize]);
+
+  return (
+    <>
+      <div
+        ref={viewport}
+        className="flex h-full w-full overflow-auto overscroll-contain"
+        tabIndex={actualSize ? 0 : undefined}
+        onKeyDown={(event) => {
+          if (actualSize && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) event.stopPropagation();
+        }}
+        onPointerDown={(event) => {
+          if (!actualSize || !event.isPrimary || event.button !== 0 || event.target === event.currentTarget) return;
+          const view = event.currentTarget;
+          view.setPointerCapture(event.pointerId);
+          drag.current = { x: view.scrollLeft + event.clientX, y: view.scrollTop + event.clientY };
+        }}
+        onPointerMove={(event) => {
+          const view = event.currentTarget;
+          if (!drag.current || !view.hasPointerCapture(event.pointerId)) return;
+          view.scrollLeft = drag.current.x - event.clientX;
+          view.scrollTop = drag.current.y - event.clientY;
+        }}
+        onLostPointerCapture={() => { drag.current = null; }}
+      >
+        <img
+          src={url}
+          alt={title}
+          onError={onError}
+          draggable={false}
+          className={clsx('m-auto shrink-0 rounded-sm', actualSize
+            ? 'max-w-none touch-none cursor-grab active:cursor-grabbing'
+            : 'max-h-full max-w-full object-contain')}
+        />
+      </div>
+      <button
+        type="button"
+        aria-pressed={actualSize}
+        aria-label={t('photoAlbum.actualSize')}
+        data-mp-tooltip={t('photoAlbum.actualSize')}
+        className="absolute bottom-6 right-6 rounded-md border border-white/30 bg-black/65 px-3 py-1.5 font-mono text-body text-white hover:bg-black/85 aria-pressed:bg-accent"
+        onClick={() => setActualSize((value) => !value)}
+      >
+        1:1
+      </button>
+    </>
   );
 }

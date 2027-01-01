@@ -21,6 +21,8 @@ export interface DecodedPhotoResult extends DecodedImageFormat {
 export interface PhotoAlbumEntry {
   /** Plain images use their full filename as the id, including the extension. */
   imageFile?: string;
+  /** A single published map.png lives in each timestamped stitch directory. */
+  stitchRun?: string;
   id: string;
   /** Local capture time or file modification time in epoch milliseconds, if available. */
   timestampMs: number | null;
@@ -287,6 +289,7 @@ export function formatPhotoDateOnly(timestampMs: number | null): string {
 
 /** Build a clean, sortable export filename (e.g. `20261204_120449_579.png`). */
 export function buildExportFileName(entry: PhotoAlbumEntry, ext: string): string {
+  if (entry.stitchRun) return entry.stitchRun + '.png';
   if (entry.imageFile) return entry.imageFile;
   const safeExt = ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`;
   if (entry.timestampMs !== null) {

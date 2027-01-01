@@ -14,6 +14,7 @@ export const defaultScreenshotFolders = {
   feast: screenshotDirectories.get('AutoCook_MiracleFeastScreenshotDir')!,
 };
 export type ScreenshotSource = keyof typeof defaultScreenshotFolders;
+export const panoramaDirectory = 'cache/islands/_stitches';
 
 export const screenshotTasks = new Map<string, {
   source: ScreenshotSource;

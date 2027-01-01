@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
+import { panoramaDirectory } from '@/utils/screenshotFolder';
 import {
   formatPhotoDateOnly,
   maskUidInPath,
@@ -18,6 +19,7 @@ import {
   loadSavedPhotoAlbumPrefs,
   openExportDirectory,
   pickAlbumDirectory,
+  scanPanoramaAlbum,
   scanScreenshotAlbum,
   type PhotoAlbumFolder,
   type PhotoAlbumSource,
@@ -194,9 +196,9 @@ export function usePhotoAlbum(open: boolean) {
     if (!activeAccount) return null;
     return { uid: activeAccount.uid, directory: activeAccount.uidDir, entries: activeAccount.entries };
   }, [isScreenshot, screenshots, activeAccount]);
-  const displayDir = isScreenshot
-    ? maskUidInPath(currentFolder?.path ?? '')
-    : revealUid ? gameDir : maskUidInPath(gameDir, accounts.map((account) => account.uid));
+  const displayDir = source === 'panorama' ? panoramaDirectory
+    : isScreenshot ? maskUidInPath(currentFolder?.path ?? '')
+      : revealUid ? gameDir : maskUidInPath(gameDir, accounts.map((account) => account.uid));
   const sortedEntries = useMemo(
     () => sortPhotoEntries([...(activeFolder?.entries ?? [])], sortOrder),
     [activeFolder, sortOrder],
@@ -243,14 +245,16 @@ export function usePhotoAlbum(open: boolean) {
   }, [revokeAllThumbs, revokePreviewUrl]);
 
   function rememberFolder(key: string) {
-    if (source === 'game') return;
+    if (source === 'game' || source === 'panorama') return;
     folderPrefs.current[source].key = key;
     savePhotoAlbumPref(source === 'feast' ? 'feastFolder' : 'fishingFolder', key, instanceId);
   }
 
   function screenshotError(err: unknown) {
     const code = err instanceof Error ? err.message : String(err);
-    if (code === 'PHOTO_ALBUM_FOLDER_MISSING') return t('photoAlbum.folderMissing');
+    if (code === 'PHOTO_ALBUM_FOLDER_MISSING') {
+      return source === 'panorama' ? t('photoAlbum.panoramaEmpty') : t('photoAlbum.folderMissing');
+    }
     if (code === 'PHOTO_ALBUM_NO_IMAGES') return t('photoAlbum.noImages');
     return t('photoAlbum.folderUnreadable');
   }
@@ -271,6 +275,11 @@ export function usePhotoAlbum(open: boolean) {
       if (isScreenshot) {
         setFolders([]);
         setCurrentFolder(null);
+        if (source === 'panorama') {
+          const result = await scanPanoramaAlbum(signal);
+          if (!signal.aborted) setScreenshots(result);
+          return;
+        }
         const prefs = folderPrefs.current;
         if (prefs.instanceId !== instanceId) {
           const saved = loadSavedPhotoAlbumPrefs(instanceId);
@@ -452,6 +461,7 @@ export function usePhotoAlbum(open: boolean) {
   }, []);
 
   async function pickSourceDir() {
+    if (source === 'panorama') return;
     const task = beginExport('picking');
     if (!task) return;
     const scan = scanRef.current;

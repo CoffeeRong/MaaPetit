@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getScreenshotFolders, parseScreenshotTime, protectedScreenshotDirs } from '@/services/screenshotAlbum';
 import {
   exportLocalPhotos, loadPhotoPreviewUrl, loadSavedPhotoAlbumPrefs, openExportDirectory,
-  savePhotoAlbumPref, scanScreenshotAlbum,
+  photoSourceDirectory, savePhotoAlbumPref, scanPanoramaAlbum, scanScreenshotAlbum,
 } from '@/services/photoAlbumService';
 import { formatPhotoDateOnly, isForbiddenExportTarget, sortPhotoEntries } from '@/utils/photoAlbum';
 import { migrateAutoCookTask } from '@/tasks/autoCookMigration';
@@ -51,6 +51,49 @@ beforeEach(() => {
   vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ close: vi.fn() }));
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('discovers only complete local stitch runs and exports each PNG under a distinct name', async () => {
+  const root = win32.resolve('C:/Data/cache/islands/_stitches');
+  const runs = ['1', '2', '3', '4', '5'].map((n) => '20261231-192307-' + n.repeat(32));
+  const dir = (name: string, isSymlink = false) => ({ name, isDirectory: true, isSymlink });
+  fs.readDir.mockImplementation(async (path: string) => {
+    if (path === root) return [
+      file('random.jpg'), dir('.' + runs[0]), dir('../elsewhere'), dir(runs[4], true),
+      ...runs.slice(0, 4).map((name) => dir(name)),
+    ];
+    if (path.endsWith(runs[2])) return [file('map.png')];
+    if (path.endsWith(runs[3])) return [file('manifest.json'), { ...file('map.png'), isSymlink: true }];
+    return [file('manifest.json'), file('map.png'), file('tile_01.png')];
+  });
+  const scan = await scanPanoramaAlbum();
+  expect(scan.directory).toBe(root);
+  expect(scan.uid).toBeNull();
+  expect(scan.entries.map((e) => e.id)).toEqual(runs.slice(0, 2));
+  expect(scan.entries[0].timestampMs).toBe(new Date(2026, 11, 31, 19, 23, 7).getTime());
+  expect(fs.readDir).toHaveBeenCalledTimes(5);
+  expect(fs.readFile).not.toHaveBeenCalled();
+  expect(() => photoSourceDirectory(root, { ...scan.entries[0], stitchRun: '../outside' })).toThrow();
+  const protectedDirs = await protectedScreenshotDirs([], []);
+  expect(protectedDirs).toContain(root);
+  expect(isForbiddenExportTarget(win32.join(root, runs[0]), { ...options, screenshotDirs: protectedDirs })).toBe(true);
+  expect(fs.mkdir).not.toHaveBeenCalled();
+  const result = await exportLocalPhotos({ ...options, uidDir: root, entries: scan.entries, screenshotDirs: protectedDirs });
+  expect(result.exported).toBe(2);
+  expect(fs.readFile.mock.calls.map(([path]) => path)).toEqual(runs.slice(0, 2).map((n) => win32.join(root, n, 'map.png')));
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'publish_album_photo').map(([, args]) => args.name))
+    .toEqual(runs.slice(0, 2).map((n) => n + '.png'));
+  fs.exists.mockImplementation(async (path: string) => path.endsWith(runs[0] + '.png'));
+  const next = await exportLocalPhotos({ ...options, uidDir: root, entries: scan.entries, screenshotDirs: protectedDirs });
+  expect(next).toMatchObject({ skipped: 1, exported: 1, failed: 0 });
+});
+
+it('does not turn inaccessible stitch folders into empty albums', async () => {
+  fs.readDir.mockRejectedValueOnce(new Error('ENOENT')).mockRejectedValueOnce(new Error('Access denied'));
+  await expect(scanPanoramaAlbum()).rejects.toThrow('PHOTO_ALBUM_FOLDER_MISSING');
+  await expect(scanPanoramaAlbum()).rejects.toThrow('Access denied');
+  fs.readDir.mockResolvedValue([]);
+  await expect(scanPanoramaAlbum()).resolves.toMatchObject({ entries: [] });
+});
 
 it('follows the preferred task across edits, prioritizes enabled captures, and merges duplicate paths', async () => {
   const selectedTasks = [fishingTask('coast', 'fish', false), fishingTask('pond', 'C:/DATA/Fish')];
@@ -166,6 +209,11 @@ it('restores the source, manual folder and task preference independently from th
   expect(loadSavedPhotoAlbumPrefs()).toMatchObject({
     gameDir: 'D:\\game', source: 'feast', feastFolder: 'custom', feastCustomDir: 'D:/Meals',
     customDir: directory, fishingFolder: 'task:pond',
+  });
+  savePhotoAlbumPref('source', 'panorama');
+  expect(loadSavedPhotoAlbumPrefs()).toMatchObject({
+    source: 'panorama', feastFolder: 'custom', feastCustomDir: 'D:/Meals',
+    fishingFolder: 'task:pond', customDir: directory,
   });
 });
 
