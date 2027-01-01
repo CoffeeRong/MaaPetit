@@ -8,6 +8,8 @@ In **Island Map Init / Rebuild**, set **Map Source** to **Image only · HD sweep
 
 Each successful scan creates a folder under `cache/islands/_stitches/` in the data directory. It contains `map.png` and a `manifest.json` recording the resolutions, alignment quality and image checksum. Both modes ignore import and cache paths and leave saved maps intact. Interrupted scans, unconfirmed zoom and unreliable overlaps produce no picture.
 
+Flat grid keeps the visible southern shore. If the map tabs obscure the lower-left corner throughout the scan, those pixels are transparent in the PNG. The manifest records their count in `quality.transparent_pixels`.
+
 ## Built-in Presets
 
 Click `+` on the top bar to create a tab from a built-in preset:

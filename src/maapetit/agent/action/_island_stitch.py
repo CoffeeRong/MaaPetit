@@ -130,8 +130,15 @@ def _capture_flat(runtime: Any, visible: Callable[[Frame], bool]) -> _Render:
 
     def compose() -> tuple[Frame, dict[str, Any]]:
         runtime.log(f"平面扫描完成，正在拼接 {sum(map(len, rows))} 张图块（{len(rows)} 行）。")
-        image, _, quality = stitch_frames(rows, 1.)
-        return image, dict(quality)
+        image, coverage, quality = stitch_frames(rows, 1.)
+        # This one-shot export owns the frames. Release them before allocating
+        # the alpha channel for the corner hidden by the map tabs.
+        rows.clear()
+        missing = coverage.size - cv2.countNonZero(coverage)
+        if missing:
+            image = cv2.cvtColor(image, cv2.COLOR_BGR2BGRA)
+            image[:, :, 3] = coverage
+        return image, {**quality, "transparent_pixels": missing}
 
     return compose
 

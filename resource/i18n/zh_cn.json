@@ -709,7 +709,7 @@
   "option.Fishing_CustomStopLimits.input.max_duration_minutes.description": "从本条钓鱼任务开始执行时计时；巡逻、找鱼、等咬钩都算，排队与失焦自动暂停的时间不算。",
   "option.Fishing_CustomStopLimits.input.positive_int.pattern_msg": "请输入大于 0 的正整数（留空表示不限制此项）。",
   "task.island_map_init.label": "岛屿地图初始化 / 重建（自动化扫图）",
-  "task.island_map_init.description": "自动化扫图任务：自动打开 M 大地图并缩放到最小，执行梯形透视拉正与 2D 蛇形拼接，自动识别普通树、果树、建筑、木桥、河流与悬崖并生成加权寻路缓存；首次使用悬浮小地图或寻路前运行一次。",
+  "task.island_map_init.description": "选择「仅拼图」可导出当前岛屿全图。高清拖扫和平面网格都将图片和清单保存到 cache/islands/_stitches，不读取游戏缓存，也不更新已建地图。首次使用悬浮小地图或寻路时，请先选择默认全景拼接等建图模式。",
   "task.island_map_update.label": "岛屿地图更新（自动化增量扫图）",
   "task.island_map_update.description": "自动化增量扫图任务：重新扫图并与当前岛屿已有缓存配准对齐，增量更新树点与栅格，保留手动排除/框选、标定比例尺及已摇光果树的树种标记。",
   "option.MapSource.label": "地图来源",

@@ -691,7 +691,7 @@
   "option.Fishing_CustomStopLimits.input.max_duration_minutes.description": "自本條釣魚任務開始執行時計時；巡邏、找魚、等咬鉤皆計入，排隊與失焦自動暫停時間不計入。",
   "option.Fishing_CustomStopLimits.input.positive_int.pattern_msg": "請輸入大於 0 的正整數（留空表示不限制此項）。",
   "task.island_map_init.label": "島嶼地圖初始化 / 重建",
-  "task.island_map_init.description": "開啟 M 大地圖最小縮放，執行梯形透視拉正與 2D 蛇形拼接，自動辨識普通樹、果樹、建築、木橋、河流與懸崖並產生加權尋路快取。",
+  "task.island_map_init.description": "選擇「僅拼圖」可匯出目前島嶼的全圖。高清拖曳和平面網格都會將圖片與清單儲存至 cache/islands/_stitches，不讀取遊戲快取，也不更新現有地圖。首次使用懸浮小地圖或尋路前，請先選擇預設的全景拼接等建圖模式。",
   "task.island_map_update.label": "島嶼地圖更新",
   "task.island_map_update.description": "重新掃圖並與目前島嶼既有快取配準對齊，增量更新樹點與柵格，保留手動排除／框選、標定比例尺與已搖光果樹的樹種標記。",
   "option.MapSource.label": "地圖來源",

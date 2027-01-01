@@ -709,7 +709,7 @@
   "option.Fishing_CustomStopLimits.input.max_duration_minutes.description": "Timed from when this fishing task starts executing; patrolling, fish search, and bite waiting count, while queue waiting and focus-loss pauses do not.",
   "option.Fishing_CustomStopLimits.input.positive_int.pattern_msg": "Enter a positive integer greater than 0 (leave blank to disable this limit).",
   "task.island_map_init.label": "Island Map Init / Rebuild (Automated Scan)",
-  "task.island_map_init.description": "Automated scanning task: opens the M world map at minimum zoom, rectifies trapezoid perspective, stitches a 2D serpentine panorama, classifies plain/fruit trees, buildings, bridges, rivers, and cliffs, and saves weighted A* cache. Run once before using the floating minimap or pathfinding.",
+  "task.island_map_init.description": "Choose “Image only” to export the current island. HD sweep and Flat grid save the image and manifest in cache/islands/_stitches without reading the game cache or updating saved maps. For the floating minimap or pathfinding, first build a map with the default panorama mode or another mapping mode.",
   "task.island_map_update.label": "Island Map Update (Automated Incremental Scan)",
   "task.island_map_update.description": "Automated incremental scanning task: re-scans and aligns against the existing island cache to incrementally merge trees and rebuild the weighted grid while preserving manual overrides, calibration, and known fruit-tree species.",
   "option.MapSource.label": "Map Source",
