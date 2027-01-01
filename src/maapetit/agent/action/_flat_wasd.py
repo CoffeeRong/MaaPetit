@@ -1,7 +1,7 @@
 """WASD 平移的平面 M 图采集与行式拼接。
 
 严格还原 BetterPetitPlanet `MapScannerPipeline` / `MapScannerService` / `MapUiInspector`：
-1. 校验并开启右上角「区域负荷显示」开关（等待 500ms 复核），点击 `+` 放大至最大倍率（8 次，间隔 180ms + 250ms 稳定）；
+1. 确认右上角「区域负荷显示」开关已开启，通过滚轮或 `+` 放大，连续两帧确认最大倍率及画面稳定。
 2. 按游戏窗口实际分辨率选择 BPP 预设脉宽：2K（>=2200×1300）用 55ms/50ms/400ms，1080p 及以下用 160ms/140ms/420ms；
 3. 先 `S` 归位南边界、再 `A` 归位西边界（每步 500ms + 稳定等待，连续 2 次停滞确认边界，最多 14 步）；
 4. 从左下角开始蛇形采集（偶数行 `D`、奇数行 `A`，行尾 `W` 上移一行），同样以连续 2 次停滞确认边缘；
@@ -19,18 +19,18 @@ from typing import Any, Callable, Sequence
 import cv2
 import numpy as np
 
-from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, hud_roi, hud_x
+from maapetit.agent.game_view import desquash_frame, horizontal_scale_of, scales_of
 from maapetit.agent.img_types import Frame
 from maapetit.agent.navigation.bundle_stitcher import CapturedRows, StitchSummary, check_first_turn, stitch_serpentine_rows
 from maapetit.agent.navigation.flat_step import probe_steps, probe_vertical, turn_shift, vertical_correction
+from maapetit.agent.navigation.map_zoom import MapZoomReader
 from maapetit.agent.navigation.stitch.visibility import uid_mask
-from maapetit.agent.navigation.stitch.zoom import ZOOM_CLICKS, confirm_maximum, maximum, zoom_fraction
+from maapetit.agent.navigation.stitch.zoom import ZOOM_CLICKS, confirm_maximum, scan_zoom
 
 _PAN_KEY = {"left": "left", "right": "right", "up": "forward", "down": "backward"}
 
 # 与 BPP `MapUiConfig` 完全一致的归一化 UI 坐标
 _REGION_TOGGLE_ROI = (0.865, 0.032, 0.922, 0.080)
-_REGION_TOGGLE_CLICK = (0.892, 0.056)
 _REGION_YELLOW_THRESHOLD = 0.22
 # 左侧 0..0.065 为缩放条故裁 0.08；右侧扩至 0.96 保留第 13 列东区块；
 # 顶部扩至 0.096（避开右上 0..0.095 关闭按钮区）、底部扩至 0.792（友邻头像顶沿上方），完整覆盖南相机物理止点处的南端第 12 排区块（机场码头南端与南浅滩），
@@ -149,36 +149,16 @@ def _unchanged(a: Frame | None, b: Frame | None, thresh: float = _STALL_MAD_THRE
     return float(np.percentile(delta, 75.0)) <= thresh
 
 
-def _click_norm_on_size(runtime: Any, w: int, h: int, x: float, y: float, *, post_delay: float = 0.18) -> bool:
-    click = getattr(runtime, "click", None)
-    if not callable(click):
-        return False
-    hs = horizontal_scale_of(runtime)
-    rx = int(round(x * 1280))
-    if hs < 0.999:
-        # 右上开关/左侧缩放条均为贴边 HUD，按屏幕边缘锚点映射后再换算到帧像素。
-        rx = hud_x(rx, hs)
-        px = int(round(rx * w / 1280.0))
-    else:
-        px = int(round(x * w))
-    return bool(click(px, int(round(y * h)), post_delay=float(post_delay)))
+def _grid_point(x: float, y: float, hs: float, vs: float) -> tuple[float, float]:
+    """The grid switch follows the top-right corner, unlike the centred slider."""
+    return 1. - (1. - x) * hs, y * vs
 
 
-def _region_grid_on(frame: Frame, horizontal_scale: float = 1.0) -> bool:
+def _region_grid_on(frame: Frame, hs: float, vs: float) -> bool:
     h, w = frame.shape[:2]
-    if horizontal_scale >= 0.999:
-        x1, y1, x2, y2 = _to_pixel_rect(w, h, _REGION_TOGGLE_ROI)
-    else:
-        ref_roi = (
-            int(round(_REGION_TOGGLE_ROI[0] * 1280)), int(round(_REGION_TOGGLE_ROI[1] * 720)),
-            max(1, int(round((_REGION_TOGGLE_ROI[2] - _REGION_TOGGLE_ROI[0]) * 1280))),
-            max(1, int(round((_REGION_TOGGLE_ROI[3] - _REGION_TOGGLE_ROI[1]) * 720))),
-        )
-        rx, ry, rw, rh = hud_roi(ref_roi, horizontal_scale)
-        x1 = max(0, min(w - 1, int(round(rx * w / 1280.0))))
-        y1 = max(0, min(h - 1, int(round(ry * h / 720.0))))
-        x2 = max(x1 + 1, min(w, int(round((rx + rw) * w / 1280.0))))
-        y2 = max(y1 + 1, min(h, int(round((ry + rh) * h / 720.0))))
+    left, top, right, bottom = _REGION_TOGGLE_ROI
+    bounds = (*_grid_point(left, top, hs, vs), *_grid_point(right, bottom, hs, vs))
+    x1, y1, x2, y2 = _to_pixel_rect(w, h, bounds)
     roi = frame[y1:y2, x1:x2]
     if roi.size == 0:
         return False
@@ -236,18 +216,23 @@ def _prepare_map_frame(
     if frame is None:
         return None
     h, w = frame.shape[:2]
-    hs = horizontal_scale_of(runtime)
-    if not _region_grid_on(frame, hs):
-        _click_norm_on_size(runtime, w, h, *_REGION_TOGGLE_CLICK, post_delay=0.50)
+    hs, vs = scales_of(runtime)
+    if not _region_grid_on(frame, hs, vs):
+        click = getattr(runtime, "click", None)
+        if not callable(click):
+            return None
+        x, y = _grid_point(*MapZoomReader.LOAD_GRID_TOGGLE_POINT, hs, vs)
+        click(round(x * w), round(y * h), post_delay=.50)
         frame = _capture(runtime, visible)
-        if frame is None or not _region_grid_on(frame, hs):
+        if frame is None or not _region_grid_on(frame, hs, vs):
             _log(runtime, "平面扫描中止：未能开启右上角「区域负荷显示」开关。")
             return None
     if zoom_clicks <= 0:
         # The island scan has already confirmed max zoom before enabling the grid.
-        return frame if maximum(zoom_fraction(frame, hs)) else None
+        return frame if scan_zoom(runtime, frame).at_maximum else None
+
     def on_grid(view: Frame) -> bool:
-        return _region_grid_on(view, hs) and (visible is None or visible(view))
+        return _region_grid_on(view, *scales_of(runtime)) and (visible is None or visible(view))
 
     return confirm_maximum(runtime, frame, on_grid, clicks=zoom_clicks)
 
@@ -283,6 +268,11 @@ def _hold(
     return _capture(runtime, visible)
 
 
+def _scan_ready(runtime: Any, frame: Frame) -> bool:
+    return (not runtime.stopped and _region_grid_on(frame, *scales_of(runtime))
+            and scan_zoom(runtime, frame).at_maximum)
+
+
 def _seek(
     runtime: Any,
     key: str,
@@ -302,8 +292,7 @@ def _seek(
     stalls = 0
     for _ in range(max(1, int(max_steps))):
         next_frame = _hold(runtime, key, hold_sec, settle, visible=visible)
-        if (next_frame is None or runtime.stopped or not _region_grid_on(next_frame, hs)
-                or not maximum(zoom_fraction(next_frame, hs))):
+        if next_frame is None or not _scan_ready(runtime, next_frame):
             return None
         next_crop = _crop(next_frame, hs)
         stalled = _unchanged(prev_crop, next_crop)
@@ -332,8 +321,7 @@ def _advance(
     hs = horizontal_scale_of(runtime)
     for _ in range(max(1, int(stall_confirm))):
         next_frame = _hold(runtime, key, hold_sec, settle, visible=visible, timing=timing)
-        if (next_frame is None or runtime.stopped or not _region_grid_on(next_frame, hs)
-                or not maximum(zoom_fraction(next_frame, hs))):
+        if next_frame is None or not _scan_ready(runtime, next_frame):
             raise _ScanInterrupted
         tile = _crop(next_frame, hs)
         if not _unchanged(previous_crop, tile):

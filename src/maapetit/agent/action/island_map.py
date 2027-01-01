@@ -27,7 +27,7 @@ from maapetit.agent.img_types import Frame, MaskBool, U8Array
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.daily.runtime import Runtime
 from maapetit.agent.diagnostics import diagnostic_image
-from maapetit.agent.game_view import click_hud, horizontal_scale_of, ocr_roi
+from maapetit.agent.game_view import horizontal_scale_of, ocr_roi
 from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.navigation.island_cache import (
@@ -45,7 +45,8 @@ from maapetit.agent.navigation.pose_fusion import (
 )
 from maapetit.agent.navigation._panorama_spherical import SphericalUnwarpSpec, build_rigid_valid_mask_with_unwarp, clamp_reprobe_grid
 from maapetit.agent.navigation._panorama_sweep import format_coverage_summary
-from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, MAP_ZOOM_OUT_PT, estimate_bg_shift_robust
+from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanoramaCache, estimate_bg_shift_robust
+from maapetit.agent.navigation.map_zoom import MAP_ZOOM_OUT_PT, click_zoom
 from maapetit.agent.navigation.map_rectify import (
     RectifyConfig, build_island_id, build_player_overlay_mask, build_trapezoid_homography,
     compute_center_dhash, estimate_trapezoid_from_image, mask_player_overlay,
@@ -173,7 +174,7 @@ def _zoom_out_to_min(runtime: Any, initial_frame: Frame, session: MapViewSession
     for _ in range(2):
         if runtime.stopped:
             return None
-        click_hud(runtime, MAP_ZOOM_OUT_PT[0], MAP_ZOOM_OUT_PT[1], post_delay=ZOOM_CLICK_POST_DELAY)
+        click_zoom(runtime, MAP_ZOOM_OUT_PT, post_delay=ZOOM_CLICK_POST_DELAY)
     nxt = wait_zoom_settle(runtime)
     return nxt if (nxt is not None and session.is_visible(nxt, runtime=runtime)) else initial_frame
 

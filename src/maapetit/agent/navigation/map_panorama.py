@@ -32,6 +32,7 @@ from ._panorama_graph import (
 from ._panorama_rigid import blend_rigid_tiles, estimate_tile_rigid_transform, match_frame_rigid_to_pano
 from ._panorama_spherical import coerce_unwarp_spec, unwarp_spherical_strip
 from ._panorama_sweep import ScanFrameReader
+from .map_zoom import MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT, click_zoom
 from ._panorama_reg import (
     _DILATE_KERNEL, _PANO_BF, _PANO_ORB, _detect_protruding_pier_x, _dynamic_label_mask,
     _highpass_map_feature, _ncc_2d, _ocr_hit_center, _orb_ransac_shift, _overlap_highpass_ncc,
@@ -43,7 +44,6 @@ from ._panorama_reg import (
 
 from maapetit.agent.game_view import (
     clamp_hs,
-    click_hud,
     desquash_frame,
     horizontal_scale_of,
     hud_x,
@@ -54,10 +54,6 @@ from maapetit.agent.game_view import (
 
 PANO_VIEWPORT_ROI: tuple[int, int, int, int] = (90, 72, 1120, 398)
 PANO_SCHEMA_VERSION: int = 1
-MAP_ZOOM_OUT_PT: tuple[int, int] = (47, 439)
-# 与 `_flat_wasd._ZOOM_PLUS = (0.036, 0.312)` 同一点，换算到 1280×720 坐标。
-# 放大后一屏是局部平面，球面拱曲带来的像素→米制畸变最小，定位比缩小时准。
-MAP_ZOOM_IN_PT: tuple[int, int] = (46, 225)
 
 _OffscreenDir = Literal["west", "east", "north", "south"]
 
@@ -801,7 +797,7 @@ class IslandPanoramaCache:
         for _ in range(2):
             if runtime.stopped:
                 return None
-            click_hud(runtime, MAP_ZOOM_OUT_PT[0], MAP_ZOOM_OUT_PT[1], post_delay=0.22)
+            click_zoom(runtime, MAP_ZOOM_OUT_PT, post_delay=0.22)
         nxt = runtime.capture()
         return nxt if still_open(nxt) else cur
 
@@ -1006,7 +1002,7 @@ class PanoramaMapLocator:
 
 
 __all__ = [
-    "ISLAND_2D_CONFIG", "IslandPanoramaCache", "MAP_ZOOM_OUT_PT", "NullMapLocator",
+    "ISLAND_2D_CONFIG", "IslandPanoramaCache", "MAP_ZOOM_IN_PT", "MAP_ZOOM_OUT_PT", "NullMapLocator",
     "PANO_SCHEMA_VERSION", "PANO_VIEWPORT_ROI", "PanoramaConfig", "PanoramaMapLocator",
     "SOUTH_COAST_CONFIG", "SouthCoastPanoramaCache", "default_pano_cache_dir",
     "detect_pano_coast_bounds", "estimate_bg_shift_robust", "estimate_vignette_ratio",

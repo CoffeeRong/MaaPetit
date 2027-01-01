@@ -14,14 +14,15 @@ from pathlib import Path
 import time
 from typing import Any
 
-from maapetit.agent.game_view import click_hud, horizontal_scale_of, unsquash_x
+from maapetit.agent.game_view import horizontal_scale_of, unsquash_x
 from maapetit.agent.img_types import Frame
 from maapetit.agent.task_control import TaskStopped
 from ._pose_reprobe import (
     DetailedPanoLocate, _strip_player_mask, _tile_preproc, locate_player_on_pano_720p, locate_player_on_pano_detailed,
 )
 from .island_cache import DEFAULT_CALIBRATION, dpp_source_of
-from .map_panorama import IslandPanoramaCache, MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT
+from .map_panorama import IslandPanoramaCache
+from .map_zoom import MAP_ZOOM_IN_PT, MAP_ZOOM_OUT_PT, click_zoom
 from .map_session import MapViewSession, _settle_center_roi
 from .metric_field import MetricField
 from .models import CoordinateMapper, GameWindowClosed
@@ -1046,7 +1047,7 @@ def reprobe_player_on_map(
             for _ in range(times):
                 if runtime.stopped:
                     return None
-                click_hud(runtime, pt[0], pt[1], post_delay=0.09)
+                click_zoom(runtime, pt, post_delay=0.09)
             zoomed = runtime.capture()
             if callable(getattr(runtime, "sleep", None)):
                 zoomed = _settle_center_roi(runtime, zoomed)

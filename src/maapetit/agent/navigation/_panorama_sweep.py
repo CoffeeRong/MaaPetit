@@ -13,7 +13,7 @@ from ._panorama_south import SouthEdge
 from ._panorama_water import SeaModel, open_water
 from .bundle_stitcher import extract_features, match_overlap
 from .map_rectify import build_rectify_valid_mask, rectify_map_tile
-from .stitch.zoom import maximum, zoom_fraction
+from .stitch.zoom import scan_zoom
 from .stitch import StitchConflict
 
 _STOP_REASON_ZH: dict[str, str] = {
@@ -177,11 +177,11 @@ class ScanFrameReader:
     """Read a visible, zoom-verified view. Never move the camera here."""
 
     def __init__(
-        self, runtime: Any, visible: Callable[[Frame], bool], *, max_zoom_scale: float | None = None,
+        self, runtime: Any, visible: Callable[[Frame], bool], *, require_max_zoom: bool = False,
     ) -> None:
         self._runtime = runtime
         self._visible = visible
-        self._max_zoom_scale = max_zoom_scale
+        self._require_max_zoom = require_max_zoom
         self.failure = ""
 
     def accept(self, frame: Frame | None) -> bool:
@@ -192,15 +192,16 @@ class ScanFrameReader:
             self.failure = "未收到地图画面"
         elif not self._visible(frame):
             self.failure = "地图界面已不可见"
-        elif self._max_zoom_scale is not None:
-            fraction = zoom_fraction(frame, self._max_zoom_scale)
-            if not maximum(fraction):
+        elif self._require_max_zoom:
+            zoom = scan_zoom(self._runtime, frame)
+            if not zoom.at_maximum:
+                fraction = zoom.fraction
                 self.failure = "未读到缩放条" if fraction is None else f"缩放条位置为 {fraction:.0%}，未保持最大倍率"
         return not self.failure
 
     def read(self) -> Frame | None:
         # Read-only retries. A second swipe here would skip a row or column.
-        for attempt in range(3 if self._max_zoom_scale is not None else 1):
+        for attempt in range(3 if self._require_max_zoom else 1):
             if self._runtime.stopped or getattr(self._runtime, "focus_lost", False) is True:
                 break
             if attempt and callable(wait := getattr(self._runtime, "sleep", None)):

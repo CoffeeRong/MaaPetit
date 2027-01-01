@@ -99,7 +99,7 @@ def _capture_hd(
     start = confirm_maximum(runtime, initial, visible)
     if start is None:
         raise ValueError("无法确认最大倍率和连续稳定画面")
-    reader = ScanFrameReader(runtime, visible, max_zoom_scale=1.)
+    reader = ScanFrameReader(runtime, visible, require_max_zoom=True)
     left, top, w, h = PANO_VIEWPORT_ROI
 
     def crop(frame: Frame) -> Frame:
