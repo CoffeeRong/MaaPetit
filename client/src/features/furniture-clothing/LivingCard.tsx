@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { entryOf, type Inventory } from '@/records/inventory';
@@ -15,7 +16,8 @@ const CARD = 'relative min-w-0 rounded-panel border border-border bg-bg-elevated
 const LIST_ROW = 'flex flex-wrap items-center gap-x-3 gap-y-1 @min-[760px]:grid @min-[760px]:grid-cols-[minmax(0,1.4fr)_150px_minmax(0,1.1fr)_minmax(0,1.2fr)]';
 
 /** 家具和服饰图鉴共用的卡片：图标、名称、怎么获得，最后是「想要」「自动制作」和「聚合站」。分类和套组在详情里 */
-export function LivingCard({ catalog, item, checked, inventory, layout, onOpen, onToggle, onSearchAggregator, neighborVersion }: {
+export function LivingCard({ catalog, item, checked, inventory, layout, onOpen, onToggle, onSearchAggregator, neighborVersion, reactions }: {
+  reactions?: ReactNode;
   catalog: LivingCatalog;
   item: LivingItem;
   /** null 是不知道 */
@@ -63,7 +65,7 @@ export function LivingCard({ catalog, item, checked, inventory, layout, onOpen, 
   if (layout === 'list') {
     return (
       <article data-living-card={id} className={clsx(CARD, LIST_ROW, 'py-2')}>
-        <span className="flex min-w-0 basis-full items-center gap-3">{icon(48)}{title}</span>
+        <span className="flex min-w-0 basis-full items-center gap-3">{icon(48)}{title}{reactions}</span>
         <span className="text-caption text-text-secondary empty:hidden @min-[760px]:empty:block">{item.set && livingLabel(item.set, language)}</span>
         {way}
         <span className="ml-auto">{actions}</span>
@@ -74,7 +76,7 @@ export function LivingCard({ catalog, item, checked, inventory, layout, onOpen, 
     <article data-living-card={id} className={clsx(CARD, 'flex items-center gap-3 py-3')}>
       {icon(72)}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {title}
+        {title}{reactions}
         {way}
         <span className="mt-0.5">{actions}</span>
       </div>

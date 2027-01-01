@@ -9,7 +9,7 @@ import zh from '@/i18n/locales/zh-CN';
 import tw from '@/i18n/locales/zh-TW';
 import { CROP_CATALOG, localizeCropPlantName, MUTANT_COLOR_TAGS } from '@/catalog/cropPlanting';
 import i18n, { setLanguage, type SupportedLanguage } from '@/i18n';
-import { RECIPES, filterRecipes, getApplianceLabel, getBuffFamilyLabel, getCategoryLabel, getQualityLabel, getRecipeBuffLabel, getRecipeDetailNote, getRecipeName, getRecipeNote, getRecipeTagLabel, getSlotLabel } from '@/catalog/recipes';
+import { RECIPES, searchRecipes, getApplianceLabel, getBuffFamilyLabel, getCategoryLabel, getQualityLabel, getRecipeBuffLabel, getRecipeDetailNote, getRecipeName, getRecipeNote, getRecipeTagLabel, getSlotLabel } from '@/catalog/recipes';
 import { FLOWER_FAMILIES, FLOWER_RECIPES, getFamilyColorTiers, getFamilyRecipes, getFlowerIconName } from '@/catalog/flowerHybrid';
 import { getColorName, getFamilyName, getFlowerDisplayName } from '@/catalog/flowerLabels';
 import { daysUntilBirthday, handbookCreatureDescription, handbookName, handbookRecipeDescription, localizedItemName, matchesHandbookQuery, neighborBondUnlock, neighborText, vietnameseName } from '@/catalog/gameNames';
@@ -381,9 +381,9 @@ describe('Vietnamese handbook names', () => {
       const recipe = RECIPES.find((item) => vietnameseName(item.name))!;
       const shown = getRecipeName(recipe);
       expect(shown).toBe(vietnameseName(recipe.name));
-      expect(filterRecipes({ query: shown }).map((item) => item.id)).toContain(recipe.id);
+      expect(searchRecipes(shown).map((item) => item.id)).toContain(recipe.id);
       const unaccented = shown.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
-      expect(filterRecipes({ query: unaccented }).map((item) => item.id)).toContain(recipe.id);
+      expect(searchRecipes(unaccented).map((item) => item.id)).toContain(recipe.id);
     });
 
     it('resolves all 68 Radiant Kings, crop inducing plants, flower names, and creature/recipe descriptions across en-US, zh-TW, ja-JP, ko-KR, and vi-VN', () => {

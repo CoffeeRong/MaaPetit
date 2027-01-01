@@ -1,13 +1,15 @@
 import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLanguage } from '@/i18n';
+import i18n, { setLanguage } from '@/i18n';
 import type { CookingRecord } from '@/records/cooking/cookingRecord';
 import type { Inventory } from '@/records/inventory/inventory';
 import { accountsOf, forget, toldRecord } from './stubs/accountRecord';
 import { inventoryOf, partlyKnown } from './stubs/inventory';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
+const toast = vi.hoisted(() => ({ success: vi.fn(), dismiss: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
 const host = vi.hoisted(() => ({ records: new Map<string, unknown>() }));
 vi.mock('@/utils/hostClient', async () => (await import('./stubs/accountRecord')).withRecords({
   read: (record, account) => host.records.get(`${record} ${account ?? 'CN:100001'}`),
@@ -46,7 +48,13 @@ beforeEach(async () => {
   vi.stubGlobal('React', React);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', dom.document);
-  vi.stubGlobal('window', dom.document.defaultView);
+  vi.stubGlobal('window', Object.assign(dom.document.defaultView, { innerWidth: 1200, innerHeight: 900 }));
+  vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '0px' }));
+  const create = dom.document.createElement.bind(dom.document);
+  dom.document.createElement = (tag: string) => {
+    const el = create(tag);
+    return Object.assign(el, { querySelector: (selector: string) => el.querySelectorAll(selector)[0] ?? null });
+  };
   vi.stubGlobal('HTMLElement', WorkbenchElement);
   vi.stubGlobal('requestAnimationFrame', dom.scheduleFrame);
   vi.stubGlobal('cancelAnimationFrame', dom.cancelFrame);
@@ -68,15 +76,30 @@ afterEach(async () => {
 
 const filtersButton = () =>
   dom.document.body.elements('button').find((button) => button.getAttribute('data-cooking-filters-toggle') != null);
-const toggle = () =>
-  dom.document.body.elements('button').find((button) => button.getAttribute('data-cooking-toggle') === 'cookable');
+const facet = (key: string, id?: string) =>
+  dom.document.body.elements('button').find(el => el.getAttribute('data-facet') === key
+    && (!id || el.getAttribute('data-value') === id));
+const toggle = () => facet('stock');
+const picked = (key: string) => dom.document.body.elements('button').find(el => el.getAttribute('data-remove-filter') === key);
+const click = (element: WorkbenchElement) => React.act(async () => element.click());
+async function dropdown(title: string) {
+  const el = dom.document.body.elements('button').find(el => el.getAttribute('role') === 'combobox' && el.textContent === title);
+  expect(el, title).toBeDefined();
+  await click(Object.assign(el!, {
+    getBoundingClientRect: () => ({ top: 100, bottom: 132, left: 20, right: 180, width: 160 }),
+  }));
+  return dom.document.body.elements().filter(el => el.getAttribute('role') === 'option');
+}
 const cards = () => dom.document.body.elements().filter((element) => element.getAttribute('data-cooking-card'));
 
 describe('the In stock filter across accounts', () => {
   // Switching accounts re-renders the entire recipe catalog twice under parallel CI load.
   it('turns itself off when the account shown has no inventory, so the list does not go blank', { timeout: 15000 }, async () => {
     await React.act(async () => root!.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => {} })));
-    // 「库存可做」在「筛选」面板里
+    // 账号已读取但没勾选过，按页头计数显示。未同步过图鉴不等于全部都未烹饪。
+    expect(facet('progress', 'missing')!.textContent.endsWith(String(RECIPES.length))).toBe(true);
+    expect(facet('uncooked')!.textContent).toMatch(/0$/);
+    // 展开更多筛选时，「库存可做」仍在状态行。
     await React.act(async () => filtersButton()!.click());
     await React.act(async () => toggle()!.click());
     expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
@@ -93,11 +116,9 @@ describe('the In stock filter across accounts', () => {
 });
 
 describe('the filters of the recipe list', () => {
-  const click = (element: WorkbenchElement) => React.act(async () => element.click());
   const button = (label: string) =>
-    dom.document.body.elements('button').find((element) => element.textContent.trim().startsWith(label))!;
-  const chip = (name: string) =>
-    dom.document.body.elements('button').find((element) => element.getAttribute('data-cooking-toggle') === name)!;
+    dom.document.body.elements('button').find(el => !el.getAttribute('data-facet') && el.textContent.trim().startsWith(label))!;
+  const chip = (name: string) => name === 'uncollected' ? facet('progress', 'missing')! : facet(name)!;
 
   beforeEach(async () => {
     const [locked, pending, done] = RECIPES.filter((recipe) => recipe.category === 'simple');
@@ -114,8 +135,21 @@ describe('the filters of the recipe list', () => {
     await click(filtersButton()!);
   });
 
-  it('say on each status chip how many dishes it leaves', { timeout: 15000 }, async () => {
-    for (const name of ['cookable', 'uncollected', 'uncooked', 'explore']) {
+  it('keeps status, dropdowns and longer lists separate, with one editor per field', () => {
+    const fields = (name: string) => dom.document.body.querySelectorAll('[' + name + ']').map(el => el.getAttribute(name));
+    expect(fields('data-filter-group')).toEqual(['quality', 'appliance', 'proficiency', 'unlock', 'diet']);
+    expect(fields('data-filter-row')).toEqual(['buff', 'level', 'dish', 'ingredient', 'item']);
+    const status = dom.document.body.querySelectorAll('[data-handbook-status]')[0];
+    expect(status.elements('button').map(el => el.getAttribute('data-facet')))
+      .toEqual(['progress', 'progress', 'stock', 'uncooked', 'explore', 'ordinary']);
+  });
+
+  it('shows on each status chip how many dishes it leaves', { timeout: 15000 }, async () => {
+    const buttons = dom.document.body.elements('button');
+    expect(buttons.filter(el => el.getAttribute('data-facet') === 'stock')).toHaveLength(1);
+    expect(buttons.filter(el => el.getAttribute('data-facet') === 'progress').map(el => el.getAttribute('data-value')))
+      .toEqual(['missing', 'owned']);
+    for (const name of ['stock', 'uncollected', 'uncooked', 'explore']) {
       const count = Number(chip(name).textContent.match(/\d+$/)![0]);
       await click(chip(name));
       expect(count, name).toBeGreaterThan(0);
@@ -124,20 +158,79 @@ describe('the filters of the recipe list', () => {
     }
   });
 
-  it('are counted on the closed panel, outlive another tab and clear all at once', { timeout: 15000 }, async () => {
+  it('keeps five proficiency levels and no tier in one dropdown, even for empty options', async () => {
+    const options = await dropdown(i18n.t('cookingWorkbench.proficiencyFilter'));
+    expect(options).toHaveLength(8);
+    expect(dom.document.body.textContent).not.toContain('filters.');
+    expect(options[0].textContent).toBe(i18n.t('handbook.labels.any'));
+    expect(options[1].textContent).toBe(i18n.t('filters.editSelection'));
+    const noTier = options.find(el => el.textContent.includes(i18n.t('filters.unrecorded')))!;
+    expect(noTier.textContent).toContain('(0)');
+    await click(noTier);
+    expect(cards()).toHaveLength(0);
+    await click(picked('proficiency')!);
+    expect(cards()).toHaveLength(RECIPES.length);
+  });
+
+  it('pauses record filters after a read fails and resumes with the same selection', async () => {
+    await click(chip('explore'));
+    const found = cards().map(card => card.getAttribute('data-cooking-card'));
+    expect(found.length).toBeGreaterThan(0);
+    const { record } = useCookingRecordStore.getState();
+    await React.act(async () => useCookingRecordStore.setState({ record: null, error: 'cannot read' }));
+    expect(picked('explore')).toBeDefined();
+    expect(cards()).toHaveLength(0);
+    expect(dom.document.body.querySelectorAll('[data-explore-add-all]')).toHaveLength(0);
+    await React.act(async () => useCookingRecordStore.setState({ record, error: null }));
+    expect(cards().map(card => card.getAttribute('data-cooking-card'))).toEqual(found);
+  });
+
+  it('keeps the in-stock filter while the backpack is unreadable, distinct from the absence of stock records', async () => {
+    await click(toggle()!);
+    const found = cards().map(card => card.getAttribute('data-cooking-card'));
+    const { record } = useBackpack.getState();
+    await React.act(async () => useBackpack.setState({ record: null, error: 'cannot read' }));
+    expect(picked('stock')).toBeDefined();
+    expect(dom.document.body.querySelectorAll('[data-filter-waiting]')).toHaveLength(1);
+    expect(cards()).toHaveLength(0);
+    // A damaged ingredient section can be reported even though the rest of the backpack was read.
+    const damaged = { ...record!, inventory: { ...record!.inventory, unreadable: ['ingredients'] as const } };
+    await React.act(async () => useBackpack.setState({ record: damaged, error: null }));
+    expect(picked('stock')).toBeDefined();
+    expect(cards()).toHaveLength(0);
+    expect(dom.document.body.querySelectorAll('[data-filter-waiting]')).toHaveLength(1);
+    await React.act(async () => useBackpack.setState({ record, error: null }));
+    expect(cards().map(card => card.getAttribute('data-cooking-card'))).toEqual(found);
+  });
+
+  it('counts only panel fields, keeps all chips across tabs and clears the selection at once', { timeout: 15000 }, async () => {
     await click(chip('uncollected'));
-    await click(button('金色'));
+    const quality = await dropdown(i18n.t('cookingWorkbench.quality'));
+    await click(quality.find(el => el.textContent.startsWith('金色'))!);
     await click(filtersButton()!);
     const gold = RECIPES.filter((recipe) => recipe.quality === 'gold').length;
-    expect(filtersButton()!.textContent).toMatch(/2$/);
+    expect(filtersButton()!.textContent).not.toMatch(/\d/);
+    expect(picked('progress')).toBeDefined();
+    expect(picked('quality')).toBeDefined();
     expect(cards()).toHaveLength(gold);
     await click(button('库存'));
     expect(cards()).toHaveLength(0);
     await click(button('料理图鉴'));
     expect(cards()).toHaveLength(gold);
-    await click(button('重置'));
+    await click(filtersButton()!);
+    await click(facet('buff')!);
+    await click(filtersButton()!);
+    expect(filtersButton()!.textContent).toMatch(/1$/);
+    expect(picked('buff')).toBeDefined();
+    const snapshot = cards().map(card => card.getAttribute('data-cooking-card'));
+    await click(dom.document.body.querySelectorAll('[data-clear-filters]')[0]);
     expect(cards()).toHaveLength(RECIPES.length);
     expect(filtersButton()!.textContent).not.toMatch(/\d/);
+    await React.act(async () => toast.success.mock.lastCall![1].action.onClick());
+    expect(cards().map(card => card.getAttribute('data-cooking-card'))).toEqual(snapshot);
+    expect(picked('buff')).toBeDefined();
+    expect(picked('quality')).toBeDefined();
+    expect(picked('progress')).toBeDefined();
   });
 });
 
@@ -151,8 +244,7 @@ it('only offers the recipes that still fit and leaves the cooking plan alone', {
   try {
     await React.act(async () => root!.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => {} })));
     await React.act(async () => filtersButton()!.click());
-    const buttons = () => dom.document.body.elements('button');
-    await React.act(async () => buttons().find((button) => button.getAttribute('data-cooking-toggle') === 'explore')!.click());
+    await click(facet('explore')!);
     const ids = cards().map((card) => card.getAttribute('data-cooking-card')!);
     expect(ids.length).toBeGreaterThan(AUTO_COOK_MAX_DISHES);
     const add = () => dom.document.body.elements().find((element) => element.getAttribute('data-explore-add-all') != null)!.elements('button')[0];
@@ -173,7 +265,9 @@ it('offers no recipes to explore as long as the cooking record was not read', { 
   host.records.delete('cooking CN:100001');
   await React.act(async () => root!.render(React.createElement(CookingWorkbenchModal, { open: true, onClose: () => {} })));
   await React.act(async () => filtersButton()!.click());
-  await React.act(async () => dom.document.body.elements('button').find((button) => button.getAttribute('data-cooking-toggle') === 'explore')!.click());
+  expect(facet('progress', 'missing')).toBeUndefined();
+  expect(facet('explore')).toBeUndefined();
+  expect(picked('explore')).toBeUndefined();
   expect(cards()).toHaveLength(RECIPES.length);
   expect(dom.document.body.elements().some((element) => element.getAttribute('data-explore-add-all') != null)).toBe(false);
 });

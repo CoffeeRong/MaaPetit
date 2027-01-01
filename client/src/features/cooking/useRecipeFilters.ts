@@ -1,39 +1,20 @@
-/** What is set in the filters of the recipe list. Their controls are in CookingRecipeFilters.tsx */
 import { useState } from 'react';
 import type { HandbookLayout } from '@/components/ui/HandbookUI';
+import { emptySelection, replaceRow } from '@/records/handbookFilters';
 import { NO_FILTERS, type RecipeFilters } from '@/records/recipeFilters';
 
-const KEYS = Object.keys(NO_FILTERS) as (keyof RecipeFilters)[];
-/** What has its control outside the panel */
-const OUTSIDE_PANEL: readonly (keyof RecipeFilters)[] = ['query', 'itemId', 'category', 'sortBy'];
-const isSet = (filters: RecipeFilters, key: keyof RecipeFilters) =>
-  JSON.stringify(filters[key]) !== JSON.stringify(NO_FILTERS[key]);
-
-/** 「筛选」面板里生效的条件数，面板收起时显示在按钮上 */
-export function panelFilterCount(filters: RecipeFilters): number {
-  return KEYS.filter((key) => !OUTSIDE_PANEL.includes(key) && isSet(filters, key)).length;
-}
-
-/** Whether there is anything to reset */
-export function isFiltered(filters: RecipeFilters): boolean {
-  return KEYS.some((key) => isSet({ ...filters, query: filters.query.trim() }, key));
-}
-
-/** The workbench holds this, so that it outlives switching tabs, opening a detail and closing the workbench. `hasInventory` is null while that is still being read */
-export function useRecipeFilters(hasInventory: boolean | null) {
+/** 切换页签或打开详情时保留筛选。清空筛选与按食材查菜都保留排序和视图。 */
+export function useRecipeFilters(noStock: boolean) {
   const [filters, setFilters] = useState(NO_FILTERS);
-  const [panelOpen, setPanelOpen] = useState(false);
   const [layout, setLayout] = useState<HandbookLayout>('grid');
-  const change = (patch: Partial<RecipeFilters>) => setFilters((current) => ({ ...current, ...patch }));
-  // 切到没有库存的账号时「库存可做」按钮会隐藏，这里一并关掉这个筛选，免得列表变空又看不到是谁筛掉的
-  if (hasInventory === false && filters.cookableOnly) change({ cookableOnly: false });
+  const change = (patch: Partial<RecipeFilters>) => setFilters(current => ({ ...current, ...patch }));
+
+  // 只有确认当前账号从未记录食材，才沿用原逻辑撤下库存条件。读取中或读取失败时保留。
+  if (noStock && filters.value.tags.stock) change({ value: replaceRow(filters.value, 'stock') });
   return {
     filters,
     change,
-    /** Clears every condition; with an item, only the dishes that can use it are left */
-    reset: (itemId: string | null = null) => setFilters({ ...NO_FILTERS, itemId }),
-    panelOpen,
-    setPanelOpen,
+    byIngredient: (itemId: string) => change({ query: '', value: replaceRow(emptySelection(), 'item', [itemId]) }),
     layout,
     setLayout,
   };

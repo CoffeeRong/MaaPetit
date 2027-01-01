@@ -7,7 +7,7 @@ import { CreaturePlannerPanel } from '@/features/creatures/CreaturePlannerPanel'
 import { createDefaultCreatureFilters } from '@/records/creaturePlan/creatureFilters';
 import { buildPlanFromFilters } from '@/records/creaturePlan/creaturePlanner';
 import { creatures, isCreatureAvailableInSeason } from '@/catalog/handbookCreatures';
-import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
 vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original<object>()));
@@ -80,203 +80,216 @@ function findCombobox(ariaPrefix: string) {
   );
 }
 
-async function selectDropdownOption(ariaPrefix: string, optionLabel: string) {
+async function openDropdown(ariaPrefix: string) {
   const trigger = findCombobox(ariaPrefix);
   expect(trigger, `combobox ${ariaPrefix}`).toBeDefined();
   Object.assign(trigger!, {
     getBoundingClientRect: () => ({ top: 100, bottom: 132, left: 20, right: 180, width: 160 }),
   });
   await click(trigger, `open ${ariaPrefix}`);
-  const option = buttons().find(
-    (el) => el.getAttribute('role') === 'option' && el.textContent.trim() === optionLabel,
+  return buttons().filter(el => el.getAttribute('role') === 'option');
+}
+
+async function selectDropdownOption(ariaPrefix: string, optionLabel: string) {
+  const option = (await openDropdown(ariaPrefix)).find(
+    el => el.textContent.trim() === optionLabel || el.textContent.trim().startsWith(optionLabel + ' ('),
   );
   await click(option, `option ${optionLabel}`);
 }
 
-describe('CreatureWorkbenchModal exclusion filter UI', () => {
-  it('focuses Browse exclusions on time & weather (aligning with #1821) and stacks, removes, clears, and warns cleanly', async () => {
+describe('CreatureWorkbenchModal independent condition controls', () => {
+  async function openFilters() {
     await act(async () =>
       root.render(createElement(CreatureWorkbenchModal, { open: true, onClose: noop, variant: 'page' })),
     );
     dom.flushFrames();
+    await click(findByAttr('data-creature-filters-toggle'), 'advanced filters');
+  }
 
-    const summerCreatures = creatures.filter((item) => isCreatureAvailableInSeason(item, 'summer'));
-    const summerRainCount = summerCreatures.filter((item) => item.weather === 'rain').length;
-    const summerSnowCount = summerCreatures.filter((item) => item.weather === 'snow').length;
-    expect(summerRainCount).toBeGreaterThan(0);
-    expect(dom.document.body.textContent).toContain(`当前池子共 ${summerCreatures.length} 种`);
+  const time = i18n.t('handbook.labels.time', { lng: 'zh-CN' });
+  const weather = i18n.t('handbook.labels.weather', { lng: 'zh-CN' });
+  const tag = (key: string, id: string) => buttons().find(el => el.getAttribute('data-facet') === key && el.getAttribute('data-value') === id);
+  const expectCount = (total: number) => {
+    const summary = i18n.t('handbook.poolSummary', { total, missing: 0, rare: 0, avgPrice: 0 });
+    expect(dom.document.body.textContent).toContain(summary.split('·')[0].trim());
+  };
 
-    // Open exclusion panel: Browse exposes time & weather only (no season options to contradict auto-season #1821)
-    await click(findByAttr('data-creature-exclude-toggle'), 'exclude toggle');
-    expect(findByAttr('data-creature-exclude-panel')).toBeDefined();
-    expect(findAllByAttrPrefix('data-creature-exclude-option', 'season:')).toHaveLength(0);
-    expect(findAllByAttrPrefix('data-creature-exclude-option', 'time:')).toHaveLength(2);
-    expect(findAllByAttrPrefix('data-creature-exclude-option', 'weather:')).toHaveLength(3);
+  it('keeps the combination editor second in short, long and custom menus', async () => {
+    await openFilters();
+    const edit = i18n.t('filters.editSelection');
+    const menu = async (title: string) => {
+      const options = await openDropdown(title);
+      expect(options.slice(0, 2).map(o => o.textContent)).toEqual([i18n.t('handbook.labels.any'), edit]);
+      expect(options.filter(o => o.textContent === edit)).toHaveLength(1);
+      return options;
+    };
+    const first = findByAttr('data-filter-group')!;
+    expect(first.getAttribute('data-filter-group')).toBe('quality');
+    expect(first.textContent).toBe('品质');
+    expect(findByAttr('data-filter-row', 'habitat')).toBeDefined();
+    await click(tag('category', 'fish'), 'water');
+    expect(findByAttr('data-filter-group')?.getAttribute('data-filter-group')).toBe('quality');
+    expect(findByAttr('data-filter-row', 'habitat')).toBeUndefined();
+    const habitats = await menu(i18n.t('handbook.labels.habitat'));
+    expect(habitats.length).toBe(7);
+    await click(habitats[0], 'clear habitat');
+    await click(tag('category', 'fish'), 'all creatures');
+    await selectDropdownOption(i18n.t('handbook.labels.area'), i18n.t('handbook.labels.starsea'));
+    const area = findByAttr('data-filter-group', 'area')!;
+    expect(area.elements('button').filter(el => el.getAttribute('role') === 'combobox')).toHaveLength(3);
+    const islets = await menu(i18n.t('handbook.starseaIsletFilter'));
+    expect(islets.length).toBeGreaterThan(7);
+    await click(islets[0], 'clear islet');
+    await click((await menu(time))[1], 'edit time');
+    await act(async () => { tag('time', 'day')!.dispatchEvent(new WorkbenchEvent('contextmenu')); });
+    await click(buttons().find(el => el.textContent === i18n.t('common.done')), 'finish');
+    const custom = await menu(time);
+    expect(custom[1].getAttribute('aria-selected')).toBe('true');
+    expect(findByAttr('data-remove-filter', 'time')?.textContent).toContain('排除');
+    await click(custom[0], 'clear time');
+  });
 
-    // Exclude rain
-    await click(findByAttr('data-creature-exclude-option', 'weather:rain'), 'exclude rain');
-    expect(dom.document.body.textContent).toContain(`当前池子共 ${summerCreatures.length - summerRainCount} 种`);
-    const rainChip = findByAttr('data-creature-exclude-chip', 'weather:rain');
-    expect(rainChip).toBeDefined();
-    expect(rainChip?.className).toContain('mp-pill-wrap');
+  it('orders presets and individual tags by the counts left by the other conditions', async () => {
+    vi.mocked(Date.now).mockReturnValue(WINTER_DATE_MS);
+    await openFilters();
+    const counts = (options: WorkbenchElement[]) => options.slice(2).map(option => Number(/\((\d+)\)/.exec(option.textContent)?.[1]));
+    const times = await openDropdown(time);
+    expect(counts(times)).toEqual([233, 225, 203, 30, 22]);
+    await click(times[3], 'daytime including all-day');
+    expectCount(225);
+    const weatherOptions = await openDropdown(weather);
+    // Ten winter snow specialists: eight all-day, one day only, one night only.
+    expect(counts(weatherOptions)).toEqual([225, 216, 9]);
+    await click(weatherOptions[4], 'snow only');
+    expectCount(9);
+    const filtered = await openDropdown(time);
+    expect(counts(filtered)).toEqual([9, 9, 8, 1, 1]);
+    expect(filtered[2].textContent).toContain('白天可遇');
+    expect(filtered[3].textContent).toContain('夜晚可遇');
+    expect(filtered.find(el => el.getAttribute('aria-selected') === 'true')?.textContent).toContain('白天可遇');
+  });
 
-    // Stack snow exclusion
-    await click(findByAttr('data-creature-exclude-option', 'weather:snow'), 'exclude snow');
-    expect(dom.document.body.textContent).toContain(
-      `当前池子共 ${summerCreatures.length - summerRainCount - summerSnowCount} 种`,
-    );
-    expect(findByAttr('data-creature-exclude-chip', 'weather:snow')).toBeDefined();
+  it('uses one entry for both encounter presets and the exact time and weather tags', async () => {
+    vi.mocked(Date.now).mockReturnValue(WINTER_DATE_MS);
+    await openFilters();
+    expect(findByAttr('data-creature-exclude-toggle')).toBeUndefined();
+    expectCount(255);
+    expect(tag('weather', 'rain')).toBeUndefined();
+    expect(tag('weather', 'snow')).toBeUndefined();
+    expect(tag('time', 'day')).toBeUndefined();
+    const edit = i18n.t('filters.editSelection');
+    const done = () => click(buttons().find(el => el.textContent === i18n.t('common.done')), 'finish combinations');
+    await selectDropdownOption(i18n.t('handbook.labels.season'), edit);
+    expect(dom.document.body.textContent).toContain('反选任意季节也会排除全年。');
+    expect(tag('season', 'winter')).toBeDefined();
+    await done();
+    await selectDropdownOption(time, '白天可遇 (225)全天 + 白天限定');
+    expectCount(225);
+    expect(findByAttr('data-remove-filter', 'time')?.textContent).toContain('白天可遇');
+    await selectDropdownOption(time, edit);
+    expect(tag('time', 'all')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tag('time', 'day')?.getAttribute('aria-pressed')).toBe('true');
+    await click(tag('time', 'all'), 'remove all-day');
+    expectCount(22);
+    await done();
+    expect(findByAttr('data-remove-filter', 'time')?.textContent).toContain('白天限定');
+    await selectDropdownOption(weather, '雪天可遇');
+    await selectDropdownOption(weather, edit);
+    expect(tag('weather', 'rain')).toBeUndefined();
+    await click(tag('weather', 'all'), 'snow only');
+    await done();
+    expectCount(1);
+    expect(dom.document.body.textContent).toContain('掌头海葵');
+    await selectDropdownOption(time, '夜晚可遇');
+    expect(findByAttr('data-remove-filter', 'time')?.textContent).toContain('夜晚可遇');
+    expect(findByAttr('data-remove-filter', 'weather')?.textContent).toContain('雪天限定');
+    expectCount(9);
+    await click(findByAttr('data-clear-filters'), 'reset');
+    expectCount(255);
+  });
 
-    // Exclude clear as well -> all 3 weathers excluded -> 0 creatures + warning message
-    await click(findByAttr('data-creature-exclude-option', 'weather:clear'), 'exclude clear');
-    expect(dom.document.body.textContent).toContain('当前池子共 0 种');
-    expect(findByAttr('data-creature-exclude-all-warning', 'weather')).toBeDefined();
+  it('right-click excludes any season including year-round entries and the summary removes just that tag', async () => {
+    vi.mocked(Date.now).mockReturnValue(WINTER_DATE_MS);
+    await openFilters();
+    await selectDropdownOption(i18n.t('handbook.labels.season'), i18n.t('filters.editSelection'));
+    await click(tag('season', 'winter'), 'winter');
+    expectCount(255);
+    const menu = new WorkbenchEvent('contextmenu');
+    await act(async () => { tag('season', 'spring')!.dispatchEvent(menu); });
+    expect(menu.defaultPrevented).toBe(true);
+    expectCount(34);
+    expect(tag('season', 'spring')!.getAttribute('aria-label')).toContain('排除');
+    expect(findByAttr('data-remove-filter', 'season')).toBeDefined();
+    await click(buttons().find(el => el.textContent === i18n.t('common.done')), 'finish seasons');
+    await click(findByAttr('data-creature-filters-toggle'), 'collapse');
+    await click(buttons().find(el => el.getAttribute('data-remove-filter') === 'season' && el.getAttribute('data-value') === 'spring'), 'remove exclusion');
+    expectCount(255);
+  });
+
+  it('combines live time and manual tags without discarding either, including an empty result', async () => {
+    vi.mocked(Date.now).mockReturnValue(WINTER_DATE_MS);
+    await openFilters();
+    await selectDropdownOption(time, i18n.t('filters.editSelection'));
+    await click(tag('time', 'day'), 'day only');
+    await click(buttons().find(el => el.textContent === i18n.t('common.done')), 'finish time');
+    expectCount(22);
+    await click(findByAttr('data-creature-now'), 'toggle current');
+    const now = findByAttr('data-remove-filter', 'now')!;
+    expectCount(now.textContent.includes(i18n.t('handbook.labels.day')) ? 22 : 0);
+    expect(findByAttr('data-remove-filter', 'time')).toBeDefined();
+    await click(now, 'remove live time');
+    expectCount(22);
+    await click(findByAttr('data-remove-filter', 'time'), 'remove manual time');
+    expectCount(255);
+  });
+
+  it('removes a whole preset at once and permits backing out of a zero-match combination', async () => {
+    vi.mocked(Date.now).mockReturnValue(WINTER_DATE_MS);
+    await openFilters();
+    await selectDropdownOption(time, '白天可遇');
+    expectCount(225);
+    expect(findAllByAttrPrefix('data-remove-filter', 'time')).toHaveLength(1);
+    await click(findByAttr('data-remove-filter', 'time'), 'remove preset');
+    expectCount(255);
+    await selectDropdownOption(weather, i18n.t('filters.editSelection'));
+    for (const id of ['all', 'snow']) await act(async () => {
+      tag('weather', id)!.dispatchEvent(new WorkbenchEvent('contextmenu'));
+    });
+    await click(buttons().find(el => el.textContent === i18n.t('common.done')), 'finish');
+    expectCount(0);
     expect(dom.document.body.textContent).toContain(i18n.t('handbook.noResults'));
-
-    // Click active chip to remove only clear exclusion -> recovers all-weather summer pool
-    await click(findByAttr('data-creature-exclude-chip', 'weather:clear'), 'remove clear chip');
-    expect(findByAttr('data-creature-exclude-all-warning', 'weather')).toBeUndefined();
-    expect(dom.document.body.textContent).toContain(
-      `当前池子共 ${summerCreatures.length - summerRainCount - summerSnowCount} 种`,
-    );
-
-    // One-click clear exclusions -> current-season catalog restored
-    await click(findByAttr('data-creature-exclude-clear'), 'clear exclusions');
-    expect(findByAttr('data-creature-active-excludes')).toBeUndefined();
-    expect(dom.document.body.textContent).toContain(`当前池子共 ${summerCreatures.length} 种`);
-
-    // Re-exclude rain and verify "重置筛选" clears active exclusions while retaining #1821 current season
-    await click(findByAttr('data-creature-exclude-option', 'weather:rain'), 're-exclude rain');
-    expect(findByAttr('data-creature-exclude-chip', 'weather:rain')).toBeDefined();
-    const resetBtn = buttons().find((el) => el.textContent.trim() === i18n.t('handbook.resetFilters'));
-    await click(resetBtn, 'reset filters');
-    expect(findByAttr('data-creature-active-excludes')).toBeUndefined();
-    expect(dom.document.body.textContent).toContain(`当前池子共 ${summerCreatures.length} 种`);
+    await click(buttons().find(el => el.getAttribute('data-remove-filter') === 'weather' && el.getAttribute('data-value') === 'snow'), 'remove snow');
+    expectCount(10);
+    await click(findByAttr('data-clear-filters'), 'clear filters');
+    expectCount(255);
   });
 
-  it('aligns with #1821 winter auto-season without season exclusions while supporting snow/time exclusions', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(WINTER_DATE_MS);
-    await act(async () =>
-      root.render(createElement(CreatureWorkbenchModal, { open: true, onClose: noop, variant: 'page' })),
-    );
-    dom.flushFrames();
-
-    const winterCreatures = creatures.filter((item) => isCreatureAvailableInSeason(item, 'winter'));
-    const winterSnowCount = winterCreatures.filter((item) => item.weather === 'snow').length;
-    expect(winterSnowCount).toBeGreaterThan(0);
-    expect(dom.document.body.textContent).toContain('当前季节：冬');
-    expect(dom.document.body.textContent).toContain(`当前池子共 ${winterCreatures.length} 种`);
-
-    await click(findByAttr('data-creature-exclude-toggle'), 'exclude toggle');
-    expect(findAllByAttrPrefix('data-creature-exclude-option', 'season:')).toHaveLength(0);
-
-    await click(findByAttr('data-creature-exclude-option', 'weather:snow'), 'exclude snow in winter');
-    expect(dom.document.body.textContent).toContain(`当前池子共 ${winterCreatures.length - winterSnowCount} 种`);
-  });
-
-  it('keeps live current-time filter mutually exclusive with both live and non-live time exclusions', async () => {
-    await act(async () =>
-      root.render(createElement(CreatureWorkbenchModal, { open: true, onClose: noop, variant: 'page' })),
-    );
-    dom.flushFrames();
-
-    const currentTimeBtn = () => buttons().find((el) => el.textContent.includes(i18n.t('handbook.currentTimeFilter')));
-    const liveIsDay = currentTimeBtn()!.textContent.includes(i18n.t('handbook.labels.day'));
-    const liveKey = liveIsDay ? 'day' : 'night';
-    const otherKey = liveIsDay ? 'night' : 'day';
-
-    // 1. Exclude the NON-live slot first, then turn on current-time -> clears all excludeTimes (no future flip contradiction)
-    await click(findByAttr('data-creature-exclude-toggle'), 'exclude toggle');
-    await click(findByAttr('data-creature-exclude-option', `time:${otherKey}`), `exclude non-live ${otherKey}`);
-    expect(findByAttr('data-creature-exclude-chip', `time:${otherKey}`)).toBeDefined();
-
-    await click(currentTimeBtn(), 'enable current time button');
-    expect(currentTimeBtn()?.getAttribute('aria-pressed')).toBe('true');
-    expect(findByAttr('data-creature-active-excludes')).toBeUndefined();
-
-    // 2. While current-time is active, excluding the NON-live slot disables current-time immediately
-    await click(findByAttr('data-creature-exclude-option', `time:${otherKey}`), `exclude non-live ${otherKey} while current active`);
-    expect(currentTimeBtn()?.getAttribute('aria-pressed')).toBe('false');
-    expect(findByAttr('data-creature-exclude-chip', `time:${otherKey}`)).toBeDefined();
-
-    // 3. Re-enable current-time, then exclude the LIVE slot -> disables current-time and activates exclusion
-    await click(currentTimeBtn(), 're-enable current time button');
-    expect(currentTimeBtn()?.getAttribute('aria-pressed')).toBe('true');
-    expect(findByAttr('data-creature-active-excludes')).toBeUndefined();
-
-    await click(findByAttr('data-creature-exclude-option', `time:${liveKey}`), `exclude live ${liveKey}`);
-    expect(currentTimeBtn()?.getAttribute('aria-pressed')).toBe('false');
-    expect(findByAttr('data-creature-exclude-chip', `time:${liveKey}`)).toBeDefined();
-  });
-
-  it('resolves conflicts cleanly between positive time/weather dropdowns and exclusions in browse view', async () => {
-    await act(async () =>
-      root.render(createElement(CreatureWorkbenchModal, { open: true, onClose: noop, variant: 'page' })),
-    );
-    dom.flushFrames();
-
-    await click(findByAttr('data-creature-filters-toggle'), 'advanced filters'); // time and weather are chosen there
-    await click(findByAttr('data-creature-exclude-toggle'), 'exclude toggle');
-
-    const weatherLabel = i18n.t('handbook.labels.weather');
-    const seasonLabel = i18n.t('handbook.labels.season');
-    const timeLabel = i18n.t('handbook.labels.time');
-
-    // No manual season dropdown or season exclusion in Browse view (#1821)
-    expect(findCombobox(seasonLabel)).toBeUndefined();
-    expect(findAllByAttrPrefix('data-creature-exclude-option', 'season:')).toHaveLength(0);
-
-    // Exclude rain -> selecting positive rain clears rain exclusion
-    await click(findByAttr('data-creature-exclude-option', 'weather:rain'), 'exclude rain');
-    expect(findByAttr('data-creature-exclude-chip', 'weather:rain')).toBeDefined();
-    await selectDropdownOption(weatherLabel, i18n.t('handbook.labels.rain'));
-    expect(findByAttr('data-creature-exclude-chip', 'weather:rain')).toBeUndefined();
-    expect(findCombobox(weatherLabel)?.textContent.trim()).toBe(i18n.t('handbook.labels.rain'));
-
-    // With positive rain selected -> excluding rain resets positive weather to any
-    await click(findByAttr('data-creature-exclude-option', 'weather:rain'), 're-exclude rain');
-    expect(findByAttr('data-creature-exclude-chip', 'weather:rain')).toBeDefined();
-    expect(findCombobox(weatherLabel)?.textContent).toContain(i18n.t('handbook.labels.any'));
-
-    // Time positive <-> exclude conflict
-    await selectDropdownOption(timeLabel, i18n.t('handbook.labels.night'));
-    expect(findCombobox(timeLabel)?.textContent.trim()).toBe(i18n.t('handbook.labels.night'));
-    await click(findByAttr('data-creature-exclude-option', 'time:night'), 'exclude night');
-    expect(findByAttr('data-creature-exclude-chip', 'time:night')).toBeDefined();
-    expect(findCombobox(timeLabel)?.textContent).toContain(i18n.t('handbook.labels.any'));
-    await selectDropdownOption(timeLabel, i18n.t('handbook.labels.night'));
-    expect(findByAttr('data-creature-exclude-chip', 'time:night')).toBeUndefined();
-  });
-
-  it('pins a browse scenario with excluded weather and shows accurate remaining weather in Planner compare', async () => {
-    await act(async () =>
-      root.render(createElement(CreatureWorkbenchModal, { open: true, onClose: noop, variant: 'page' })),
-    );
-    dom.flushFrames();
-
-    const rainCount = creatures.filter((item) => item.weather === 'rain').length;
-    const expectedPoolSize = creatures.length - rainCount;
-
-    await click(findByAttr('data-creature-exclude-toggle'), 'exclude toggle');
-    await click(findByAttr('data-creature-exclude-option', 'weather:rain'), 'exclude rain');
+  it('pins all possible catches when browsing only rain specialists', async () => {
+    await openFilters();
+    await selectDropdownOption(weather, i18n.t('filters.editSelection'));
+    await click(tag('weather', 'rain'), 'rain only');
+    await click(buttons().find(el => el.textContent === i18n.t('common.done')), 'finish weather');
+    const rainy = creatures.filter(item => isCreatureAvailableInSeason(item, 'summer') && item.weather === 'rain');
+    expectCount(rainy.length);
+    const expectedPoolSize = creatures.filter(item => isCreatureAvailableInSeason(item, 'summer') &&
+      (item.weather === 'all' || item.weather === 'rain')).length;
 
     const pinBtn = buttons().find((el) => el.textContent.includes(i18n.t('handbook.pinCurrentScenario')));
-    await click(pinBtn, 'pin excluded scenario');
+    await click(pinBtn, 'pin rainy scenario');
     expect(buttons().some((el) => el.textContent.includes(i18n.t('handbook.pinnedToCompare')))).toBe(true);
 
-    // Switch to Planner tab and verify pinned card shows remaining weathers ("普通天气 / 雪天") and exact pool size
+    // Switch to Planner tab and verify pinned card shows rainy weather and exact pool size
     const plannerTab = buttons().find((el) => el.textContent.includes(i18n.t('handbook.creaturePlannerTab')));
     await click(plannerTab, 'planner tab');
 
     const pinnedArticle = dom.document.body.elements('article')[0];
     expect(pinnedArticle).toBeDefined();
-    const expectedWeatherSummary = `${i18n.t('handbook.labels.clear')} / ${i18n.t('handbook.labels.snow')}`;
-    expect(pinnedArticle.textContent).toContain(expectedWeatherSummary);
+    expect(pinnedArticle.textContent).toContain(i18n.t('handbook.labels.rain'));
     expect(pinnedArticle.textContent).not.toContain(i18n.t('handbook.labels.anyWeather'));
     expect(pinnedArticle.textContent).toContain(String(expectedPoolSize));
   });
 
-  it('hides rain-only creatures in Game Album view while preserving original set totals', async () => {
+  it('hides rain-only creatures in Game Album view while preserving seasonal set totals', async () => {
     await act(async () =>
       root.render(createElement(CreatureWorkbenchModal, { open: true, onClose: noop, variant: 'page' })),
     );
@@ -285,7 +298,7 @@ describe('CreatureWorkbenchModal exclusion filter UI', () => {
     const rainCreature = creatures.find(
       (item) => item.weather === 'rain' && item.set !== null && isCreatureAvailableInSeason(item, 'summer'),
     )!;
-    const setMembers = creatures.filter((item) => item.set === rainCreature.set);
+    const setMembers = creatures.filter((item) => item.set === rainCreature.set && isCreatureAvailableInSeason(item, 'summer'));
     const nonRainSibling = setMembers.find(
       (item) => item.weather !== 'rain' && isCreatureAvailableInSeason(item, 'summer'),
     )!;
@@ -297,9 +310,9 @@ describe('CreatureWorkbenchModal exclusion filter UI', () => {
     expect(dom.document.body.textContent).toContain(nonRainSibling.names['zh-CN']);
     expect(dom.document.body.textContent).toContain(`0 / ${setMembers.length}`);
 
-    // Exclude rain -> rain-only creature disappears while non-rain sibling & full set total stay intact
-    await click(findByAttr('data-creature-exclude-toggle'), 'exclude toggle');
-    await click(findByAttr('data-creature-exclude-option', 'weather:rain'), 'exclude rain in album');
+    // Ordinary weather hides rain specialists but preserves the album's seasonal set size.
+    await click(findByAttr('data-creature-filters-toggle'), 'advanced filters');
+    await selectDropdownOption(weather, i18n.t('handbook.labels.clear'));
     expect(dom.document.body.textContent).not.toContain(rainCreature.names['zh-CN']);
     expect(dom.document.body.textContent).toContain(nonRainSibling.names['zh-CN']);
     expect(dom.document.body.textContent).toContain(`0 / ${setMembers.length}`);

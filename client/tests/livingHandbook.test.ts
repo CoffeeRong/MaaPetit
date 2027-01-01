@@ -6,11 +6,11 @@ import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import type { LivingCatalog, LivingItem } from '@/catalog/livingCatalog';
 import { readRecord } from './stubs/accountRecord';
 import { inventoryOf, partlyKnown, scanOf } from './stubs/inventory';
-import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
 /** What useDeferredValue still gives, when set. */
 const lag = vi.hoisted(() => ({ shown: undefined as string | undefined }));
-const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn(), success: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toastMock }));
 /** The filters, by label: their menus need a real page to open. */
 const dropdowns = vi.hoisted(() => new Map<string, { value: string; onChange: (value: string) => void }>());
@@ -55,7 +55,11 @@ let dom: ReturnType<typeof makeWorkbenchDom>;
 let root: Root;
 
 beforeEach(async () => {
+  dropdowns.clear();
+  toastMock.success.mockClear();
   dom = makeWorkbenchDom();
+  vi.stubGlobal('requestAnimationFrame', dom.scheduleFrame);
+  vi.stubGlobal('cancelAnimationFrame', dom.cancelFrame);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', dom.document);
   vi.stubGlobal('window', dom.document.defaultView);
@@ -73,6 +77,11 @@ const elements = () => dom.document.body.elements() as WorkbenchElement[];
 const buttons = () => elements().filter((element) => element.tagName.toLowerCase() === 'button');
 const button = (text: string) => buttons().find((element) => element.textContent.includes(text))!;
 const click = (element: WorkbenchElement) => React.act(async () => element.click());
+const facet = (key: string, value = 'yes') => buttons().find(el => el.getAttribute('data-facet') === key && el.getAttribute('data-value') === value);
+const chip = (key: string) => buttons().find(el => el.getAttribute('data-remove-filter') === key);
+const at = (name: string) => elements().find(el => el.getAttribute(name) !== null);
+const cards = () => elements().filter(el => el.getAttribute('data-living-card') !== null);
+const undo = () => React.act(async () => { toastMock.success.mock.calls.at(-1)![1].action.onClick(); });
 /** These pieces of furniture are marked, and the pages know it */
 const collected = (...ids: string[]) => {
   const record = readRecord({ marks: { furniture: Object.fromEntries(ids.map((id) => [id, '2026-12-01T00:00:00Z'])) }, whole: { furniture: true } });
@@ -172,27 +181,33 @@ it('says when an outfit comes in no large size, and names no neighbor who cannot
   expect(text).not.toContain('多杰朗');
 });
 
-it('shows a second source selector only for a group with choices and clears it on a switch', async () => {
-  dropdowns.clear();
+it('keeps TV and its two details together, including after deleting and undoing the source', async () => {
   await render(React.createElement(LivingHandbook, {
     catalog: clothingCatalog, title: '服饰', browseLabel: '图鉴', pillLabel: '服饰', open: true, variant: 'page',
   }));
-  const source = () => dropdowns.get('handbook.living.way')!;
-  const detail = () => dropdowns.get('handbook.living.wayDetail');
-  expect(detail()).toBeUndefined();
-  await React.act(async () => source().onChange('络米电视购'));
-  expect(detail()?.value).toBe('any');
-  await React.act(async () => detail()!.onChange('络米电视购盲盒'));
-  const cards = () => elements().filter(el => el.getAttribute('data-living-card') !== null);
-  expect(cards()).toHaveLength(clothingCatalog.items.filter(item => item.sources?.includes('络米电视购盲盒')).length);
-  await React.act(async () => source().onChange('星空街市'));
-  expect(detail()?.value).toBe('any');
-  expect(cards().length).toBeGreaterThan(0);
-  dropdowns.delete('handbook.living.wayDetail');
-  await React.act(async () => source().onChange('季卡'));
-  expect(detail()).toBeUndefined();
-  await click(button('handbook.resetFilters'));
-  expect(source().value).toBe('any');
+  await click(at('data-living-filters-toggle')!);
+  const rows = () => elements().map(el => el.getAttribute('data-filter-row')).filter(Boolean);
+  expect(rows()).toEqual(['kind', 'wayGroup', 'style', 'color', 'set', 'material']);
+  await click(facet('wayGroup', '络米电视购')!);
+  expect(rows()).toEqual(['kind', 'wayGroup', 'way', 'style', 'color', 'set', 'material']);
+  expect(dropdowns.has('handbook.living.wayDetail')).toBe(false);
+  expect(at('data-living-found')?.textContent).toContain('total=172');
+  await click(facet('way', '络米电视购盲盒')!);
+  expect(cards()).toHaveLength(29);
+  expect(facet('wayGroup', '络米电视购')?.textContent).toMatch(/29$/);
+  await click(chip('wayGroup')!);
+  expect(chip('way')).toBeUndefined();
+  expect(rows()).not.toContain('way');
+  expect(at('data-living-found')).toBeUndefined();
+  await undo();
+  expect(cards()).toHaveLength(29);
+  expect(chip('way')).toBeDefined();
+  await click(chip('way')!);
+  expect(at('data-living-found')?.textContent).toContain('total=172');
+  await click(at('data-clear-filters')!);
+  expect(at('data-selected-filters')).toBeUndefined();
+  await undo();
+  expect(at('data-living-found')?.textContent).toContain('total=172');
 });
 
 it('shows the version for neighbors while choosing a gift, and says what the shops sell', async () => {
@@ -204,16 +219,72 @@ it('shows the version for neighbors while choosing a gift, and says what the sho
   const note = () => elements().find((element) => element.getAttribute('data-neighbor-note') !== null)?.textContent;
   expect(shops().length).toBeGreaterThan(0);
   expect(note()).toBeUndefined();
-  await click(elements().find((element) => element.getAttribute('data-neighbor-version-filter') !== null)!);
+  await click(facet('neighbor')!);
   expect(cards().length).toBeGreaterThan(0);
   expect(cards().every((card) => /neighborCoins|unknown/.test(card.textContent))).toBe(true);
   expect(shops().length).toBeGreaterThan(0);
   expect(note()).toBe('handbook.living.neighborMarket');
-  await click(button('handbook.resetFilters'));
+  await click(at('data-clear-filters')!);
   expect(note()).toBeUndefined();
-  await click(elements().find((element) => element.getAttribute('data-living-filters-toggle') !== null)!);
-  await click(elements().find((element) => element.getAttribute('data-neighbor-option') === 'manna')!);
+  await click(at('data-handbook-gifts-toggle')!);
+  expect(buttons().filter(btn => btn.getAttribute('data-facet') === 'neighbor')).toHaveLength(1);
+  await click(facet('gift:manna', 'like')!);
+  expect(cards().length).toBeGreaterThan(0);
+  expect(chip('gift:manna')).toBeDefined();
   expect(cards().every((card) => /neighborCoins|unknown/.test(card.textContent))).toBe(true);
+});
+
+it('keeps quality first when a short list of furniture types joins the dropdowns', async () => {
+  await render(React.createElement(LivingHandbook, {
+    catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page',
+  }));
+  const groups = () => elements().map(el => el.getAttribute('data-filter-group')).filter(Boolean);
+  expect(groups()).toEqual(['quality']);
+  await click(facet('category', '硬装')!);
+  expect(groups()).toEqual(['quality', 'kind']);
+});
+
+it('combines two neighbors and keeps their removable tags visible below the gift panel', async () => {
+  await render(React.createElement(LivingHandbook, {
+    catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page',
+  }));
+  await click(at('data-handbook-gifts-toggle')!);
+  await click(facet('gift:yunguo', 'like')!);
+  await click(facet('gift:manna', 'like')!);
+  expect(at('data-living-found')?.textContent).toContain('total=45');
+  const order = elements();
+  expect(order.indexOf(at('data-selected-filters')!)).toBeGreaterThan(order.indexOf(at('data-gift-filters')!));
+  expect(chip('gift:yunguo')).toBeDefined();
+  expect(chip('gift:manna')).toBeDefined();
+  await click(button('filters.any'));
+  expect(at('data-living-found')?.textContent).toContain('total=387');
+  await click(at('data-handbook-gifts-toggle')!);
+  await click(chip('gift:yunguo')!);
+  expect(at('data-living-found')?.textContent).toContain('total=227');
+  expect(chip('gift:manna')).toBeDefined();
+  await undo();
+  expect(at('data-living-found')?.textContent).toContain('total=387');
+});
+
+it('keeps the selected view and sort on clear and undo, and opens a filtered set in the grid', async () => {
+  await render(React.createElement(LivingHandbook, {
+    catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page',
+  }));
+  const sort = () => dropdowns.get('handbook.sortBy')!;
+  const setView = () => buttons().find(el => el.getAttribute('aria-label') === 'handbook.living.set')!;
+  await React.act(async () => sort().onChange('qualityDesc'));
+  await click(setView());
+  await React.act(async () => elements().find(el => el.localName === 'input')!.input('灿烂星'));
+  expect(cards()).toHaveLength(0);
+  await click(at('data-clear-filters')!);
+  expect(sort().value).toBe('qualityDesc');
+  expect(setView().getAttribute('aria-pressed')).toBe('true');
+  await undo();
+  expect(chip('query')?.getAttribute('data-value')).toBe('灿烂星');
+  expect(sort().value).toBe('qualityDesc');
+  await click(buttons().find(el => el.textContent.startsWith('灿烂星'))!);
+  expect(chip('set')?.getAttribute('data-value')).toBe('灿烂星');
+  expect(cards()).toHaveLength(furnitureCatalog.sets.get('灿烂星')!.length);
 });
 
 it('calls nothing collected or missing as long as nobody knows, and has no number of it', async () => {
@@ -224,7 +295,7 @@ it('calls nothing collected or missing as long as nobody knows, and has no numbe
     pill: elements().find((element) => element.getAttribute('aria-label')?.startsWith('家具 '))!.getAttribute('aria-label'),
     icons: [...new Set(elements().map((element) => element.getAttribute('data-collect-icon')).filter((state) => state !== null))].sort(),
     hint: at('data-collect-icon-hint') !== undefined,
-    batch: elements().find((element) => element.getAttribute('data-testid') === 'handbook-batch-mark-btn')!.getAttribute('disabled') === null,
+    batch: elements().find((element) => element.getAttribute('data-testid') === 'handbook-batch-mark-btn')?.getAttribute('disabled') === null,
     cards: elements().filter((element) => element.getAttribute('data-living-card') !== null).length,
   });
   useMarksStore.setState(useMarksStore.getInitialState(), true);
@@ -233,9 +304,13 @@ it('calls nothing collected or missing as long as nobody knows, and has no numbe
   const unknown = { pill: `家具 ?/${all}`, icons: ['unknown'], hint: false, batch: false, cards: 48 };
   expect(shown()).toEqual(unknown);
   expect(at('data-page-notice')!.textContent).toMatch(/^Collection marks.*: cannot be read/);
-  // A filter that was set before leaves nothing out
-  await React.act(async () => dropdowns.get('handbook.progress')!.onChange('missing'));
-  expect([shown(), at('data-living-found')]).toEqual([unknown, undefined]);
+  expect(facet('progress', 'missing')).toBeUndefined();
+  await React.act(async () => collected(chair));
+  await click(facet('progress', 'missing')!);
+  await React.act(async () => useMarksStore.setState({ record: null }));
+  expect([shown(), at('data-living-found')]).toEqual([{ ...unknown, icons: [], cards: 0 }, undefined]);
+  expect(chip('progress')).toBeDefined();
+  expect(at('data-filter-waiting')).toBeDefined();
   await React.act(async () => collected(chair));
   expect(shown()).toEqual({ pill: `家具 1/${all}`, icons: ['no'], hint: true, batch: true, cards: 48 });
   expect(at('data-living-found')!.textContent).toContain(`missing=${all - 1}`);
@@ -244,8 +319,9 @@ it('calls nothing collected or missing as long as nobody knows, and has no numbe
 it('marks nothing in bulk while the list has not caught up with the search box', async () => {
   // Review of #1479: the results lag behind the typing, and the button acts on the results.
   lag.shown = '';
-  collected();
   await render(React.createElement(LivingHandbook, { catalog: furnitureCatalog, title: '家具', browseLabel: '图鉴', pillLabel: '家具', open: true, variant: 'page' }));
+  // The initial host read failed; only a fresh account record permits bulk changes.
+  await React.act(async () => collected());
   const batch = () => elements().find((element) => element.getAttribute('data-testid') === 'handbook-batch-mark-btn')!;
   const search = (text: string) => React.act(async () => elements().find((element) => element.localName === 'input')!.input(text));
   expect(batch().getAttribute('disabled')).toBeNull();
@@ -256,7 +332,41 @@ it('marks nothing in bulk while the list has not caught up with the search box',
   expect(batch().getAttribute('disabled')).toBeNull();
 });
 
-it('shows everything again when the account open now has no scanned backpack', async () => {
+it.each([furnitureCatalog, clothingCatalog])('pauses $id wishlist filtering and closes stale detail until a record arrives', async catalog => {
+  await render(React.createElement(LivingHandbook, { catalog, title: 'A', browseLabel: 'B', pillLabel: 'P', open: true, variant: 'page' }));
+  const [first, second] = catalog.items;
+  const wish = (id: number) => React.act(async () => {
+    const record = readRecord({ wishes: { [String(id)]: { count: 1 } } });
+    useWishlistStore.setState({ record, told: record });
+  });
+  await wish(first.id);
+  await click(facet('wish')!);
+  expect(cards()).toHaveLength(1);
+  await click(at('data-living-filters-toggle')!);
+  expect(buttons().filter(el => el.getAttribute('data-facet') === 'wish')).toHaveLength(1);
+  await React.act(async () => { facet('wish')!.dispatchEvent(new WorkbenchEvent('contextmenu')); });
+  expect(at('data-living-found')?.textContent).toContain('total=' + (catalog.items.length - 1));
+  await click(facet('wish')!);
+  await click(button(first.name));
+  expect(elements().some(el => el.getAttribute('role') === 'dialog')).toBe(true);
+  await React.act(async () => useWishlistStore.setState({ record: null }));
+  expect(elements().some(el => el.getAttribute('role') === 'dialog')).toBe(false);
+  expect(cards()).toHaveLength(0);
+  expect(chip('wish')).toBeDefined();
+  expect(at('data-filter-waiting')).toBeDefined();
+  expect(at('data-living-found')).toBeUndefined();
+  expect(elements().some(el => el.getAttribute('data-testid') === 'handbook-batch-mark-btn')).toBe(false);
+  await wish(second.id);
+  expect(cards().map(el => el.getAttribute('data-living-card'))).toEqual([String(second.id)]);
+  expect(elements().some(el => el.getAttribute('role') === 'dialog')).toBe(false);
+  await React.act(async () => useWishlistStore.setState({ record: readRecord({ wishes: {} }) }));
+  expect(at('data-filter-waiting')).toBeUndefined();
+  expect(cards()).toHaveLength(0);
+  expect(at('data-living-found')?.textContent).toContain('total=0');
+  await React.act(async () => useWishlistStore.setState({ record: null, told: null }));
+});
+
+it('keeps the backpack filter while waiting for the new account to have a scan', async () => {
   const stool = String(byName(furnitureCatalog, '布艺小方凳').id);
   const cards = () => elements().filter((element) => element.getAttribute('data-living-card') !== null).length;
   const { useBackpack } = await import('@/records/inventory/backpackStore');
@@ -266,11 +376,14 @@ it('shows everything again when the account open now has no scanned backpack', a
   const chair = String(byName(furnitureCatalog, '灿烂月亮椅').id);
   const inventory = inventoryOf({ [stool]: [2], [chair]: [{ count: 0, sure: true, typed: true }] }, { looks: { furniture: scanOf() } });
   await React.act(async () => useBackpack.setState({ record: readRecord({ inventory }) }));
-  await React.act(async () => dropdowns.get('handbook.progress')!.onChange('bag'));
+  await click(facet('bag')!);
   expect(cards()).toBe(1);
   await React.act(async () => useBackpack.setState({ record: readRecord({ inventory: partlyKnown() }) }));
+  expect(cards()).toBe(0);
+  expect(at('data-filter-waiting')).toBeDefined();
+  await click(chip('bag')!);
   expect(cards()).toBe(all);
-  expect(dropdowns.get('handbook.progress')!.value).toBe('all');
+  expect(at('data-filter-waiting')).toBeUndefined();
 });
 
 it('keeps the search, the filters and the view while another tab is open', async () => {
@@ -288,7 +401,7 @@ it('keeps the search, the filters and the view while another tab is open', async
   await click(elements().find((element) => element.getAttribute('aria-label') === 'handbook.list')!);
   const shown = () => [cards(), at('data-living-found')?.textContent, at('data-living-filters-toggle')?.textContent, at('data-living-list-head') !== undefined];
   const before = shown();
-  expect(before).toEqual([3, expect.stringContaining('total=3'), 'handbook.filters1', true]);
+  expect(before).toEqual([3, expect.stringContaining('total=3'), 'filters.moreFilters', true]);
   await tab('handbook.living.wishTab');
   expect(cards()).toBe(0);
   await tab('图鉴');

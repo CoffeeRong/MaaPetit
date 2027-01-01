@@ -6,8 +6,8 @@ import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { buildFurnitureGroups, furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { craftProfit } from '@/catalog/craftProfit';
 import { livingWays, UNKNOWN_WAY } from '@/catalog/livingCatalog';
-import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living/livingFilters';
-import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
+import { browseLiving } from '@/records/living';
+import { emptySelection, replaceRow } from '@/records/handbookFilters';
 import { groupWishes, wishMaterials, wishPrices } from '@/records/wishlist/wishlist';
 import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
@@ -80,13 +80,8 @@ describe('furniture module catalog, sources and crafting rules', () => {
     const members = furnitureCatalog.sets.get(setName)!;
     const owned = new Set([String(members[0].id)]);
 
-    const missingInSet = filterLiving(
-      furnitureCatalog,
-      { ...DEFAULT_LIVING_FILTERS, set: setName, progress: 'missing' },
-      owned,
-      'zh-CN',
-      EMPTY_NEIGHBOR_GIFT_FILTER,
-    );
+    const selection = replaceRow(replaceRow(emptySelection(), 'set', [setName]), 'progress', ['missing']);
+    const missingInSet = browseLiving(furnitureCatalog, selection, '', 'zh-CN', 'default', owned, null, null).found;
     expect(missingInSet).toHaveLength(members.length - 1);
     expect(missingInSet.some((item) => item.id === members[0].id)).toBe(false);
 

@@ -91,37 +91,33 @@ const withAttribute = (name: string): WorkbenchElement[] =>
 const summary = (count: number) => i18n.t('handbook.poolSummary', { total: count, missing: count, rare: 0, avgPrice: 0 }).split('·')[0].trim();
 
 describe('the creature handbook filtered by neighbor and season', () => {
-  // The less common filters are behind the button, which counts those in use.
-  const more = () => withAttribute('data-creature-filters-toggle')[0];
-  const openMore = () => React.act(async () => more().click());
+  const openGifts = () => React.act(async () => withAttribute('data-handbook-gifts-toggle')[0].click());
+  const reaction = (id: string, value: string) => React.act(async () =>
+    withAttribute('data-facet').find(el => el.getAttribute('data-facet') === 'gift:' + id && el.getAttribute('data-value') === value)!.click());
+  const reset = () => React.act(async () => withAttribute('data-clear-filters')[0].click());
 
   it('lists only neighbors that react to creatures, splits by reaction, and resets', { timeout: 20_000 }, async () => {
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
     await React.act(async () => root.render(React.createElement(CreatureWorkbenchModal, { open: true, onClose: () => {} })));
     expect(withAttribute('role').some((el) => el.getAttribute('role') === 'switch')).toBe(false);
-    expect(select('handbook.neighborFilter')).toBeUndefined();
-    await openMore();
-    expect(select('handbook.labels.season')).toBeUndefined();
-    expect(options('handbook.neighborFilter')).toEqual(['any', 'medowlyn', 'isaki', 'dorjelang']);
-    expect(select('handbook.neighborReaction')).toBeUndefined();
-
-    await choose('handbook.neighborFilter', 'isaki');
-    expect(options('handbook.neighborReaction')).toEqual(['any', 'love', 'like', 'dislike']);
-    expect(more().textContent).toBe(`${i18n.t('handbook.filters')}1`);
+    expect(withAttribute('data-gift-filters')).toHaveLength(0);
+    await openGifts();
+    const tags = withAttribute('data-facet').filter(el => el.getAttribute('data-facet')!.startsWith('gift:'));
+    expect([...new Set(tags.map(el => el.getAttribute('data-facet')))].sort())
+      .toEqual(['gift:dorjelang', 'gift:isaki', 'gift:medowlyn']);
+    expect(tags.filter(el => el.getAttribute('data-facet') === 'gift:isaki').map(el => el.getAttribute('data-value')))
+      .toEqual(['love', 'like', 'dislike']);
+    await reaction('isaki', 'love');
+    expect(withAttribute('data-handbook-gifts-toggle')[0].textContent).toContain('1');
     expect(withAttribute('data-neighbor-beetles')).toHaveLength(1);
-    await choose('handbook.neighborReaction', 'love');
-    const text = dom.document.body.textContent;
-    expect(text).toContain(summary(1));
-    expect(text).toContain('独角仙');
-
-    // 绵朵莉 only dislikes shore creatures: a single reaction needs no second choice.
-    await choose('handbook.neighborFilter', 'medowlyn');
-    expect(select('handbook.neighborReaction')).toBeUndefined();
+    expect(dom.document.body.textContent).toContain(summary(1));
+    expect(dom.document.body.textContent).toContain('独角仙');
+    await reaction('medowlyn', 'dislike');
+    expect(dom.document.body.textContent).toContain(summary(0));
+    await reaction('isaki', 'love');
     expect(dom.document.body.textContent).toContain(summary(65));
-
-    const reset = dom.document.body.elements('button').find((entry) => entry.textContent.includes(i18n.t('handbook.resetFilters')))!;
-    await React.act(async () => reset.click());
-    expect(select('handbook.neighborFilter')!.getAttribute('data-value')).toBe('any');
+    await reset();
+    expect(withAttribute('data-remove-filter')).toHaveLength(0);
     expect(dom.document.body.textContent).toContain(summary(255));
   });
 
@@ -130,21 +126,20 @@ describe('the creature handbook filtered by neighbor and season', () => {
     await React.act(async () => root.render(React.createElement(CreatureWorkbenchModal, {
       open: true, onClose: () => {}, variant: 'page',
     })));
-    await openMore();
-    const counts = () => select('handbook.labels.area')!.elements('button').map((entry) => entry.textContent);
-    expect(select('handbook.labels.season')).toBeUndefined();
+    const counts = () => select('handbook.labels.area')!.elements('button').slice(2).map(entry => entry.textContent);
+    expect(options('handbook.labels.season')).toEqual(expect.arrayContaining(['winter', 'spring', 'summer', 'autumn', 'yearRound']));
     expect(select('handbook.currentSeason')).toBeUndefined();
-    expect(counts()).toEqual(['全部地区 (255)', '禾夏星球 (128)', '塔法星球 (127)', '星海探索 (133)']);
+    expect(counts()).toEqual(['星海探索 (133)', '禾夏星球 (128)', '塔法星球 (127)']);
     await choose('handbook.labels.area', 'starsea');
     await choose('handbook.starseaIsletFilter', 'night-bamboo');
-    expect(counts()).toEqual(['全部地区 (255)', '禾夏星球 (128)', '塔法星球 (127)', '星海探索 (21)']);
+    expect(counts()).toEqual(['禾夏星球 (128)', '塔法星球 (127)', '星海探索 (21)']);
     expect(withAttribute('data-creature-card')).toHaveLength(21);
-    await choose('handbook.neighborFilter', 'isaki');
-    await choose('handbook.neighborReaction', 'dislike');
-    expect(counts()).toEqual(['全部地区 (117)', '禾夏星球 (53)', '塔法星球 (52)', '星海探索 (10)']);
+    await openGifts();
+    await reaction('isaki', 'dislike');
+    expect(counts()).toEqual(['禾夏星球 (53)', '塔法星球 (52)', '星海探索 (10)']);
     expect(withAttribute('data-creature-card')).toHaveLength(10);
     expect(dom.document.body.textContent).toContain(summary(10));
-    await choose('handbook.neighborFilter', 'any');
+    await reaction('isaki', 'dislike');
     expect(withAttribute('data-creature-card')).toHaveLength(21);
   });
 
@@ -157,9 +152,7 @@ describe('the creature handbook filtered by neighbor and season', () => {
     const body = dom.document.body;
     const search = body.elements('input').find((entry) =>
       entry.getAttribute('placeholder') === i18n.t('handbook.creatureSearchPlaceholder'))!;
-    await openMore();
-    await choose('handbook.labels.time', 'night');
-    await choose('handbook.matchMode', 'exclusive');
+    await choose('handbook.labels.time', 'exact:night');
     await React.act(async () => search.input('红纹刺鳅'));
     expect(body.textContent).toContain(summary(0));
     expect(body.textContent).toContain(i18n.t('handbook.noResults'));
@@ -173,11 +166,10 @@ describe('the creature handbook filtered by neighbor and season', () => {
     await advanceTo(2);
     expect(body.textContent).toContain(summary(1));
     expect(withAttribute('data-creature-card')[0].getAttribute('data-creature-card')).toBe('41009');
-    expect(select('handbook.matchMode')!.getAttribute('data-value')).toBe('exclusive');
-    expect(select('handbook.labels.time')!.getAttribute('data-value')).toBe('night');
+    expect(select('handbook.labels.time')!.getAttribute('data-value')).toBe('exact:night');
     await advanceTo(8);
     expect(body.textContent).toContain(summary(0));
-    await React.act(async () => body.elements('button').find((entry) => entry.textContent === i18n.t('handbook.resetFilters'))!.click());
+    await reset();
     expect(body.textContent).toContain(summary(210));
   });
 });

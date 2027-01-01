@@ -1,5 +1,7 @@
+import type { TagChoice } from './handbookFilters';
+
 /**
- * 图鉴按友邻喜好筛选的公用部分（料理、花、生物）。这里只管「哪位友邻、哪种反应」，
+ * 图鉴按友邻喜好筛选的公用部分（料理、花、生物、家具和服饰）。这里只管「哪位友邻、哪种反应」，
  * 每件物品有什么反应见 giftReactions。
  */
 export type GiftReaction = 'love' | 'like' | 'dislike';
@@ -50,4 +52,22 @@ export function countGifts<T>(
       return [id, { any, byReaction }];
     }),
   );
+}
+
+/** 每个友邻的反应单独匹配。同一人的正选取并集，反选始终生效。 */
+export type GiftChoices = Readonly<Record<string, TagChoice>>;
+export type ReactionTable = Readonly<Record<string, readonly GiftReaction[]>>;
+
+export function matchesGifts(gifts: ReactionTable, choices: GiftChoices, together: boolean) {
+  let hits = 0;
+  let required = 0;
+  for (const [id, choice] of Object.entries(choices)) {
+    const reactions = gifts[id] ?? [];
+    if (reactions.some(value => choice.exclude.includes(value))) return false;
+    if (choice.include.length) {
+      required++;
+      if (reactions.some(value => choice.include.includes(value))) hits++;
+    }
+  }
+  return together ? hits === required : !required || hits > 0;
 }

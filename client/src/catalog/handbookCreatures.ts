@@ -1,6 +1,6 @@
 import { uiLanguage } from '@/i18n';
 import data from '@/data/handbook/creatures.json';
-import { handbookName, type HandbookNames } from './gameNames';
+import { handbookName, matchesHandbookQuery, type HandbookNames } from './gameNames';
 import { normalizeFishLookupName } from '@/utils/fishRarity';
 
 export type CreatureKind = 'fish' | 'shore' | 'insect';
@@ -227,4 +227,35 @@ export function creatureSeasonAt(ms: number): CreatureSeason {
 
 export function isCreatureAvailableInSeason(creature: Creature, season: CreatureSeason): boolean {
   return matchesCreatureSeason(creature, season) && !(season === 'winter' && creature.weather === 'rain');
+}
+
+// Visibility belongs to the season, never to a saved mark. Preserve the original items and album IDs.
+const seasonalCatalogs = new Map(creatureSeasons.map(season => [
+  season, new Map(creatures.filter(item => isCreatureAvailableInSeason(item, season)).map(item => [item.id, item])),
+]));
+
+/** Browsing uses the local season. A cross-season plan can still refer to the complete catalog. */
+export function creatureCatalog(season: CreatureSeason | null): ReadonlyMap<string, Creature> {
+  return season === null ? creatureById : seasonalCatalogs.get(season)!;
+}
+
+export function creatureWeathersInSeason(season: CreatureSeason) {
+  const weathers = new Set([...creatureCatalog(season).values()].map(item => item.weather));
+  return creatureWeathers.filter(weather => weather === 'clear' || weathers.has(weather));
+}
+
+export function matchesCreatureQuery(creature: Creature, query: string) {
+  const setName = creature.set ? creatureSets.get(creature.set)?.names : undefined;
+  return matchesHandbookQuery(query, ...Object.values(creature.names), ...Object.values(setName ?? {}));
+}
+
+/** 图鉴标注按原文匹配。全年的覆盖四季，也保留单独的全年标签。 */
+export function creatureTags(item: Creature) {
+  return {
+    category: [item.kind], set: item.set ? [item.set] : [], quality: [String(item.rank)], time: [item.time],
+    weather: [item.weather], season: item.seasons.length ? item.seasons : ['yearRound', ...creatureSeasons],
+    area: creatureAreas.filter(area => creatureInArea(item, area)), habitat: [item.habitat],
+    scope: creatureInArea(item, 'starsea') ? creatureStarseaScopes.filter(scope =>
+      scope !== 'any' && matchesCreatureStarseaScope(item, scope)) : [],
+  };
 }

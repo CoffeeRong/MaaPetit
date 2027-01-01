@@ -122,8 +122,7 @@ describe('the collection icon on a recipe', () => {
     record.recipes[unknown.id] = { state: 'unlocked', proficiency: 0, source: 'manual', updated_at: null };
     record.collected_recipes = { items: [locked.id, unknown.id], updated_at: null };
     await open();
-    await click(buttons().find((b) => b.getAttribute('data-cooking-filters-toggle') !== null)!);
-    const filter = () => buttons().find((b) => b.getAttribute('data-cooking-toggle') === 'uncooked')!;
+    const filter = () => buttons().find((b) => b.getAttribute('data-facet') === 'uncooked')!;
     expect(filter().textContent).toContain('未烹饪');
     await click(filter());
     expect(filter().getAttribute('aria-pressed')).toBe('true');

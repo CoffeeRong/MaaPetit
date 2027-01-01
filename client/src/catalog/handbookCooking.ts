@@ -130,3 +130,37 @@ export function miracleFeastForRecipe(recipe: Recipe): Recipe | null {
   }
   return null;
 }
+
+// 食材标签来自食谱的槽位。可用食材逐个判断，可替换同一槽位的几种食材不一定能同时放进一锅。
+const dietaryTags = new Set(['荤菜', '素菜', '荤素菜']);
+const pantryIds = new Set(PANTRY_OPTIONS.map(option => option.id));
+const itemIds = Object.keys(cookingItems);
+
+function tagsOf(recipe: Recipe) {
+  const ingredients = recipe.ingredients.flatMap(slot => [...expandPantrySelection(slot.accepts, recipe.appliance)]);
+  const detail = cookingDetails[recipe.name];
+  return {
+    category: [recipe.category],
+    appliance: [recipe.appliance],
+    quality: [recipe.quality],
+    buff: [recipe.buffFamily],
+    level: [detail?.unlockKind === 'level' && detail.level != null ? String(detail.level) : 'other'],
+    dish: recipe.tags.filter(tag => !dietaryTags.has(tag)),
+    diet: recipe.tags.filter(tag => dietaryTags.has(tag)),
+    ingredient: [...new Set(ingredients.filter(id => pantryIds.has(id)))],
+    item: itemIds.filter(id => recipeUsesItem(recipe, id)),
+    ordinary: isZeroRareRecipe(recipe) ? ['yes'] : [],
+  };
+}
+
+const cachedTags = new WeakMap<Recipe, ReturnType<typeof tagsOf>>();
+
+/** 只缓存食谱资料。厨具、品质、可用食材等都与当前查看的账号无关。 */
+export function recipeTags(recipe: Recipe) {
+  let tags = cachedTags.get(recipe);
+  if (!tags) {
+    tags = tagsOf(recipe);
+    cachedTags.set(recipe, tags);
+  }
+  return tags;
+}

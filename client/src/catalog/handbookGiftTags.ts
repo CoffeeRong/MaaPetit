@@ -92,7 +92,7 @@ const ALL_SIZES: readonly string[] = Object.keys(NEIGHBOR_SIZES);
 /** 尺码不全的部位：下装和鞋子没有大号 */
 const SIZES_BY_KIND: Readonly<Record<string, readonly string[]>> = { bottoms: ['medium', 'small'], footwear: ['medium', 'small'] };
 
-const sizesOf = (item: Pick<LivingItem, 'kind'>): readonly string[] => SIZES_BY_KIND[item.kind] ?? ALL_SIZES;
+export const sizesOf = (item: Pick<LivingItem, 'kind'>): readonly string[] => SIZES_BY_KIND[item.kind] ?? ALL_SIZES;
 const sizeOf = (neighborId: string): string => neighborById.get(neighborId)?.size ?? '';
 
 /** 这件友邻服饰有的尺码，例如「M/S」；三种都有时是空，不用写 */

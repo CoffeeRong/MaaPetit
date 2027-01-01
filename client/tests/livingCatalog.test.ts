@@ -4,14 +4,14 @@ import zhCN from '@/i18n/locales/zh-CN';
 import furnitureData from '@/data/handbook/furniture.json';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { craftProfit } from '@/catalog/craftProfit';
-import { livingWayOptions } from '@/catalog/livingWayGroups';
+import { livingWayGroup } from '@/catalog/livingWayGroups';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import { livingGiftReactions } from '@/catalog/giftReactions';
 import { resolveHandbookIcon } from '@/components/items/handbookIcons';
 import { neighborById, neighbors } from '@/catalog/handbookNeighbors';
 import { giftTagItems } from '@/catalog/handbookGiftTags';
 import { loadLivingEntries } from '@/catalog/livingLookup';
-import { EMPTY_NEIGHBOR_GIFT_FILTER, GIFT_REACTIONS } from '@/catalog/neighborGifts';
+import { GIFT_REACTIONS } from '@/catalog/neighborGifts';
 import {
   CRAFT_WAY,
   GLENN_WAY,
@@ -23,30 +23,35 @@ import {
   UNKNOWN_WAY,
   type LivingCatalog,
 } from '@/catalog/livingCatalog';
-import { ANY, DEFAULT_LIVING_FILTERS, filterLiving, livingSorts, type LivingFilters } from '@/records/living/livingFilters';
+import { browseLiving, livingSorts, type LivingSort } from '@/records/living';
+import { emptySelection, giftField, replaceRow } from '@/records/handbookFilters';
 
 const byName = (catalog: LivingCatalog, name: string) => catalog.items.find((item) => item.name === name)!;
-const find = (catalog: LivingCatalog, filters: Partial<LivingFilters>, owned: string[] = [], language = 'zh-CN') =>
-  filterLiving(catalog, { ...DEFAULT_LIVING_FILTERS, ...filters }, new Set(owned), language, EMPTY_NEIGHBOR_GIFT_FILTER);
+const find = (catalog: LivingCatalog, { query = '', sortBy = 'default', ...tags }: { query?: string; sortBy?: LivingSort } & Record<string, string>,
+  owned: string[] = [], language = 'zh-CN') => {
+  const selection = Object.entries(tags).reduce((s, [k, v]) => replaceRow(s, k, [v]), emptySelection());
+  return browseLiving(catalog, selection, query, language, sortBy, new Set(owned), null, null).found;
+};
+const gifts = (catalog: LivingCatalog, id: string, reactions: readonly string[] = GIFT_REACTIONS) =>
+  browseLiving(catalog, replaceRow(emptySelection(), giftField(id), reactions), '', 'zh-CN', 'default', new Set(), null, null).found;
 const LANGUAGES = ['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN'];
 
 describe.each([['furniture', furnitureCatalog, 1000], ['clothing', clothingCatalog, 700]] as const)('the %s catalog', (id, catalog, least) => {
   it('keeps every original source selectable and counts each item once per source group', () => {
-    const groups = livingWayOptions(catalog);
-    const raw = groups.flatMap(({ ways }) => ways.map(([way]) => way));
-    expect(raw.sort()).toEqual([...new Set(catalog.items.flatMap(livingWays))].sort());
-    for (const { group, count, ways } of groups) {
-      const items = find(catalog, { wayGroup: group });
-      const expected = catalog.items.filter(item => ways.some(([way]) => livingWays(item).includes(way)));
-      expect(items).toEqual(expected);
-      expect(items).toHaveLength(count);
-      for (const [way, amount] of ways) {
-        const detail = find(catalog, { wayGroup: group, way });
-        expect(detail).toHaveLength(amount);
-        expect(detail).toEqual(find(catalog, { way }));
-      }
+    const { counts } = browseLiving(catalog, emptySelection(), '', 'zh-CN', 'default', null, null, null);
+    const all = [...new Set(catalog.items.flatMap(livingWays))];
+    expect([...counts.way.keys()].sort()).toEqual([...all].sort());
+    expect(new Set(counts.wayGroup.keys())).toEqual(new Set(all.map(way => livingWayGroup(id, way))));
+    for (const [wayGroup, count] of counts.wayGroup) {
+      const expected = catalog.items.filter(item => livingWays(item).some(way => livingWayGroup(id, way) === wayGroup));
+      expect(find(catalog, { wayGroup })).toEqual(expected);
+      expect(expected).toHaveLength(count);
     }
-    expect(groups.at(-1)?.group).toBe('other');
+    for (const [way, amount] of counts.way) {
+      const detail = find(catalog, { wayGroup: livingWayGroup(id, way), way });
+      expect(detail).toHaveLength(amount);
+      expect(detail).toEqual(catalog.items.filter(item => livingWays(item).includes(way)));
+    }
   });
 
   it('puts every item into one group, groups in button order', () => {
@@ -57,7 +62,7 @@ describe.each([['furniture', furnitureCatalog, 1000], ['clothing', clothingCatal
     expect(Math.min(...order)).toBe(0);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // The buttons split the whole catalog.
-    expect(catalog.groups.reduce((sum, group) => sum + find(catalog, { group: group.id }).length, 0)).toBe(catalog.items.length);
+    expect(catalog.groups.reduce((sum, group) => sum + find(catalog, { category: group.id }).length, 0)).toBe(catalog.items.length);
   });
 
   it('has a name, an icon and a translated label for every item', () => {
@@ -160,8 +165,8 @@ describe('filters', () => {
     const owned = furnitureCatalog.items.slice(0, 10).map((item) => String(item.id));
     expect(find(furnitureCatalog, { progress: 'owned' }, owned)).toHaveLength(10);
     expect(find(furnitureCatalog, { progress: 'missing' }, owned)).toHaveLength(furnitureCatalog.items.length - 10);
-    expect(find(furnitureCatalog, { group: 'no such group' })).toEqual([]);
-    expect(find(furnitureCatalog, { set: ANY })).toHaveLength(furnitureCatalog.items.length);
+    expect(find(furnitureCatalog, { category: 'no such group' })).toEqual([]);
+    expect(find(furnitureCatalog, {})).toHaveLength(furnitureCatalog.items.length);
   });
 
   it('sorts without changing the catalog', () => {
@@ -195,7 +200,7 @@ describe('neighbor reactions', () => {
     const [neighbor] = neighbors.filter(({ id }) =>
       clothingCatalog.items.some((item) => livingGiftReactions(clothingCatalog, item, id).includes('love')));
     expect(neighborById.has(neighbor.id)).toBe(true);
-    const loved = filterLiving(clothingCatalog, DEFAULT_LIVING_FILTERS, new Set(), 'zh-CN', { neighbor: neighbor.id, reactions: ['love'] });
+    const loved = gifts(clothingCatalog, neighbor.id, ['love']);
     expect(loved.length).toBeGreaterThan(0);
     expect(loved.length).toBeLessThan(clothingCatalog.items.length);
     expect(livingGiftReactions(clothingCatalog, loved[0], 'nobody')).toEqual([]);
@@ -203,10 +208,10 @@ describe('neighbor reactions', () => {
 
   it('are given only by outfits with a version for neighbors', () => {
     const giftable = clothingCatalog.items.filter((item) => item.neighbor);
-    expect(find(clothingCatalog, { neighborOnly: true })).toEqual(giftable);
+    expect(find(clothingCatalog, { neighbor: 'yes' })).toEqual(giftable);
     expect(giftable.length).toBeLessThan(clothingCatalog.items.length / 2);
     for (const { id } of neighbors) {
-      const found = filterLiving(clothingCatalog, DEFAULT_LIVING_FILTERS, new Set(), 'zh-CN', { neighbor: id, reactions: [] });
+      const found = gifts(clothingCatalog, id);
       expect(found.filter((item) => !item.neighbor), id).toEqual([]);
       const wide = found.filter(({ kind }) => kind === 'bottoms' || kind === 'footwear'); // these have no large size
       if (neighborById.get(id)!.size === 'large') expect(wide, id).toEqual([]);
@@ -220,14 +225,14 @@ describe('neighbor reactions', () => {
         const listed = new Set(neighbor.gifts[reaction].flatMap((gift) =>
           (gift.kind === 'tag' ? giftTagItems(gift.name, living, neighbor.id)?.items ?? [] : [gift.name]).filter((name) => living.has(name))));
         const filtered = [furnitureCatalog, clothingCatalog].flatMap((catalog) =>
-          filterLiving(catalog, DEFAULT_LIVING_FILTERS, new Set(), 'zh-CN', { neighbor: neighbor.id, reactions: [reaction] }));
+          gifts(catalog, neighbor.id, [reaction]));
         expect(new Set(filtered.map((item) => item.name)), `${neighbor.id} ${reaction}`).toEqual(listed);
       }
     }
   });
 
   it('sort by the price of the version for neighbors while choosing one', () => {
-    const prices = find(clothingCatalog, { neighborOnly: true, sortBy: 'priceAsc' }).map((item) => item.neighborPrice ?? Infinity);
+    const prices = find(clothingCatalog, { neighbor: 'yes', sortBy: 'priceAsc' }).map((item) => item.neighborPrice ?? Infinity);
     expect(prices).toEqual([...prices].sort((a, b) => (a === b ? 0 : a - b)));
   });
 });

@@ -1,5 +1,5 @@
 /**
- * 家具图鉴和服饰图鉴共用的资料读取和名字翻译。列出哪些、怎么排在 `records/living/livingFilters.ts`。
+ * 家具图鉴和服饰图鉴共用的资料读取和名字翻译。列出哪些、怎么排在 `records/living/handbook.ts`。
  *
  * 资料由 scripts/sync_living_catalog.py 生成（furniture.json、clothing.json），里面的分类、颜色、套组、
  * 来源都是中文，其他语言的说法在 locales/living.json。两边各自的入口见 furnitureCatalog.ts、

@@ -298,6 +298,8 @@ export interface SelectDropdownProps {
   disabled?: boolean;
   title?: string;
   className?: string;
+  /** 选择结果另有摘要时，触发按钮可以一直显示字段名。 */
+  triggerLabel?: string;
   triggerClassName?: string;
   /** A borderless trigger for toolbars. The menu and keyboard behavior stay the same. */
   compactTrigger?: { content: ReactNode; tooltip?: ReactNode };
@@ -328,6 +330,7 @@ export function SelectDropdown({
   title,
   className,
   compactTrigger,
+  triggerLabel,
   triggerClassName,
   minMenuWidth = 180,
   maxMenuHeight = 260,
@@ -610,7 +613,7 @@ export function SelectDropdown({
             <>
               <span className="flex items-center gap-2 min-w-0 flex-1">
                 {effectiveLeading && <span className="shrink-0">{effectiveLeading}</span>}
-                <span className="min-w-0 flex-1 truncate">{triggerNode || triggerText}</span>
+                <span className="min-w-0 flex-1 truncate">{triggerLabel ?? (triggerNode || triggerText)}</span>
               </span>
               <ChevronDown
                 className={clsx(

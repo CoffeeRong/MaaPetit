@@ -19,6 +19,12 @@ export const handbookControl = 'mp-btn mp-btn-sm';
 export const handbookSelected = 'mp-btn-selected text-choice';
 export const handbookGrid = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
 
+/** 只排有数量的候选项。同数沿用原顺序，固定操作由调用方放在它们之前。 */
+export function countedOptions(items: readonly { value: string; label: string; count: number; description?: string }[]) {
+  return [...items].sort((a, b) => b.count - a.count)
+    .map(({ count, label, ...option }) => ({ ...option, label: `${label} (${count})` }));
+}
+
 export function WorkbenchBackPill({
   label,
   onClick,
@@ -340,7 +346,8 @@ export function HandbookTabLabel({ label, count = 0 }: { label: string; count?: 
 }
 
 /** 「高级筛选」：开关下面一行不常用的筛选，收起时显示有几项生效 */
-export function HandbookFilterToggle({ open, count, onToggle, ...props }: {
+export function HandbookFilterToggle({ open, count, onToggle, label, ...props }: {
+  label?: string;
   open: boolean;
   count: number;
   onToggle: () => void;
@@ -349,7 +356,7 @@ export function HandbookFilterToggle({ open, count, onToggle, ...props }: {
   return (
     <button {...props} type="button" className="mp-btn mp-btn-sm" aria-expanded={open} onClick={onToggle}>
       <SlidersHorizontal className="size-3.5" />
-      {t('handbook.filters')}
+      {label ?? t('handbook.filters')}
       {count > 0 && <span className="text-accent">{count}</span>}
     </button>
   );

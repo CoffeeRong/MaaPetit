@@ -158,15 +158,6 @@ export interface PantryOption {
   implies: CookingTag[];
 }
 
-export interface RecipeFilterOptions {
-  query?: string;
-  appliance?: CookingApplianceId | 'all';
-  category?: DishCategoryId | 'all';
-  buffFamily?: BuffFamilyId | 'all';
-  quality?: DishQuality | 'all';
-  zeroRareOnly?: boolean;
-}
-
 /**
  * 游戏改过名的菜：以前的名字 → 现在的名字，也就是现在的 id。存下的料理记录、方案和收集标记都按名字认菜，
  * 读的时候换成现在的。主机端和智能体读的是同一张表
@@ -434,47 +425,26 @@ export function expandPantrySelection(
   return expanded;
 }
 
-/** 按多维条件筛选食谱 */
-export function filterRecipes(options: RecipeFilterOptions): Recipe[] {
-  const q = (options.query ?? '').trim().toLowerCase();
-  return RECIPES.filter((recipe) => {
-    if (options.appliance && options.appliance !== 'all' && recipe.appliance !== options.appliance) {
-      return false;
-    }
-    if (options.category && options.category !== 'all' && recipe.category !== options.category) {
-      return false;
-    }
-    if (options.buffFamily && options.buffFamily !== 'all' && recipe.buffFamily !== options.buffFamily) {
-      return false;
-    }
-    if (options.quality && options.quality !== 'all' && recipe.quality !== options.quality) {
-      return false;
-    }
-    if (options.zeroRareOnly && !isZeroRareRecipe(recipe)) {
-      return false;
-    }
-    if (q) {
-      // matchesHandbookQuery adds the Vietnamese names of Chinese recipe/ingredient names in the Vietnamese UI.
-      const matched = matchesHandbookQuery(
-        q,
-        recipe.name,
-        EN_RECIPE_NAMES[recipe.name],
-        getApplianceLabel(recipe.appliance),
-        EN_APPLIANCE_LABELS[recipe.appliance],
-        getCategoryLabel(recipe.category),
-        EN_CATEGORY_LABELS[recipe.category]?.label,
-        recipe.buffLabel,
-        EN_BUFF_LABELS[recipe.buffLabel],
-        ...recipe.tags,
-        ...recipe.tags.map((tag) => EN_TAG_LABELS[tag]),
-        ...recipe.ingredients.map((s) => s.label),
-        ...recipe.ingredients.map((s) => SEARCH_SYNONYM_MAP[s.label]),
-        ...recipe.ingredients.map((s) => EN_SLOT_LABELS[s.label]),
-        recipe.note,
-        EN_NOTES[recipe.note],
-      );
-      if (!matched) return false;
-    }
-    return true;
-  });
+/** 只检索文本。属性、送礼反应和账号条件由图鉴组合筛选处理。 */
+export function searchRecipes(query: string): Recipe[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...RECIPES];
+  return RECIPES.filter(recipe => matchesHandbookQuery(
+    q,
+    recipe.name,
+    EN_RECIPE_NAMES[recipe.name],
+    getApplianceLabel(recipe.appliance),
+    EN_APPLIANCE_LABELS[recipe.appliance],
+    getCategoryLabel(recipe.category),
+    EN_CATEGORY_LABELS[recipe.category]?.label,
+    recipe.buffLabel,
+    EN_BUFF_LABELS[recipe.buffLabel],
+    ...recipe.tags,
+    ...recipe.tags.map((tag) => EN_TAG_LABELS[tag]),
+    ...recipe.ingredients.map((s) => s.label),
+    ...recipe.ingredients.map((s) => SEARCH_SYNONYM_MAP[s.label]),
+    ...recipe.ingredients.map((s) => EN_SLOT_LABELS[s.label]),
+    recipe.note,
+    EN_NOTES[recipe.note],
+  ));
 }

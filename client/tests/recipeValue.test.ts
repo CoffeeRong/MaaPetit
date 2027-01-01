@@ -5,7 +5,7 @@ import {
   getMaterialSellPrice,
   getSlotCandidateMaterials,
 } from '@/catalog/materialPrices';
-import { RECIPES, filterRecipes, type Recipe } from '@/catalog/recipes';
+import { RECIPES, searchRecipes, type Recipe } from '@/catalog/recipes';
 import { cookingProfit, recipeValue, sortRecipes, staminaPerCoin, type RecipeSortMode } from '@/catalog/recipeValue';
 
 function findRecipe(name: string): Recipe {
@@ -85,7 +85,7 @@ describe('slot candidates', () => {
 
 describe('recipe sorting', () => {
   it('sorts by Strength, then by fewer ingredients, and keeps the game order otherwise', () => {
-    expect(sortRecipes(filterRecipes({}), 'default')).toEqual([...RECIPES]);
+    expect(sortRecipes(searchRecipes(''), 'default')).toEqual([...RECIPES]);
     const sorted = sortRecipes(RECIPES, 'stamina_desc');
     expect(sorted.length).toBe(RECIPES.length);
     for (let i = 1; i < sorted.length; i++) {

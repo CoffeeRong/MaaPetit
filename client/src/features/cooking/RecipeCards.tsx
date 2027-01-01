@@ -228,6 +228,8 @@ interface RecipeCardProps {
   collection?: { owned: Marked; onToggle: (id: string) => void };
   /** 当前账号下的菜谱状态（解锁、熟练度），可点击修改 */
   statusSlot?: ReactNode;
+  /** 同时看多位友邻的反应时独占一行，避免挤掉解锁和库存标签。 */
+  giftSlot?: ReactNode;
   highlight?: HighlightedValue;
   /** 网格卡片右下角的按钮（如「+自动探索」） */
   actionSlot?: ReactNode;
@@ -262,6 +264,7 @@ export function RecipeGridCard({
   onOpen,
   collection,
   statusSlot,
+  giftSlot,
   actionSlot,
   highlight,
 }: RecipeCardProps) {
@@ -296,6 +299,8 @@ export function RecipeGridCard({
           </div>
         </div>
       </div>
+
+      {giftSlot}
 
       {/* Keep both rows aligned when a localized label exceeds the thumbnail width. */}
       <div className="grid grid-cols-[minmax(80px,max-content)_minmax(0,1fr)] items-start gap-y-3 gap-x-2">

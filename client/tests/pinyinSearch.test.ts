@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { pinyin } from 'pinyin-pro';
 import { CROP_CATALOG } from '@/catalog/cropPlanting';
-import { RECIPES, filterRecipes } from '@/catalog/recipes';
+import { RECIPES, searchRecipes } from '@/catalog/recipes';
 import { FLOWER_FAMILIES, getFamilyColorTiers, getFlowerIconName } from '@/catalog/flowerHybrid';
 import { matchesHandbookQuery } from '@/catalog/gameNames';
 import { creatures } from '@/catalog/handbookCreatures';
@@ -143,10 +143,10 @@ describe('pinyin search integration across handbooks and query surfaces', () => 
   });
 
   it('filters recipes by dish name, buff, ingredient, and neighbor source initials', () => {
-    expect(filterRecipes({ query: 'syt' }).map((r) => r.name)).toContain('时鱼汤');
-    expect(filterRecipes({ query: 'hxhgc' }).map((r) => r.name)).toContain('和煦花果茶');
-    expect(filterRecipes({ query: 'dyzl' }).length).toBeGreaterThan(0); // 钓鱼之力
-    expect(filterRecipes({ query: 'yg' }).length).toBeGreaterThan(0); // 云果
+    expect(searchRecipes('syt').map((r) => r.name)).toContain('时鱼汤');
+    expect(searchRecipes('hxhgc').map((r) => r.name)).toContain('和煦花果茶');
+    expect(searchRecipes('dyzl').length).toBeGreaterThan(0); // 钓鱼之力
+    expect(searchRecipes('yg').length).toBeGreaterThan(0); // 云果
   });
 
   it('filters neighbors, starsea islets, flowers, crops, materials, and aggregator items by pinyin initials', () => {

@@ -1,4 +1,4 @@
-import { countLiving, CRAFT_WAY, GLENN_WAY, livingWays, type LivingCatalog, type LivingCatalogId } from './livingCatalog';
+import { CRAFT_WAY, GLENN_WAY, type LivingCatalogId } from './livingCatalog';
 
 /** 图鉴保留所有获取途径，组名只用于筛选。一个物品可以在多个组中出现。 */
 export function livingWayGroup(id: LivingCatalogId, way: string): string {
@@ -20,15 +20,4 @@ export function livingWayGroup(id: LivingCatalogId, way: string): string {
   if (way.includes('漂流星')) return 'drift';
   if (/生日|西薇|节奏挑战/.test(way)) return 'events';
   return 'other';
-}
-
-/** 同一件家具可能来自好几种同组礼盒，主菜单只计一次，细分菜单各自计数。 */
-export function livingWayOptions({ id, items }: LivingCatalog) {
-  const ways = countLiving(items, livingWays);
-  return countLiving(items, item => [...new Set(livingWays(item).map(way => livingWayGroup(id, way)))])
-    .sort(([a], [b]) => Number(a === 'other') - Number(b === 'other'))
-    .map(([group, count]) => ({
-      group, count,
-      ways: ways.filter(([way]) => livingWayGroup(id, way) === group),
-    }));
 }

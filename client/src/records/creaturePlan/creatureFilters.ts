@@ -1,10 +1,11 @@
 /** Which creatures the handbook lists, and in what order: by what they are like, and by what the player has collected */
 import { indexCreatureAlbum } from '@/catalog/creatureAlbum';
-import { matchesHandbookQuery } from '@/catalog/gameNames';
 import {
   creatureInArea,
   creatures,
-  creatureSets,
+  creatureCatalog,
+  matchesCreatureQuery,
+  type CreatureSeason,
   matchesCreatureSeason,
   matchesCreatureStarseaScope,
   matchesCreatureTime,
@@ -83,7 +84,6 @@ export function filterCreatures(
 
   const matched = creatures.filter((creature) => {
     if (allowedIds && !allowedIds.has(creature.id)) return false;
-    const setName = creature.set ? creatureSets.get(creature.set)?.names : undefined;
     return creatureInArea(creature, filters.area) &&
       (filters.area !== 'starsea' || matchesCreatureStarseaScope(creature, filters.starseaScope)) &&
       (filters.kind === 'all' || creature.kind === filters.kind) &&
@@ -93,7 +93,7 @@ export function filterCreatures(
       matchesCreatureTime(creature, filters.time, matchMode, filters.excludeTimes) &&
       matchesCreatureWeather(creature, filters.weather, matchMode, filters.excludeWeathers) &&
       (filters.rank === 'any' || String(creature.rank) === filters.rank) &&
-      matchesHandbookQuery(filters.query, ...Object.values(creature.names), ...Object.values(setName ?? {}));
+      matchesCreatureQuery(creature, filters.query);
   });
 
   return sortCreatures(matched, sortBy, owned);
@@ -101,13 +101,17 @@ export function filterCreatures(
 
 const album = indexCreatureAlbum(creatures);
 
-/** The same list in the order of the game's album, each set with how many of it are collected; null when nobody knows */
-export function filterCreatureAlbum(visible: readonly Creature[], owned: Marked) {
+/** Keep game slot numbers. Progress uses the seasonal set before any narrower search or filters. */
+export function filterCreatureAlbum(visible: readonly Creature[], owned: Marked, season: CreatureSeason | null = null) {
+  const catalog = creatureCatalog(season);
   const ids = new Set(visible.map((item) => item.id));
-  return album.map((group) => ({
-    ...group,
-    total: group.slots.length,
-    collected: countMarked(owned, group.slots.map(({ item }) => item.id)),
-    slots: group.slots.filter(({ item }) => ids.has(item.id)),
-  })).filter((group) => group.slots.length > 0);
+  return album.map((group) => {
+    const members = group.slots.filter(({ item }) => catalog.has(item.id));
+    return {
+      ...group,
+      total: members.length,
+      collected: countMarked(owned, members.map(({ item }) => item.id)),
+      slots: members.filter(({ item }) => ids.has(item.id)),
+    };
+  }).filter((group) => group.slots.length > 0);
 }

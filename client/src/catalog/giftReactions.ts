@@ -7,9 +7,9 @@
 import type { Creature } from './handbookCreatures';
 import { getFlowerDetails } from './handbookFlowers';
 import { giftTagItems, hasGiftTag, isGiftable } from './handbookGiftTags';
-import { neighborById, type neighbors } from './handbookNeighbors';
+import { neighborById, neighbors } from './handbookNeighbors';
 import type { LivingCatalog, LivingItem } from './livingCatalog';
-import { GIFT_REACTIONS, type GiftReaction } from './neighborGifts';
+import { GIFT_REACTIONS, type GiftReaction, type ReactionTable, type GiftChoices } from './neighborGifts';
 import type { FlowerColorId, FlowerFamilyId } from './flowerHybrid';
 
 type Gift = (typeof neighbors)[number]['gifts'][GiftReaction][number];
@@ -67,4 +67,24 @@ const WIKI_CREATURE_TAG = '甲虫';
 export function usesWikiCreatures(neighborId: string): boolean {
   const gifts = neighborById.get(neighborId)?.gifts;
   return gifts !== undefined && Object.values(gifts).flat().some(({ kind, name }) => kind === 'tag' && name === WIKI_CREATURE_TAG);
+}
+
+/** 资料不随筛选条件变化。按图鉴条目缓存，避免每次键入都重新遍历全部喜好。 */
+const reactionsByItem = new WeakMap<object, ReactionTable>();
+export function handbookReactions(item: object, reactionsOf: (id: string) => GiftReaction[]): ReactionTable {
+  const cached = reactionsByItem.get(item);
+  if (cached) return cached;
+  const result: Record<string, GiftReaction[]> = {};
+  for (const { id } of neighbors) {
+    const values = reactionsOf(id);
+    if (values.length) result[id] = values;
+  }
+  reactionsByItem.set(item, result);
+  return result;
+}
+
+/** 所选友邻中，是否有人对这件物品同时有反感反应。 */
+export function alsoDisliked(gifts: ReactionTable, choices: GiftChoices) {
+  return Object.entries(choices).some(([id, choice]) =>
+    choice.include.length && !choice.include.includes('dislike') && gifts[id]?.includes('dislike'));
 }

@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { handbookName } from '@/catalog/gameNames';
 import type { Creature } from '@/catalog/handbookCreatures';
@@ -6,6 +7,7 @@ import { creatureCardInfo } from '@/components/items/creatureCardInfo';
 import { CreatureThumb, CreatureWhen } from '@/components/items/CreatureThumb';
 
 interface Props {
+  reactions?: ReactNode;
   item: Creature;
   /** null 是不知道 */
   checked: boolean | null;
@@ -16,7 +18,7 @@ interface Props {
 }
 
 /** Grid and game album share the same card. Only album slots carry a number and a missing marker. */
-export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = false }: Props) {
+export function CreatureCard({ item, checked, onOpen, onToggle, slot, reactions, compact = false }: Props) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const name = handbookName(item.names, language);
@@ -50,6 +52,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
             {number}{name}
             <span className="text-xs font-normal text-text-secondary">{label(item.habitat)}</span>
           </button>
+          {reactions}
         </div>
       ) : (
         <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 @[145px]:flex-row @[145px]:gap-2 @[190px]:gap-3">
@@ -66,6 +69,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
               {number}{name}
             </button>
             <span className="text-caption text-text-secondary text-center @[145px]:text-left">{locText}</span>
+            {reactions}
             <span className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-caption tabular-nums text-text-secondary @[145px]:justify-start">
               <span>{item.price !== null ? t('handbook.coinsAmount', { price: item.price }) : '—'}</span>
               <CreatureWhen item={item} />

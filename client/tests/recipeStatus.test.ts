@@ -5,7 +5,9 @@ import type { CookingRecord } from '@/records/cooking/cookingRecord';
 import { inventoryOf, partlyKnown } from './stubs/inventory';
 import { RECIPES } from '@/catalog/recipes';
 import { cookingDetails } from '@/catalog/handbookCooking';
-import { EMPTY_STATUS_FILTERS, matchesStatusFilters, type StatusFilters } from '@/records/recipeFilters/recipeFilters';
+import { browse, emptySelection, replaceRow } from '@/records/handbookFilters';
+import { recipeStatusTags } from '@/records/recipeFilters/recipeFilters';
+import type { RecipeStatusInfo } from '@/records/recipeStatus';
 import { hasIngredientsFor, getRecipeStatus, uncookedReason } from '@/records/recipeStatus/recipeStatus';
 
 const recipe = (name: string) => RECIPES.find((entry) => entry.name === name)!;
@@ -16,6 +18,20 @@ const record = (overrides: Partial<CookingRecord> = {}): CookingRecord => ({
   ...overrides,
 });
 const stock = (items: Record<string, number[]>) => inventoryOf(items);
+
+/** Build the same status tags as the recipe list and test the shared selection against one dish. */
+function matchesStatusFilters(
+  filters: Partial<Record<keyof ReturnType<typeof recipeStatusTags>, string[]>>,
+  info: RecipeStatusInfo,
+  cookable: boolean | null,
+  collected: boolean,
+  albumKnown = false,
+): boolean {
+  const uncooked = uncookedReason(info, collected, albumKnown);
+  const tags = recipeStatusTags({ info, cookable, uncooked }, collected, cookable !== null);
+  const value = Object.entries(filters).reduce((s, [key, ids]) => replaceRow(s, key, ids), emptySelection());
+  return browse([{ item: info, tags, gifts: {} }], value, () => true).found.length === 1;
+}
 
 describe('recipe status', () => {
   it('prefers the record, then the collection, then the cooking level, else unknown', () => {
@@ -39,8 +55,8 @@ describe('recipe status', () => {
       expect(getRecipeStatus(dish, manual, true)).toEqual({ status: 'na', proficiency: null, basis: 'kind', unlockLevel: null });
     }
     const info = getRecipeStatus(recipe('奇迹盛宴丰年饭'), null);
-    expect(matchesStatusFilters({ ...EMPTY_STATUS_FILTERS, unlock: ['unknown'] }, info, null, false)).toBe(false);
-    expect(matchesStatusFilters(EMPTY_STATUS_FILTERS, info, null, false)).toBe(true);
+    expect(matchesStatusFilters({ unlock: ['unknown'] }, info, null, false)).toBe(false);
+    expect(matchesStatusFilters({}, info, null, false)).toBe(true);
   });
 
   it('never infers neighbor or quest recipes from the cooking level', () => {
@@ -124,33 +140,32 @@ describe('status filters', () => {
     record({ recipes: { [recipe('菌菇汤').id]: { state: 'unlocked', proficiency: 4, source: 'manual', updated_at: null } } }),
   );
   const noTier = getRecipeStatus(recipe('菌菇汤'), record(), true);
-  const filters = (patch: Partial<StatusFilters>): StatusFilters => ({ ...EMPTY_STATUS_FILTERS, ...patch });
 
   it('matches everything when nothing is selected', () => {
-    expect(matchesStatusFilters(EMPTY_STATUS_FILTERS, locked, null, false)).toBe(true);
+    expect(matchesStatusFilters({}, locked, null, false)).toBe(true);
   });
 
   it('combines several unlock states', () => {
-    const f = filters({ unlock: ['locked', 'unknown'] });
+    const f = { unlock: ['locked', 'unknown'] };
     expect(matchesStatusFilters(f, locked, null, false)).toBe(true);
     expect(matchesStatusFilters(f, perfect, null, false)).toBe(false);
   });
 
   it('limits proficiency to unlocked dishes, with a choice for no tier', () => {
-    expect(matchesStatusFilters(filters({ proficiency: [3, 4] }), perfect, null, false)).toBe(true);
-    expect(matchesStatusFilters(filters({ proficiency: [3, 4] }), noTier, null, false)).toBe(false);
-    expect(matchesStatusFilters(filters({ proficiency: ['none'] }), noTier, null, false)).toBe(true);
-    expect(matchesStatusFilters(filters({ proficiency: ['none'] }), locked, null, false)).toBe(false);
+    expect(matchesStatusFilters({ proficiency: ['3', '4'] }, perfect, null, false)).toBe(true);
+    expect(matchesStatusFilters({ proficiency: ['3', '4'] }, noTier, null, false)).toBe(false);
+    expect(matchesStatusFilters({ proficiency: ['none'] }, noTier, null, false)).toBe(true);
+    expect(matchesStatusFilters({ proficiency: ['none'] }, locked, null, false)).toBe(false);
   });
 
   it('keeps cookable and collection as separate switches', () => {
     // the stock check ignores the lock, so it can find dishes that only need unlocking
-    expect(matchesStatusFilters(filters({ cookableOnly: true }), locked, true, false)).toBe(true);
-    expect(matchesStatusFilters(filters({ unlock: ['locked'], cookableOnly: true }), locked, true, false)).toBe(true);
-    expect(matchesStatusFilters(filters({ unlock: ['locked'], cookableOnly: true }), locked, false, false)).toBe(false);
-    expect(matchesStatusFilters(filters({ cookableOnly: true }), perfect, true, false)).toBe(true);
-    expect(matchesStatusFilters(filters({ uncollectedOnly: true }), perfect, null, true)).toBe(false);
-    expect(matchesStatusFilters(filters({ unlock: ['unlocked'], cookableOnly: true }), perfect, false, false)).toBe(false);
+    expect(matchesStatusFilters({ stock: ['yes'] }, locked, true, false)).toBe(true);
+    expect(matchesStatusFilters({ unlock: ['locked'], stock: ['yes'] }, locked, true, false)).toBe(true);
+    expect(matchesStatusFilters({ unlock: ['locked'], stock: ['yes'] }, locked, false, false)).toBe(false);
+    expect(matchesStatusFilters({ stock: ['yes'] }, perfect, true, false)).toBe(true);
+    expect(matchesStatusFilters({ progress: ['missing'] }, perfect, null, true)).toBe(false);
+    expect(matchesStatusFilters({ unlock: ['unlocked'], stock: ['yes'] }, perfect, false, false)).toBe(false);
   });
 });
 
@@ -189,12 +204,12 @@ describe('not cooked', () => {
   });
 
   it('filters on the same rule', () => {
-    const f: StatusFilters = { ...EMPTY_STATUS_FILTERS, uncookedOnly: true };
+    const f = { uncooked: ['yes'] };
     expect(matchesStatusFilters(f, tier(0), null, true, false)).toBe(true);
     expect(matchesStatusFilters(f, tier(3), null, false, true)).toBe(true);
     expect(matchesStatusFilters(f, tier(3), null, false, false)).toBe(false);
     expect(matchesStatusFilters(f, tier(3), null, true, true)).toBe(false);
-    expect(matchesStatusFilters({ ...f, proficiency: [3] }, tier(3), null, false, true)).toBe(true);
-    expect(matchesStatusFilters(EMPTY_STATUS_FILTERS, tier(3), null, true, true)).toBe(true);
+    expect(matchesStatusFilters({ ...f, proficiency: ['3'] }, tier(3), null, false, true)).toBe(true);
+    expect(matchesStatusFilters({}, tier(3), null, true, true)).toBe(true);
   });
 });

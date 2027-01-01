@@ -37,7 +37,7 @@ import { CookingAccountBar, RecipeStatusControl, SyncCookingStationButton } from
 import { useRecipeFilters } from './useRecipeFilters';
 import { useRecipeNavigation, type CookingTab } from './useRecipeNavigation';
 import { RECIPES, getRecipeBuffLabel, getRecipeName, type Recipe } from '@/catalog/recipes';
-import { isReading, lastRead } from '@/records/account';
+import { lastRead } from '@/records/account';
 import { together, useOtherAccount, useRecordNotice } from '@/records/account/store';
 import { useAutoCookPlanStore, useExplorePlanStore } from '@/records/cookingPlan/store';
 import { markDishes, useCookingRecordStore } from '@/records/cooking/store';
@@ -184,14 +184,16 @@ export function CookingWorkbenchModal({
   const noStock = useNoStock();
   const otherAccount = useOtherAccount(useCookingRecordStore(lastRead)?.accounts ?? backpack?.accounts);
   const statuses = useRecipeStatuses();
-  const { inventory, owned, collected, statusById } = statuses;
+  const { inventory, collected, statusById } = statuses;
+  const known = useCookingRecordStore(state => state.record !== null);
+  const owned = known ? statuses.owned : null;
   const toggleOwned = (id: string) => void markDishes([id], !isMarked(owned, id));
   useEffect(() => {
     if (!open) return;
     void useCookingRecordStore.getState().load();
     void loadBackpack();
   }, [open]);
-  const filterState = useRecipeFilters(isReading(backpackState) ? null : inventory !== null);
+  const filterState = useRecipeFilters(noStock);
   const [cookingNotice, stockNotice, groupsNotice] = [useRecordNotice(useCookingRecordStore), useStockNotice(), useRecordNotice(useIngredientGroupStore)];
   const autoCookCount = useAutoCookPlanStore((state) => state.plan.entries.length);
   const exploreCount = useExplorePlanStore((state) => state.plan.entries.length);
@@ -238,11 +240,11 @@ export function CookingWorkbenchModal({
       buff={<BuffBadge recipe={detailRecipe} />}
       onToggleOwned={() => toggleOwned(detailRecipe.id)}
       statusSlot={<RecipeStatusControl recipeId={detailRecipe.id} {...statuses.of(detailRecipe.id)} />}
-      actionSlot={<PlanButton recipe={detailRecipe} info={statusById.get(detailRecipe.id)} />}
+      actionSlot={known && <PlanButton recipe={detailRecipe} info={statusById.get(detailRecipe.id)} />}
       onRecipe={pushDetail}
       onNeighbor={onJumpToNeighbor}
       onIngredient={(id) => {
-        filterState.reset(id);
+        filterState.byIngredient(id);
         openTab('recipes');
       }}
     />
@@ -302,7 +304,7 @@ export function CookingWorkbenchModal({
               </div>
             </div>
             {showCollection && owned && <CookingRecipeCollection owned={owned} onClose={() => setShowCollection(false)} />}
-            <CookingHandbook filterState={filterState} statuses={statuses} onOpen={openDetail} onToggleOwned={toggleOwned} />
+            <CookingHandbook filterState={filterState} statuses={statuses} known={known} onOpen={openDetail} onToggleOwned={toggleOwned} />
           </div>
         )}
 

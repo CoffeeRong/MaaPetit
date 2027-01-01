@@ -28,8 +28,8 @@ import { clothingCatalog } from '@/catalog/clothingCatalog';
 import type { Inventory } from '@/records/inventory/inventory';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
-import { DEFAULT_LIVING_FILTERS, filterLiving } from '@/records/living/livingFilters';
-import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/catalog/neighborGifts';
+import { browseLiving } from '@/records/living';
+import { emptySelection, replaceRow } from '@/records/handbookFilters';
 import { neighborVersionId } from '@/catalog/neighborVersion';
 import { accountsOf, forget, readRecord, toldRecord } from './stubs/accountRecord';
 import { inventoryOf, scanOf, told } from './stubs/inventory';
@@ -61,19 +61,22 @@ beforeEach(async () => {
 });
 
 describe('the handbook', () => {
-  const names = (catalog: LivingCatalog, inBag?: (id: string) => boolean, neighborOnly = false) => filterLiving(
-    catalog, { ...DEFAULT_LIVING_FILTERS, progress: 'bag', neighborOnly }, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER, inBag,
-  ).map(({ name }) => name);
+  const names = (catalog: LivingCatalog, ids: string[] = [], neighborOnly = false) => {
+    const bag = replaceRow(emptySelection(), 'bag', ['yes']);
+    const selection = neighborOnly ? replaceRow(bag, 'neighbor', ['yes']) : bag;
+    const inventory = inventoryOf(Object.fromEntries(ids.map(id => [id, [1]])), { looks: { [catalog.id]: scanOf() } });
+    return browseLiving(catalog, selection, '', 'zh-CN', 'default', new Set(), inventory, null).found.map(item => item.name);
+  };
 
   it('can show only what is in the backpack', () => {
-    expect(names(furnitureCatalog, (id) => [stool, chair].includes(id)).sort()).toEqual(['布艺小方凳', '灿烂月亮椅']);
+    expect(names(furnitureCatalog, [stool, chair]).sort()).toEqual(['布艺小方凳', '灿烂月亮椅']);
     expect(names(furnitureCatalog)).toEqual([]);
   });
 
   it('keeps the version of an outfit for neighbors apart from the one players wear', () => {
-    const inBag = (id: string) => id === neighborVersionId(idOf(clothingCatalog, '露草斗笠'));
-    expect(names(clothingCatalog, inBag, true)).toEqual(['露草斗笠']);
-    expect(names(clothingCatalog, inBag)).toEqual([]);
+    const ids = [neighborVersionId(idOf(clothingCatalog, '露草斗笠'))];
+    expect(names(clothingCatalog, ids, true)).toEqual(['露草斗笠']);
+    expect(names(clothingCatalog, ids)).toEqual([]);
   });
 });
 
