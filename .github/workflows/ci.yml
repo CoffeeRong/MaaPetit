@@ -308,7 +308,7 @@ jobs:
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
-          # Both build scripts watch dist. Create the CI placeholder before Cargo fingerprints it.
+          # The root Tauri build script watches dist in debug builds. Create the CI placeholder before Cargo fingerprints it.
           if (!(Test-Path ../dist/index.html)) {
             New-Item -ItemType File -Path ../dist/index.html -Force | Out-Null
           }

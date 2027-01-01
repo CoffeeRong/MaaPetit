@@ -195,6 +195,65 @@ Release packaging (scripts/release.py, scripts/release_macos.py, scripts/package
 - **Third-party license collection**: `collect_dependency_licenses()` walks installed packages under `client/node_modules/.pnpm` and compiled registry crates from `client/src-tauri/Cargo.lock` (via `CARGO_HOME/registry`), copying all `LICENSE*`, `LICENCE*`, `NOTICE*`, `COPYRIGHT*`, and `COPYING*` files into `licenses/dependencies/{npm,cargo}/` alongside Python, wheel, and MaaFramework notices.
 - **Target user machine prerequisites**: Windows WebView2 uses the system-installed runtime (the client prompts and bootstraps installation if missing). End-user systems also require the Microsoft Visual C++ Redistributable (`vcruntime140` / `msvcp140`); final startup verification should be tested on a clean Windows environment, and actual task behavior must be verified inside the game.
 
+### Rust Build Artifacts (`client/src-tauri/target`) Size & Cleanup
+
+During ongoing local development, `client/src-tauri/target` grows as you switch branches, update `Cargo.lock`, alternate between `dev`, `test`, `clippy`, and `--features island-replay`, or upgrade Rust toolchains. Cargo's built-in automatic GC only cleans global download caches under `$CARGO_HOME`; it **does not automatically prune per-workspace `target/` directories**.
+
+- **About missing `deps/` and `.fingerprint/`**: `rust-toolchain.toml` pins Rust `1.99.0` (the classic V1 layout with `deps/`, `.fingerprint/`, and `build/<crate>-<hash>/`). If your local `target/debug/` stores `.rlib` files under `build/<crate>/<hash>/out/` without `deps/` or `.fingerprint/`, you are using **Cargo 1.100+'s V2 `build-dir` layout**, which is normal rather than a corrupted target directory. Check `rustup show active-toolchain`, and run a full `cargo clean` after switching across `1.99` and `1.100+` so both layouts do not accumulate side by side.
+- **Why automatic `target/` pruning is avoided**: `dev:app`, `cargo test`, `cargo clippy`, and `rust-analyzer` legitimately maintain separate unit-hash directories in parallel. Automatically deleting non-latest directories triggers full dependency rebuilds and risks Windows file-lock conflicts. CI already bounds cache size via `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`, and `Swatinem/rust-cache@v2`; cleaning local `target/` has no effect on release packaging's integrity manifest or Ed25519 signature.
+
+#### Tiered Cleanup Commands (Native Cargo, V1 & V2 Compatible)
+
+```bash
+# 1. Preview what will be removed without deleting files
+cargo clean --manifest-path client/src-tauri/Cargo.toml --workspace --dry-run -v
+
+# 2. Routine lightweight cleanup: remove workspace crates and their incremental sessions while keeping dependency caches (add --release for release builds)
+cargo clean --manifest-path client/src-tauri/Cargo.toml --workspace
+
+# 3. Full reset: reclaim stale third-party dependency builds, cross-branch leftovers, or mixed V1/V2 layouts
+cargo clean --manifest-path client/src-tauri/Cargo.toml
+```
+
+#### Measuring `target/` Usage Locally
+
+PowerShell (Windows):
+
+```powershell
+# Total size
+"{0:N2} GB" -f ((Get-ChildItem client\src-tauri\target -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB)
+
+# Incremental compilation sessions
+(Get-ChildItem client\src-tauri\target\debug\incremental -Directory -ErrorAction SilentlyContinue).Count
+
+# Per-crate build/ directory counts (V1 layout: 1.99.0)
+Get-ChildItem client\src-tauri\target\debug\build -Directory -ErrorAction SilentlyContinue |
+  ForEach-Object { $_.Name -replace '-[0-9a-f]{16}$','' } |
+  Group-Object | Sort-Object Count -Descending | Select-Object -First 20 Count, Name
+
+# Per-crate build/ directory counts (V2 layout: 1.100+)
+Get-ChildItem client\src-tauri\target\debug\build -Directory -ErrorAction SilentlyContinue |
+  ForEach-Object { [PSCustomObject]@{ Count = (Get-ChildItem $_.FullName -Directory).Count; Name = $_.Name } } |
+  Sort-Object Count -Descending | Select-Object -First 20
+```
+
+Bash (Linux / macOS):
+
+```bash
+# Total size and incremental session count
+du -sh client/src-tauri/target
+ls -1 client/src-tauri/target/debug/incremental 2>/dev/null | wc -l
+
+# Per-crate build/ directory counts (V1 layout: 1.99.0)
+ls -1 client/src-tauri/target/debug/build 2>/dev/null | sed -E 's/-[0-9a-f]{16}$//' | sort | uniq -c | sort -rn | head -20
+
+# Per-crate build/ directory counts (V2 layout: 1.100+)
+for c in client/src-tauri/target/debug/build/*/; do
+  [ -d "$c" ] || continue
+  echo "$(ls -1 "$c" | wc -l) $(basename "$c")"
+done | sort -rn | head -20
+```
+
 ## Public Source Scope & Licensing
 
 `SOURCE_DIRS` (`src`, `ai`, `client`, `resource`, `tasks`, `options`, `docs`, `build`, `scripts`, `tests`, `licenses`, `changelog.d`, `.github`) and `SOURCE_FILES` (`interface.json`, `.gitignore`, `.gitattributes`, `.node-version`, `.python-version`, `rust-toolchain.toml`, `pyproject.toml`, `uv.lock`, `README.md`, `README.en.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, `LICENSE`, `LICENSE.md`) in `scripts/release.py` define the exact contents of `MaaPetit-v{version}-source.zip`.

@@ -177,6 +177,65 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Action Build
 - **双轨版本号**：应用项目版本定义在根目录 `interface.json` 的 `version` 字段（如 `0.1.19-beta.1`）；桌面客户端二进制版本定义在 `client/package.json`、`client/src-tauri/Cargo.toml` 和 `client/src-tauri/tauri.conf.json` 三处（如 `2.7.1-maapetit.17`），三个客户端文件中的版本号必须完全一致。
 - **构建缓存与临时目录**：`.build/` 与 `artifacts/` 均已列入 `.gitignore`。`scripts/release.py` 强制限制所有构建输出路径必须位于 `.build/` 或 `artifacts/` 的子目录内，防止污染源码树；打包阶段的临时 staging 目录会在结束后自动清理。
 
+### Rust 构建产物（`client/src-tauri/target`）体积管理与清理
+
+长期本地开发时，`client/src-tauri/target` 会随切换分支、更新 `Cargo.lock`、交替执行 `dev` / `test` / `clippy` / `--features island-replay` 以及升级 Rust 工具链而持续增长。Cargo 内置的自动垃圾回收仅覆盖 `$CARGO_HOME` 全局下载缓存，**不会自动回收项目 `target/`**。
+
+- **关于 `deps/` 与 `.fingerprint/` 缺失**：仓库 `rust-toolchain.toml` 锁定 Rust `1.99.0`（传统 V1 目录布局，含 `deps/`、`.fingerprint/` 与 `build/<crate>-<hash>/`）。若本地看到 `build/<crate>/<hash>/out/lib*.rlib` 且缺少 `deps/` 与 `.fingerprint/`，属于 **Cargo 1.100+ 的新版 V2 `build-dir` 布局**，并非目录损坏。可用 `rustup show active-toolchain` 核对当前工具链；跨越 `1.99` 与 `1.100+` 切换工具链后建议执行一次完整 `cargo clean`，避免两套布局在 `target/` 内混存导致双重占用。
+- **不建议引入自动删除脚本**：`dev:app`、`cargo test`、`cargo clippy` 与 `rust-analyzer` 在本地合法共用多套 hash 目录，自动删除非最新目录会导致频繁全量重编并在 Windows 上引发文件锁冲突。CI 已通过 `CARGO_INCREMENTAL=0`、`CARGO_PROFILE_DEV_DEBUG=0` 与 `Swatinem/rust-cache@v2` 控制缓存体积；本地清理 `target/` 也不影响发布打包时的完整性清单与 Ed25519 签名机制。
+
+#### 分级清理命令（Cargo 原生，V1 / V2 通用）
+
+```bash
+# 1. 先预览清理范围与体积（不实际删除）
+cargo clean --manifest-path client/src-tauri/Cargo.toml --workspace --dry-run -v
+
+# 2. 日常轻量瘦身：仅清理工作区自身 crate 及其增量会话，保留第三方依赖缓存（清理 release 时加 --release）
+cargo clean --manifest-path client/src-tauri/Cargo.toml --workspace
+
+# 3. 彻底释放空间：清理全部历史依赖、跨分支/跨工具链残留或 V1/V2 混存目录
+cargo clean --manifest-path client/src-tauri/Cargo.toml
+```
+
+#### 自测体积与目录数量
+
+PowerShell（Windows）：
+
+```powershell
+# 总占用
+"{0:N2} GB" -f ((Get-ChildItem client\src-tauri\target -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB)
+
+# 增量编译会话数
+(Get-ChildItem client\src-tauri\target\debug\incremental -Directory -ErrorAction SilentlyContinue).Count
+
+# 按 crate 统计 build/ 目录数（V1 布局：1.99.0）
+Get-ChildItem client\src-tauri\target\debug\build -Directory -ErrorAction SilentlyContinue |
+  ForEach-Object { $_.Name -replace '-[0-9a-f]{16}$','' } |
+  Group-Object | Sort-Object Count -Descending | Select-Object -First 20 Count, Name
+
+# 按 crate 统计 build/ 目录数（V2 布局：1.100+）
+Get-ChildItem client\src-tauri\target\debug\build -Directory -ErrorAction SilentlyContinue |
+  ForEach-Object { [PSCustomObject]@{ Count = (Get-ChildItem $_.FullName -Directory).Count; Name = $_.Name } } |
+  Sort-Object Count -Descending | Select-Object -First 20
+```
+
+Bash（Linux / macOS）：
+
+```bash
+# 总占用与增量编译会话数
+du -sh client/src-tauri/target
+ls -1 client/src-tauri/target/debug/incremental 2>/dev/null | wc -l
+
+# 按 crate 统计 build/ 目录数（V1 布局：1.99.0）
+ls -1 client/src-tauri/target/debug/build 2>/dev/null | sed -E 's/-[0-9a-f]{16}$//' | sort | uniq -c | sort -rn | head -20
+
+# 按 crate 统计 build/ 目录数（V2 布局：1.100+）
+for c in client/src-tauri/target/debug/build/*/; do
+  [ -d "$c" ] || continue
+  echo "$(ls -1 "$c" | wc -l) $(basename "$c")"
+done | sort -rn | head -20
+```
+
 ## 运行时依赖锁与模型锁
 
 ### Python 与 MaaFramework 锁定（`build/runtime.lock.json` 与 `uv.lock`）
