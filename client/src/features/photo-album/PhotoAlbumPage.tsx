@@ -23,6 +23,7 @@ export interface PhotoAlbumPageProps {
 export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
   const { t } = useTranslation();
   const album = usePhotoAlbum(open);
+  const panorama = album.source === 'panorama';
 
   if (!open) return null;
 
@@ -125,16 +126,20 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
               <ImageIcon className="size-5" />
             </div>
             <h2 className="text-heading font-semibold text-text-primary" role="status">
-              {album.scanError ?? t('photoAlbum.folderEmpty')}
+              {album.scanError ?? (panorama ? t('photoAlbum.panoramaEmpty') : t('photoAlbum.folderEmpty'))}
             </h2>
-            <p className="text-body text-text-secondary break-all">{album.displayDir}</p>
-            <p className="text-reading text-text-secondary">{album.source === 'feast' ? t('photoAlbum.feastHint') : t('photoAlbum.fishingHint')}</p>
+            {!panorama && <p className="text-body text-text-secondary break-all">{album.displayDir}</p>}
+            <p className="text-reading text-text-secondary">
+              {panorama ? t('photoAlbum.panoramaHint') : album.source === 'feast' ? t('photoAlbum.feastHint') : t('photoAlbum.fishingHint')}
+            </p>
             <div className="flex flex-wrap justify-center gap-2">
-              <button type="button" className="mp-btn mp-btn-primary" disabled={album.exporting} onClick={() => void album.pickSourceDir()}>
-                <FolderSearch className="size-4" />
-                {t('photoAlbum.pickFolder')}
-              </button>
-              <button type="button" className="mp-btn" disabled={album.exporting} onClick={() => void album.runScan()}>
+              {!panorama && (
+                <button type="button" className="mp-btn mp-btn-primary" disabled={album.exporting} onClick={() => void album.pickSourceDir()}>
+                  <FolderSearch className="size-4" />
+                  {t('photoAlbum.pickFolder')}
+                </button>
+              )}
+              <button type="button" className={panorama ? 'mp-btn mp-btn-primary' : 'mp-btn'} disabled={album.exporting} onClick={() => void album.runScan()}>
                 <RefreshCw className="size-4" />
                 {t('photoAlbum.rescan')}
               </button>
@@ -225,6 +230,7 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
                 return (
                   <PhotoThumbCard
                     key={cacheKey}
+                    panorama={panorama}
                     entry={entry}
                     selected={album.selectedIds.has(entry.id)}
                     thumbUrl={album.thumbMap[cacheKey]}
@@ -242,6 +248,7 @@ export function PhotoAlbumPage({ open }: PhotoAlbumPageProps) {
 
       <PhotoLightboxModal
         open={open}
+        panorama={panorama}
         entry={album.previewEntry}
         index={album.previewIndex}
         total={album.visibleEntries.length}

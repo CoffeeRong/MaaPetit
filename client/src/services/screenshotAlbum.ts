@@ -1,7 +1,7 @@
 import type { Instance, SelectedTask } from '@/types/interface';
 import { readDir } from '@tauri-apps/plugin-fs';
 import { normalizePathForCompare } from '@/utils/photoAlbum';
-import { defaultScreenshotFolders, resolveScreenshotFolder, screenshotTasks, type ScreenshotSource } from '@/utils/screenshotFolder';
+import { defaultScreenshotFolders, panoramaDirectory, resolveScreenshotFolder, screenshotTasks, type ScreenshotSource } from '@/utils/screenshotFolder';
 
 export interface ScreenshotFolder {
   key: string;
@@ -17,12 +17,16 @@ const capturePaths = {
   feast: ['screenshots/cooking/miracle_feast', 'config/cooking_screenshots/miracle_feast'],
 };
 
-export async function listScreenshotFiles(directory: string) {
-  const files = await readDir(directory).catch((error) => {
+export async function readAlbumDirectory(directory: string) {
+  return readDir(directory).catch((error) => {
     // plugin-fs forwards the native I/O error code, including localized Windows messages.
     if (/\(os error [23]\)|ENOENT\b/.test(String(error))) throw new Error('PHOTO_ALBUM_FOLDER_MISSING');
     throw error;
   });
+}
+
+export async function listScreenshotFiles(directory: string) {
+  const files = await readAlbumDirectory(directory);
   const images = files.filter((file) => file.isFile && !file.isSymlink && /\.(png|jpe?g|webp)$/i.test(file.name));
   if (files.length && !images.length) throw new Error('PHOTO_ALBUM_NO_IMAGES');
   return images.map((file) => file.name);
@@ -40,7 +44,7 @@ export async function protectedScreenshotDirs(
   customDirs: readonly string[],
 ): Promise<string[]> {
   const paths = new Set([
-    ...Object.values(defaultScreenshotFolders), ...Object.values(capturePaths).flat(), ...customDirs.filter(Boolean),
+    panoramaDirectory, ...Object.values(defaultScreenshotFolders), ...Object.values(capturePaths).flat(), ...customDirs.filter(Boolean),
   ]);
   for (const instance of instances) {
     for (const task of instance.selectedTasks) {
@@ -125,11 +129,12 @@ export async function getScreenshotFolders(
   return { options, active, listing, hasPreference, preferredListing };
 }
 
-/** The agent uses a local datetime and six fractional digits, followed by a random suffix. */
+/** Screenshots include microseconds. Stitch folders use whole seconds and a UUID. */
 export function parseScreenshotTime(name: string): number | null {
-  const stamp = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(\d{3})\d{3}-[a-f\d]{8}\.png$/i.exec(name);
+  const stamp = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(?:(\d{3})\d{3}-[a-f\d]{8}\.png|[a-f\d]{32})$/i.exec(name);
   if (!stamp) return null;
-  const [year, month, day, hour, minute, second, ms] = stamp.slice(1).map(Number);
+  const [year, month, day, hour, minute, second] = stamp.slice(1, 7).map(Number);
+  const ms = Number(stamp[7] ?? 0);
   const date = new Date(year, month - 1, day, hour, minute, second, ms);
   if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day ||
       date.getHours() !== hour || date.getMinutes() !== minute || date.getSeconds() !== second) return null;

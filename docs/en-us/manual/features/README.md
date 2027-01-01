@@ -8,7 +8,11 @@ In **Island Map Init / Rebuild**, set **Map Source** to **Image only · HD sweep
 
 Each successful scan creates a folder under `cache/islands/_stitches/` in the data directory. It contains `map.png` and a `manifest.json` recording the resolutions, alignment quality and image checksum. Both modes ignore import and cache paths and leave saved maps intact. Interrupted scans, unconfirmed zoom and unreliable overlaps produce no picture.
 
-Flat grid keeps the visible southern shore. If the map tabs obscure the lower-left corner throughout the scan, those pixels are transparent in the PNG. The manifest records their count in `quality.transparent_pixels`.
+On the desktop, open **Local Album → Island panorama** and rescan. Double-click an image to preview it. Select `1:1` to inspect it at its original size and drag to pan. Batch export gives each PNG a unique name and leaves the manifest in its original folder.
+
+Stitching excludes known UID regions. Flat grid also excludes the map tabs along the southern edge. Pixels that no other tile can supply are transparent in the PNG. The manifest records their count in `quality.transparent_pixels`. Check nicknames and labels before sharing. The layout and text on a map may still identify a player.
+
+**Share stitching quality statistics** is off by default and also requires **Anonymous Usage & Performance Telemetry**. See the [privacy policy](../privacy-policy.md). Sharing an automation tab does not pass on this preference.
 
 ## Built-in Presets
 

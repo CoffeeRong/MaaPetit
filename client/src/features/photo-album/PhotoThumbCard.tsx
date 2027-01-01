@@ -5,6 +5,7 @@ import { AlertCircle, Check, Image as ImageIcon, Maximize2 } from 'lucide-react'
 import { formatPhotoDateTime, type PhotoAlbumEntry } from '@/utils/photoAlbum';
 
 export interface PhotoThumbCardProps {
+  panorama: boolean;
   entry: PhotoAlbumEntry;
   selected: boolean;
   thumbUrl?: string;
@@ -21,6 +22,7 @@ function formatShortCardTime(timestampMs: number | null, fallbackId: string): st
 }
 
 export function PhotoThumbCard({
+  panorama,
   entry,
   selected,
   thumbUrl,
@@ -86,14 +88,14 @@ export function PhotoThumbCard({
         selected ? 'border-transparent bg-[var(--mp-selected-bg)]' : 'bg-bg-elevated border-border hover:border-border-strong',
       )}
     >
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-bg-panel">
+      <div className={clsx('relative w-full overflow-hidden bg-bg-panel', panorama ? 'aspect-[4/3]' : 'aspect-[16/10]')}>
         {thumbUrl ? (
           <img
             src={thumbUrl}
             alt={fullTime || entry.id}
             loading="lazy"
             draggable={false}
-            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+            className={clsx('h-full w-full', panorama ? 'object-contain' : 'object-cover transition-transform duration-200 group-hover:scale-[1.03]')}
           />
         ) : thumbFailed ? (
           <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-text-muted">

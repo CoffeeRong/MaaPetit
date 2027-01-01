@@ -9,8 +9,8 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
-import { listScreenshotFiles, parseScreenshotTime } from './screenshotAlbum';
-import type { ScreenshotSource } from '@/utils/screenshotFolder';
+import { listScreenshotFiles, parseScreenshotTime, readAlbumDirectory } from './screenshotAlbum';
+import { panoramaDirectory, resolveScreenshotFolder, type ScreenshotSource } from '@/utils/screenshotFolder';
 import { isTauri, getDataPath, openDirectory } from '@/utils/paths';
 import {
   buildExportFileName,
@@ -30,7 +30,7 @@ import {
   type PhotoExportQuality,
 } from '@/utils/photoAlbum';
 
-export type PhotoAlbumSource = 'game' | ScreenshotSource;
+export type PhotoAlbumSource = 'game' | 'panorama' | ScreenshotSource;
 const STORAGE_SOURCE_KEY = 'maapetit.photoAlbum.source';
 const STORAGE_FOLDER_KEY = 'maapetit.photoAlbum.fishingFolder';
 const STORAGE_CUSTOM_DIR_KEY = 'maapetit.photoAlbum.customDir';
@@ -191,7 +191,7 @@ export function loadSavedPhotoAlbumPrefs(instanceId?: string | null): {
     const source = localStorage.getItem(STORAGE_SOURCE_KEY);
     const qualityRaw = localStorage.getItem(STORAGE_QUALITY_KEY);
     return {
-      source: source === 'fishing' || source === 'feast' ? source : 'game',
+      source: source === 'fishing' || source === 'feast' || source === 'panorama' ? source : 'game',
       feastFolder: localStorage.getItem(folderPreference(STORAGE_FEAST_FOLDER_KEY, instanceId)) ?? localStorage.getItem(STORAGE_FEAST_FOLDER_KEY) ?? '',
       feastCustomDir: localStorage.getItem(STORAGE_FEAST_CUSTOM_KEY) || '',
       fishingFolder: localStorage.getItem(folderPreference(STORAGE_FOLDER_KEY, instanceId)) ?? localStorage.getItem(STORAGE_FOLDER_KEY) ?? '',
@@ -424,6 +424,43 @@ export async function scanLocalPhotoAlbum(
   };
 }
 
+const stitchRunName = /^\d{8}-\d{6}-[a-f0-9]{32}$/;
+
+export function photoSourceDirectory(root: string, entry: PhotoAlbumEntry): string {
+  if (entry.stitchRun === undefined) return root;
+  if (!stitchRunName.test(entry.stitchRun) || entry.imageFile !== 'map.png') {
+    throw new Error('PHOTO_ALBUM_FOLDER_UNAVAILABLE');
+  }
+  return joinNative(root, entry.stitchRun);
+}
+
+/** Discover only complete, atomically published map runs. Never load the local manifest. */
+export async function scanPanoramaAlbum(signal?: AbortSignal): Promise<PhotoAlbumFolder> {
+  if (!isTauri()) throw new Error('PHOTO_ALBUM_DESKTOP_ONLY');
+  const directory = await resolveScreenshotFolder(panoramaDirectory, '');
+  const runs = (await readAlbumDirectory(directory)).filter((item) =>
+    item.isDirectory && !item.isSymlink && stitchRunName.test(item.name));
+  const entries: PhotoAlbumEntry[] = [];
+  for (let i = 0; i < runs.length; i += 16) {
+    signal?.throwIfAborted();
+    const batch = await Promise.all(runs.slice(i, i + 16).map(async ({ name }) => {
+      const contents = await readAlbumDirectory(joinNative(directory, name)).catch((err) => {
+        if (err instanceof Error && err.message === 'PHOTO_ALBUM_FOLDER_MISSING') return [];
+        throw err;
+      });
+      const regular = new Set(contents.filter((f) => f.isFile && !f.isSymlink).map((f) => f.name));
+      if (!regular.has('map.png') || !regular.has('manifest.json')) return;
+      return {
+        id: name, stitchRun: name, imageFile: 'map.png',
+        timestampMs: parseScreenshotTime(name),
+        cacheFile: null, upFile: null, tnFile: null,
+      };
+    }));
+    for (const entry of batch) if (entry) entries.push(entry);
+  }
+  return { directory, uid: null, entries };
+}
+
 /** Read only the selected directory. Most agent captures need no per-file metadata I/O. */
 export async function scanScreenshotAlbum(
   directory: string,
@@ -542,13 +579,14 @@ export async function exportLocalPhotos(
 
     try {
       // Plain images retain their names. Game photo extensions are known only after decoding.
-      if (options.incremental && entry.imageFile && await exists(joinNative(targetDir, sourceFile))) {
+      const sourceDir = photoSourceDirectory(options.uidDir, entry);
+      if (options.incremental && entry.imageFile && await exists(joinNative(targetDir, buildExportFileName(entry, '')))) {
         skipped += 1;
         options.onProgress?.(index + 1, total, sourceFile);
         continue;
       }
 
-      const raw = await readFile(joinNative(options.uidDir, sourceFile));
+      const raw = await readFile(joinNative(sourceDir, sourceFile));
       const decoded = readImage(raw, options.uid);
       if (!decoded) {
         failed += 1;
