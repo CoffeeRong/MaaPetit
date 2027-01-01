@@ -37,6 +37,17 @@ INLINE_REPO_PATH_RE = re.compile(
     r"^(?:src|client|crates|scripts|tests|tasks|options|resource|build|docs|ai|\.github)/"
     r"[A-Za-z0-9_./-]+(?:/|\.(?:py|rs|ts|tsx|css|json|hlsl|yml|yaml|toml|md|ps1|sh))$"
 )
+THIRD_PARTY_REPO_PATH_RE = re.compile(
+    r"^(?:"
+    r"(?:resource|client|scripts|build|docs|src|tests|tasks|options|ai)/[A-Za-z0-9_./-]+"
+    r"|pyproject\.toml|uv\.lock|LICENSE|interface\.json|CHANGELOG\.md"
+    r")$"
+)
+THIRD_PARTY_LICENSE_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_/:.-])(?:\./)?licenses/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*/?"
+)
+_INLINE_MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\([^)]*\)")
+_HTTP_URL_RE = re.compile(r"https?://[A-Za-z0-9._~:/?#\[\]@!$&'*+,;=%-]+")
 INLINE_PATH_SKIP_PREFIXES = (
     "config/",
     "logs/",
@@ -265,6 +276,91 @@ def _find_inline_source_path_errors(
     return errors
 
 
+def _extract_third_party_line_refs(line: str) -> tuple[list[str], list[str]]:
+    license_refs: list[str] = []
+    repo_refs: list[str] = []
+
+    for start, end, _ in _iter_inline_code_spans(line):
+        raw = line[start:end].strip()
+        norm = raw.removeprefix("./")
+        if not norm:
+            continue
+        if norm.startswith("licenses/"):
+            license_refs.append(raw)
+        elif THIRD_PARTY_REPO_PATH_RE.match(norm):
+            repo_refs.append(raw)
+
+    for raw_target in _extract_inline_targets(line):
+        if not raw_target or SKIP_SCHEME_RE.match(raw_target):
+            continue
+        raw = unquote(raw_target.split("#", 1)[0].split("?", 1)[0]).strip()
+        if raw.removeprefix("./").startswith("licenses/"):
+            license_refs.append(raw)
+
+    plain = _HTTP_URL_RE.sub(" ", _INLINE_MD_LINK_RE.sub(" ", _strip_inline_code(line)))
+    for match in THIRD_PARTY_LICENSE_REF_RE.finditer(plain):
+        license_refs.append(match.group(0).rstrip("."))
+
+    return license_refs, repo_refs
+
+
+def _find_third_party_notice_errors(notices_path: Path, root: Path) -> list[str]:
+    text = notices_path.read_text(encoding="utf-8-sig")
+    root_resolved = root.resolve()
+    licenses_root = (root_resolved / "licenses").resolve()
+    rel_src = notices_path.relative_to(root).as_posix()
+    referenced_licenses: set[str] = set()
+    reported: set[tuple[int, str]] = set()
+    errors: list[str] = []
+
+    for line_no, line in _iter_non_fenced_lines(text):
+        license_refs, repo_refs = _extract_third_party_line_refs(line)
+
+        for raw in license_refs:
+            norm = raw.removeprefix("./")
+            clean = norm.rstrip("/")
+            if clean == "licenses/dependencies" or clean.startswith("licenses/dependencies/"):
+                continue
+            key = (line_no, norm)
+            if key in reported:
+                continue
+            reported.add(key)
+            target = (root_resolved / clean).resolve()
+            if not target.is_relative_to(licenses_root):
+                errors.append(f"{rel_src}:{line_no}: license path escapes licenses/: `{raw}`")
+                continue
+            referenced_licenses.add(target.relative_to(root_resolved).as_posix())
+            if raw.endswith("/") or not target.is_file():
+                errors.append(f"{rel_src}:{line_no}: missing license file `{raw}`")
+
+        for raw in repo_refs:
+            norm = raw.removeprefix("./")
+            clean = norm.rstrip("/")
+            key = (line_no, norm)
+            if key in reported:
+                continue
+            reported.add(key)
+            target = (root_resolved / clean).resolve()
+            if not target.is_relative_to(root_resolved):
+                errors.append(f"{rel_src}:{line_no}: repo path escapes repo root: `{raw}`")
+            elif raw.endswith("/") and not target.is_dir():
+                errors.append(f"{rel_src}:{line_no}: missing repo directory `{raw}`")
+            elif not target.exists():
+                errors.append(f"{rel_src}:{line_no}: missing repo path `{raw}`")
+
+    if licenses_root.is_dir():
+        for license_file in sorted(licenses_root.rglob("*")):
+            if not license_file.is_file():
+                continue
+            rel = license_file.relative_to(root_resolved).as_posix()
+            if rel.startswith("licenses/dependencies/"):
+                continue
+            if rel not in referenced_licenses:
+                errors.append(f"{rel}: unreferenced license file not cited in {rel_src}")
+
+    return errors
+
+
 def _strip_inline_code(line: str) -> str:
     """移除行内反引号代码 span，避免把示例代码误判为链接或原始 HTML。"""
     spans = list(_iter_inline_code_spans(line))
@@ -453,7 +549,7 @@ class DocsStructureTests(unittest.TestCase):
 
     def test_markdown_relative_links_images_and_anchors(self):
         scan_files: list[Path] = []
-        for top in ("README.md", "README.en.md", "ai/README.md"):
+        for top in ("README.md", "README.en.md", "THIRD_PARTY_NOTICES.md", "ai/README.md"):
             path = ROOT / top
             if path.is_file():
                 scan_files.append(path)
@@ -559,6 +655,43 @@ class DocsStructureTests(unittest.TestCase):
             )
             sample_errors = _find_inline_source_path_errors([sample_doc], sample_root, set())
             self.assertEqual(len(sample_errors), 3, sample_errors)
+
+    def test_third_party_notices_paths_and_licenses_exist(self):
+        errors = _find_third_party_notice_errors(ROOT / "THIRD_PARTY_NOTICES.md", ROOT)
+        self.assertEqual(errors, [], "Invalid THIRD_PARTY_NOTICES.md references:\n" + "\n".join(errors))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sample_root = Path(tmp)
+            (sample_root / "licenses").mkdir()
+            (sample_root / "licenses" / "Valid-MIT.txt").write_text("MIT\n", encoding="utf-8")
+            (sample_root / "licenses" / "Dot-MIT.txt").write_text("MIT\n", encoding="utf-8")
+            (sample_root / "licenses" / "Orphan-MIT.txt").write_text("MIT\n", encoding="utf-8")
+            (sample_root / "licenses" / "dependencies").mkdir()
+            (sample_root / "licenses" / "dependencies" / "index.json").write_text("[]", encoding="utf-8")
+            (sample_root / "LICENSE").write_text("AGPL\n", encoding="utf-8")
+            sample_notices = sample_root / "THIRD_PARTY_NOTICES.md"
+            sample_notices.write_text(
+                "Valid licenses/Valid-MIT.txt. Also [dot](./licenses/Dot-MIT.txt), "
+                "generated `licenses/dependencies/`, "
+                "external [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), "
+                "external `LICENSE-ROSVOT.txt`, short `det.onnx`.\n"
+                "Dup [licenses/Missing-Link.txt](licenses/Missing-Link.txt) and "
+                "url https://example.com/foo（licenses/After-Url.txt）。\n"
+                "Trailing `licenses/Valid-MIT.txt/`, escape `licenses/../LICENSE`, "
+                "escape repo `docs/../../outside.txt`, stale `resource/image/blessing/`.\n",
+                encoding="utf-8",
+            )
+            sample_errors = _find_third_party_notice_errors(sample_notices, sample_root)
+            expected = [
+                "THIRD_PARTY_NOTICES.md:2: missing license file `licenses/Missing-Link.txt`",
+                "THIRD_PARTY_NOTICES.md:2: missing license file `licenses/After-Url.txt`",
+                "THIRD_PARTY_NOTICES.md:3: missing license file `licenses/Valid-MIT.txt/`",
+                "THIRD_PARTY_NOTICES.md:3: license path escapes licenses/: `licenses/../LICENSE`",
+                "THIRD_PARTY_NOTICES.md:3: repo path escapes repo root: `docs/../../outside.txt`",
+                "THIRD_PARTY_NOTICES.md:3: missing repo directory `resource/image/blessing/`",
+                "licenses/Orphan-MIT.txt: unreferenced license file not cited in THIRD_PARTY_NOTICES.md",
+            ]
+            self.assertEqual(sample_errors, expected)
 
 
 class InlineSourcePathCheckerTests(unittest.TestCase):
