@@ -168,6 +168,13 @@ def test_hd_export_closes_the_map_before_composition(tmp_path, camera):
     assert info["source"] == "stitch_hd"
     assert info["sha256"] == sha256(path.read_bytes()).hexdigest()
     assert info["quality"]["tile_count"] == 16
+    # Report the winning alignment and the edges of the image actually
+    # published, separately from the edges used to stop the camera.
+    quality = info["quality"]
+    assert set(quality["cropped_border"]) == set(quality["border"]) == {"left", "right", "top", "bottom"}
+    assert all(0 <= ratio <= 1 for ratio in quality["cropped_border"].values())
+    assert sum("拼接第" in line for line in camera.logs) == len(quality["fit_rounds"]) > 0
+    assert sum("高清拼图裁切后" in line for line in camera.logs) == 1
     assert_masked_png(path, info["quality"])
     assert all(actual >= .9 * expected for actual, expected in zip(info["size"], world.shape[1::-1]))
     assert not list(tmp_path.rglob("*.npz"))

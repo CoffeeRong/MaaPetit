@@ -16,10 +16,11 @@ from maa.custom_action import CustomAction
 
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.img_types import Frame
-from maapetit.agent.navigation._panorama_planar import displaced_return, stitch_zoom_grid
+from maapetit.agent.navigation._panorama_planar import displaced_return, format_grid_fit, stitch_zoom_grid
 from maapetit.agent.navigation._panorama_south import SouthEdge
 from maapetit.agent.navigation._panorama_sweep import (
-    ScanFrameReader, TileReview, compute_outer_border_land_ratios, sweep_2d_grid_adaptive,
+    ScanFrameReader, TileReview, compute_outer_border_land_ratios, cropped_border_ratios,
+    format_coverage_summary, sweep_2d_grid_adaptive,
 )
 from maapetit.agent.navigation._panorama_water import SeaModel
 from maapetit.agent.navigation.island_cache import default_islands_cache_root
@@ -155,9 +156,16 @@ def _capture_hd(
 
     def compose() -> tuple[Frame, dict[str, Any]]:
         runtime.log(f"高清扫描完成，正在拼接 {len(tiles)} 张图块（{rows} 行）。")
-        image, meta, _ = review.stitch(tiles, south, render)
+        image, meta = review.stitch(tiles, south, render)
         quality = meta["stitch_quality"]
-        quality.update(review.summary(), tile_count=len(tiles), stop=reason, border=edges)
+        # Only the winning exposure set describes the published crop. Its
+        # edges can differ from the scan stops, especially after a south extension.
+        cropped = cropped_border_ratios(image, rows, cols, 1., model=water)
+        quality.update(review.summary(), tile_count=len(tiles), stop=reason, border=edges, cropped_border=cropped)
+        for line in format_grid_fit(quality):
+            runtime.log(line)
+        coverage = format_coverage_summary({"border_land_ratios": cropped, "south_stop_reason": reason})
+        runtime.log(f"高清拼图裁切后{coverage}。")
         return image, quality
 
     return compose

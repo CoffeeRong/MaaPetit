@@ -43,11 +43,11 @@ class _Camera:
         return True
 
 
-def _scan(camera: _Camera, observer=None):
+def _scan(camera: _Camera):
     return sweep_2d_grid_adaptive(
         camera, camera.capture(), rows=4, cols=4, anchor_nw=True, half_h=120, half_v=64,
         max_rows=4, max_cols=5, crop_fn=lambda view: view, capture=camera.capture,
-        unchanged_fn=np.array_equal, keep_strips=True, observer=observer,
+        unchanged_fn=np.array_equal, keep_strips=True,
         keep_return=partial(displaced_return, rect=np.eye(3), sx=240),
     )
 

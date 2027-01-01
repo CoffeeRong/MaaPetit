@@ -115,7 +115,7 @@ def test_replacement_must_preserve_whole_grid_and_debug_tiles(outcome):
                        retained=.90 if candidate and outcome == "coverage" else .95)
         return views[0], {"valid_edge_count": 215, "stitch_quality": quality}
 
-    image, _, _ = review.stitch(strips, None, render)
+    image, _ = review.stitch(strips, None, render)
     assert image is strips[0]
     assert np.array_equal(image, fresh if outcome == "stronger" else original)
 

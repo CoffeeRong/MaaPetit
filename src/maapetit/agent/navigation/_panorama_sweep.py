@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Protocol
+from typing import Any
 
 import cv2
 import numpy as np
@@ -14,7 +14,6 @@ from ._panorama_water import SeaModel, open_water
 from .bundle_stitcher import extract_features, match_overlap
 from .map_rectify import build_rectify_valid_mask, rectify_map_tile
 from .stitch.zoom import scan_zoom
-from .stitch import StitchConflict
 
 _STOP_REASON_ZH: dict[str, str] = {
     "ocean_reached": "见海",
@@ -223,23 +222,14 @@ def _stationary(a: Frame, b: Frame) -> bool:
     return bool(diff.mean() < 2.5 and np.mean(diff > 18) < .02)
 
 
-class ScanObserver(Protocol):
-    def captured(self, row: int, col: int) -> None: ...
-    def recapture(self, row: int, col: int) -> None: ...
-    def stitching(self) -> None: ...
-    def conflict(self, issue: StitchConflict) -> None: ...
-
-
 class TileReview:
     """Check adjacent raw views before leaving the current grid coordinate."""
 
     def __init__(
         self, runtime: Any, crop: Callable[[Frame], Frame], capture: Callable[[], Frame | None],
-        *, horizontal_scale: float = 1., observer: ScanObserver | None = None,
-        rect: Frame | None = None, row_step: int = 160,
+        *, horizontal_scale: float = 1., rect: Frame | None = None, row_step: int = 160,
     ):
         self._runtime = runtime
-        self._observer = observer
         self._crop = crop
         self._capture = capture
         self._horizontal_scale = horizontal_scale
@@ -256,10 +246,10 @@ class TileReview:
     def stitch(
         self, strips: list[Frame], south: SouthEdge | None,
         render: Callable[[list[Frame], SouthEdge | None], tuple[Frame, dict[str, Any]]],
-    ) -> tuple[Frame, dict[str, Any], SouthEdge | None]:
+    ) -> tuple[Frame, dict[str, Any]]:
         """Compare complete solutions only when a local replacement was proposed."""
         if not self._originals:
-            return (*render(strips, south), south)
+            return render(strips, south)
         originals = strips.copy()
         for i, frame in self._originals.items():
             originals[i] = self._crop(frame).copy()
@@ -268,7 +258,7 @@ class TileReview:
             base, meta = render(originals, tails)
         except GridAlignmentError:
             # A failed original still requires a complete passing solution.
-            return (*render(strips, south), south)
+            return render(strips, south)
         if not self._active():
             raise GridAlignmentError("补扫全局复核已中止")
         try:
@@ -281,13 +271,13 @@ class TileReview:
                     and new["retained"] >= old["retained"]
                     and image.shape[0] >= base.shape[0] and image.shape[1] >= base.shape[1]):
                 self._runtime.log(f"补扫全局复核通过，采用 {len(self._originals)} 张候选。")
-                return image, candidate, south
+                return image, candidate
         except GridAlignmentError as exc:
             self._runtime.log(f"补扫候选未通过配准：{exc}")
         self._runtime.log(f"补扫全局质量未通过，恢复 {len(self._originals)} 张原帧。")
         strips[:] = originals
         self._accepted = 0
-        return base, meta, tails
+        return base, meta
 
     def summary(self) -> dict[str, int]:
         return {"recaptures": self._retries, "replaced": self._accepted}
@@ -389,8 +379,6 @@ class TileReview:
         for _ in range(min(2, 24 - self._retries)):
             if not self._active():
                 return None
-            if self._observer:
-                self._observer.recapture(*cell)
             self._runtime.sleep(.15)
             fresh = self._capture() if self._active() else None
             if fresh is None or not self._active():
@@ -447,7 +435,6 @@ def sweep_2d_grid_adaptive(
     observe_tile: Callable[[int, int, Frame], None] | None = None,
     keep_return: Callable[[Frame, Frame, int], bool] | None = None,
     review: TileReview | None = None,
-    observer: ScanObserver | None = None,
     band_px: int = 28,
 ) -> tuple[list[Frame], list[tuple[int, int] | None], list[tuple[int, int]], int, int, int, str]:
     """全岛自适应蛇形扫图：每行东西扫至见海或尽头，南向循环换行至整行见海或中段触底。
@@ -465,8 +452,6 @@ def sweep_2d_grid_adaptive(
     def retain(view: Frame, index: int) -> Frame:
         if observe_tile:
             observe_tile(index, cur_r, view)
-        if observer:
-            observer.captured(cur_r, cur_c)
         return crop_fn(view).copy() if keep_strips else view
 
     def strip(index: int) -> Frame:

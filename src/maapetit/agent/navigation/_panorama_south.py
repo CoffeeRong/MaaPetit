@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-import math
 
 import cv2
 import numpy as np
@@ -16,62 +14,6 @@ from ._panorama_water import SeaModel, open_water
 # The largest valid rectangle may end above the last row's projected base.
 _OVERLAP = 24
 _WATER_CONTRAST = 42
-
-
-@dataclass(frozen=True)
-class SouthSamples:
-    """Raw last-row observations, separate from the visible crop and navigable area."""
-
-    viewport: tuple[int, int, int, int]
-    scale: float
-    inverse: Frame
-    views: tuple[tuple[float, float, Frame], ...]
-
-    def water_at(self, x: Frame, y: Frame) -> MaskBool:
-        return self._observed(x, y).max(axis=2) > 6
-
-    def _observed(self, x: Frame, y: Frame) -> Frame:
-        pixels = np.zeros((*x.shape, 3), np.uint8)
-        best = np.zeros(x.shape, np.float32)
-        left, top, width, h = self.viewport
-        count = np.zeros(x.shape, np.uint16)
-        dry = np.zeros(x.shape, bool)
-        for ox, oy, tail in self.views:
-            if ox > x.max() or ox + width * self.scale <= x.min():
-                continue
-            points = np.dstack(((x-ox)/self.scale, (y-oy)/self.scale)).astype(np.float32)
-            src = cv2.perspectiveTransform(points, self.inverse)
-            sx, sy = src[:, :, 0], src[:, :, 1]
-            valid = ((points[:, :, 0] >= 0) & (points[:, :, 0] < width)
-                     & (sx >= 1) & (sx < width-2) & (sy >= h-_OVERLAP+1) & (sy < 576-top-2))
-            valid &= ~((sx+left < 490) & (sy+top >= 493) & (sy+top <= 565))
-            part = cv2.remap(tail, sx, sy-h+_OVERLAP, cv2.INTER_LINEAR)
-            valid &= part.max(axis=2) > 6
-            count += valid
-            dry |= valid & ~open_water(part)
-            distance = np.minimum(sx, width - sx)
-            take = valid & (distance > best)
-            pixels[take] = part[take]
-            best[take] = distance[take]
-        pixels[(count < 2) | dry] = 0
-        return pixels
-
-    def strip(self, shape: tuple[int, int], shown: int = 0) -> Frame | None:
-        """Reproject only the unshown part of the last row. No synthetic fill."""
-        height, width = shape
-        if len(self.views) < 2 or not 0 < width <= 4096:
-            return None
-        tail_rows = math.ceil((576-self.viewport[1]-self.viewport[3])*self.scale)
-        rows = min(height//8, tail_rows - shown, 160)
-        if rows <= 0:
-            return None
-        result = np.zeros((rows, width, 3), np.uint8)
-        for start in range(0, rows, 16):
-            block = result[start:start+16]
-            x, y = np.meshgrid(np.arange(width, dtype=np.float32), np.arange(len(block), dtype=np.float32))
-            block[:] = self._observed(x, y+height+start)
-        seen = np.flatnonzero(np.any(result, axis=(1, 2)))
-        return result[:seen[-1]+1] if len(seen) else None
 
 
 class SouthEdge:
@@ -104,23 +46,6 @@ class SouthEdge:
         for i in self._tails.keys() & frames.keys():
             original.observe(i, self._row, frames[i])
         return original
-
-    def strips(self) -> dict[int, Frame]:
-        """Last row, including the 24 px overlap, for lossless debug replay."""
-        return dict(self._tails)
-
-    def evidence(
-        self, origins: dict[int, tuple[float, float]], rect: Frame, scale: float = 1.,
-    ) -> SouthSamples:
-        views: list[tuple[float, float, Frame]] = []
-        if math.isfinite(scale) and scale > 0:
-            for i, tail in self._tails.items():
-                if i not in origins:
-                    continue
-                x, y = origins[i]
-                if all(math.hypot(x-u, y-v) >= 12 * scale for u, v, _ in views):
-                    views.append((x, y, tail))
-        return SouthSamples(self._viewport, scale, np.linalg.inv(rect), tuple(views))
 
     def extend(self, image: Frame, origins: Sequence[tuple[int, int]], rect: Frame,
                crop: tuple[int, int, int, int], *, model: SeaModel | None = None) -> tuple[Frame, int, int]:
