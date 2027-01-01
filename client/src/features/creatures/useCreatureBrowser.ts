@@ -22,14 +22,14 @@ function initialView(season: CreatureSeason, id?: string | null): CreatureView {
   };
 }
 
-export function useCreatureBrowser(open: boolean, language: string, owned: Marked, initialCreatureId?: string | null) {
+export function useCreatureBrowser(open: boolean, language: string, owned: Marked, radiant: Marked, initialCreatureId?: string | null) {
   const { currentSeason, liveTime } = useCreatureClock(open);
   const [page, setPage] = useState(0);
   const [view, setView] = useState(() => initialView(currentSeason, initialCreatureId));
   useEffect(() => setView(previous => refreshCreatureView(previous, currentSeason)), [currentSeason]);
   const sortedIslets = useMemo(() => [...islets].sort((a, b) =>
     handbookName(a.names, language).localeCompare(handbookName(b.names, language), language)), [language]);
-  const result = useMemo(() => browseCreatures(view, owned, currentSeason, liveTime), [view, owned, currentSeason, liveTime]);
+  const result = useMemo(() => browseCreatures(view, owned, currentSeason, liveTime, radiant), [view, owned, currentSeason, liveTime, radiant]);
   const filters = useMemo(() => scenarioOf(view, currentSeason, liveTime), [view, currentSeason, liveTime]);
   const visible = result.found;
   const poolSummary = summarizeCreaturePool(visible, owned);

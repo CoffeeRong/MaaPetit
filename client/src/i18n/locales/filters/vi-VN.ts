@@ -43,4 +43,12 @@ export default {
   cleared: "Đã xóa bộ lọc",
   waiting: "Tạm dừng lọc cho đến khi tải xong dữ liệu {{fields}} của tài khoản này.",
   unrecorded: "Chưa ghi nhận",
+  spark: "Trạng thái Rực Rỡ",
+  sparkYes: "Đã có dạng Rực Rỡ",
+  sparkNo: "Chưa có dạng Rực Rỡ",
+  sparkMark: "Đánh dấu đã có {{name}} dạng Rực Rỡ",
+  sparkClear: "Bỏ dấu Rực Rỡ của {{name}}",
+  sparkAdded: "Đã đánh dấu {{name}} là đã thu thập và có dạng Rực Rỡ",
+  sparkRemoved: "Đã bỏ dấu Rực Rỡ của {{name}}, vẫn giữ dấu đã thu thập",
+  sparkProtected: "Hãy bỏ dấu Rực Rỡ trước khi bỏ dấu đã thu thập",
 };

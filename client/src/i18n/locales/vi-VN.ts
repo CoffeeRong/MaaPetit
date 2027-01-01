@@ -1036,6 +1036,8 @@ export default {
     themeSystem: 'Theo hệ thống',
     showOptionPreview: 'Hiện xem trước tùy chọn',
     showOptionPreviewHint: 'Hiển thị xem nhanh các tùy chọn trong danh sách tác vụ',
+    creatureRadiantEffects: 'Hiệu ứng sinh vật Rực Rỡ',
+    creatureRadiantEffectsHint: 'Hiển thị hiệu ứng ánh sáng động cho sinh vật được đánh dấu Rực Rỡ trong bộ sưu tập. Tắt để giảm tải đồ họa. Dấu và dữ liệu đã lưu vẫn được giữ lại.',
     interfaceMotionEnabled: 'Chuyển động nhẹ trên giao diện',
     interfaceMotionEnabledHint: 'Bật hiệu ứng nhẹ cho nút, khi đổi trang và thanh chọn. Cài đặt Giảm chuyển động của hệ thống luôn được ưu tiên.',
     openLogDir: 'Mở thư mục nhật ký',

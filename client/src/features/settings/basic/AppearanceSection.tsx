@@ -43,6 +43,8 @@ export function AppearanceSection({
     setWinterSnowEnabled,
     interfaceMotionEnabled,
     setInterfaceMotionEnabled,
+    creatureRadiantEffects,
+    changeSetting,
   } = useAppStore(
     useShallow((state) => ({
       theme: state.theme,
@@ -58,6 +60,8 @@ export function AppearanceSection({
       setWinterSnowEnabled: state.setWinterSnowEnabled,
       interfaceMotionEnabled: state.interfaceMotionEnabled,
       setInterfaceMotionEnabled: state.setInterfaceMotionEnabled,
+      creatureRadiantEffects: state.creatureRadiantEffects,
+      changeSetting: state.changeSetting,
     })),
   );
 
@@ -198,7 +202,7 @@ export function AppearanceSection({
           setBackgroundImage(undefined);
         }}
       />}
-      <div hidden={(!inSeason || !show('settings.winterSnow')) && !show('settings.interfaceMotionEnabled')} className="mp-card">
+      <div hidden={(!inSeason || !show('settings.winterSnow')) && !show('settings.interfaceMotionEnabled', 'settings.creatureRadiantEffects')} className="mp-card">
         <div hidden={!inSeason || !show('settings.winterSnow')} className="mp-set-row">
           <div className="mp-set-row-left">
             <div className="mp-set-row-label">{t('settings.winterSnow')}</div>
@@ -218,6 +222,19 @@ export function AppearanceSection({
               value={interfaceMotionEnabled}
               onChange={setInterfaceMotionEnabled}
               ariaLabel={t('settings.interfaceMotionEnabled')}
+            />
+          </div>
+        </div>
+        <div hidden={!show('settings.creatureRadiantEffects')} className="mp-set-row">
+          <div className="mp-set-row-left">
+            <div className="mp-set-row-label">{t('settings.creatureRadiantEffects')}</div>
+            <div className="text-xs text-text-muted">{t('settings.creatureRadiantEffectsHint')}</div>
+          </div>
+          <div className="mp-set-row-right">
+            <SwitchButton
+              value={creatureRadiantEffects}
+              onChange={value => changeSetting('creatureRadiantEffects', value)}
+              ariaLabel={t('settings.creatureRadiantEffects')}
             />
           </div>
         </div>

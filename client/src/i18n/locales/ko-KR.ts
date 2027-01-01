@@ -1160,6 +1160,8 @@ export default {
     themeSystem: '시스템 설정',
     showOptionPreview: '옵션 미리보기 표시',
     showOptionPreviewHint: '작업 목록에 옵션의 빠른 미리보기를 표시합니다',
+    creatureRadiantEffects: '생물의 빛나는 변이 효과',
+    creatureRadiantEffectsHint: '생물 도감에서 빛나는 변이를 보유한 것으로 표시한 생물에 빛나는 애니메이션을 적용합니다. 끄면 렌더링 부하가 줄고 표시와 기록은 그대로 유지됩니다.',
     interfaceMotionEnabled: '인터페이스 마이크로 모션',
     interfaceMotionEnabledHint:
       '버튼 누름, 페이지 전환과 선택 표시 이동 같은 가벼운 전환을 사용합니다. 시스템의 동작 줄이기 설정이 항상 우선합니다.',

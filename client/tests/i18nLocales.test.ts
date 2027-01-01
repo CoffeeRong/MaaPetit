@@ -94,6 +94,14 @@ it.each(Object.entries({ zhCN, zhTW, enUS, jaJP, koKR, viVN }))(
   },
 );
 
+it.each(Object.entries({ zhCN, zhTW, enUS, jaJP, koKR, viVN }))(
+  '%s describes the radiant effects switch without a fallback',
+  (_language, { settings }) => {
+    expect(settings.creatureRadiantEffects.trim()).toBeTruthy();
+    expect(settings.creatureRadiantEffectsHint.trim()).toBeTruthy();
+  },
+);
+
 it('distinguishes cooking and exploration in Vietnamese', () => {
   expect(viVN.cookingWorkbench.autoCookRunning).toBe('Đang nấu theo kế hoạch…');
   expect(viVN.cookingWorkbench.exploreRunning).toBe('Đang khám phá món…');

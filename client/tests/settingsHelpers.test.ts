@@ -1,6 +1,15 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import i18n from '@/i18n';
+import { AppearanceSection } from '@/features/settings/basic/AppearanceSection';
+import { settingsPages } from '@/features/settings/navigation';
+import { SettingFilter } from '@/features/settings/settingFilter';
+import { useSettingsSearch } from '@/features/settings/SettingsSearch';
 import { buildAiAssistantPaths } from '@/features/settings/AiAssistantSection';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { filterSettings, searchable, type SettingsIndex } from '../src/features/settings/searchIndex';
+
+vi.mock('@/themes', async original => ({ ...await original<object>(), getAccentInfoList: () => [] }));
 
 const index: SettingsIndex = new Map([
   ['appearance', { page: searchable('外观'), entries: [{ key: 'theme', text: searchable('主题') }] }],
@@ -18,6 +27,23 @@ const index: SettingsIndex = new Map([
 ]);
 
 describe('live settings search', () => {
+  it('finds the radiant effects switch in Appearance independently of winter snowfall', () => {
+    const title = i18n.t('settings.creatureRadiantEffects');
+    const pages = settingsPages(false, true).filter(page => page.id === 'appearance');
+    function Result() {
+      const result = useSettingsSearch(pages, title)?.get('appearance');
+      expect(result).toEqual(new Set(['settings.creatureRadiantEffects']));
+      return createElement(SettingFilter.Provider, { value: (...keys: string[]) => keys.some(key => result!.has(key)) },
+        createElement(AppearanceSection, {
+          onOpenCreateAccentModal() {}, onOpenEditAccentModal() {}, onDeleteAccent() {},
+        }));
+    }
+    const html = renderToStaticMarkup(createElement(Result));
+    expect(html).toContain('<div class="mp-card">');
+    expect(html).toContain(i18n.t('settings.creatureRadiantEffectsHint'));
+    expect(html).toContain(`role="switch" aria-checked="true" aria-label="${title}"`);
+  });
+
   it.each(['zhuti', 'zt', '主题'])('matches %s', query => {
     expect(filterSettings(index, query)).toEqual(new Map([['appearance', new Set(['theme'])]]));
   });

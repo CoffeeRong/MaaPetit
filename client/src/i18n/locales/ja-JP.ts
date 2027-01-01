@@ -1160,6 +1160,8 @@ export default {
     themeSystem: 'システムに従う',
     showOptionPreview: 'オプションプレビューを表示',
     showOptionPreviewHint: 'タスクリストにオプションのクイックプレビューを表示します',
+    creatureRadiantEffects: '生き物の輝色エフェクト',
+    creatureRadiantEffectsHint: '生き物図鑑で輝色ありとマークした生き物に、光のアニメーションを表示します。オフにすると描画負荷が軽くなり、マークと記録はそのまま残ります。',
     interfaceMotionEnabled: 'インターフェースのマイクロモーション',
     interfaceMotionEnabledHint:
       'ボタンの押下、ページ切り替え、選択枠の移動などの軽量なトランジションを有効にします。OSの「視覚効果を減らす」設定が常に優先されます。',

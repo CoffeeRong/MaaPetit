@@ -5,10 +5,11 @@ import type { Creature } from '@/catalog/handbookCreatures';
 import { BackpackBadge, useBackpackEntry } from './BackpackControls';
 import { CollectIcon } from './CollectIcon';
 import { creatureCardInfo, creatureQualityClass } from './creatureCardInfo';
-import { HandbookItemIcon } from './HandbookItemIcon';
+import { HandbookItemIcon, type IconOverlay } from './HandbookItemIcon';
 
 /** 生物的图标：底色是品质，亮着是已收集、点它切换，右下角是背包里的件数。大小由 `className` 定 */
-export function CreatureThumb({ item, checked, onToggle, className = 'size-[72px] p-1', plain = false }: {
+export function CreatureThumb({ item, checked, onToggle, className = 'size-[72px] p-1', plain = false, overlay }: {
+  overlay?: IconOverlay;
   item: Creature;
   checked: boolean | null;
   onToggle: () => void;
@@ -34,7 +35,7 @@ export function CreatureThumb({ item, checked, onToggle, className = 'size-[72px
           className,
         )}
       >
-        <HandbookItemIcon name={item.names['zh-CN']} size={64} className="max-h-full max-w-full !bg-transparent" />
+        <HandbookItemIcon overlay={overlay} name={item.names['zh-CN']} size={64} className="max-h-full max-w-full !bg-transparent" />
       </CollectIcon>
     </BackpackBadge>
   );

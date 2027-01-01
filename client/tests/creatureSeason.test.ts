@@ -108,7 +108,7 @@ it('counts only seasonal members in the album while keeping off-season marks for
 
 describe('linked creature handbook filters', () => {
   const initial: CreatureView = { query: '', selection: emptySelection(), now: false, sort: 'default' };
-  const open = (view: CreatureView) => browseCreatures(view, new Set(), 'winter', 'day');
+  const open = (view: CreatureView) => browseCreatures(view, new Set(), 'winter', 'day', new Set());
   const choose = (view: CreatureView, key: string, ...values: string[]) =>
     changeCreatureView(view, replaceRow(view.selection, key, values), key, 'winter');
 
@@ -134,23 +134,23 @@ describe('linked creature handbook filters', () => {
     const selected = { ...initial, selection };
     expect(open(selected).found).toHaveLength(34);
     expect(open({ ...selected, selection: replaceRow(selection, 'season', ['winter'], ['autumn']) }).found).toHaveLength(56);
-    const owned = choose(selected, 'progress', 'owned');
-    expect(open(owned).found).toHaveLength(0);
-    expect(buildPlanFromFilters(scenarioOf(owned, 'winter', 'day'), null).totalCount).toBe(255);
+    const spark = choose(selected, 'spark', 'yes');
+    expect(open(spark).found).toHaveLength(0);
+    expect(buildPlanFromFilters(scenarioOf(spark, 'winter', 'day'), null).totalCount).toBe(255);
   });
 
   it('does not interpret unavailable marks as a negative answer', () => {
-    const missing = choose(initial, 'progress', 'missing');
-    const unknown = browseCreatures(missing, null, 'winter', 'day');
-    expect(unknown.waiting).toEqual(['progress']);
+    const missing = choose(initial, 'spark', 'no');
+    const unknown = browseCreatures(missing, null, 'winter', 'day', null);
+    expect(unknown.waiting).toEqual(['spark']);
     expect(unknown.found).toEqual([]);
     expect(open(missing).found).toHaveLength(255);
     const one = new Set(['41298']);
-    const marked = choose(initial, 'progress', 'owned');
-    const result = browseCreatures(marked, one, 'winter', 'day');
+    const marked = choose(choose(initial, 'progress', 'owned'), 'spark', 'yes');
+    const result = browseCreatures(marked, one, 'winter', 'day', one);
     expect(result.found.map(item => item.id)).toEqual(['41298']);
     expect(result.total).toBe(255);
     expect(result.collected).toBe(1);
-    expect(browseCreatures(missing, one, 'winter', 'day').found).toHaveLength(254);
+    expect(browseCreatures(choose(marked, 'spark', 'no'), one, 'winter', 'day', one).found).toHaveLength(0);
   });
 });

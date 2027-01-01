@@ -3,6 +3,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
 import i18n, { setLanguage } from '@/i18n';
+import { useAppStore } from '@/stores/appStore';
 import { creatureCollection } from '@/records/creaturePlan';
 import { areaForCreature } from '@/features/creatures/useCreatureBrowser';
 import { creatureAreas, creatureById, creatureHandbook, creatures, isCreatureAvailableInSeason } from '@/catalog/handbookCreatures';
@@ -11,7 +12,9 @@ import { freshMarks } from './stubs/marks';
 import { marksHost } from './stubs/marksHost';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
-vi.mock('@/components/items/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+vi.mock('@/components/items/handbookIcons', () => ({
+  resolveHandbookIcon: (name: string) => ({ label: name, url: '/icon/' + name, fallbackUrl: '' }),
+}));
 vi.mock('@/utils/hostClient', async (original) => (await import('./stubs/marksHost')).withMarks(await original<object>()));
 vi.mock('@/components/ui/SelectDropdown', async (original) => ({
   ...await original<typeof import('@/components/ui/SelectDropdown')>(),
@@ -129,4 +132,44 @@ describe('creature workbench pagination, batch scope and deep-link navigation', 
     await click(isletBtn);
     expect(onJumpToStarsea).toHaveBeenCalledWith(firstIslet.id, target.id);
   });
+});
+
+it('marks a radiant catch separately in the grid, filters the same descriptor and protects collection', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
+  await render(React.createElement(CreatureWorkbenchModal, { open: true, variant: 'page', onClose: vi.fn() }));
+  const first = elements().find(el => el.getAttribute('data-creature-radiant') !== null)!;
+  const id = first.getAttribute('data-creature-radiant')!;
+  const spark = () => buttons().find(el => el.getAttribute('data-creature-radiant') === id)!;
+  const collect = () => elements().find(el => el.getAttribute('data-creature-card') === id)!
+    .elements('button').find(el => el.getAttribute('data-collect-icon') !== null)!;
+  const filter = (v: string) => buttons().find(el => el.getAttribute('data-facet') === 'spark' && el.getAttribute('data-value') === v)!;
+  const overlays = () => elements().filter(el => el.getAttribute('data-radiant-light') !== null);
+  expect(spark().getAttribute('aria-pressed')).toBe('false');
+  expect(spark().className).toContain('bg-transparent');
+  expect(overlays()).toHaveLength(0);
+  await click(spark());
+  expect(overlays()).toHaveLength(1);
+  await React.act(async () => useAppStore.setState({ creatureRadiantEffects: false }));
+  expect(overlays()).toHaveLength(0);
+  expect(spark().getAttribute('aria-pressed')).toBe('true');
+  await React.act(async () => useAppStore.setState({ creatureRadiantEffects: true, interfaceMotionEnabled: false }));
+  expect(overlays()).toHaveLength(0);
+  await React.act(async () => useAppStore.setState({ interfaceMotionEnabled: true }));
+  expect(overlays()).toHaveLength(1);
+  expect(spark().getAttribute('aria-pressed')).toBe('true');
+  expect(collect().getAttribute('data-collect-icon')).toBe('yes');
+  await click(collect());
+  expect(collect().getAttribute('data-collect-icon')).toBe('yes');
+  await click(filter('no'));
+  expect(overlays()).toHaveLength(0);
+  expect(spark()).toBeUndefined();
+  await click(filter('yes'));
+  expect(spark()).toBeDefined();
+  expect(buttons().filter(el => el.getAttribute('data-creature-radiant') !== null)).toHaveLength(1);
+  await click(spark());
+  expect(spark()).toBeUndefined();
+  await click(filter('no'));
+  expect(collect().getAttribute('data-collect-icon')).toBe('yes');
+  await click(collect());
+  expect(collect().getAttribute('data-collect-icon')).toBe('no');
 });

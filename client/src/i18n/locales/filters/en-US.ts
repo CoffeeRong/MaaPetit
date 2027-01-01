@@ -43,4 +43,12 @@ export default {
   cleared: "Filters cleared",
   waiting: "Filtering paused until this account’s data loads for {{fields}}.",
   unrecorded: "Unrecorded",
+  spark: "Radiant status",
+  sparkYes: "Radiant",
+  sparkNo: "Not radiant",
+  sparkMark: "Mark {{name}} as radiant",
+  sparkClear: "Remove the radiant mark from {{name}}",
+  sparkAdded: "Marked {{name}} as radiant and collected",
+  sparkRemoved: "Removed the radiant mark from {{name}}. It stays collected.",
+  sparkProtected: "Remove the radiant mark before clearing the collection mark.",
 };

@@ -1160,6 +1160,8 @@ export default {
     accentColor: '强调色',
     showOptionPreview: '显示选项预览',
     showOptionPreviewHint: '在任务列表中显示选项的快捷预览信息',
+    creatureRadiantEffects: '生物焕彩特效',
+    creatureRadiantEffectsHint: '在生物图鉴中为已标记焕彩的生物显示动态光效。关闭可减少渲染开销，焕彩标记和记录都会保留。',
     interfaceMotionEnabled: '界面轻动效',
     interfaceMotionEnabledHint: '启用按钮按压、页面切换和选中框归位等轻量过渡；系统开启“减少动态效果”时始终停用',
     openLogDir: '打开日志目录',

@@ -162,6 +162,14 @@ export const SAVED_OTHERWISE = {
     write: (winterSnowEnabled, { hosts }) => ({ winterSnowEnabled: hosts ? hosts.winterSnowEnabled : winterSnowEnabled }),
     own: 'appearance',
   }),
+  // Like snowfall, this effect is local to each browser and independent of the desktop.
+  creatureRadiantEffects: otherwise({
+    keys: ['creatureRadiantEffects'],
+    first: true,
+    read: ({ saved, appearance, browser }) => (browser ? appearance : saved)?.creatureRadiantEffects !== false,
+    write: (creatureRadiantEffects, { hosts }) => ({ creatureRadiantEffects: hosts ? hosts.creatureRadiantEffects : creatureRadiantEffects }),
+    own: 'appearance',
+  }),
   // The market was chosen once, and now goes by the server of the game
   gameServer: otherwise<GameServer, 'gameServer' | 'aggregatorSource'>({
     keys: ['gameServer', 'aggregatorSource'],

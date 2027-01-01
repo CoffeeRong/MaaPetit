@@ -49,13 +49,14 @@ export function refreshCreatureView(view: CreatureView, season: CreatureSeason):
   return selection === view.selection ? view : { ...view, selection };
 }
 
-export function browseCreatures(view: CreatureView, owned: Marked, season: CreatureSeason, time: string) {
+export function browseCreatures(view: CreatureView, owned: Marked, season: CreatureSeason, time: string, radiant: Marked = null) {
   const { selection, now, query, sort } = view;
   const catalog = creatureCatalog(season);
   const rows = sortCreatures([...catalog.values()], sort, owned).map(item => ({
     item,
     tags: {
       ...facts.get(item)!, progress: progressOf(isMarked(owned, item.id)),
+      spark: radiant ? [radiant.has(item.id) ? 'yes' : 'no'] : undefined,
     },
     gifts: handbookReactions(item, id => creatureGiftReactions(item, id)),
   }));

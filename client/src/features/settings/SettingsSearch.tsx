@@ -22,7 +22,7 @@ function settingsKeys(desktop: boolean, windows: boolean, inSeason: boolean): Re
     appearance: [
       'settings.theme', 'settings.accentColor', 'settings.backgroundImage',
       ...(inSeason ? ['settings.winterSnow'] : []),
-      'settings.interfaceMotionEnabled',
+      'settings.interfaceMotionEnabled', 'settings.creatureRadiantEffects',
       ...(desktop ? ['settings.uiScale'] : []),
     ],
     startup: [

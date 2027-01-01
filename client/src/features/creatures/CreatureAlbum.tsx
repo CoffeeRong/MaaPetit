@@ -7,10 +7,11 @@ import { isMarked, type Marked } from '@/records/marks';
 import { handbookName } from '@/catalog/gameNames';
 import { countText } from '@/utils/uiText';
 import type { Creature, CreatureSeason } from '@/catalog/handbookCreatures';
-import { CreatureCard } from './CreatureCard';
+import { CreatureCard, type Radiance } from './CreatureCard';
 
 interface Props {
   detailed: boolean;
+  radiance: Radiance;
   reactions?: (creature: Creature) => ReactNode;
   visible: readonly Creature[];
   season: CreatureSeason;
@@ -19,7 +20,7 @@ interface Props {
   onToggle: (id: string) => void;
 }
 
-export function CreatureAlbum({ detailed, reactions, visible, season, owned, onOpen, onToggle }: Props) {
+export function CreatureAlbum({ detailed, reactions, radiance, visible, season, owned, onOpen, onToggle }: Props) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const groups = filterCreatureAlbum(visible, owned, season);
@@ -61,6 +62,7 @@ export function CreatureAlbum({ detailed, reactions, visible, season, owned, onO
                 slot={number}
                 compact={!detailed}
                 reactions={reactions?.(item)}
+                radiance={radiance}
                 checked={isMarked(owned, item.id)}
                 onOpen={onOpen}
                 onToggle={onToggle}

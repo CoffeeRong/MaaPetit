@@ -43,4 +43,12 @@ export default {
   cleared: "필터를 초기화했습니다",
   waiting: "이 계정의 {{fields}} 정보가 로드될 때까지 필터링을 일시 중지합니다.",
   unrecorded: "기록 없음",
+  spark: "빛나는 변이 상태",
+  sparkYes: "빛나는 변이 보유",
+  sparkNo: "빛나는 변이 미보유",
+  sparkMark: "{{name}} 빛나는 변이 보유 표시",
+  sparkClear: "{{name}} 빛나는 변이 표시 해제",
+  sparkAdded: "{{name}} 빛나는 변이 보유 및 수집 완료로 표시했습니다",
+  sparkRemoved: "{{name}} 빛나는 변이 표시를 해제했습니다. 수집 기록은 유지됩니다",
+  sparkProtected: "빛나는 변이 표시를 먼저 해제하세요",
 };

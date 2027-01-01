@@ -48,6 +48,7 @@ interface Given {
 /** A player who has changed every setting there is. A new one is added here */
 const CHANGED = {
   theme: 'dark', accentColor: 'petit', language: 'ja-JP', backgroundImage: 'images/wallpaper.png', backgroundOpacity: 73.46, winterSnowEnabled: false, backgroundBlur: 15.23,
+  creatureRadiantEffects: false,
   confirmBeforeDelete: true, interfaceMotionEnabled: false, gameServer: 'eu', maxLogsPerInstance: 2000, autoClearLogsOnLaunch: false, logRetentionDays: 30, logRetentionConfigured: true,
   lastLogCleanupAt: 1766000000000, lastCacheCleanupAt: 1766000000001, helpImproveSoftware: false, helpImproveUsageTelemetry: false, helpImproveCoastalSamples: false,
   windowSize: { width: 1440, height: 900 }, windowPosition: { x: 120, y: 80 }, showOptionPreview: false, sidePanelExpanded: false, rightPanelWidth: 400, rightPanelCollapsed: true,
@@ -211,7 +212,7 @@ describe('the settings that are saved now', () => {
 
 /** The host names the settings that it gives a browser and takes back from it (`web.rs`). One that is not named is lost there without a word, so here is why it is not */
 const NOT_IN_A_BROWSER: Record<string, (keyof AppSettings)[]> = {
-  'every browser has its own': ['windowSize', 'windowPosition', 'sidePanelExpanded', 'connectionPanelExpanded', 'rightPanelWidth', 'rightPanelCollapsed', 'addTaskPanelHeight', 'winterSnowEnabled'],
+  'every browser has its own': ['windowSize', 'windowPosition', 'sidePanelExpanded', 'connectionPanelExpanded', 'rightPanelWidth', 'rightPanelCollapsed', 'addTaskPanelHeight', 'winterSnowEnabled', 'creatureRadiantEffects'],
   'a browser has no window to pin or to put into the tray, and shows nothing over the game': ['windowPinOpacity', 'windowPinClickThrough', 'minimizeToTray', 'fishingOverlay', 'debugOverlay', 'minimap'],
   'only the desktop runs the resident assist, and tidies up': ['explorationEnabled', 'lastLogCleanupAt', 'lastCacheCleanupAt'],
   'a browser does not decide who else comes in this way, nor what the host does for developers': ['webServerEnabled', 'webServerPort', 'allowLanHttp', 'publicOrigin', 'devMode'],
@@ -243,6 +244,28 @@ describe('the settings in a browser', () => {
 
 describe('a setting that somebody changes', () => {
   const { changeSetting } = useAppStore.getState();
+
+  it('starts with radiant effects on and keeps an explicit desktop choice after a restart', () => {
+    expect(read({ file: null }).has.creatureRadiantEffects).toBe(true);
+    expect(read({ file: {} }).has.creatureRadiantEffects).toBe(true);
+    changeSetting('creatureRadiantEffects', false);
+    const file = flushConfig()!.settings;
+    expect(file.creatureRadiantEffects).toBe(false);
+    expect(read({ file: { ...file } }).has.creatureRadiantEffects).toBe(false);
+  });
+
+  it('keeps radiant effects local to each browser without changing desktop settings', () => {
+    const file = { creatureRadiantEffects: false };
+    expect(read({ file, browser: {} }).has.creatureRadiantEffects).toBe(true);
+    changeSetting('creatureRadiantEffects', true);
+    expect(flushConfig()!.settings.creatureRadiantEffects).toBe(false);
+    changeSetting('creatureRadiantEffects', false);
+    const appearance = loadWebUIAppearance();
+    expect(settingsOfThisBrowser({ appearance, layout: null }).creatureRadiantEffects).toBe(false);
+    const next = read({ file: {}, browser: { 'mxu-webui-appearance': appearance } });
+    expect(next.has.creatureRadiantEffects).toBe(false);
+    expect(next.writes).not.toHaveProperty('creatureRadiantEffects');
+  });
 
   it('goes through its check, as one that is read does', () => {
     read({ file: {} });

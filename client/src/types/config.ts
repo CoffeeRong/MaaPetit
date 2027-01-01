@@ -625,6 +625,8 @@ export interface AppSettings {
   backgroundImage?: string; // 背景图片路径
   backgroundOpacity?: number; // 背景图片不透明度 (0-100)
   winterSnowEnabled?: boolean;
+  /** 生物图鉴已标焕彩的动态光效，默认开启。只影响显示，关闭仍保留焕彩标记。 */
+  creatureRadiantEffects?: boolean;
   backgroundBlur?: number;
   /** 删除等危险操作是否需要二次确认 */
   confirmBeforeDelete?: boolean;

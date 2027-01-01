@@ -1160,6 +1160,8 @@ export default {
     themeSystem: 'System',
     showOptionPreview: 'Show Option Preview',
     showOptionPreviewHint: 'Display quick preview of options in the task list',
+    creatureRadiantEffects: 'Radiant creature effects',
+    creatureRadiantEffectsHint: 'Show an animated glow on creatures marked as radiant in the handbook. Turn this off to reduce rendering load. Your marks and records are kept.',
     interfaceMotionEnabled: 'Interface micro-motion',
     interfaceMotionEnabledHint:
       'Enable subtle button, page-switch, and selection-indicator transitions. Your system Reduce motion setting always takes precedence.',

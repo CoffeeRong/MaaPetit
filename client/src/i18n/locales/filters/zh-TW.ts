@@ -43,4 +43,12 @@ export default {
   cleared: "已清空篩選",
   waiting: "目前帳號的「{{fields}}」尚未讀取，已暫停篩選。",
   unrecorded: "未記錄",
+  spark: "煥彩狀態",
+  sparkYes: "已煥彩",
+  sparkNo: "未煥彩",
+  sparkMark: "標記「{{name}}」為已煥彩",
+  sparkClear: "取消「{{name}}」的煥彩",
+  sparkAdded: "已將「{{name}}」標為已煥彩、已收集",
+  sparkRemoved: "已取消「{{name}}」的煥彩，保留收集",
+  sparkProtected: "請先取消煥彩，再取消收集",
 };

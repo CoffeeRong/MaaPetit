@@ -39,6 +39,8 @@ export const creatures: readonly Creature[] = data.creatures as readonly Creatur
 export const creatureById = new Map(creatures.map((item) => [item.id, item]));
 /** What can be marked as collected, and what the record of the marks calls it (`records/marks/handbookMarks.ts`) */
 export const creatureHandbook = { id: 'creature', ids: new Set(creatureById.keys()) };
+// A radiant catch has the same ID as the base creature, but is recorded separately.
+export const creatureRadiantHandbook = { id: 'creatureRadiant', ids: creatureHandbook.ids };
 const creatureByZhName = new Map(creatures.map((item) => [item.names['zh-CN'], item]));
 
 /**

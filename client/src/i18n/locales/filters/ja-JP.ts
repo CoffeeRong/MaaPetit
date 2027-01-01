@@ -43,4 +43,12 @@ export default {
   cleared: "条件をクリアしました",
   waiting: "このアカウントの「{{fields}}」の読み込みが完了するまで絞り込みを一時停止します。",
   unrecorded: "未記録",
+  spark: "輝色の状態",
+  sparkYes: "輝色あり",
+  sparkNo: "輝色なし",
+  sparkMark: "「{{name}}」を輝色ありにする",
+  sparkClear: "「{{name}}」の輝色マークを外す",
+  sparkAdded: "「{{name}}」を輝色あり、収集済みにしました",
+  sparkRemoved: "「{{name}}」の輝色マークを外しました。収集済みのままです",
+  sparkProtected: "先に輝色マークを外してください",
 };

@@ -1,4 +1,6 @@
 import { AccountPicker } from '@/components/ui/AccountPicker';
+import { useAppStore } from '@/stores/appStore';
+import { undoToast } from '@/components/ui/undoToast';
 import { CollectIconHint } from '@/components/items/CollectIcon';
 import { GiftMatches, HandbookFilters, handbookFilterChip } from '@/components/items/HandbookFilters';
 import { creatureGiftReactions, handbookReactions, usesWikiCreatures } from '@/catalog/giftReactions';
@@ -14,12 +16,12 @@ import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import clsx from 'clsx';
 import { BookOpen, Pin, Target } from 'lucide-react';
 import { isMarked } from '@/records/marks';
-import { useHandbookMarks, useMarks } from '@/records/marks/store';
+import { useCreatureMarks } from '@/records/marks/store';
 import { together, useRecordNotice } from '@/records/account/store';
 import { creatureCardInfo } from '@/components/items/creatureCardInfo';
-import { CreatureThumb, CreatureWhen } from '@/components/items/CreatureThumb';
+import { CreatureWhen } from '@/components/items/CreatureThumb';
 import { ProgressSummary } from '@/components/ui/StatusBadge';
-import { CreatureCard } from './CreatureCard';
+import { CatchIcon, CreatureCard } from './CreatureCard';
 import { CreatureAlbum } from './CreatureAlbum';
 import { albumKindLabel, albumKinds } from '@/catalog/creatureAlbum';
 import { AlbumControls } from '@/components/items/AlbumControls';
@@ -137,15 +139,35 @@ export function CreatureWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout | 'album'>('grid');
   const [albumMode, setAlbumMode] = useState<'detailed' | 'compact'>('detailed');
   const inAlbum = layout === 'album';
-  const { toggle, mark, notice, otherAccount } = useHandbookMarks(creatureHandbook, open);
-  const owned = useMarks(open ? creatureHandbook : undefined);
+  const { marked: owned, account, toggle, mark, notice, otherAccount, radiant, toggleRadiant } = useCreatureMarks(open);
+  const undoRadiant = useRef<(() => void) | null>(null);
+  const isOpen = useRef(open);
+  useEffect(() => {
+    isOpen.current = open;
+    return () => {
+      isOpen.current = false;
+      undoRadiant.current?.();
+    };
+  }, [open]);
+  const showEffects = useAppStore(s => s.creatureRadiantEffects && s.interfaceMotionEnabled);
+  const radiance = {
+    // 详情弹窗会覆盖下面的图鉴，不让两层一起绘制。
+    effects: open && showEffects && !id,
+    marked: radiant,
+    async onToggle(id: string, name: string) {
+      const edit = await toggleRadiant(id);
+      if (!edit || !isOpen.current) return;
+      undoRadiant.current?.();
+      undoRadiant.current = undoToast(t(edit.on ? 'filters.sparkAdded' : 'filters.sparkRemoved', { name }), edit.undo, t);
+    },
+  };
   const backpackNotice = useRecordNotice(useBackpack);
   const oldMarks = useOldMarksNotice();
 
   const {
     view, result, filters, change, select, currentSeason, liveTime, sortedIslets,
     visible, poolSummary, pageItems, maxPage, shownPage, setPage,
-  } = useCreatureBrowser(open, language, owned, initialCreatureId);
+  } = useCreatureBrowser(open, language, owned, radiant, initialCreatureId);
   const { selection, now } = view;
   const gifts = (item: Creature) => <GiftMatches selection={selection} gifts={handbookReactions(item, id => creatureGiftReactions(item, id))} />;
   const {
@@ -212,7 +234,8 @@ export function CreatureWorkbenchModal({
         name={isPage ? undefined : handbookName(creature.names, language)}
         icon={creature.names['zh-CN']}
         thumb={(
-          <CreatureThumb
+          <CatchIcon
+            radiance={{ ...radiance, effects: open && showEffects }}
             item={creature}
             checked={isOwned}
             onToggle={() => toggle(creature.id, handbookName(creature.names, language))}
@@ -480,6 +503,7 @@ export function CreatureWorkbenchModal({
                         </button>
                       )}
                       <HandbookBatchMarkButton
+                        key={account}
                         ids={visible.map((item) => item.id)}
                         owned={owned}
                         onApply={mark}
@@ -502,6 +526,8 @@ export function CreatureWorkbenchModal({
                   </button>}
                   fields={[
                     { key: 'progress', quickTags: true, order: ['missing', 'owned'], title: t('handbook.progress'), single: true, label },
+                    { key: 'spark', quickTags: true, order: ['no', 'yes'], title: t('filters.spark'), single: true,
+                      label: id => t(id === 'yes' ? 'filters.sparkYes' : 'filters.sparkNo') },
                     { key: 'quality', title: label('rank'), order: ['1', '2', '3'], label: id => label(({ '1':'common','2':'purple','3':'gold' })[id] ?? id) },
                     { key: 'area', title: label('area'), order: creatureAreas, label, multiple: true },
                     { key: 'scope', parent: 'area', title: t('handbook.starseaRegionFilter'),
@@ -552,6 +578,7 @@ export function CreatureWorkbenchModal({
                   <CreatureAlbum
                     season={currentSeason}
                     reactions={gifts}
+                    radiance={radiance}
                     detailed={albumMode === 'detailed'}
                     visible={visible}
                     owned={owned}
@@ -581,7 +608,8 @@ export function CreatureWorkbenchModal({
                             className="relative min-w-0 mp-surface hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_150px_minmax(0,1fr)_96px] @[1120px]:grid-cols-[292px_172px_minmax(0,1fr)_110px] @[1400px]:grid-cols-[332px_196px_minmax(0,1fr)_124px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
                           >
                             <div className="flex items-center gap-4 @[940px]:gap-3 min-w-0">
-                              <CreatureThumb
+                              <CatchIcon
+                                radiance={radiance}
                                 item={item}
                                 checked={isMarked(owned, item.id)}
                                 onToggle={() => toggle(item.id, displayName)}
@@ -638,6 +666,7 @@ export function CreatureWorkbenchModal({
                         onOpen={setId}
                         onToggle={(creatureId) => toggle(creatureId, handbookName(item.names, language))}
                         reactions={gifts(item)}
+                        radiance={radiance}
                       />
                     ))}
                   </div>

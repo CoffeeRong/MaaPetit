@@ -48,7 +48,11 @@ export function ticked<Id extends MarkId>(marked: ReadonlySet<Id>, ids: Iterable
 }
 
 /** The ticks on the page of a handbook. A single one can be undone in the message about it, where `getLabel` names the thing. `marked`, `notice` and `otherAccount`: as above */
-export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (id: string) => string | undefined) {
+export function useHandbookMarks(
+  handbook: Handbook, open: boolean, getLabel?: (id: string) => string | undefined,
+  // An additional rule for this handbook must apply to single ticks, batches and undo alike.
+  change: typeof tick<string> = tick,
+) {
   const { t } = useTranslation();
   const record = lastRead(useMarksRecord(open));
   const notice = useRecordNotice(useMarksStore);
@@ -76,7 +80,7 @@ export function useHandbookMarks(handbook: Handbook, open: boolean, getLabel?: (
   /** Whose marks are shown. Whoever undoes a tick does so for that account, though the page may show another one by then */
   const whose = record?.accountKey;
   const mark = useCallback((ids: readonly string[], on: boolean): Promise<boolean> =>
-    tick(handbook, { add: on ? ids : [], remove: on ? [] : ids }, whose), [handbook, whose]);
+    change(handbook, { add: on ? ids : [], remove: on ? [] : ids }, whose), [change, handbook, whose]);
 
   const markWithUndo = useCallback(async (ids: readonly string[], on: boolean): Promise<false | (() => Promise<boolean>)> => {
     const undo = handbook.unmarked ? rememberOverrides(handbook, ids, whose) : () => mark(ids, !on);

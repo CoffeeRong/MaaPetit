@@ -11,6 +11,7 @@
   "backgroundOpacity": 73.46,
   "confirmBeforeDelete": true,
   "connectionPanelExpanded": false,
+  "creatureRadiantEffects": false,
   "debugOverlay": {"antiCapture":false,"clickThroughLocked":true,"collapsed":true,"customX":10,"customY":20,"desktopCustomX":30,"desktopCustomY":40,"desktopPosition":"custom","enabled":true,"island":true,"islandMode":"summary","maxLogLines":100,"opacity":70,"placementMode":"desktop","position":"custom","showDetailLogs":false,"showMode":"whenRunning"},
   "devMode": true,
   "exploration": {"AssistAutoBug":true,"AssistAutoCatch":false,"AssistAutoEat":true,"AssistAutoJump":true,"AssistAutoSprint":false,"AssistCooking":true,"AssistCrafting":false,"AssistDialogue":true,"AssistEncyclopedia":false,"AssistFertilizerReminder":true,"AssistFishing":false,"AssistFlowerPairs":false,"AssistFootprints":true,"AssistHarvestStats":true,"AssistItemLabels":false,"AssistPickup":true,"AssistPlanetGift":true,"AssistRhythm":true,"AssistStarOrder":true,"starOrderMuted":true,"starOrderOptions":{"fishing":false,"from":23,"minimum":600,"quiet":false,"until":8}},

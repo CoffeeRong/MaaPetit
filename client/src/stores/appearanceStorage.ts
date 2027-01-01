@@ -24,6 +24,7 @@ export interface WebUIAppearance {
   backgroundImage?: string;
   backgroundOpacity: number;
   winterSnowEnabled: boolean;
+  creatureRadiantEffects: boolean;
   backgroundBlur: number;
   customAccents: CustomAccent[];
 }
@@ -34,6 +35,7 @@ const defaultAppearance: WebUIAppearance = {
   language: 'system',
   backgroundOpacity: 50,
   winterSnowEnabled: true,
+  creatureRadiantEffects: true,
   backgroundBlur: DEFAULT_BACKGROUND_BLUR,
   customAccents: [],
 };
@@ -44,6 +46,7 @@ export function loadWebUIAppearance(): WebUIAppearance | null {
     if (!raw) return null;
     const appearance = { ...defaultAppearance, ...JSON.parse(raw) };
     appearance.backgroundBlur = clampBackgroundBlur(appearance.backgroundBlur);
+    appearance.creatureRadiantEffects = appearance.creatureRadiantEffects !== false;
     return appearance;
   } catch {
     log.warn('WebUI 外观设置加载失败，将使用默认值');

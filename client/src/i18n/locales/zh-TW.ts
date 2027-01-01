@@ -1160,6 +1160,8 @@ export default {
     themeSystem: '系統',
     showOptionPreview: '顯示選項預覽',
     showOptionPreviewHint: '在任務列表中顯示選項的快捷預覽資訊',
+    creatureRadiantEffects: '生物煥彩特效',
+    creatureRadiantEffectsHint: '在生物圖鑑中為已標記煥彩的生物顯示動態光效。關閉可降低繪圖負擔，煥彩標記和紀錄都會保留。',
     interfaceMotionEnabled: '介面輕動效',
     interfaceMotionEnabledHint: '啟用按鈕按壓、頁面切換和選中框歸位等輕量過場；系統開啟「減少動態效果」時始終停用',
     openLogDir: '開啟日誌目錄',
