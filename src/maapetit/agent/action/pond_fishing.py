@@ -249,6 +249,9 @@ class PondFishing(ABC):
             bank_aware=self.strategy.key == "adaptive_flick",
         )
 
+    def keep_fish_confidence(self, peak_contrast: float, is_gold: bool) -> bool:
+        return True
+
     def cast_candidates(self, hits, reach):
         candidates = lake.filter_castable_inland_fishes(
             hits,
@@ -279,6 +282,11 @@ class PondFishing(ABC):
             if self.need_margin(detected, check_margin)
             else []
         )
+        extra = [
+            d
+            for d in extra
+            if self.keep_fish_confidence(round(d.confidence * 100, 1), d.is_gold)
+        ]
         if extra:
             self.route.event(
                 f"edge_hints loc={[(int(d.cx), int(d.cy), round(d.confidence, 2)) for d in extra]}"

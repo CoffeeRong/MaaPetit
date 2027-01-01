@@ -21,7 +21,8 @@
       "recovery_attempts": 10,
       "route_only": false,
       "fast_bite": true,
-      "six_debug": false
+      "six_debug": false,
+      "min_fish_confidence": 0.61
     },
     "timeout": 7200000,
     "pre_delay": 0,

@@ -28,6 +28,7 @@
         "SixFishing_AutoClaimFootprints",
         "SixFishing_AutoAcceptVisit",
         "SixFishing_KnockSound",
+        "SixFishing_MinFishConfidence",
         "SixFishing_Debug"
       ]
     },
@@ -862,6 +863,30 @@
           }
         }
       ]
+    },
+    "SixFishing_MinFishConfidence": {
+      "type": "input",
+      "advanced": true,
+      "label": "$option.SixFishing_MinFishConfidence.label",
+      "description": "$option.SixFishing_MinFishConfidence.description",
+      "inputs": [
+        {
+          "name": "confidence",
+          "label": "$option.SixFishing_MinFishConfidence.input.confidence.label",
+          "default": "0.61",
+          "placeholder": "0.61",
+          "pipeline_type": "string",
+          "verify": "^(?:0(?:\\.[0-9]{1,2})?|1(?:\\.0{1,2})?)$",
+          "pattern_msg": "$option.SixFishing_MinFishConfidence.input.confidence.pattern_msg"
+        }
+      ],
+      "pipeline_override": {
+        "MaaPetit_SixFishing": {
+          "custom_action_param": {
+            "min_fish_confidence": "{confidence}"
+          }
+        }
+      }
     }
   }
 }

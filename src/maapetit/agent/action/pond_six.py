@@ -1457,6 +1457,12 @@ class SixFishing(PairFishing):
         self.seen = 0
         self.handoff = None
         self.look = True
+        try:
+            self.min_fish_confidence = min(
+                1.0, max(0.0, float(route.params.get("min_fish_confidence", 0.61)))
+            )
+        except (TypeError, ValueError):
+            self.min_fish_confidence = 0.61
         self.supports_fast_bite = hasattr(lake, "BiteSessionStats") and hasattr(
             self.count, "bite_stats"
         )
@@ -1612,6 +1618,7 @@ class SixFishing(PairFishing):
         )
 
     def cast_candidates(self, hits, reach):
+        hits = self.filter_fish_confidence(hits)
         water = reach
         now = lake.task_time.monotonic()
         active = [(x, y) for x, y, until in self.skip if until > now]
@@ -1830,23 +1837,41 @@ class SixFishing(PairFishing):
             player_xy=iv.PLAYER_SCREEN_CENTER,
         )
         hits = self.in_pond(detections)
-        if any(d.is_gold for d in hits) or not self.same_targets(prior[2], hits):
+        if any(d.is_gold for d in hits):
+            return None
+        fresh = self.filter_fish_confidence(
+            [
+                iv.FishShadow(
+                    cx=d.cx,
+                    cy=d.cy,
+                    box=d.box,
+                    area_px=d.area_px,
+                    dist_to_player=d.dist_to_player,
+                    is_gold=d.is_gold,
+                    peak_contrast=round(d.confidence * 100, 1),
+                    source="ai_fish",
+                )
+                for d in hits
+            ]
+        )
+        if not self.same_targets(prior[2], fresh):
             return None
         self.route.event(
             f"live_match pond={self.pond} age_ms={round(age * 1000)} transfer={int(prior is self.transfer)}"
         )
+        return fresh
+
+    def keep_fish_confidence(self, peak_contrast: float, is_gold: bool) -> bool:
+        if is_gold:
+            return True
+        return peak_contrast + 1e-6 >= self.min_fish_confidence * 100.0
+
+    def filter_fish_confidence(self, fishes):
+        """Drop weak non-gold candidates so pond textures cannot trigger casts."""
         return [
-            iv.FishShadow(
-                cx=d.cx,
-                cy=d.cy,
-                box=d.box,
-                area_px=d.area_px,
-                dist_to_player=d.dist_to_player,
-                is_gold=d.is_gold,
-                peak_contrast=round(d.confidence * 100, 1),
-                source="ai_fish",
-            )
-            for d in hits
+            fish
+            for fish in fishes
+            if self.keep_fish_confidence(fish.peak_contrast, fish.is_gold)
         ]
 
     def detect(self, frame, water=None, *, escape=False, weak=False):
@@ -1859,7 +1884,9 @@ class SixFishing(PairFishing):
         # Bypass the old layout's narrow, centred mask. The hook has its own
         # matching logic while the camera moves through the cast animation.
         hits = PondFishing.detect(self, frame, water, escape=escape, weak=weak)
-        return hits if escape else self.in_pond(hits)
+        if escape:
+            return hits
+        return self.filter_fish_confidence(self.in_pond(hits))
 
     def view_ok(self, frame):
         # Avoid duplicate line detection for the same immutable capture.
