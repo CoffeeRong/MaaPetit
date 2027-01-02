@@ -34,14 +34,14 @@ describe('workflow page wide-screen content limit', () => {
     expect(taskList).not.toContain('mp-flow-content');
   });
 
-  it('caps the add-task content inside its padding, not the padded panel itself', () => {
-    const lines = classLines(addTaskPanel);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('shrink-0 flex flex-col');
-    // 内边距留在外层，1280px 才是可用内容宽度，才能与详情列左对齐。
-    expect(addTaskPanel).toMatch(
-      /id="add-task-panel"[\s\S]{0,120}className="flex-1 min-h-0 flex flex-col px-5[^"]*"/,
-    );
+  it('keeps the add-task heading above the scroll viewport and aligns both content columns', () => {
+    // Keep the full panel as the onboarding target, but clip scrolling tasks below the search controls.
+    const panel = addTaskPanel.slice(addTaskPanel.indexOf('id="add-task-panel"'), addTaskPanel.indexOf('</FloatingScroll>'));
+    const [header, list] = panel.split('<FloatingScroll');
+    expect(header).toMatch(/<header[^>]*shrink-0[^>]*px-5 lg:px-8[^>]*>\s*<div className="mp-flow-content /);
+    expect(header).toMatch(/taskList\.addTask[\s\S]*<SearchInput[\s\S]*common\.done[\s\S]*<\/header>/);
+    expect(list).toMatch(/className="mp-pane-scroll px-5 lg:px-8[^"]*">\s*<div className="mp-flow-content /);
+    expect(classLines(addTaskPanel)).toHaveLength(2);
   });
 
   it('keeps the detail column capped and the headers/panes/logs on the shared group', () => {
