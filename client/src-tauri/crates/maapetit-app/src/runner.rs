@@ -599,9 +599,19 @@ pub async fn shutdown(maa: &MaaState) {
     }
 }
 
-/// What a task found goes into the records when it has ended, whoever is watching. The host before this one may
-/// have gone down before it came to that.
+/// What a task found goes into the records when it has ended, and what it has done as soon as it says so, whoever is watching. The host before
+/// this one may have gone down before it came to that.
 fn keep_scans(maa: &MaaState, events: &Arc<EventBus>) {
+    let (mut grown, pages) = (events.reports_grown(), Arc::downgrade(events));
+    tokio::spawn(async move {
+        while grown.changed().await.is_ok() {
+            let session = grown.borrow_and_update().clone();
+            let saved = tokio::task::spawn_blocking(move || maapetit_account::keep_report_so_far(&session)).await;
+            if let (Ok(true), Some(pages)) = (saved, pages.upgrade()) {
+                pages.emit(maa::CoreEvent::AccountRecordChanged);
+            }
+        }
+    });
     let events = Arc::clone(events);
     let tell = move |taken: maapetit_account::Taken| {
         if taken.saved {
