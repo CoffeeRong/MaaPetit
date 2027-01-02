@@ -1222,6 +1222,8 @@ export default {
     backgroundOpacity: '不透明度',
     winterSnow: '冬の降雪',
     winterSnowHint: '冬季期間に軽量な降雪効果を表示します。いつでも無効にできます',
+    chuxiTheme: '除夕の灯火テーマ（02.05–02.08）',
+    chuxiThemeHint: '除夕限定期間（2/5〜2/8）に紅金の灯火、花火・紅梅と各ページの季節サプライズを表示します。いつでも無効にできます',
     changeBackgroundImage: '画像を変更',
     backgroundBlur: 'ぼかし',
     matchWallpaper: '壁紙に合わせる',

@@ -1222,6 +1222,8 @@ export default {
     backgroundOpacity: '不透明度',
     winterSnow: '冬季降雪',
     winterSnowHint: '在冬季活动期间显示轻量降雪效果，可随时关闭',
+    chuxiTheme: '除夕灯火主题（02.05–02.08）',
+    chuxiThemeHint: '在除夕限定期间启用红金灯火氛围、烟花红梅与各页除夕惊喜，可随时关闭',
     changeBackgroundImage: '更换图片',
     backgroundBlur: '磨砂',
     matchWallpaper: '匹配壁纸',

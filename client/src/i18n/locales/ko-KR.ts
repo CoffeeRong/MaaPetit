@@ -1222,6 +1222,8 @@ export default {
     backgroundOpacity: '불투명도',
     winterSnow: '겨울 눈 내림',
     winterSnowHint: '겨울 기간에 가벼운 눈 내림 효과를 표시합니다. 언제든 끌 수 있습니다',
+    chuxiTheme: '섣달그믐 등불 테마 (02.05–02.08)',
+    chuxiThemeHint: '섣달그믐 한정 기간(2/5~2/8) 동안 붉은 등불·불꽃놀이·홍매화 분위기와 페이지별 새해 깜짝 요소를 표시합니다. 언제든 끌 수 있습니다',
     changeBackgroundImage: '이미지 변경',
     backgroundBlur: '흐림',
     matchWallpaper: '배경에 맞추기',

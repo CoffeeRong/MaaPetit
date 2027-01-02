@@ -1098,6 +1098,8 @@ export default {
     backgroundOpacity: 'Độ đục',
     winterSnow: 'Tuyết mùa đông',
     winterSnowHint: 'Hiển thị hiệu ứng tuyết nhẹ trong mùa đông. Bạn có thể tắt bất cứ lúc nào',
+    chuxiTheme: 'Chủ đề đèn Giao Thừa (02.05–02.08)',
+    chuxiThemeHint: 'Bật không khí đỏ vàng đêm Giao Thừa với pháo hoa, hoa mai đỏ và bất ngờ theo từng trang từ 05/02 đến 08/02. Bạn có thể tắt bất cứ lúc nào',
     changeBackgroundImage: 'Đổi ảnh',
     backgroundBlur: 'Làm mờ',
     matchWallpaper: 'Khớp hình nền',

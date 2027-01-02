@@ -1222,6 +1222,8 @@ export default {
     backgroundOpacity: 'Opacity',
     winterSnow: 'Winter snowfall',
     winterSnowHint: 'Show the lightweight winter snowfall during the seasonal period. You can turn it off at any time.',
+    chuxiTheme: 'Chuxi lantern theme (02.05–02.08)',
+    chuxiThemeHint: 'Enable the limited crimson-gold New Year’s Eve atmosphere, fireworks, and per-page festive surprises from Feb 5 to Feb 8. You can turn it off at any time.',
     changeBackgroundImage: 'Change image',
     backgroundBlur: 'Blur',
     matchWallpaper: 'Match wallpaper',
