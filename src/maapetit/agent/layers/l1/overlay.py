@@ -20,10 +20,19 @@ import cv2
 import numpy as np
 
 from maapetit.agent.img_types import Frame
+from maapetit.agent.layers.task import MAX_OVERLAY_PICTURES as MAX_PICTURES
 from maapetit.agent.task_control import TaskStopped
 
 Show = Callable[..., None]
-MAX_PICTURES = 6
+PADDING, GAP = 14, 6
+
+
+def _thumbnail_side(width: int, font_size: int) -> int:
+    """Reserve room for a whole row. Keep the size stable as individual cells clear."""
+    available = width - 2 * PADDING - (MAX_PICTURES - 1) * GAP
+    return min(font_size * 3, max(30, available // MAX_PICTURES))
+
+
 # What a failed Win32 call or a bad picture raises. TaskStopped is a ValueError: never caught here.
 DRAW_ERRORS = (OSError, RuntimeError, ValueError, TypeError, ctypes.ArgumentError, cv2.error)
 
@@ -38,8 +47,13 @@ def _thumbnails(images: Sequence[Frame], side: int) -> list[Frame]:
     for image in list(images)[-MAX_PICTURES:]:
         if image is None or not getattr(image, "size", 0):
             continue
-        small = cv2.resize(image, (side, side), interpolation=cv2.INTER_AREA)
-        thumbs.append(np.ascontiguousarray(cv2.cvtColor(small, cv2.COLOR_BGR2BGRA)))
+        if image.ndim != 3 or image.shape[2] != 3 or image.dtype != np.uint8:
+            continue
+        try:
+            small = cv2.resize(image, (side, side), interpolation=cv2.INTER_AREA)
+            thumbs.append(np.ascontiguousarray(cv2.cvtColor(small, cv2.COLOR_BGR2BGRA)))
+        except cv2.error:
+            continue
     return thumbs
 
 
@@ -100,7 +114,7 @@ def _picture_overlay_class() -> Any:
             card_width = min(round(width * 0.31), 480)
             x = origin.x + round(width * 0.56)
             y = origin.y + round(height * 0.085)
-            side = font_size * 3
+            side = _thumbnail_side(card_width, font_size)
             thumbs = _thumbnails(images, side)
             surface = (x, y, card_width, font_size, card, tuple(hash(thumb.tobytes()) for thumb in thumbs))
             if surface != self.surface:
@@ -116,7 +130,7 @@ def _picture_overlay_class() -> Any:
             original_font = select(canvas, font)
             bitmap = brush = original_bitmap = None
             try:
-                padding, gap = 14, 6
+                padding, gap = PADDING, GAP
                 layout = t.RECT(padding, padding, width - padding, 0)
                 options = 0x0010 | 0x0800  # word wrap, literal ampersands
                 draw_text(canvas, text, -1, win.byref(layout), options | 0x0400)
@@ -196,7 +210,7 @@ def guarded(runtime: Any, overlay: Any, hwnd: Any, *, service: Callable[[], Any]
 @contextmanager
 def picture_overlay(runtime) -> Generator[Show, None, None]:
     """``show(text, images=())`` next to the game window while it has focus."""
-    info = runtime.controller.info
+    info = getattr(getattr(runtime, "controller", None), "info", None)
     hwnd = info.get("hwnd") if isinstance(info, dict) else None
     if sys.platform != "win32" or not hwnd:
         yield _nothing

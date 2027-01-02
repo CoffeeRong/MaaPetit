@@ -746,3 +746,34 @@ def test_a_missing_header_is_not_read_twice_from_the_same_frame():
                           wait=lambda _: None, read=Mock(return_value=[]))
     assert NeighborVision(ops, {}).read(looks=2) is None
     assert ops.read.call_count == 2
+
+
+def test_profile_progress_counts_neighbors_and_has_no_account_identifier(report):
+    from contextlib import nullcontext
+
+    game = Stars([Person(f"友{name}") for name in NAMES])
+    ops = RuntimeOps(game)
+    shown = []
+    ops.overlay = lambda: nullcontext(lambda text, images: shown.append(text))
+    assert scan(game, ops=ops)
+    assert f"已扫描 {len(NAMES)} 位" in shown[-1]
+    assert all("500000001" not in text for text in shown)
+    assert len(report()["results"]) == len(NAMES)
+
+
+def test_pending_preferences_start_a_separate_line_without_wrapping_the_unit():
+    from unittest.mock import Mock
+    from maapetit.agent.layers.l3.coverage import Whole
+
+    reading = neighbor_scan.NeighborReading("鹤玉", "n1", {"like": {str(i): True for i in range(32)}}, left_open=1)
+    macros = Mock()
+
+    def read_all(each):
+        each(reading)
+        return Whole([reading])
+
+    macros.read_all.side_effect = read_all
+    macros.not_seen.return_value = []
+    show = Mock()
+    neighbor_scan.scan_neighbors(macros, Mock(), show)
+    assert show.call_args.args[0].splitlines() == ["扫描友邻喜好 · 鹤玉", "已扫描 1 位 · 读出 32 条喜好", "待核对 1 条喜好"]

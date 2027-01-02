@@ -1,6 +1,6 @@
 {
   "entry": "MaaPetit_CookingInventoryScanNext",
-  "params": { "session": "0123456789abcdef0123456789abcdef" },
+  "params": { "scan_overlay": true, "session": "0123456789abcdef0123456789abcdef" },
   "file": "inventory-scan.json",
   "read": ["GET /scan-report?report=inventory-scan&session=0123456789abcdef0123456789abcdef"],
   "runs": [

@@ -12,7 +12,7 @@ import {
   type AlbumOwner, type AlbumResults, type AlbumRights, type AlbumSectionKey, type AlbumStale, type AlbumSuggestion, type AlbumSyncPlan, type AlbumTab, type CreatureTab,
 } from '@/records/album';
 import { keepMarks, rememberChoices } from '@/records/album/store';
-import { createReportRun, linesOf, reportReader, scanChecks, type TaskReport } from '@/runs';
+import { createReportRun, linesOf, reportReader, scanOptions, type TaskReport } from '@/runs';
 import i18n from '@/i18n';
 import { loggers } from '@/utils/logger';
 import { notifyToast } from '@/utils/notifyToast';
@@ -357,7 +357,7 @@ export async function startAlbum(): Promise<void> {
   await sync.start({
     params: {
       speed, tabs, ...(known && { known_counts: known }),
-      ...scanChecks(),
+      ...scanOptions({ multiFrame: true }),
     },
     succeeded: async (report) => {
       if (!report.results) throw new Error(i18n.t('album.failed'));

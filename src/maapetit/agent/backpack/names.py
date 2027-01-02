@@ -53,9 +53,11 @@ class BackpackNames:
         self._now = SeenCells()
 
     def name(self, cells: Mapping[Place, Frame], check: Callable[[], None], *,
-             other_views: Callable[[Place], Sequence[Frame]] | None = None) -> tuple[dict[Place, str], dict[Place, str]]:
+             other_views: Callable[[Place], Sequence[Frame]] | None = None,
+             on_name: Callable[[Place, bool, bool], None] | None = None) -> tuple[dict[Place, str], dict[Place, str]]:
         """The names of the cells that are certain, and for the others the best guess with its score
-        and margin. ``cells`` is the whole list, from its top. ``check`` is called between the cells."""
+        and margin. ``cells`` is the whole list, from its top. ``check`` is called between the cells.
+        ``on_name`` gets the position, whether known and whether an extra view supplied the name."""
         looks: dict[bool, dict[Place, Look]] = {False: {}, True: {}}  # those for neighbors apart
         for place, cell in cells.items():
             check()
@@ -82,6 +84,8 @@ class BackpackNames:
                     if confirmed:
                         names[place] = match.name
             record("bag.name", initial=len(said) == 1, resolved=place in names, conflict=conflict, rechecked=checked)
+            if on_name:
+                on_name(place, place in names, not said and place in names)
             if place not in names:
                 guesses[place] = f"{match.name} {match.score:.2f} {match.margin:.2f}" if match else "-"
         return names, guesses

@@ -1122,6 +1122,8 @@ export default {
     win32CaptureCompatibilityHint: 'Hãy thử nếu con trỏ chuột để lại bóng mờ khi bật hỗ trợ. Sau khi thay đổi, hãy kết nối lại và giữ cửa sổ trò chơi hiển thị, không bị che khuất.',
     scanMultiFrame: 'Kiểm tra lại qua nhiều khung hình',
     scanMultiFrameHint: 'Kiểm tra lại các ô trùng khi cuộn lúc quét sinh vật trong túi hoặc đồng bộ bộ sưu tập. Có thể mất thêm thời gian. Tắt tùy chọn này vẫn giữ bảo vệ tồn kho.',
+    scanOverlay: 'Lớp phủ tiến độ quét',
+    scanOverlayHint: 'Hiển thị tiến độ và tối đa 6 ảnh cần kiểm tra khi quét ba lô, bộ sưu tập, nguyên liệu, công thức hoặc sở thích hàng xóm. Nhật ký vẫn được lưu khi tắt.',
     releaseWindowWhenIdle: 'Ngắt kết nối cửa sổ game khi rảnh',
     releaseWindowWhenIdleHint:
       'Chỉ kết nối với cửa sổ game khi tác vụ đang chạy và ngắt kết nối khi hoàn tất, giúp giảm tụt khung hình ở các màn hình như vòng công cụ hoặc xây dựng hành tinh.',

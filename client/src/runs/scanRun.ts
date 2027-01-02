@@ -10,21 +10,26 @@ import { notifyToast } from '@/utils/notifyToast';
 
 type ScanReport = TaskReport & Reading;
 
-/** Only tasks that accept extra checks opt in. Read the setting at launch, including on older profiles. */
-export function scanChecks() {
-  return { multi_frame: useAppStore.getState().scanMultiFrame !== false };
+/** Read both options at launch. Only scans that understand extra frame checks receive that field. */
+export function scanOptions({ multiFrame = false }: { multiFrame?: boolean } = {}) {
+  const settings = useAppStore.getState();
+  return {
+    scan_overlay: settings.scanOverlay !== false,
+    ...(multiFrame && { multi_frame: settings.scanMultiFrame !== false }),
+  };
 }
 
 /** The section of the texts also has `saved`, `otherAccount`, `saveFailed`, `unsure` and, where the host can tell, `mismatch`
  *  and `unsaved`, with a text for each part that can be missing. */
 interface ScanTask extends ReportPage {
+  multiFrame?: boolean;
   /** The name of the report. */
   report: string;
   /** A line about what else came of it, if anything did. */
   more?: (saved: Saved) => string | undefined;
 }
 
-export function createScanRun({ report: name, more, ...task }: ScanTask) {
+export function createScanRun({ report: name, more, multiFrame, ...task }: ScanTask) {
   const { start, resume, stop, running, addLine, text } = createReportRun<ScanReport>({
     ...task, read: reportReader(name), foundFor: ({ kept }) => (kept?.outcome === 'saved' ? kept : null),
   });
@@ -60,7 +65,8 @@ export function createScanRun({ report: name, more, ...task }: ScanTask) {
     stop,
     running,
     /** `before` comes first, and has nothing to do with the game. */
-    start: (params?: Record<string, unknown>, before?: () => Promise<unknown>): Promise<void> => start({ params, before, succeeded, failed }),
+    start: (params?: Record<string, unknown>, before?: () => Promise<unknown>): Promise<void> =>
+      start({ params: { ...params, ...scanOptions({ multiFrame }) }, before, succeeded, failed }),
     resume: (): Promise<void> => resume(async (report) => {
       if (report.status === 'succeeded') await succeeded(report);
       else for (const line of await failed(report)) addLine(line);

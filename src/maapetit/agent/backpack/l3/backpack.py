@@ -42,6 +42,17 @@ class BackpackReading:
     opened: list[tuple[str, ItemPicture]] = field(default_factory=list)  # cells whose names were read on their cards
 
 
+@dataclass
+class BackpackProgress:
+    """A live view of one tab for the caller. A position appears once even if several fields are unclear."""
+
+    total: int
+    pending: dict[Place, Frame | None] = field(default_factory=dict)
+    examined: int = 0
+    recovered: int = 0
+    counted: int = 0
+
+
 class BackpackMacros:
     """L3 for the backpack. Holds only an L2 vision, and the items each tab can show."""
 
@@ -50,7 +61,8 @@ class BackpackMacros:
         self._items = items
 
     def read_tab(self, tab: BackpackTab, album: Mapping[str, ItemPicture], opened: Sequence[tuple[str, ItemPicture]],
-                 note: Callable[[str], None], *, multi_frame: bool = True) -> Covered[BackpackReading]:
+                 note: Callable[[str], None], *, multi_frame: bool = True,
+                 progress: Callable[[BackpackProgress], None] | None = None) -> Covered[BackpackReading]:
         """Open ``tab``, go through its list, then name and count every cell. The ones no
         picture settles are selected, and their names read on their cards.
 
@@ -76,15 +88,34 @@ class BackpackMacros:
         def other_views(place: Place) -> Sequence[Frame]:
             return () if place[0] in loose else listed.views(place)
 
-        names, guesses = known.name(cells, bag.check, other_views=other_views if multi_frame and tab.stars else None)
+        state = BackpackProgress(len(cells))
+
+        def on_name(place: Place, identified: bool, recovered: bool) -> None:
+            state.examined += 1
+            state.recovered += int(recovered)
+            if not identified:
+                state.pending[place] = cells[place]
+            if progress and state.examined % READ_STEP == 0:
+                progress(state)
+
+        names, guesses = known.name(cells, bag.check, other_views=other_views if multi_frame and tab.stars else None,
+                                    on_name=on_name if progress else None)
         reading = BackpackReading(len(cells))
         unsure = {place: cell for place, cell in cells.items() if place not in names}
         if len(unsure) > READ_STEP and not items.ordered:
             note(f"{tab.title} · 有 {len(unsure)} 格要点开读名字，认过一次的下次大多不用再点")
         elif len(unsure) > READ_STEP and not items.complete:
             note(f"{tab.title} · 有 {len(unsure)} 格要点开读名字，先下载图标资源包会快很多")
+
+        def resolved(place: Place) -> None:
+            if progress:
+                state.pending.pop(place, None)
+                progress(state)
+
+        if progress:
+            progress(state)
         if unsure:
-            names |= self._read_cards(tab, reader, unsure, known, reading.opened, note)
+            names |= self._read_cards(tab, reader, unsure, known, reading.opened, note, resolved)
         uncounted = {}
         for index, (place, cell) in enumerate(cells.items(), start=1):
             bag.check()
@@ -105,6 +136,15 @@ class BackpackMacros:
                 number += NEIGHBOR_VERSION
             stars = stars_across(views if multi_frame and place[0] not in loose else [cell]) if tab.stars else 0
             reading.items.append(BackpackItem(names[place], count, stars, number))
+            if progress:
+                state.counted = index
+                if count is None or (tab.stars and not stars):
+                    state.pending[place] = cell
+                if index % READ_STEP == 0 and index < state.total:
+                    progress(state)
+        if progress:
+            state.counted = len(cells)
+            progress(state)
         bag.check()
         unnamed = {place: guesses[place] for place in cells if place not in names}
         reading.unknown = len(unnamed)
@@ -120,7 +160,8 @@ class BackpackMacros:
                 "tab": tab.key, "cells": len(cells), what: [f"{number[place]}: {text}" for place, text in about.items()]})
 
     def _read_cards(self, tab: BackpackTab, reader: ListReader[BackpackRow], unsure: Mapping[Place, Frame],
-                    known: BackpackNames, opened: list[tuple[str, ItemPicture]], note: Callable[[str], None]) -> dict[Place, str]:
+                    known: BackpackNames, opened: list[tuple[str, ItemPicture]], note: Callable[[str], None],
+                    resolved: Callable[[Place], None]) -> dict[Place, str]:
         """Go back up the list from its end and read the names of the ``unsure`` cells on their cards.
         Adds the pictures of the items to know next time to ``opened``. A cell that looks like one
         opened a moment ago is not opened, nor one on a page that cells of the same look leave without a certain place.
@@ -150,6 +191,7 @@ class BackpackMacros:
                             opened.append((name, picture))
                     if name is not None:
                         names[place] = name
+                        resolved(place)
                 if not left:
                     break
         except DetectionFailed as error:

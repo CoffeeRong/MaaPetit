@@ -11,6 +11,9 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 
+MAX_OVERLAY_PICTURES = 6
+
+
 class Task(Protocol):
     @property
     def stopped(self) -> bool:

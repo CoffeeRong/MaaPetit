@@ -30,6 +30,7 @@ from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
 from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.runtime_paths import cache_path, data_directory
 from maapetit.agent.shared.l4.reading import KeptReport
+from maapetit.agent.shared.l4.scan_progress import scan_progress
 from maapetit.agent.shared.readings import Agreement
 from maapetit.agent.shared.scan_views import Alternate, record
 from maapetit.paths import app_root
@@ -408,14 +409,14 @@ def inventory_scan_task(macros: IngredientListMacros, params: Mapping[str, Any])
     """The task ``maapetit.next.cooking_inventory_scan`` (registered in ``cooking.wiring``). There is nothing to choose for it."""
     try:
         session = read_session(params, LABEL)
-        refuse_unknown(params, ("session",))
+        refuse_unknown(params, ("session", "scan_overlay"))
     except ValueError as error:
         macros.task.log(f"{LABEL}未开始：{error}")
         return False
     t, report, pictures = CookingText.load(), InventoryReport(session), FailurePictures()
 
     def scan() -> str:
-        with macros.task.overlay() as show:
+        with scan_progress(macros.task, params) as show:
             try:
                 found = scan_inventory(macros, report, show, MaterialIndex.load(), save=pictures, t=t)
             except MacroFailed as error:

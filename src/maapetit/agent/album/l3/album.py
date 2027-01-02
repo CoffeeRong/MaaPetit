@@ -122,7 +122,8 @@ class AlbumMacros:
         self._page = _Page(page.section, page.tab, observation, title)
         return title
 
-    def read_tab(self, speed: int, note: Callable[[str], None], *, multi_frame: bool = True) -> Covered[AlbumReading]:
+    def read_tab(self, speed: int, note: Callable[[str], None], *, multi_frame: bool = True,
+                 progress: Callable[[str, Frame | None, bool], None] | None = None) -> Covered[AlbumReading]:
         """Read the open tab: go through its list, then read every name of what is collected. It is whole when that is as
         many as the title says."""
         page = self._open_page()
@@ -142,6 +143,8 @@ class AlbumMacros:
             if name and item.icon is not None:
                 reading.cells[len(reading.names)] = item.icon
             reading.names.append(name)
+            if progress:
+                progress(name, item.icon, item.radiant)
             if not section.grouped and name and item.icon is not None:
                 reading.pictures[name] = album_picture(item.icon)
             if index % READ_STEP == 0:

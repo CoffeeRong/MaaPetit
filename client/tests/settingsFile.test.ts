@@ -59,7 +59,7 @@ const CHANGED = {
     enabled: true, island: true, islandMode: 'summary', placementMode: 'desktop', desktopPosition: 'custom', desktopCustomX: 30, desktopCustomY: 40, showMode: 'whenRunning', position: 'custom',
     customX: 10, customY: 20, collapsed: true, clickThroughLocked: true, antiCapture: false, opacity: 70, showDetailLogs: false, maxLogLines: 100,
   },
-  scanMultiFrame: false, tcpCompatMode: true, explorationEnabled: true,
+  scanMultiFrame: false, scanOverlay: false, tcpCompatMode: true, explorationEnabled: true,
   exploration: {
     AssistDialogue: true, AssistPickup: true, AssistPlanetGift: true, AssistAutoJump: true, AssistAutoSprint: false, AssistAutoEat: true, AssistFishing: false, AssistAutoCatch: false, AssistAutoBug: true, AssistHarvestStats: true,
     AssistRhythm: true, AssistCooking: true, AssistCrafting: false, AssistFertilizerReminder: true, AssistFootprints: true, AssistEncyclopedia: false, AssistStarOrder: true,

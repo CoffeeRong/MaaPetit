@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import i18n from '@/i18n';
 import { BACKPACK_SECTIONS, type BackpackSectionId } from '@/catalog/backpackTabs';
-import { createScanRun, scanChecks, type RunProgress } from '@/runs';
+import { createScanRun, type RunProgress } from '@/runs';
 
 /** What the player chooses for it. The case of this task has to choose something for each (`client/tests/cases/tasks`) */
 export interface BackpackChoices {
@@ -27,6 +27,7 @@ export function toggleBackpackSection(section: BackpackSectionId): void {
 }
 
 const scan = createScanRun({
+  multiFrame: true,
   instanceId: 'maapetit-bag-scan',
   taskName: 'bag_scan',
   entry: 'MaaPetit_BagScanNext',
@@ -41,5 +42,4 @@ export const stopBackpackScan = scan.stop;
 export const resumeBackpackScan = scan.resume;
 export const startBackpackScan = (): Promise<void> => scan.start({
   tabs: useBackpackScan.getState().sections,
-  ...scanChecks(),
 });

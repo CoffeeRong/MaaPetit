@@ -80,6 +80,7 @@ export const SAVED_AS_IS = {
   // Whoever is new gets F9 for the dialogue too, a file without any key does not
   hotkeys: { fallback: { startTasks: 'F10', stopTasks: 'F11', globalEnabled: false }, first: defaultHotkeySettings },
   scanMultiFrame: { fallback: true },
+  scanOverlay: { fallback: true },
   tcpCompatMode: { fallback: false },
   explorationEnabled: { fallback: false },
   webServerEnabled: { fallback: false },

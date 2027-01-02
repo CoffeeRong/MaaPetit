@@ -14,4 +14,4 @@
 export { createWorkbenchRun, type WorkbenchRunner, type WorkbenchTask } from './workbenchRun';
 export { createReportRun, linesOf, reportReader, type RunProgress, type TaskReport } from './reportRun';
 export { createChecklistRun } from './checklistRun';
-export { createScanRun, scanChecks } from './scanRun';
+export { createScanRun, scanOptions } from './scanRun';

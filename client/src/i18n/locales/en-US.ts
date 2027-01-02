@@ -1247,6 +1247,8 @@ export default {
     win32CaptureCompatibilityHint: 'Try this if enabling assistance leaves a ghost cursor. Reconnect after changing this setting and keep the game window visible and unobstructed.',
     scanMultiFrame: 'Multi-frame scan checks',
     scanMultiFrameHint: 'Recheck overlapping cells when scanning creatures in the backpack or syncing the collection. This may take longer. Inventory safeguards stay on either way.',
+    scanOverlay: 'Scan progress overlay',
+    scanOverlayHint: 'Show progress over the game while scanning the backpack, album, ingredients, recipes or neighbor preferences. Up to six thumbnails can appear for review. Turning this off keeps the client log.',
     releaseWindowWhenIdle: 'Release game window when idle',
     releaseWindowWhenIdleHint:
       'Connect to the game window only while tasks run and disconnect when they finish, reducing frame drops on screens like the tool wheel or planet building.',

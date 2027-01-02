@@ -1877,3 +1877,21 @@ def test_corroboration_needs_distinct_views_and_no_close_rival():
     assert not SeenCells(pictures).corroborates(first, first.copy(), name(0))
     assert not SeenCells(pictures[:1] * 2).corroborates(first, second, name(0))
     assert not SeenCells([*pictures, (name(5), cell_picture(second))]).corroborates(first, second, name(0))
+
+
+def test_scan_overlay_removes_resolved_cards_without_changing_clicks(kept):
+    from contextlib import nullcontext
+    from itertools import count
+
+    items = lacking(range(9), (0, 3))
+    game = Bag({"家具": [(seed, 1) for seed in range(9)]})
+    task = macros(game, items)
+    calls = []
+    task.task.overlay = lambda: nullcontext(lambda text, images: calls.append((text, len(images))))
+    task.task.now = count().__next__
+    assert backpack_scan_task(task, {"session": SESSION, "tabs": ["furniture"]})
+    assert any("待核对 2 格" in text and pictures == 2 for text, pictures in calls)
+    assert any("待核对 1 格" in text and pictures == 1 for text, pictures in calls)
+    assert calls[-1][1] == 0 and "待核对" not in calls[-1][0]
+    assert game.opened == [name(0), name(3)]
+    assert kept.report()["results"]["furniture"]["unknown"] == 0

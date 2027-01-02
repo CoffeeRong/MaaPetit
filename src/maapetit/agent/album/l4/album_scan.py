@@ -28,6 +28,7 @@ from maapetit.agent.album.l3.album import (
 )
 from maapetit.agent.album.pictures import review_jpeg
 from maapetit.agent.file_io import file_error_reason
+from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
@@ -37,6 +38,7 @@ from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.current_account import RunAccount
 from maapetit.agent.shared.kept_pictures import album_file, pictures_for, save_pictures
 from maapetit.agent.shared.l4.reading import AccountReport
+from maapetit.agent.shared.l4.scan_progress import ScanProgress, scan_progress
 from maapetit.agent.task_control import TaskStopped
 
 MAX_PREVIEWS = 32  # per tab, even when nothing was recognized
@@ -66,7 +68,7 @@ class AlbumPlan:
     @classmethod
     def parse(cls, params: Mapping[str, Any]) -> "AlbumPlan":
         session = read_session(params, LABEL)
-        refuse_unknown(params, ("session", "tabs", "speed", "known_counts", "multi_frame"))
+        refuse_unknown(params, ("session", "tabs", "speed", "known_counts", "multi_frame", "scan_overlay"))
         tabs = params.get("tabs")
         chosen = frozenset(tabs if isinstance(tabs, list) else ()) & frozenset(ALL_TABS)
         if not chosen:
@@ -95,6 +97,7 @@ class AlbumReport(AccountReport):
 
     def __init__(self, plan: AlbumPlan, path: Path | None = None, *, listed: NameList | None = None):
         self._listed = listed
+        self._catalog: dict[str, frozenset[str] | None] = {}
         self._preview_budget = MAX_ENCODED_PREVIEWS
         super().__init__(LABEL, plan.session, path or report_path())
         self._results: dict[str, dict[str, Any]] = {}
@@ -128,15 +131,22 @@ class AlbumReport(AccountReport):
             self._results[tab.key]["review_images"] = images
         self.publish(text, required=True)
 
+    def catalog(self, key: str) -> frozenset[str] | None:
+        """Look up the optional name list once for both live progress and the final review."""
+        if self._listed is None:
+            return None
+        if key not in self._catalog:
+            try:
+                self._catalog[key] = self._listed(key)
+            except TaskStopped:
+                raise
+            except (OSError, ValueError, KeyError, TypeError):
+                self._catalog[key] = None
+        return self._catalog[key]
+
     def _previews(self, tab: AlbumTab, reading: AlbumReading) -> dict[str, str]:
-        if not self._listed or not reading.cells:
+        if not reading.cells or (known := self.catalog(tab.key)) is None:
             return {}
-        try:
-            known = self._listed(tab.key)
-        except TaskStopped:
-            raise
-        except (OSError, ValueError, KeyError, TypeError):
-            return {}  # an optional catalog must not prevent the scan from completing
         images: dict[str, str] = {}
         for index, cell in reading.cells.items():
             name = reading.names[index]
@@ -158,16 +168,19 @@ class AlbumReport(AccountReport):
         self.publish(text, required=True)
 
 
-def scan_album(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport) -> None:
+def scan_album(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport,
+               show: ScanProgress | None = None) -> None:
     """Run the plan, one tab after the other. Raises ``MacroFailed``; what was read before stays reported."""
     report.note("正在连接万象收藏…")
+    if show:
+        show("同步万象收藏 · 正在连接")
     report.settle_account(macros.task, unread="nobody")  # it could be any of several accounts: the client asks before it saves
     sections = plan.sections()
     left_out: list[str] = []
     for index, (section, tabs) in enumerate(sections):
         macros.open_section(section, report.note)
         for tab in tabs:
-            if not _scan_tab(macros, plan, report, section, tab):
+            if not _scan_tab(macros, plan, report, section, tab, show):
                 left_out.append(tab.title)
             if not report.account_certain:
                 report.look_again()  # at the end of the list of this tab no item stands behind the UID
@@ -182,14 +195,20 @@ def scan_album(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport) -> Non
         report.note(text)
 
 
-def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section: AlbumSection, tab: AlbumTab) -> bool:
+def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section: AlbumSection, tab: AlbumTab,
+              show: ScanProgress | None = None) -> bool:
     """Read one tab into the report. False when its count stays unclear, or more names were read than
     it says: then nothing is reported, for a count taken for 0 would clear what the user has, and one
     too low would hide a miss."""
+    heading = f"同步万象收藏 · {tab.title}"
+    if show:
+        show(heading + "\n正在核对收集数量", force=True)
     title = macros.open_tab(tab)
     if plan.unchanged(tab, title) and (section.grouped or pictures_for(album_file(tab.key)) == title.collected):
         title = macros.read_title_again()  # nothing is skipped on one reading alone
         if plan.unchanged(tab, title):
+            if show:
+                show(heading + "\n数量未变，已跳过", force=True)
             report.skip(tab, title.collected, f"{tab.title} · 游戏与本地均为 {title.collected}，跳过滚动扫描")
             return True
     nothing_of: int | None = None  # the total, when the reading before was a clear 0
@@ -200,13 +219,39 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
         nothing_of = title.total if title.clear else None
         title = macros.read_title_again()
     else:
+        if show:
+            show(heading + "\n收集数量未读清，已跳过", force=True)
         report.note(f"{tab.title} · 标题里的收集数量认不清（{title.text}），跳过，本地进度不变")
         return False
     if title.collected == 0:
+        if show:
+            show(heading + "\n当前未收集，已跳过", force=True)
         report.read(tab, Whole(AlbumReading(0, title.total)), f"{tab.title} · 当前未收集，已跳过滚动。")
         return True
     report.note(f"开始扫描 {tab.title} · 已收集 {title.collected}")
-    covered = macros.read_tab(plan.speed, report.note, multi_frame=plan.multi_frame)
+    pending: dict[int, Frame | None] = {}
+    seen = radiant = 0
+
+    def note(text: str) -> None:
+        report.note(text)
+        if show and not seen:
+            show(f"同步万象收藏 · {text}")
+
+    def each(name: str, icon: Frame | None, badge: bool) -> None:
+        nonlocal seen, radiant
+        if not show:
+            return
+        seen += 1
+        known = report.catalog(tab.key) if name and icon is not None else None
+        if not name or (known is not None and name not in known):
+            pending[seen] = icon
+        if name and badge:
+            radiant += 1
+        detail = f"已检查 {seen}/{title.collected} 格"
+        extra = f"读到 MAX {radiant} 格" if tab.key in CREATURE_TABS else ""
+        show.cells(heading, detail, pending, extra=extra, force=seen == title.collected)
+
+    covered = macros.read_tab(plan.speed, note, multi_frame=plan.multi_frame, progress=each if show and show.enabled else None)
     reading = covered.seen if isinstance(covered, Part) else covered.all
     if reading.overcounted:
         report.note(f"{tab.title} · 认出 {len(reading.names)} 件已收集，标题写着 {reading.count} 件，这一栏没有采用，请重新同步")
@@ -236,7 +281,8 @@ def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any], *, listed: N
     report = AlbumReport(plan, listed=listed)
 
     def scan() -> str:
-        scan_album(macros, plan, report)
+        with scan_progress(macros.task, params) as show:
+            scan_album(macros, plan, report, show)
         return "扫描完成，正在匹配手册。"
 
     return run_task(macros.task, report, scan)

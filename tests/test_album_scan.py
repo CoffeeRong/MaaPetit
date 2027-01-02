@@ -933,3 +933,22 @@ def test_another_view_supplies_its_own_name_badge_and_preview_together(first, se
     assert profile.counters.get("scan.album.max.recovered", 0) == int(accepted)
     assert chosen is (cell if accepted else primary)
     assert name == (second if accepted else first)
+
+
+def test_overlay_uses_only_the_same_cells_and_one_catalog_lookup(report):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    game = Album({"fish": items(23, {0, 7, 20})})
+    image = grouped_list(game.tabs["fish"], "fish", game.size[0])
+    draw_badge(image, 167, 313)
+    game._lists["fish"] = image
+    names = collected(game, "fish")
+    listed = Mock(return_value=frozenset([names[0], names[2]]))
+    ops = RuntimeOps(game)
+    draws = []
+    ops.overlay = lambda: nullcontext(lambda text, images: draws.append((text, len(images))))
+    assert album_scan_task(AlbumMacros(AlbumVision(ops)), {"session": SESSION, "tabs": ["fish"]}, listed=listed)
+    listed.assert_called_once_with("fish")
+    assert any("读到 MAX 1 格" in text and "待核对 1 格" in text and count == 1 for text, count in draws)
+    assert list(report()["results"]["fish"]["review_images"]) == ["1"]

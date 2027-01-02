@@ -21,6 +21,7 @@ from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.neighbors.l3.neighbors import NeighborMacros, NeighborReading
 from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.l4.reading import KeptReport
+from maapetit.agent.shared.l4.scan_progress import ScanProgress, scan_progress
 
 LABEL = "友邻喜好扫描"
 
@@ -68,12 +69,35 @@ def _summary(reading: NeighborReading) -> str:
     return text + (f"，{unsure} 条没认准" if unsure else "")
 
 
-def scan_neighbors(macros: NeighborMacros, report: NeighborReport) -> str:
+def scan_neighbors(macros: NeighborMacros, report: NeighborReport, show: ScanProgress | None = None) -> str:
     """Read every neighbor and return how that went. Raises ``MacroFailed``; what was read before stays
     reported."""
     report.settle_account(macros.task, unread="refuse")
     report.note("正在打开星湾")
-    covered = macros.read_all(report.read)
+    if show:
+        show("扫描友邻喜好 · 正在打开星湾")
+    scanned = identified = unclear_pages = unsure = 0
+
+    def each(reading: NeighborReading) -> None:
+        nonlocal scanned, identified, unclear_pages, unsure
+        report.read(reading)
+        if not show or not show.enabled:
+            return
+        scanned += 1
+        if reading.clear and reading.id is not None:
+            identified += sum(len(values) for values in reading.found.values())
+            unsure += max(reading.left_open, sum(not name for name in reading.odd))
+        else:
+            unclear_pages += 1
+        detail = f"已扫描 {scanned} 位 · 读出 {identified} 条喜好"
+        if unsure:
+            detail += f"\n待核对 {unsure} 条喜好"
+        if unclear_pages:
+            detail += f"\n有 {unclear_pages} 位资料未读清"
+        name = reading.name if reading.id is not None else "资料核对"
+        show(f"扫描友邻喜好 · {name}\n{detail}")
+
+    covered = macros.read_all(each)
     readings = covered.seen if isinstance(covered, Part) else covered.all
     unclear = [reading.name for reading in readings if not reading.clear]
     if len(unclear) == len(readings):
@@ -90,12 +114,17 @@ def neighbor_scan_task(macros: NeighborMacros, params: Mapping[str, Any]) -> boo
     """The task ``maapetit.neighbor_scan`` (registered in ``neighbors.wiring``)."""
     try:
         session = read_session(params)
-        refuse_unknown(params, ("session",))
+        refuse_unknown(params, ("session", "scan_overlay"))
     except ValueError as error:
         macros.task.log(f"{LABEL}未开始：{error}")
         return False
     report = NeighborReport(session)
-    return run_task(macros.task, report, lambda: f"{LABEL}完成，{scan_neighbors(macros, report)}")
+
+    def scan() -> str:
+        with scan_progress(macros.task, params) as show:
+            return f"{LABEL}完成，{scan_neighbors(macros, report, show)}"
+
+    return run_task(macros.task, report, scan)
 
 
 __all__ = ["MacroFailed", "NeighborReport", "neighbor_scan_task", "report_path", "scan_neighbors"]

@@ -663,6 +663,8 @@ export interface AppSettings {
   minimap?: import('./minimap').MinimapSettings; // 独立透明悬浮小地图
   /** 复用翻页时同一格的其他画面，额外核对不确定的识别结果。 */
   scanMultiFrame?: boolean;
+  /** 在游戏窗口内显示扫描进度及需要核对的格子。 */
+  scanOverlay?: boolean;
   tcpCompatMode?: boolean; // 通信兼容模式，强制使用 TCP 而非 IPC
   webServerEnabled?: boolean; // Web 服务器是否启用（默认 false，重启生效）
   allowLanHttp?: boolean; // 已确认通过明文 HTTP 允许局域网访问（绑定 0.0.0.0，重启生效）

@@ -1244,6 +1244,8 @@ export default {
     win32CaptureCompatibilityHint: '開啟輔助後若出現滑鼠殘影，可試用此模式。變更後請重新連線遊戲視窗，並保持視窗可見且未被遮擋。',
     scanMultiFrame: '多幀辨識複核',
     scanMultiFrameHint: '掃描背包生物與同步萬象收藏時，利用翻頁中重複出現的格子複核結果。可能增加處理時間，關閉後仍保留庫存保護。',
+    scanOverlay: '掃描進度浮窗',
+    scanOverlayHint: '掃描背包、萬象收藏、料理庫存、食譜和友鄰喜好時，在遊戲視窗顯示進度。最多顯示 6 張待核對的小圖。關閉後仍可在用戶端查看日誌。',
     releaseWindowWhenIdle: '閒置時中斷遊戲視窗',
     releaseWindowWhenIdleHint:
       '僅在執行任務時連接遊戲視窗，任務結束後自動中斷，減少工具輪盤、星球建設等介面掉幀。',

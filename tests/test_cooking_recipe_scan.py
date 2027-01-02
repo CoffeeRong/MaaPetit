@@ -713,7 +713,7 @@ def run(tmp_path, monkeypatch):
     def run(read_tab, params=CASE["params"]):
         logs, shown = [], []
         task = SimpleNamespace(account_key=lambda: "CN:500000001", stopped=False, log=logs.append,
-                               overlay=lambda: nullcontext(lambda text, images=(): shown.append(text)))
+                               now=lambda: 0.0, overlay=lambda: nullcontext(lambda text, images=(): shown.append(text)))
         done = recipe_scan_task(SimpleNamespace(task=task, enter_recipe_list=lambda: 12, read_tab=read_tab), params)  # type: ignore[arg-type]
         file = tmp_path / "recipe-scan.json"
         return done, json.loads(file.read_text(encoding="utf-8")) if file.exists() else None, logs, shown
@@ -776,3 +776,17 @@ def test_tab_header_is_read_once_per_observation_and_tab():
     vision.tab_header(seen, 1)
     vision.tab_header(Observation(seen.frame), 1)
     assert len(reads) == 6
+
+
+def test_overlapping_page_clears_the_recipe_preview_when_the_name_reads():
+    recipes = FakeRecipeList(ReadTabTest.PAGES, (3, 44), unreadable={"丙"})
+    select = recipes.select
+
+    def clearer(observation, card):
+        recipes.unreadable = {"丙"} if recipes.index == 0 else set()
+        return select(observation, card)
+
+    recipes.select = clearer
+    pending = []
+    result = RecipeListMacros(recipes, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda tab: pending.append(len(tab.unclear)))
+    assert isinstance(result, Whole) and 1 in pending and pending[-1] == 0

@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => ({
       agent: [],
     },
     scanMultiFrame: true,
+    scanOverlay: true,
     hdrCaptureMode: 'auto',
     hdrBrightness: 100,
     maaInitialized: true,
@@ -211,15 +212,18 @@ describe('album sync lifecycle', () => {
 
   it('can turn off extra frame checks without enabling the skip-unchanged shortcut', async () => {
     mocks.appState.scanMultiFrame = false;
+    mocks.appState.scanOverlay = false;
     try {
       useAlbum.setState({ sections: ['creature'], skipUnchanged: false });
       mocks.waitForTaskResult.mockResolvedValueOnce('succeeded');
       mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], results: {}, skipped: {} });
       await startAlbum();
       expect(sentParams().multi_frame).toBe(false);
+      expect(sentParams().scan_overlay).toBe(false);
       expect(sentParams().known_counts).toBeUndefined();
     } finally {
       mocks.appState.scanMultiFrame = true;
+      mocks.appState.scanOverlay = true;
     }
   });
 
@@ -236,6 +240,7 @@ describe('album sync lifecycle', () => {
     expect(sentParams().tabs).toEqual(['land']);
     expect(sentParams().known_counts).toEqual(readCreatureCounts());
     expect(sentParams().multi_frame).toBe(true);
+    expect(sentParams().scan_overlay).toBe(true);
     expect(readCreatureCounts()).toMatchObject({ fish: { owned: 0 }, land: { owned: 1 }, star: { owned: 0 } });
     expect(marksHost.asked).toEqual([]);
     expect(useAlbum.getState().lastPlan).toBeNull();

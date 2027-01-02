@@ -778,6 +778,7 @@ def run(tmp_path, monkeypatch):
 
     def run(vision, params=CASE["params"]):
         shown = []
+        vision.now = lambda: 0.0
         vision.overlay = lambda: nullcontext(lambda text, images=(): shown.append(text))
         done = inventory_scan_task(IngredientListMacros(vision), params)
         file = tmp_path / "inventory-scan.json"
@@ -1381,3 +1382,9 @@ class ReplayTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_hidden_inventory_progress_keeps_the_same_report(run):
+    completed, report, _, shown = run(FakeList(LIST), {**CASE["params"], "scan_overlay": False})
+    assert completed and not shown
+    assert {key: report[key] for key in SAID} == {key: CASE["runs"][0]["report"][key] for key in SAID}

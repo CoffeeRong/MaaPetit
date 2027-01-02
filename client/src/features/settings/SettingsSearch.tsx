@@ -44,7 +44,7 @@ function settingsKeys(desktop: boolean, windows: boolean, inSeason: boolean): Re
       ] : []),
     ],
     'game-engine': [
-      'settings.cards.displayAndCapture', 'settings.cards.engineAndCompat', 'settings.scanMultiFrame', 'debug.tcpCompatMode',
+      'settings.cards.displayAndCapture', 'settings.cards.engineAndCompat', 'settings.scanMultiFrame', 'settings.scanOverlay', 'debug.tcpCompatMode',
       ...(windows ? ['settings.hdrCapture', 'settings.hdrBrightness', 'settings.win32CaptureCompatibility', 'settings.releaseWindowWhenIdle'] : []),
     ],
     'task-runtime': [],

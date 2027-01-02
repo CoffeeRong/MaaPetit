@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from maapetit.agent.backpack.l3.backpack import BackpackItem, BackpackMacros, BackpackReading
+from maapetit.agent.backpack.l3.backpack import BackpackItem, BackpackMacros, BackpackProgress, BackpackReading
 from maapetit.agent.file_io import file_error_reason
 from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
@@ -29,6 +29,7 @@ from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.backpack_tabs import BACKPACK_TABS, BackpackTab
 from maapetit.agent.shared.kept_pictures import album_pictures, cards_file, load_pictures, newest, save_pictures
 from maapetit.agent.shared.l4.reading import KeptReport
+from maapetit.agent.shared.l4.scan_progress import ScanProgress, scan_progress
 
 LABEL = "背包扫描"
 KEPT_PICTURES = 4  # of one name: a thing can come in two colours or with marks on it
@@ -49,7 +50,7 @@ class BackpackPlan:
     @classmethod
     def parse(cls, params: Mapping[str, Any]) -> "BackpackPlan":
         session = read_session(params, LABEL)
-        refuse_unknown(params, ("session", "tabs", "multi_frame"))
+        refuse_unknown(params, ("session", "tabs", "multi_frame", "scan_overlay"))
         wanted = params.get("tabs")
         tabs = tuple(tab for tab in BACKPACK_TABS if isinstance(wanted, list) and tab.key in wanted)
         if not tabs:
@@ -88,13 +89,39 @@ class BackpackReport(KeptReport):
         self.publish(text, required=True)
 
 
-def scan_backpack(macros: BackpackMacros, plan: BackpackPlan, report: BackpackReport) -> None:
+def scan_backpack(macros: BackpackMacros, plan: BackpackPlan, report: BackpackReport,
+                  show: ScanProgress | None = None) -> None:
     """Run the plan, one tab after the other. Raises ``MacroFailed``; what was read before stays reported."""
     report.settle_account(macros.task, unread="refuse")
     for tab in plan.tabs:
         report.note(f"开始扫描背包的「{tab.title}」")
         opened = load_pictures(cards_file(tab.key))
-        covered = macros.read_tab(tab, album_pictures(tab.key), opened, report.note, multi_frame=plan.multi_frame)
+        title = f"扫描背包 · {tab.title}"
+        current: BackpackProgress | None = None
+
+        def update(state: BackpackProgress) -> None:
+            nonlocal current
+            first = current is None
+            current = state
+            if show:
+                if state.counted:
+                    detail = f"已检查 {state.counted}/{state.total} 格"
+                elif state.examined < state.total:
+                    detail = f"正在识别 {state.examined}/{state.total} 格"
+                else:
+                    detail = f"已识别 {state.total - len(state.pending)}/{state.total} 格"
+                extra = f"复核补回 {state.recovered} 格" if state.recovered else ""
+                show.cells(title, detail, state.pending, extra=extra, force=first or state.counted == state.total)
+
+        def note(text: str) -> None:
+            report.note(text)
+            if show and current is None:
+                show(f"扫描背包 · {text}")
+
+        if show:
+            show(title + "\n正在读取列表", force=True)
+        covered = macros.read_tab(tab, album_pictures(tab.key), opened, note, multi_frame=plan.multi_frame,
+                                  progress=update if show and show.enabled else None)
         reading = covered.seen if isinstance(covered, Part) else covered.all
         if reading.opened:
             opened = newest([*opened, *reading.opened], KEPT_PICTURES)
@@ -127,7 +154,8 @@ def backpack_scan_task(macros: BackpackMacros, params: Mapping[str, Any]) -> boo
     report = BackpackReport(plan)
 
     def scan() -> str:
-        scan_backpack(macros, plan, report)
+        with scan_progress(macros.task, params) as show:
+            scan_backpack(macros, plan, report, show)
         return "背包扫描完成。"
 
     return run_task(macros.task, report, scan)

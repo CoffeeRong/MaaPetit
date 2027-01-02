@@ -13,7 +13,7 @@ import { Segmented } from '@/components/ui/Segmented';
 export function GameEngineSection() {
   const show = useSettingMatch();
   const sections = useAppStore(state => state.projectInterface?.setting);
-  const showEngine = show('settings.cards.engineAndCompat', 'settings.scanMultiFrame', 'debug.tcpCompatMode') ||
+  const showEngine = show('settings.cards.engineAndCompat', 'settings.scanMultiFrame', 'settings.scanOverlay', 'debug.tcpCompatMode') ||
     sections?.some(group => group.name === 'game_engine' &&
       group.option?.some(key => key !== 'GameDisplayProfile' && show(key)));
   const { t } = useTranslation();
@@ -26,6 +26,7 @@ export function GameEngineSection() {
     setHdrBrightness,
     backendOS,
     scanMultiFrame,
+    scanOverlay,
     tcpCompatMode,
     changeSetting,
   } = useAppStore(
@@ -38,6 +39,7 @@ export function GameEngineSection() {
       setHdrBrightness: state.setHdrBrightness,
       backendOS: state.backendOS,
       scanMultiFrame: state.scanMultiFrame,
+      scanOverlay: state.scanOverlay,
       tcpCompatMode: state.tcpCompatMode,
       changeSetting: state.changeSetting,
     })),
@@ -163,17 +165,20 @@ export function GameEngineSection() {
           embedded
           cardKey="settings.cards.engineAndCompat"
         />
-        <div hidden={!show('settings.scanMultiFrame', 'settings.cards.engineAndCompat')} className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('settings.scanMultiFrame')}</span>
-              <HelpTip alwaysVisible content={t('settings.scanMultiFrameHint')} />
+        {(['scanMultiFrame', 'scanOverlay'] as const).map(key => (
+          <div key={key} hidden={!show(`settings.${key}`, 'settings.cards.engineAndCompat')} className="mp-set-row">
+            <div className="mp-set-row-left">
+              <div className="mp-set-row-label">
+                <span>{t(`settings.${key}`)}</span>
+                <HelpTip alwaysVisible content={t(`settings.${key}Hint`)} />
+              </div>
+            </div>
+            <div className="mp-set-row-right">
+              <SwitchButton ariaLabel={t(`settings.${key}`)} value={key === 'scanOverlay' ? scanOverlay : scanMultiFrame}
+                onChange={v => changeSetting(key, v)} />
             </div>
           </div>
-          <div className="mp-set-row-right">
-            <SwitchButton ariaLabel={t('settings.scanMultiFrame')} value={scanMultiFrame} onChange={(v) => changeSetting('scanMultiFrame', v)} />
-          </div>
-        </div>
+        ))}
         <div hidden={!show('debug.tcpCompatMode', 'settings.cards.engineAndCompat')} className="mp-set-row">
           <div className="mp-set-row-left">
             <div className="mp-set-row-label">

@@ -1,6 +1,6 @@
 {
   "entry": "MaaPetit_BagScanNext",
-  "params": { "multi_frame": true, "session": "0123456789abcdef0123456789abcdef", "tabs": ["consumables", "planting", "creatures", "clothing", "furniture", "others"] },
+  "params": { "scan_overlay": true, "multi_frame": true, "session": "0123456789abcdef0123456789abcdef", "tabs": ["consumables", "planting", "creatures", "clothing", "furniture", "others"] },
   "file": "bag-scan.json",
   "read": ["GET /scan-report?report=bag-scan&session=0123456789abcdef0123456789abcdef"],
   "runs": [

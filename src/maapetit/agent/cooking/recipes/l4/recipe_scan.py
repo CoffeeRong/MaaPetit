@@ -23,6 +23,7 @@ from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
 from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.l4.reading import KeptReport
+from maapetit.agent.shared.l4.scan_progress import scan_progress
 
 LABEL = "菜谱扫描"
 PENDING_PROFICIENCY = 0  # 待掌握 in the record
@@ -63,6 +64,8 @@ def _progress(label: str, index: int, reading: TabReading | None = None,
         text += "\n" + t("已读 {n} 道菜", n=len(reading.proficiencies))
         if reading.counts:
             text += f" · {t('已掌握')} {reading.mastered}/{reading.counts[0]}"
+        if reading.unclear:
+            text += "\n" + t("未识别 {n} 格", n=len(reading.unclear))
     return text
 
 
@@ -76,7 +79,11 @@ def scan_recipes(macros: RecipeListMacros, report: RecipeReport, show: Callable[
     for index, (label, category) in enumerate(RECIPE_TABS):
         show(_progress(label, index, t=t))
         names = set(categories.get(category, ()))
-        readings.append(macros.read_tab(index, names, lambda reading, label=label, index=index: show(_progress(label, index, reading, t))))
+
+        def update(reading: TabReading) -> None:
+            show(_progress(label, index, reading, t), tuple(reading.unclear.values()))
+
+        readings.append(macros.read_tab(index, names, update))
     report.confirm_account()
     report.cooking_level = level
     report.unlocked, report.locked, notes = recipe_changes(readings, categories)
@@ -123,14 +130,14 @@ def recipe_scan_task(macros: RecipeListMacros, params: Mapping[str, Any]) -> boo
     """The task ``maapetit.next.cooking_recipe_scan`` (registered in ``cooking.wiring``). There is nothing to choose for it."""
     try:
         session = read_session(params, LABEL)
-        refuse_unknown(params, ("session",))
+        refuse_unknown(params, ("session", "scan_overlay"))
     except ValueError as error:
         macros.task.log(f"{LABEL}未开始：{error}")
         return False
     t, report = CookingText.load(), RecipeReport(session)
 
     def scan() -> str:
-        with macros.task.overlay() as show:
+        with scan_progress(macros.task, params) as show:
             try:
                 return scan_recipes(macros, report, show, load_categories(), t)
             except MacroFailed as error:

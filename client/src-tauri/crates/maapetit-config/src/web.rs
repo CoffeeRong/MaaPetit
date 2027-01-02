@@ -44,6 +44,7 @@ const SETTINGS: &[&str] = &[
     "releaseWindowWhenIdle",
     "win32CaptureCompatibility",
     "scanMultiFrame",
+    "scanOverlay",
     "tcpCompatMode",
     "hotkeys",
     "hdrCaptureMode",

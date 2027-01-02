@@ -1245,6 +1245,8 @@ export default {
     win32CaptureCompatibilityHint: '도우미를 켠 뒤 마우스 잔상이 보이면 사용해 보세요. 변경 후 게임 창에 다시 연결하고 다른 창이 게임 화면을 가리지 않게 해 주세요.',
     scanMultiFrame: '여러 프레임으로 재확인',
     scanMultiFrameHint: '가방 생물 스캔 및 도감 동기화 시 스크롤 중 겹치는 칸을 다시 확인합니다. 처리 시간이 늘어날 수 있습니다. 꺼도 재고 보호는 유지됩니다.',
+    scanOverlay: '스캔 진행 상황 오버레이',
+    scanOverlayHint: '가방, 도감, 식재료 재고, 레시피, 이웃의 취향 스캔 중 게임 화면에 진행 상황과 확인할 이미지 최대 6개를 표시합니다. 꺼도 앱 로그는 유지됩니다.',
     releaseWindowWhenIdle: '유휴 시 게임 창 연결 해제',
     releaseWindowWhenIdleHint:
       '작업 실행 중에만 게임 창에 연결하고 작업이 끝나면 자동으로 끊어, 도구 휠·행성 건설 등 화면의 프레임 저하를 줄입니다.',

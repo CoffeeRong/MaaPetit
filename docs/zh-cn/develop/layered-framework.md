@@ -137,6 +137,7 @@
 | 一格物品的件数和星级 | `agent/shared/item_cell.py` | 评审人 |
 | 多帧读数如何合并 | `agent/shared/readings.py` · `agreed`。翻页时同一个位置出现多次，先确认行列和页签，再让每种读数判断什么算没看清。有效值冲突不靠重复次数决定。普通选料优先看完整格，自由烹饪按页签与行列区分同样的两堆。背包只对不确定的生物名尝试其他视图，不用其他格的名字覆盖当前格。 | `tests/test_backpack_scan.py` · `tests/test_cooking_inventory_scan.py` · `tests/test_cooking_recipe_scan.py` |
 | 同帧识别与扫描统计 | `layers/l1/ops.py` 的 `Observation.ocr` 只复用同一次观察、同一个读取器、相同区域和参数的结果，空结果也复用，每帧最多 32 个区域组合。另裁或缩放的图片单独读。是否还能按这张图点击仍由 L1 判断。 | `tests/test_scan_views.py` |
+| 扫描时显示进度和待核对的小图 | 客户端 `runs/scanRun.ts` 在启动时读取开关。各任务 L4 从已有读数决定显示内容，`agent/shared/l4/scan_progress.py` 管窗口生命周期、合并刷新和图片数量，`layers/l1/overlay.py` 只负责绘制。L3 只回传扫描过程中已有的读数和格图，显示不能增加截图、OCR 或写报告。 | `tests/test_scan_progress.py` · 各任务扫描测试 |
 | 复核哪一格、留哪张图 | 位置和完整度由各页判断。`shared/scan_views.py` 的 `Alternate` 只在原图外保留一张符合条件的候选图。`shared/readings.py` 的 `Agreement` 保留已读出的冲突。每个字段每格结算一次，`logs/performance` 的 `scan.*` 只计直接读出、补读成功、冲突和未读清的次数，复核次数另计。背包名称按点开详情卡之前的识别统计。 | `tests/test_scan_views.py` · `tests/test_cooking_inventory_scan.py` |
 | 随程序带的图标 | `agent/shared/item_icons.py` | `tests/test_layers.py`：别的模块打开图片文件会报 |
 | 游戏里有哪些物品，编号、品质和图标 | `agent/shared/item_lists.py` 的 `ListedItems` | `tests/test_layers.py`：别的模块打开图片文件会报 |

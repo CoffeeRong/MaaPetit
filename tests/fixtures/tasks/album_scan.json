@@ -1,6 +1,7 @@
 {
   "entry": "MaaPetit_AlbumScanNext",
   "params": {
+    "scan_overlay": true,
     "session": "0123456789abcdef0123456789abcdef",
     "speed": 1,
     "multi_frame": true,
