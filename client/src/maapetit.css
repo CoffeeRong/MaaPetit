@@ -2363,7 +2363,8 @@ html.dark select:not([multiple]):not([size]) {
   }
 }
 
-[data-mp-origin] {
+/* Keep the real control visible when only the dialog surface moves. */
+[data-mp-origin="true"] {
   opacity: 0 !important;
 }
 

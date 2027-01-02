@@ -381,7 +381,7 @@ export function IntegritySupportNotice() {
             <button
               type="button"
               onClick={() => setDetailOpen(true)}
-              className="text-warning font-semibold hover:underline"
+              className="mp-detail-link text-warning font-semibold"
             >
               {t('integrity.dialog.details')}
             </button>

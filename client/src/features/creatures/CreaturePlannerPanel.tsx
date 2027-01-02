@@ -406,7 +406,7 @@ export function CreaturePlannerPanel({
                       <button
                         type="button"
                         onClick={() => onOpenCreature(item.id)}
-                        className="inline-flex items-center gap-1.5 text-left hover:underline"
+                        className="mp-detail-link inline-flex items-center gap-1.5 text-left"
                       >
                         <HandbookItemIcon name={item.names['zh-CN']} size={20} />
                         <span className="font-semibold">{handbookName(item.names, language)}</span>
@@ -780,7 +780,7 @@ export function CreaturePlannerPanel({
                                   <button
                                     type="button"
                                     onClick={() => onOpenCreature(item.id)}
-                                    className="inline-flex items-center gap-1.5 hover:underline"
+                                    className="mp-detail-link inline-flex items-center gap-1.5"
                                   >
                                     <HandbookItemIcon name={item.names['zh-CN']} size={20} />
                                     <span className={clsx(isOwned === false && 'font-medium')}>

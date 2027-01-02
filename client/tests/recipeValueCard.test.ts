@@ -22,7 +22,7 @@ it('writes cost, efficiency and profit on the card and in the list, with the ing
   expect(hint![2]).toMatch(/· 小麦$/);
 });
 
-it('opens the dish when the numbers are clicked, on the card and in the list', async () => {
+it('opens from the dish title for both the value and rare ingredients, on the card and in the list', async () => {
   const dom = makeWorkbenchDom();
   vi.stubGlobal('window', dom.document.defaultView);
   vi.stubGlobal('document', dom.document);
@@ -34,9 +34,17 @@ it('opens the dish when the numbers are clicked, on the card and in the list', a
   for (const view of [createElement(RecipeGridCard, { recipe, onOpen }), createElement(RecipeList, { recipes: [recipe], onOpen })]) {
     await act(async () => root.render(view));
     const [value] = dom.document.body.elements('div').filter((element) => element.getAttribute('data-cooking-value') === recipe.id);
-    await act(async () => value.click());
+    const title = dom.document.body.elements('button').find((button) => button.className.includes('after:inset-0'))!;
+    expect(title.getAttribute('data-mp-title-trigger')).toBe('');
+    const rare = dom.document.body.elements('span').find((el) => el.className.includes('mp-cook-ing-chip') && el.getAttribute('data-mp-tooltip'))!;
+    for (const part of [value, rare]) {
+      dom.document.body.focus();
+      onOpen.mockClear();
+      await act(async () => part.click());
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(dom.document.activeElement).toBe(title);
+    }
   }
-  expect(onOpen).toHaveBeenCalledTimes(2);
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
 });

@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { useDetailTrigger } from '@/hooks/useDetailTrigger';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { uiLanguage } from '@/i18n';
@@ -269,6 +270,7 @@ export function RecipeGridCard({
   highlight,
 }: RecipeCardProps) {
   const displayName = getRecipeName(recipe);
+  const { trigger, openFromContent } = useDetailTrigger();
 
   return (
     <article
@@ -281,9 +283,10 @@ export function RecipeGridCard({
 
         <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
           <button
+            ref={trigger} data-mp-title-trigger=""
             type="button"
             onClick={onOpen}
-            className="text-left pr-[14px] text-heading font-bold text-text-primary truncate hover:underline after:absolute after:inset-0 after:rounded-panel"
+            className="self-start max-w-[calc(100%-14px)] text-left text-heading font-bold text-text-primary truncate after:absolute after:inset-0 after:rounded-panel"
           >
             {displayName}
           </button>
@@ -306,7 +309,7 @@ export function RecipeGridCard({
       <div className="grid grid-cols-[minmax(80px,max-content)_minmax(0,1fr)] items-start gap-y-3 gap-x-2">
         <CookingApplianceCell appliance={recipe.appliance} size="card" />
         <div className="flex min-w-0 flex-wrap items-center gap-[5px]">
-          <StaticIngredientChips recipe={recipe} onOpen={onOpen} />
+          <StaticIngredientChips recipe={recipe} onOpen={openFromContent} />
         </div>
         <StaminaReadout stamina={recipe.stamina} className="h-[24px]" />
         <div className="flex min-w-0 items-center gap-2">
@@ -315,7 +318,7 @@ export function RecipeGridCard({
         </div>
       </div>
 
-      <ValueReadout recipe={recipe} highlight={highlight} onOpen={onOpen} className="mt-auto justify-between border-t border-border/60 pt-2" />
+      <ValueReadout recipe={recipe} highlight={highlight} onOpen={openFromContent} className="mt-auto justify-between border-t border-border/60 pt-2" />
     </article>
   );
 }
@@ -329,6 +332,7 @@ function RecipeListRow({
   highlight,
 }: RecipeCardProps) {
   const displayName = getRecipeName(recipe);
+  const { trigger, openFromContent } = useDetailTrigger();
 
   return (
     <article
@@ -341,9 +345,10 @@ function RecipeListRow({
         <div className="mp-cook-row-info">
           <div className="mp-cook-row-title-line">
             <button
+              ref={trigger} data-mp-title-trigger=""
               type="button"
               onClick={onOpen}
-              className="mp-cook-row-name text-left font-bold text-text-primary truncate hover:underline after:absolute after:inset-0 after:rounded-panel"
+              className="mp-cook-row-name text-left font-bold text-text-primary truncate after:absolute after:inset-0 after:rounded-panel"
             >
               {displayName}
             </button>
@@ -362,7 +367,7 @@ function RecipeListRow({
 
       {/* 3. 静态食材芯片 */}
       <div className="mp-cook-row-ings">
-        <StaticIngredientChips recipe={recipe} onOpen={onOpen} />
+        <StaticIngredientChips recipe={recipe} onOpen={openFromContent} />
       </div>
 
       {/* 4–6. 力气 / Buff / 材料价与收益（L1 下 display:contents 直入网格，L2 组成底栏，手机各占一行） */}
@@ -375,7 +380,7 @@ function RecipeListRow({
             <CatalogBuffBadge recipe={recipe} />
           </div>
         </div>
-        <ValueReadout recipe={recipe} highlight={highlight} onOpen={onOpen} className="mp-cook-row-value" />
+        <ValueReadout recipe={recipe} highlight={highlight} onOpen={openFromContent} className="mp-cook-row-value" />
       </div>
     </article>
   );

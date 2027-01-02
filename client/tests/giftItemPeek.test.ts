@@ -67,6 +67,7 @@ describe('gifts that are neither dishes nor furniture nor clothes', () => {
     const onSearchAggregator = vi.fn();
     await show('medowlyn', onSearchAggregator);
     await click(button('杂草')!);
+    expect(marked('data-gift-item-peek')!.getAttribute('data-mp-expand')).toBe('');
     expect(marked('data-gift-item-peek')!.textContent).toContain('采集');
     expect(marked('data-gift-item-peek')!.textContent).toContain('售价 1 碎钱');
     await click(marked('data-shop-search')!);

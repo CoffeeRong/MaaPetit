@@ -38,7 +38,7 @@ function visible(rect: DOMRect) {
 
 /** Only the shell survives unmount. Never copy form values, IDs or interactive children. */
 export function animateDialog(panel: HTMLElement) {
-  if (!motionAllowed()) return;
+  if (!panel.isConnected || !motionAllowed()) return;
   const source = dialogOrigin();
   const backdrop = panel.parentElement;
   const reveal = guardDialogEntry(panel);
@@ -72,14 +72,23 @@ export function animateDialog(panel: HTMLElement) {
   layer.append(shell);
 
   const heading = panel.querySelector<HTMLElement>('h2,h3');
+  // Some triggers contain a trailing arrow or extra status text, not a dialog title.
+  const titleTrigger = source.hasAttribute('data-mp-title-trigger');
   const text = source.innerText.trim();
-  const label = document.createElement('span');
   const matched = !!text && heading?.innerText.trim() === text;
-  if (text && text.length <= 48 && !text.includes('\n')) {
+  const surfaceOnly = panel.dataset.mpExpand === 'surface' ||
+    (titleTrigger && (!matched || text.length > 48 || source.scrollWidth > source.clientWidth + 1));
+  const label = document.createElement('span');
+  if (!surfaceOnly && text && text.length <= 48 && !text.includes('\n')) {
     label.textContent = text;
     Object.assign(label.style, {
       position: 'absolute', top: '0', left: '0', whiteSpace: 'nowrap',
       transformOrigin: 'left center', font: start.font, color: start.color,
+    });
+    // Computed font shorthand may be empty, leaving the moving title in the body font.
+    if (titleTrigger) Object.assign(label.style, {
+      fontFamily: start.fontFamily, fontWeight: start.fontWeight, fontSize: start.fontSize,
+      letterSpacing: start.letterSpacing, lineHeight: start.lineHeight,
     });
     layer.append(label);
   }
@@ -89,13 +98,16 @@ export function animateDialog(panel: HTMLElement) {
   let frame = 0;
   let progress = 0;
   // React may remove a portal before the parent's layout cleanup runs.
-  let bounds = panel.getBoundingClientRect();
-  let titleBounds = heading?.getBoundingClientRect();
+  let bounds: DOMRect;
+  let titleBounds: DOMRect | undefined;
   const measure = () => {
     if (!panel.isConnected) return;
     bounds = panel.getBoundingClientRect();
     titleBounds = heading?.getBoundingClientRect();
+    shell.style.width = bounds.width + 'px';
+    shell.style.height = bounds.height + 'px';
   };
+  measure();
   const observer = new ResizeObserver(measure);
   observer.observe(panel);
   window.addEventListener('resize', measure);
@@ -112,23 +124,21 @@ export function animateDialog(panel: HTMLElement) {
   function run(reverse: boolean) {
     cancelAnimationFrame(frame);
     const a = source!.getBoundingClientRect();
-    const b = bounds;
-    if (!motionAllowed() || !visible(a) || !visible(b)) {
+    if (!motionAllowed() || !visible(a) || !visible(bounds)) {
       reveal();
       clean();
       return;
     }
-    source!.dataset.mpOrigin = 'true';
+    source!.dataset.mpOrigin = surfaceOnly ? 'surface' : 'true';
     document.body.append(layer);
-    const title = titleBounds;
     const labelWidth = label.offsetWidth;
     const labelHeight = label.offsetHeight;
-    shell.style.width = b.width + 'px';
-    shell.style.height = b.height + 'px';
     const initial = progress;
     const duration = (innerWidth < 600 ? 465 : 350) * (reverse ? Math.sqrt(initial) * .84 : 1);
+    // The panel must cover the backdrop before the shell starts to dissolve.
+    const handoff = .76;
     const fade = reverse ? null : panel.animate([
-      { opacity: 0 }, { opacity: 0, offset: .64 }, { opacity: 1, offset: .86 }, { opacity: 1 },
+      { opacity: 0 }, { opacity: 0, offset: .54 }, { opacity: 1, offset: handoff }, { opacity: 1 },
     ], { duration });
     if (reverse) {
       const veil = document.createElement('div');
@@ -138,9 +148,15 @@ export function animateDialog(panel: HTMLElement) {
     }
     const started = performance.now();
     function draw(now: number) {
-      const t = duration ? Math.min(1, Math.max(0, (now - started) / duration)) : 1;
+      // Use the panel's animation clock even when its first frame was delayed.
+      const elapsed = fade ? Number(fade.currentTime ?? 0) : now - started;
+      const t = duration ? Math.min(1, Math.max(0, elapsed / duration)) : 1;
       if (!reverse && t >= .86 && panel.dataset.mpEntering) reveal();
       const p = progress = reverse ? initial * (1 - t * t * (3 - 2 * t)) : 1 - (1 - t) ** 4;
+      // Layout can settle after opening. Use the latest observer measurements
+      // for both the surface and its title, without forcing layout per frame.
+      const b = bounds;
+      const title = titleBounds;
       const rect = interpolateRect(a, b, p);
       const sx = rect.width / b.width;
       const sy = rect.height / b.height;
@@ -149,6 +165,7 @@ export function animateDialog(panel: HTMLElement) {
       shell.style.borderRadius = `${radius / sx}px / ${radius / sy}px`;
       shell.style.background = `color-mix(in srgb, ${endColor} ${100 * p}%, ${startColor})`;
       shell.style.boxShadow = p > .65 ? shadow : 'none';
+      if (surfaceOnly) shell.style.opacity = String(Math.min(1, p * 3));
       if (labelWidth) {
         const x = (a.width - labelWidth) / 2;
         const y = (a.height - labelHeight) / 2;
@@ -158,7 +175,7 @@ export function animateDialog(panel: HTMLElement) {
         label.style.color = `color-mix(in srgb, ${titleInk} ${100 * p}%, ${ink})`;
         label.style.opacity = String(Math.max(0, matched ? 1 : 1 - p * 3));
       }
-      layer.style.opacity = String(reverse ? 1 : Math.min(1, (1 - t) / .24));
+      layer.style.opacity = String(reverse ? 1 : Math.min(1, (1 - t) / (1 - handoff)));
       if (t < 1) frame = requestAnimationFrame(draw);
       else if (reverse) clean();
       else layer.remove();

@@ -335,6 +335,7 @@
 | 改之前先问一句；别的弹窗 | `components/ui/ConfirmDialog.tsx`；`components/ui/DialogFrame.tsx` |
 | 图鉴页头进度、分组明细和图标说明 | `components/items/HandbookProgress.tsx` 共用页头入口和明细弹窗，`components/items/CollectIcon.tsx` 提供图标说明。页面传入本册标记、总数和分组，`records/marks` 按编号计数，`components/ui/Progress.tsx` 的 `progressState` 和 `ProgressBar` 统一比例和完成颜色。 |
 | 图鉴进度的批量操作与撤销 | `records/marks` 的 `changedMarkIds` 计算收集标记差异。`markDishes` 和 `useEditableMarks` 只返回实际保存的编号。友邻喜好由 `flows/neighborPreferences.ts` 提供跨记录撤销。`components/items/ProgressBatch.tsx` 按账号和分组管理原位撤销，`HandbookProgress.tsx` 提供整本与分组入口。 |
+| 点卡片标题、示例图或数值打开同一详情 | 文字按钮用 `mp-detail-link`，整卡保留边框反馈。卡片上需要独立提示的区域用 `hooks/useDetailTrigger.ts` 复用标题按钮。弹窗用 `DialogFrame` 或 `PeekDialog`，自定义小卡在 `useModalFocusTrap` 的面板上标 `data-mp-expand`，由 `utils/dialogMotion.ts` 统一处理。单行标题按钮用 `data-mp-title-trigger` 保留文字样式，入口宽度贴合标题。截断的标题和标注 `data-mp-expand="surface"` 的小卡只过渡外框。 |
 | 开关；填数的框 | `components/ui/FormControls.tsx` 的 `SwitchButton`；`NumberInput` |
 | 写出是什么时候；写一串名字 | `utils/uiText.ts` 的 `timeText`；`nameList` |
 | 是不是客户端现在的账号；主机端有没有这个账号 | `records/account/accountRecord.ts` 的 `isActive`；`isKnown` |

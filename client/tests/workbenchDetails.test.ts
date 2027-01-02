@@ -511,6 +511,13 @@ describe('workbench detail navigation', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('opens the recipe peek without enlarging a copy of the gift button text', async () => {
+    const recipe = RECIPES.find(({ name }) => name === '云朵小饼干')!;
+    await render(React.createElement(RecipePeekCard, { recipeId: recipe.id, onClose }));
+    const peek = dom.document.body.elements('div').find(el => el.getAttribute('role') === 'dialog');
+    expect(peek?.getAttribute('data-mp-expand')).toBe('surface');
+  });
+
   it('names things only in the language of the interface', async () => {
     const [neighbor, creature, islet] = [neighborById.get('medowlyn')!, creatureById.get('41304')!, isletById.get('insect-chorus')!];
     const recipe = RECIPES.find(({ name }) => name === '云朵小饼干')!;
