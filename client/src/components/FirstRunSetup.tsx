@@ -17,12 +17,14 @@ import { useAppStore } from '@/stores/appStore';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
+import { SwitchButton } from '@/components/ui/FormControls';
+import { isTelemetryBlockedByBuild, TELEMETRY_POLICY_VERSION } from '@/stores/telemetrySwitch';
 import { markdownToHtml } from '@/services/contentResolver';
 import { lookupInterfaceI18n } from '@/stores/app/interfaceI18n';
 import { loggers } from '@/utils/logger';
 import './WelcomeDialog.css';
 import { GAME_ICONS } from '@/assets/gameIcons';
-import { getInterfaceLangKey } from '@/i18n';
+import { getInterfaceLangKey, resolveLanguagePreference } from '@/i18n';
 import { maaService } from '@/services/maaService';
 import { syncDisplayProfile } from '@/services/displayProfileService';
 import { buildDesktopWindowControllerConfig } from '@/services/controller';
@@ -35,9 +37,15 @@ import {
 import type { Win32Window } from '@/types/maa';
 import type { PresetItem } from '@/types/interface';
 
-/** Raise this and the copy in App.tsx when the notice changes materially. */
-const SETUP_VERSION = 1;
+import { SETUP_VERSION, SETUP_VERSION_NOTICE } from '@/hooks/app/useAppBindings';
 const REPO_URL = 'https://github.com/architect9331/MaaPetit';
+
+export function getPrivacyPolicyUrl(language: string | null | undefined): string {
+  const docLang = resolveLanguagePreference(language ?? 'system').toLowerCase().startsWith('zh')
+    ? 'zh-cn'
+    : 'en-us';
+  return `${REPO_URL}/blob/main/docs/${docLang}/manual/privacy-policy.md`;
+}
 const WIZARD_TEMP_IDS_STORAGE_KEY = 'maapetit-first-run-wizard-ids';
 
 function readPersistedWizardIds(): string[] {
@@ -65,7 +73,7 @@ function writePersistedWizardIds(ids: string[]): void {
 const EMPTY_WINDOWS: Win32Window[] = [];
 const EMPTY_PRESETS: PresetItem[] = [];
 
-type WizardStep = 'notice' | 'presets' | 'connect';
+type WizardStep = 'notice' | 'privacy' | 'presets' | 'connect';
 
 function resolvePresetBundledIcon(preset: PresetItem): string {
   const name = preset.name.toLowerCase();
@@ -83,7 +91,9 @@ function resolvePresetBundledIcon(preset: PresetItem): string {
 export function FirstRunSetup() {
   const { t } = useTranslation();
   const newUser = useAppStore((state) => !state.onboardingCompleted);
+  const setupVersion = useAppStore((state) => state.setupVersion);
   const setSetupVersion = useAppStore((state) => state.setSetupVersion);
+  const applyTelemetryPreferences = useAppStore((state) => state.applyTelemetryPreferences);
   const projectInterface = useAppStore((state) => state.projectInterface);
   const interfaceTranslations = useAppStore((state) => state.interfaceTranslations);
   const language = useAppStore((state) => state.language);
@@ -108,14 +118,29 @@ export function FirstRunSetup() {
     return markdownToHtml(raw);
   }, [welcome, langKey, interfaceTranslations]);
 
+  const isUpgradePrivacyOnly = setupVersion >= SETUP_VERSION_NOTICE;
+  const canConfigurePrivacy = isTauri() && !isTelemetryBlockedByBuild(projectInterface);
+
   const steps: WizardStep[] = useMemo(() => {
-    if (!newUser) return ['notice'];
-    return presets.length > 0 ? ['notice', 'presets', 'connect'] : ['notice', 'connect'];
-  }, [newUser, presets.length]);
+    if (isUpgradePrivacyOnly) return ['privacy'];
+    if (!newUser) return canConfigurePrivacy ? ['notice', 'privacy'] : ['notice'];
+    return [
+      'notice',
+      ...(canConfigurePrivacy ? (['privacy'] as const) : []),
+      ...(presets.length > 0 ? (['presets'] as const) : []),
+      'connect',
+    ];
+  }, [canConfigurePrivacy, isUpgradePrivacyOnly, newUser, presets.length]);
 
   const panelRef = useRef<HTMLDivElement>(null);
-  const [step, setStep] = useState<WizardStep>('notice');
+  const [step, setStep] = useState<WizardStep>(() =>
+    setupVersion >= SETUP_VERSION_NOTICE ? 'privacy' : 'notice',
+  );
+  const activeStep: WizardStep = steps.includes(step) ? step : steps[0];
   const [accepted, setAccepted] = useState(false);
+  const [draftSoftware, setDraftSoftware] = useState(false);
+  const [draftUsage, setDraftUsage] = useState(false);
+  const [draftCoastal, setDraftCoastal] = useState(false);
   const [selectedPresets, setSelectedPresets] = useState<Record<string, boolean>>(() =>
     buildInitialPresetSelection(presets),
   );
@@ -201,10 +226,10 @@ export function FirstRunSetup() {
   useEffect(() => {
     // Linux 上没有 Win32 窗口可扫，触发扫描只会拿到空列表并刷一条无意义请求。
     if (linuxConnectStep) return;
-    if (step === 'connect' && detectedWindows.length === 0) {
+    if (activeStep === 'connect' && detectedWindows.length === 0) {
       void scanWindows();
     }
-  }, [step, detectedWindows.length, scanWindows, linuxConnectStep]);
+  }, [activeStep, detectedWindows.length, scanWindows, linuxConnectStep]);
 
   /** Materialize the user's chosen starter preset instances (or 1 blank 0-task instance if none selected / skipped). */
   const ensureStarterInstances = useCallback(() => {
@@ -273,10 +298,28 @@ export function FirstRunSetup() {
       if (applyPresets) {
         ensureStarterInstances();
       }
+      if (canConfigurePrivacy) {
+        applyTelemetryPreferences({
+          helpImproveSoftware: draftSoftware,
+          helpImproveUsageTelemetry: draftUsage,
+          helpImproveCoastalSamples: draftCoastal,
+        });
+      }
       writePersistedWizardIds([]);
-      setSetupVersion(SETUP_VERSION);
+      setSetupVersion(
+        canConfigurePrivacy ? SETUP_VERSION : Math.max(setupVersion, SETUP_VERSION_NOTICE),
+      );
     },
-    [ensureStarterInstances, setSetupVersion],
+    [
+      applyTelemetryPreferences,
+      canConfigurePrivacy,
+      draftCoastal,
+      draftSoftware,
+      draftUsage,
+      ensureStarterInstances,
+      setSetupVersion,
+      setupVersion,
+    ],
   );
 
   const handleConnectAndStart = useCallback(async () => {
@@ -336,20 +379,32 @@ export function FirstRunSetup() {
     }
   }, [ensureStarterInstances, finish, hdrBrightness, hdrCaptureMode, selectedWindow, t, win32Controller]);
 
-  const openRepo = () => {
+  const openExternalUrl = (url: string) => {
     void import('@tauri-apps/plugin-opener')
-      .then(({ openUrl }) => openUrl(REPO_URL))
+      .then(({ openUrl }) => openUrl(url))
       .catch(() => {
-        window.open(REPO_URL, '_blank', 'noopener,noreferrer');
+        window.open(url, '_blank', 'noopener,noreferrer');
       });
   };
 
+  const openRepo = () => openExternalUrl(REPO_URL);
+  const openPrivacyPolicy = () => openExternalUrl(getPrivacyPolicyUrl(language));
+
   const stepLabels = steps.map((s) => {
     if (s === 'notice') return t('firstRun.stepNotice');
+    if (s === 'privacy') return t('firstRun.stepPrivacy', '隐私与数据');
     if (s === 'presets') return t('firstRun.stepSelectPresets', '选择初始自动流');
     return t('firstRun.stepConnectWindow', '检测并连接窗口');
   });
-  const currentStepIdx = Math.max(0, steps.indexOf(step));
+  const currentStepIdx = Math.max(0, steps.indexOf(activeStep));
+  const goPrev = () => {
+    const prev = steps[currentStepIdx - 1];
+    if (prev) setStep(prev);
+  };
+  const goNext = () => {
+    const next = steps[currentStepIdx + 1];
+    if (next) setStep(next);
+  };
 
   const hdrStatusLabel =
     hdrCaptureMode === 'off'
@@ -420,7 +475,7 @@ export function FirstRunSetup() {
             </div>
 
             {/* Step 1: Welcome & Notice (01a) */}
-            {step === 'notice' && (
+            {activeStep === 'notice' && (
               <>
                 <div
                   className="flex items-center justify-between gap-4 rounded-xl px-4 py-3 sm:px-5 sm:py-3.5 border"
@@ -527,8 +582,124 @@ export function FirstRunSetup() {
               </>
             )}
 
-            {/* Step 2: Select Starter Preset Instances (01b) */}
-            {step === 'presets' && (
+            {/* Step 2: Privacy & Optional Telemetry */}
+            {activeStep === 'privacy' && (
+              <>
+                <div className="space-y-1">
+                  <h1
+                    id="first-run-title"
+                    className="text-title leading-tight font-semibold text-text-primary"
+                  >
+                    {t('firstRun.privacyTitle', '隐私与可选数据上报')}
+                  </h1>
+                  <p className="text-xs text-text-secondary">
+                    {t(
+                      'firstRun.privacySubtitle',
+                      '以下三项均默认关闭。仅在你明确开启并确认后，软件才会按所选项目上传匿名数据。',
+                    )}
+                  </p>
+                </div>
+
+                {isUpgradePrivacyOnly && (
+                  <div className="rounded-lg border border-border bg-bg-secondary px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-text-secondary">
+                    <Info className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    <span>
+                      {t(
+                        'firstRun.privacyUpgradeBanner',
+                        '根据隐私政策 v{{version}}，旧版本的可选遥测与采样开关已重置为默认关闭。你可以按需逐项开启，或全部保持关闭直接继续。',
+                        { version: TELEMETRY_POLICY_VERSION },
+                      )}
+                    </span>
+                  </div>
+                )}
+
+                <div className="rounded-lg border border-border bg-bg-secondary px-4 py-0.5 divide-y divide-border">
+                  <div className="py-3 flex items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center flex-wrap gap-2">
+                        <span className="text-sm font-medium text-text-primary">
+                          {t('settings.helpImproveDiagnostics')}
+                        </span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-bg-elevated border border-border text-text-secondary">
+                          {t('firstRun.privacyScreenshotBadge', '含截图 · 自动遮挡 UID')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        {t('settings.helpImproveDiagnosticsHint')}
+                      </p>
+                    </div>
+                    <SwitchButton
+                      ariaLabel={t('settings.helpImproveDiagnostics')}
+                      value={draftSoftware}
+                      onChange={setDraftSoftware}
+                    />
+                  </div>
+
+                  <div className="py-3 flex items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-sm font-medium text-text-primary">
+                        {t('settings.helpImproveUsageTelemetry')}
+                      </div>
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        {t('settings.helpImproveUsageTelemetryHint')}
+                      </p>
+                    </div>
+                    <SwitchButton
+                      ariaLabel={t('settings.helpImproveUsageTelemetry')}
+                      value={draftUsage}
+                      onChange={setDraftUsage}
+                    />
+                  </div>
+
+                  <div className="py-3 flex items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center flex-wrap gap-2">
+                        <span className="text-sm font-medium text-text-primary">
+                          {t('settings.helpImproveCoastalSamples')}
+                        </span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-bg-elevated border border-border text-text-secondary">
+                          {t('firstRun.privacyScreenshotBadge', '含截图 · 自动遮挡 UID')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        {t('settings.helpImproveCoastalSamplesHint')}
+                      </p>
+                    </div>
+                    <SwitchButton
+                      ariaLabel={t('settings.helpImproveCoastalSamples')}
+                      value={draftCoastal}
+                      onChange={setDraftCoastal}
+                    />
+                  </div>
+                </div>
+
+                <p className="text-sm font-semibold text-text-secondary">
+                  {t(
+                    'firstRun.privacyContributionNote',
+                    'MaaPetit 的进步离不开用户的遥测数据贡献。无论如何，我们尊重您的决定。',
+                  )}
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+                  <span>
+                    {t(
+                      'firstRun.privacyFooterNote',
+                      '拒绝或随时在「设置 › 隐私与保护」中关闭不影响任何本地自动化功能。',
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={openPrivacyPolicy}
+                    className="inline-flex items-center gap-1 text-accent hover:underline shrink-0"
+                  >
+                    <span>{t('firstRun.privacyPolicyLink', '查看完整隐私政策')}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* Step 3: Select Starter Preset Instances (01b) */}
+            {activeStep === 'presets' && (
               <>
                 <div>
                   <h1
@@ -620,8 +791,8 @@ export function FirstRunSetup() {
               </>
             )}
 
-            {/* Step 3: Detect & Connect Window (01c) */}
-            {step === 'connect' && linuxConnectStep && (
+            {/* Step 4: Detect & Connect Window (01c) */}
+            {activeStep === 'connect' && linuxConnectStep && (
               <>
                 <div>
                   <h1
@@ -696,8 +867,8 @@ export function FirstRunSetup() {
               </>
             )}
 
-            {/* Step 3 (Windows / macOS)：窗口枚举 */}
-            {step === 'connect' && !linuxConnectStep && (
+            {/* Step 4 (Windows / macOS)：窗口枚举 */}
+            {activeStep === 'connect' && !linuxConnectStep && (
               <>
                 <div>
                   <h1
@@ -821,7 +992,7 @@ export function FirstRunSetup() {
 
           {/* Pinned Footer (always visible without scrolling) */}
           <div className="shrink-0 px-5 py-3 sm:px-7 sm:py-3.5 border-t border-border bg-bg-primary">
-            {step === 'notice' && (
+            {activeStep === 'notice' && (
               <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                 <label className="inline-flex items-center gap-2 cursor-pointer text-reading text-text-primary select-none min-w-0">
                   <input
@@ -836,24 +1007,55 @@ export function FirstRunSetup() {
                   type="button"
                   disabled={!accepted}
                   onClick={() => {
-                    if (!newUser) {
+                    if (currentStepIdx >= steps.length - 1) {
                       finish(false);
                     } else {
-                      setStep(presets.length > 0 ? 'presets' : 'connect');
+                      goNext();
                     }
                   }}
                   className="mp-btn mp-btn-primary px-[22px] shrink-0"
                 >
-                  {newUser ? t('firstRun.agreeContinue', '同意并继续') : t('firstRun.start')}
+                  {currentStepIdx < steps.length - 1
+                    ? t('firstRun.agreeContinue', '同意并继续')
+                    : t('firstRun.start')}
                 </button>
               </div>
             )}
 
-            {step === 'presets' && (
+            {activeStep === 'privacy' && (
+              <div className="flex items-center justify-between gap-2">
+                {currentStepIdx > 0 ? (
+                  <button type="button" onClick={goPrev} className="mp-btn mp-btn-ghost">
+                    {t('firstRun.prev')}
+                  </button>
+                ) : (
+                  <span className="text-xs text-text-muted">
+                    {t('firstRun.privacyChangeLaterHint', '可在「设置 › 隐私与保护」中随时更改')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (currentStepIdx >= steps.length - 1) {
+                      finish(false);
+                    } else {
+                      goNext();
+                    }
+                  }}
+                  className="mp-btn mp-btn-primary px-[22px]"
+                >
+                  {currentStepIdx < steps.length - 1
+                    ? t('firstRun.next')
+                    : t('firstRun.privacyConfirmContinue', '确认并继续')}
+                </button>
+              </div>
+            )}
+
+            {activeStep === 'presets' && (
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setStep('notice')}
+                  onClick={goPrev}
                   className="mp-btn mp-btn-ghost"
                 >
                   {t('firstRun.prev')}
@@ -863,7 +1065,7 @@ export function FirstRunSetup() {
                     type="button"
                     onClick={() => {
                       setSkipPresetSelection(true);
-                      setStep('connect');
+                      goNext();
                     }}
                     className="mp-btn mp-btn-ghost"
                   >
@@ -873,7 +1075,7 @@ export function FirstRunSetup() {
                     type="button"
                     onClick={() => {
                       setSkipPresetSelection(false);
-                      setStep('connect');
+                      goNext();
                     }}
                     className="mp-btn mp-btn-primary px-[22px]"
                   >
@@ -883,12 +1085,12 @@ export function FirstRunSetup() {
               </div>
             )}
 
-            {step === 'connect' && (
+            {activeStep === 'connect' && (
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   disabled={connecting}
-                  onClick={() => setStep(presets.length > 0 ? 'presets' : 'notice')}
+                  onClick={goPrev}
                   className="mp-btn mp-btn-ghost"
                 >
                   {t('firstRun.prev')}

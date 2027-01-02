@@ -34,18 +34,16 @@ pub fn check_entry(project: &AppConfigState, entry: &str, group: bool) -> Result
     Ok(())
 }
 
-/// Resolve `(usage_telemetry, coastal_samples)` with the same default-on rules as the frontend
-/// (`helpImproveCoastalSamples ?? true`, `helpImproveUsageTelemetry ?? helpImproveCoastalSamples ?? true`).
+/// Resolve `(usage_telemetry, coastal_samples)` with strict opt-in semantics:
+/// both default to `false`, require a valid `telemetryConsent` record, and are independent.
 fn resolve_telemetry_switches(settings: &serde_json::Value, reports: bool) -> (bool, bool) {
     if !reports {
         return (false, false);
     }
-    let coastal_samples = settings["helpImproveCoastalSamples"]
-        .as_bool()
-        .unwrap_or(true);
-    let usage_telemetry = settings["helpImproveUsageTelemetry"]
-        .as_bool()
-        .unwrap_or(coastal_samples);
+    let usage_telemetry =
+        maapetit_config::telemetry_switch_enabled(settings, "helpImproveUsageTelemetry");
+    let coastal_samples =
+        maapetit_config::telemetry_switch_enabled(settings, "helpImproveCoastalSamples");
     (usage_telemetry, coastal_samples)
 }
 
@@ -70,7 +68,7 @@ fn environment(project: &AppConfigState, request: &mut TaskStart) {
         )
     });
     let reports =
-        !cfg!(debug_assertions) && !version.contains("DEBUG") && !version.contains("-ci.");
+        !cfg!(debug_assertions) && !maapetit_config::is_telemetry_debug_version(version);
     let (usage_telemetry, coastal_samples) = resolve_telemetry_switches(settings, reports);
     for (key, enabled) in [
         ("PI_MAAPETIT_DEV_MODE", settings["devMode"] == true),
@@ -354,38 +352,60 @@ mod tests {
     }
 
     #[test]
-    fn telemetry_switches_default_enabled_and_respect_explicit_opt_out() {
-        // Missing keys (fresh install or legacy config before saving settings) default to enabled.
+    fn telemetry_switches_default_disabled_and_require_explicit_consent() {
+        let valid_consent = serde_json::json!({
+            "policyVersion": maapetit_config::TELEMETRY_POLICY_VERSION,
+            "confirmedAt": 1_766_000_000_000_u64,
+        });
+
+        // Missing keys (fresh install) default to disabled.
         assert_eq!(
             resolve_telemetry_switches(&serde_json::json!({}), true),
-            (true, true)
+            (false, false)
         );
         assert_eq!(
             resolve_telemetry_switches(&serde_json::Value::Null, true),
-            (true, true)
+            (false, false)
         );
 
-        // Legacy upgrade: usage telemetry inherits explicit coastal sample preference when unset.
+        // Legacy defaults or invalid/outdated consent never enable telemetry.
         assert_eq!(
             resolve_telemetry_switches(
-                &serde_json::json!({ "helpImproveCoastalSamples": false }),
+                &serde_json::json!({
+                    "helpImproveUsageTelemetry": true,
+                    "helpImproveCoastalSamples": true,
+                }),
                 true,
             ),
             (false, false)
         );
         assert_eq!(
             resolve_telemetry_switches(
-                &serde_json::json!({ "helpImproveCoastalSamples": true }),
+                &serde_json::json!({
+                    "telemetryConsent": { "policyVersion": "0.9", "confirmedAt": 1_766_000_000_000_u64 },
+                    "helpImproveUsageTelemetry": true,
+                    "helpImproveCoastalSamples": true,
+                }),
                 true,
             ),
-            (true, true)
+            (false, false)
         );
-
-        // Independent toggles are respected when both or either are explicitly configured.
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
-                    "helpImproveUsageTelemetry": false,
+                    "telemetryConsent": { "policyVersion": "1.0", "confirmedAt": 0 },
+                    "helpImproveUsageTelemetry": true,
+                }),
+                true,
+            ),
+            (false, false)
+        );
+
+        // Independent toggles with valid consent do not inherit each other.
+        assert_eq!(
+            resolve_telemetry_switches(
+                &serde_json::json!({
+                    "telemetryConsent": valid_consent,
                     "helpImproveCoastalSamples": true,
                 }),
                 true,
@@ -395,8 +415,8 @@ mod tests {
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
+                    "telemetryConsent": valid_consent,
                     "helpImproveUsageTelemetry": true,
-                    "helpImproveCoastalSamples": false,
                 }),
                 true,
             ),
@@ -404,20 +424,21 @@ mod tests {
         );
         assert_eq!(
             resolve_telemetry_switches(
-                &serde_json::json!({ "helpImproveUsageTelemetry": false }),
+                &serde_json::json!({
+                    "telemetryConsent": valid_consent,
+                    "helpImproveUsageTelemetry": true,
+                    "helpImproveCoastalSamples": true,
+                }),
                 true,
             ),
-            (false, true)
+            (true, true)
         );
 
-        // Non-release builds force both off regardless of settings.
-        assert_eq!(
-            resolve_telemetry_switches(&serde_json::json!({}), false),
-            (false, false)
-        );
+        // Non-release builds force both off regardless of settings and consent.
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
+                    "telemetryConsent": valid_consent,
                     "helpImproveUsageTelemetry": true,
                     "helpImproveCoastalSamples": true,
                 }),

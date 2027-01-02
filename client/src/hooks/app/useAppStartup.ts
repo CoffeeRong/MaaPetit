@@ -16,7 +16,10 @@ import {
 import { setAutoTaskLaunchPending, tryAutoInstallUpdate } from '@/services/silentUpdater';
 import { taskStartService, type DesktopStartupQueue } from '@/services/taskStartService';
 import { initTelemetry } from '@/services/telemetryService';
-import { isTelemetryBlockedByBuild } from '@/stores/telemetrySwitch';
+import {
+  isTelemetryBlockedByBuild,
+  resolveStoredTelemetryState,
+} from '@/stores/telemetrySwitch';
 import { invoke } from '@tauri-apps/api/core';
 import { logClientDiagnosticContext, loggers } from '@/utils/logger';
 import { isDebugVersion } from '@/utils/version';
@@ -48,7 +51,7 @@ import {
 } from '@/types/config';
 import { serverForSource } from '@/catalog/aggregatorSource';
 import type { AppBindings } from './useAppBindings';
-import { SETUP_VERSION } from './useAppBindings';
+import { SETUP_VERSION_NOTICE } from './useAppBindings';
 
 import type { useStartupNotices } from './useStartupNotices';
 
@@ -160,10 +163,14 @@ export function useAppStartup(
         (config.settings.externalNotification?.configs?.length ?? 0) > 0 ||
         Object.keys(config.globalOptionValues ?? {}).length > 0;
       const migratedFlows = shouldImport ? importConfig(config) : [];
+      const storedTelemetry = resolveStoredTelemetryState(config.settings, result.interface);
       // First-run profiles have a host-selected server but no workflows yet.
       if (!shouldImport) {
         const gameServer = parseGameServer(config.settings.gameServer) ?? serverForSource(config.settings.aggregatorSource);
-        useAppStore.setState({ gameServer });
+        useAppStore.setState({
+          gameServer,
+          ...storedTelemetry,
+        });
       }
 
       // 初始化匿名遥测（仅当 interface 声明了 telemetry.sentry.dsn 且非调试 / 开发版本）
@@ -176,8 +183,8 @@ export function useAppStartup(
         const channel = config.settings.mirrorChyan?.channel ?? 'production';
         void initTelemetry({
           dsn: sentryCfg.dsn,
-          // 问文件，不问 store：没有自动流的文件不读进 store，玩家关掉了的在那里还是一开始的开着
-          enabled: config.settings.helpImproveSoftware ?? true,
+          // 统一复用配置文件门控结果：必须同时满足非调试构建、当前隐私政策有效同意与显式 true
+          enabled: storedTelemetry.helpImproveSoftware,
           routeTelemetryEnabled: false,
           release: `MXU@${mxuVersion}+${appName}@${appVersion}`,
           environment: sentryCfg.environment ?? channel,
@@ -469,7 +476,7 @@ export function useAppStartup(
       // 检查是否缺少 VC++ 运行库
       checkVCRedistMissing();
 
-      // 预设初始化：新用户由首次引导（FirstRunSetup）第 2 步自主选择要创建的预设实例；
+      // 预设初始化：新用户由首次引导（FirstRunSetup）第 3 步自主选择要创建的预设实例；
       // 老用户升级且尚未完成预设初始化时，自动为每个预设创建一个 tab
       setTimeout(() => {
         const storeState = useAppStore.getState();
@@ -477,7 +484,7 @@ export function useAppStartup(
         const pi = storeState.projectInterface;
         const presets = pi?.preset;
         const waitingForFirstRunWizard =
-          storeState.setupVersion < SETUP_VERSION &&
+          storeState.setupVersion < SETUP_VERSION_NOTICE &&
           !storeState.onboardingCompleted &&
           currentInstances.length === 0;
 

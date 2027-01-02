@@ -27,6 +27,12 @@ pub use credential::{
     set_credential, CredentialKind, CredentialReceipt, CredentialStatus, MigrationReport,
 };
 
+mod telemetry;
+pub use telemetry::{
+    is_telemetry_debug_version, telemetry_switch_enabled,
+    TELEMETRY_POLICY_VERSION,
+};
+
 mod web;
 pub use config_secrets::{
     action_arguments, has_sealed_prefix, input_secret, notification, reject_sealed_payload,

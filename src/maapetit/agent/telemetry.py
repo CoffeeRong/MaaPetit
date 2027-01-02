@@ -1,8 +1,8 @@
 """Lightweight, PII-free structured JSON telemetry for MaaPetit tasks & modules.
 
 Registration-free module safe to import from task actions, resident assist, and
-navigation helpers. Strictly requires user opt-in (`PI_MAAPETIT_USAGE_TELEMETRY=1`,
-falling back to legacy `PI_MAAPETIT_COASTAL_SAMPLES=1` when unset), release build
+navigation helpers. Strictly requires explicit user opt-in (`PI_MAAPETIT_USAGE_TELEMETRY=1`,
+independent of `PI_MAAPETIT_COASTAL_SAMPLES`), release build
 (`PI_MAAPETIT_DEV_MODE!=1`), and a valid HTTPS diagnostics endpoint (derived
 automatically from `PI_MAAPETIT_TELEMETRY_URL` or `PI_MAAPETIT_COASTAL_UPLOAD_URL`).
 Never collects UIDs, account names, file paths, or chat text, and silently ignores
@@ -86,15 +86,11 @@ def resolve_telemetry_url() -> str:
     return ""
 
 
-def telemetry_enabled(*, allow_legacy: bool = True) -> bool:
+def telemetry_enabled() -> bool:
     dev_env = os.environ.get("PI_MAAPETIT_DEV_MODE", "0").strip()
     if dev_env == "1" or not resolve_telemetry_url():
         return False
-    usage_raw = os.environ.get("PI_MAAPETIT_USAGE_TELEMETRY")
-    if usage_raw is not None and usage_raw.strip() != "":
-        return usage_raw.strip() == "1"
-    # Backward compatibility with older MXU hosts that only inject PI_MAAPETIT_COASTAL_SAMPLES.
-    return allow_legacy and os.environ.get("PI_MAAPETIT_COASTAL_SAMPLES", "0").strip() == "1"
+    return os.environ.get("PI_MAAPETIT_USAGE_TELEMETRY", "0").strip() == "1"
 
 
 _WIN_DRIVE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]")

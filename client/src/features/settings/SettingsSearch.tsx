@@ -69,8 +69,14 @@ function settingsKeys(desktop: boolean, windows: boolean, inSeason: boolean): Re
     privacy: [
       ...(windows ? ['settings.cards.screenPrivacy'] : []),
       ...(desktop && windows ? ['settings.overlayAntiCapture', 'settings.debugOverlayAntiCapture'] : []),
-      'settings.helpImproveSoftware',
-      'settings.helpImproveDiagnostics', 'settings.helpImproveUsageTelemetry', 'settings.helpImproveCoastalSamples',
+      ...(desktop
+        ? [
+            'settings.helpImproveSoftware',
+            'settings.helpImproveDiagnostics',
+            'settings.helpImproveUsageTelemetry',
+            'settings.helpImproveCoastalSamples',
+          ]
+        : []),
     ],
     logs: [
       'settings.cards.logsManagement', 'settings.cards.cacheCleanup', 'debug.storageLogs', 'debug.storageCache', 'debug.exportLogs',

@@ -50,7 +50,7 @@ const CHANGED = {
   theme: 'dark', accentColor: 'petit', language: 'ja-JP', backgroundImage: 'images/wallpaper.png', backgroundOpacity: 73.46, winterSnowEnabled: false, backgroundBlur: 15.23,
   creatureRadiantEffects: false,
   confirmBeforeDelete: true, interfaceMotionEnabled: false, gameServer: 'eu', maxLogsPerInstance: 2000, autoClearLogsOnLaunch: false, logRetentionDays: 30, logRetentionConfigured: true,
-  lastLogCleanupAt: 1766000000000, lastCacheCleanupAt: 1766000000001, helpImproveSoftware: false, helpImproveUsageTelemetry: false, helpImproveCoastalSamples: false,
+  lastLogCleanupAt: 1766000000000, lastCacheCleanupAt: 1766000000001, helpImproveSoftware: true, helpImproveUsageTelemetry: true, helpImproveCoastalSamples: true, telemetryConsent: { policyVersion: '1.0', confirmedAt: 1766000000002 },
   windowSize: { width: 1440, height: 900 }, windowPosition: { x: 120, y: 80 }, showOptionPreview: false, sidePanelExpanded: false, rightPanelWidth: 400, rightPanelCollapsed: true,
   addTaskPanelHeight: 300, connectionPanelExpanded: false,
   mirrorChyan: { channel: 'beta', autoUpdate: false, autoCheckIntervalMinutes: 60, customMirrors: ['https://mirror.example.com'], customMirrorsOnly: true },
@@ -219,7 +219,7 @@ const NOT_IN_A_BROWSER: Record<string, (keyof AppSettings)[]> = {
   'there may be a password in it, so it has an address of its own and is never shown': ['proxy'],
   'the host makes `gameServer` of it': ['aggregatorSource'],
   // There the page has a switch for each of them as well. The host does not hear of it, and what was chosen is gone when the page is loaded again
-  'to be settled: a browser may change it, or it does not show the switch': ['interfaceMotionEnabled', 'multiAccountStats', 'helpImproveSoftware', 'helpImproveUsageTelemetry', 'helpImproveCoastalSamples'],
+  'to be settled: a browser may change it, or it does not show the switch': ['interfaceMotionEnabled', 'multiAccountStats', 'helpImproveSoftware', 'helpImproveUsageTelemetry', 'helpImproveCoastalSamples', 'telemetryConsent'],
 };
 
 describe('the settings in a browser', () => {

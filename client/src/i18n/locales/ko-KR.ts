@@ -1267,17 +1267,16 @@ export default {
       '충돌, 작업 통계, 실패한 작업의 관련 로그와 오류 스크린샷을 Sentry로 전송하여 문제를 조사합니다. 로그와 스크린샷에는 게임 계정 정보가 포함될 수 있습니다. 언제든지 끌 수 있습니다.',
     helpImproveDiagnostics: '오류 및 충돌 진단',
     helpImproveDiagnosticsHint:
-      '충돌 스택, 작업 추적 및 실패한 작업의 로그와 스크린샷(우측 하단 UID 마스킹 적용)을 전송하여 문제 해결에 활용합니다.',
+      '충돌 스택, 작업 추적 및 실패한 작업의 로그와 스크린샷(우측 하단 및 게임 내 휴대폰 제목 UID 마스킹 적용)을 전송하여 문제 해결에 활용합니다.',
     helpImproveUsageTelemetry: '익명 기능 및 성능 통계',
     helpImproveUsageTelemetryHint:
       'UID나 파일 경로가 포함되지 않은 작업 성패, 낚시/벌목 효율 및 해상도/추론 백엔드 통계를 전송하여(기기당 하루 최대 40건) 버전 품질 개선에 활용합니다.',
     helpImproveCoastalSamples: '시각 장면 샘플링',
     helpImproveCoastalSamplesHint:
-      '낚시 및 백선 경로 작업 중 우측 하단 UID를 마스킹한 주요 프레임 스크린샷을 저빈도로 업로드하여(기기당 하루 최대 8장, 이상/어두운 장면 우선) 물고기 그림자 및 백선 인식 모델 개선에 활용합니다.',
+      '낚시 및 백선 경로 작업 중 우측 하단 및 게임 내 휴대폰 제목 UID를 마스킹한 주요 프레임 스크린샷을 저빈도로 업로드하여(기기당 하루 최대 8장, 이상/어두운 장면 우선) 물고기 그림자 및 백선 인식 모델 개선에 활용합니다.',
     helpImproveCardHint:
-      '계정 정보나 민감한 평문은 수집하지 않으며 스크린샷의 우측 하단 UID는 자동 마스킹됩니다. 원클릭 일괄 끄기 또는 항목별 설정이 가능합니다.',
+      '기본적으로 모두 꺼져 있습니다. 계정 정보나 민감한 평문은 수집하지 않으며 스크린샷의 우측 하단 및 게임 내 휴대폰 제목 UID는 자동 마스킹됩니다. 항목별로 켜거나 한 번에 모두 끌 수 있습니다.',
     helpImproveDisableAll: '모두 끄기',
-    helpImproveEnableAll: '모두 켜기',
     helpImproveSoftwareDisabledHint: '디버그 / 개발 버전에서는 익명 데이터 전송이 비활성화됩니다',
     maxLogsPerInstance: '인스턴스당 로그 최대 개수',
     maxLogsPerInstanceHint: '한도를 초과하면 가장 오래된 로그가 자동으로 삭제됩니다(권장 500~2000)',
@@ -3055,6 +3054,19 @@ export default {
   // 첫 실행 설정 마법사
   firstRun: {
     stepNotice: '이용 안내',
+    stepPrivacy: '개인정보 및 데이터',
+    privacyTitle: '개인정보 및 선택적 데이터 전송',
+    privacySubtitle:
+      '아래 세 항목은 기본적으로 모두 꺼져 있습니다. 명시적으로 켜고 확인한 항목만 익명 데이터를 전송합니다.',
+    privacyUpgradeBanner:
+      '개인정보 처리방침 v{{version}}에 따라 이전 버전의 선택적 원격 측정 스위치가 기본 꺼짐으로 초기화되었습니다. 필요에 따라 항목별로 켜거나 모두 꺼진 상태로 계속할 수 있습니다.',
+    privacyScreenshotBadge: '스크린샷 포함 · UID 자동 마스킹',
+    privacyContributionNote: 'MaaPetit의 발전은 사용자들이 제공하는 원격 측정 데이터 덕분입니다. 어떤 결정을 하시든 존중합니다.',
+    privacyFooterNote:
+      '거부하거나 나중에「설정 › 개인정보 및 보호」에서 꺼도 로컬 자동화 기능에는 영향을 주지 않습니다.',
+    privacyPolicyLink: '개인정보 처리방침 전문 보기',
+    privacyConfirmContinue: '확인 및 계속',
+    privacyChangeLaterHint: '「설정 › 개인정보 및 보호」에서 언제든 변경할 수 있습니다',
     stepGoals: '자동화할 작업 선택',
     stepPrepare: '게임 준비',
     freeNoticeTitle: '무료 오픈소스 및 되팔이 주의 안내',

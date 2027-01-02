@@ -10,6 +10,7 @@ chrono.workspace = true
 log.workspace = true
 maapetit-credentials.workspace = true
 maapetit-storage.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 aes-gcm = "0.10"

@@ -164,7 +164,7 @@ export interface DeliveryHistory {
 /** 改这几个设置的函数不叫它们的名字，例如 `setBackgroundEffects` 一次改两个 */
 type ChangedByAnotherName = keyof Pick<
   Settings,
-  'backgroundOpacity' | 'backgroundBlur' | 'logRetentionConfigured' | 'preflightAcks' | 'autoStartRemovedInstanceName' | 'explorationSettings' | 'mirrorChyanSettings'
+  'backgroundOpacity' | 'backgroundBlur' | 'logRetentionConfigured' | 'preflightAcks' | 'autoStartRemovedInstanceName' | 'explorationSettings' | 'mirrorChyanSettings' | 'telemetryConsent'
 >;
 /** 改了就行、别的什么都不用做的设置：下面没有给它写专门的函数，也就是没有哪个叫 `set`、`update` 或 `toggle` 加上它的名字 */
 type PlainSetting = Exclude<
@@ -206,8 +206,14 @@ export interface AppState extends Settings {
   setHelpImproveSoftware: (enabled: boolean) => void;
   setHelpImproveUsageTelemetry: (enabled: boolean) => void;
   setHelpImproveCoastalSamples: (enabled: boolean) => void;
-  /** 一键开启或关闭全部「帮助改进软件」遥测与采样开关 */
-  setAllHelpImprove: (enabled: boolean) => void;
+  /** 一键关闭全部「帮助改进软件」遥测与采样开关（隐私政策不支持一键全开） */
+  disableAllHelpImprove: () => void;
+  /** 首次引导隐私步骤确认后原子提交三项遥测选择与同意记录 */
+  applyTelemetryPreferences: (prefs: {
+    helpImproveSoftware: boolean;
+    helpImproveUsageTelemetry: boolean;
+    helpImproveCoastalSamples: boolean;
+  }) => void;
   addCustomAccent: (accent: CustomAccent) => void;
   updateCustomAccent: (id: string, accent: CustomAccent) => void;
   removeCustomAccent: (id: string) => void;

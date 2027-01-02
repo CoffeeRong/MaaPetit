@@ -1,6 +1,6 @@
 /**
- * The program starts with whatever file the player has. One without a flow, and without the other things that the start looks for, is not taken into the store
- * (`shouldImport` in `useAppStartup`). What he has chosen stands in the file alone then, and whoever asks the store hears what a new player begins with.
+ * The program starts with whatever file the player has. When a file has no flows (`!shouldImport` in `useAppStartup`),
+ * startup still hydrates `gameServer` and consent-gated telemetry state into the store and passes the same gated decision to `initTelemetry`.
  */
 import { act, createElement, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -40,7 +40,14 @@ async function start(settings: Partial<AppSettings>, instances: unknown[]) {
   await act(async () => root.render(createElement(App)));
   await vi.waitFor(() => expect(useAppStore.getState().configPersistenceReady, 'it has started').toBe(true), { timeout: 4000 });
   await act(async () => root.unmount());
-  return host.initTelemetry.mock.calls.map(([config]) => (config as { enabled: boolean }).enabled);
+  const state = useAppStore.getState();
+  return {
+    enabled: host.initTelemetry.mock.calls.map(([config]) => (config as { enabled: boolean }).enabled),
+    telemetryConsent: state.telemetryConsent,
+    helpImproveSoftware: state.helpImproveSoftware,
+    helpImproveUsageTelemetry: state.helpImproveUsageTelemetry,
+    helpImproveCoastalSamples: state.helpImproveCoastalSamples,
+  };
 }
 
 beforeEach(() => {
@@ -53,8 +60,48 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([['without a flow', []], ['with one', [FLOW]]])('reports nothing for whoever has switched that off, with a file %s', async (_, instances) => {
-  expect(await start({ helpImproveSoftware: false }, instances)).toEqual([false]);
-  expect(await start({ helpImproveSoftware: true }, instances)).toEqual([true]);
-  expect(await start({}, instances)).toEqual([true]);
+it.each([['without a flow', []], ['with one', [FLOW]]])('reports nothing without explicit consent, with a file %s', async (_, instances) => {
+  const consent = { policyVersion: '1.0', confirmedAt: 1766000000002 };
+  expect(await start({}, instances)).toEqual({
+    enabled: [false],
+    telemetryConsent: undefined,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
+  });
+  expect(await start({ helpImproveSoftware: false }, instances)).toEqual({
+    enabled: [false],
+    telemetryConsent: undefined,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
+  });
+  expect(await start({ helpImproveSoftware: true, helpImproveUsageTelemetry: true, helpImproveCoastalSamples: true }, instances)).toEqual({
+    enabled: [false],
+    telemetryConsent: undefined,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
+  });
+  expect(await start({ helpImproveSoftware: true, telemetryConsent: { policyVersion: '0.9', confirmedAt: 1766000000002 } }, instances)).toEqual({
+    enabled: [false],
+    telemetryConsent: undefined,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
+  });
+  expect(await start({ helpImproveSoftware: true, telemetryConsent: consent }, instances)).toEqual({
+    enabled: [true],
+    telemetryConsent: consent,
+    helpImproveSoftware: true,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
+  });
+  expect(await start({ helpImproveSoftware: false, telemetryConsent: consent }, instances)).toEqual({
+    enabled: [false],
+    telemetryConsent: consent,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
+  });
 });

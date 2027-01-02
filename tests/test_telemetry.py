@@ -171,20 +171,25 @@ class TestStructuredTelemetry(unittest.TestCase):
             "PI_MAAPETIT_COASTAL_UPLOAD_URL": "https://diagnostics.maanikki.cn/maapetit-diagnostics/coastal-samples/upload",
             "PI_MAAPETIT_TELEMETRY_URL": "",
         }
+        # Without explicit PI_MAAPETIT_USAGE_TELEMETRY=1, PI_MAAPETIT_COASTAL_SAMPLES=1 alone never enables usage telemetry.
         with patch.dict(os.environ, base_env, clear=False):
             self.assertEqual(
                 tm.resolve_telemetry_url(),
                 "https://diagnostics.maanikki.cn/maapetit-diagnostics/telemetry/events",
             )
-            self.assertTrue(tm.telemetry_enabled())
+            self.assertFalse(tm.telemetry_enabled())
 
-        with patch.dict(os.environ, {**base_env, "PI_MAAPETIT_DEV_MODE": "1"}, clear=False):
+        with patch.dict(
+            os.environ,
+            {**base_env, "PI_MAAPETIT_USAGE_TELEMETRY": "1", "PI_MAAPETIT_DEV_MODE": "1"},
+            clear=False,
+        ):
             self.assertFalse(tm.telemetry_enabled())
 
         with patch.dict(os.environ, {**base_env, "PI_MAAPETIT_COASTAL_SAMPLES": "0"}, clear=False):
             self.assertFalse(tm.telemetry_enabled())
 
-        # Independent PI_MAAPETIT_USAGE_TELEMETRY overrides legacy PI_MAAPETIT_COASTAL_SAMPLES.
+        # Independent PI_MAAPETIT_USAGE_TELEMETRY=1 enables usage telemetry even when coastal samples is off.
         with patch.dict(
             os.environ,
             {**base_env, "PI_MAAPETIT_COASTAL_SAMPLES": "0", "PI_MAAPETIT_USAGE_TELEMETRY": "1"},
@@ -311,6 +316,7 @@ class TestStructuredTelemetry(unittest.TestCase):
                 self._target(*self._args)
 
         env = {
+            "PI_MAAPETIT_USAGE_TELEMETRY": "1",
             "PI_MAAPETIT_COASTAL_SAMPLES": "1",
             "PI_MAAPETIT_DEV_MODE": "0",
             "PI_MAAPETIT_COASTAL_UPLOAD_URL": "https://diagnostics.maanikki.cn/maapetit-diagnostics/coastal-samples/upload",
@@ -618,6 +624,7 @@ class TestStructuredTelemetry(unittest.TestCase):
                 self._target(*self._args)
 
         base_env = {
+            "PI_MAAPETIT_USAGE_TELEMETRY": "1",
             "PI_MAAPETIT_COASTAL_SAMPLES": "1",
             "PI_MAAPETIT_DEV_MODE": "0",
             "PI_MAAPETIT_COASTAL_UPLOAD_URL": "https://diagnostics.maanikki.cn/maapetit-diagnostics/coastal-samples/upload",
@@ -1207,6 +1214,7 @@ class TestStructuredTelemetry(unittest.TestCase):
 
         sample_cid = "a1b2c3d4e5f6"
         env = {
+            "PI_MAAPETIT_USAGE_TELEMETRY": "1",
             "PI_MAAPETIT_COASTAL_SAMPLES": "1",
             "PI_MAAPETIT_DEV_MODE": "0",
             "PI_MAAPETIT_COASTAL_UPLOAD_URL": "https://diagnostics.maanikki.cn/maapetit-diagnostics/coastal-samples/upload",

@@ -45,7 +45,7 @@ def map_summary(
     source = params.get("map_source")
     if source not in PICTURE_SOURCES:
         return "default"
-    if params.get("share_stitch_quality") is not True or not telemetry_enabled(allow_legacy=False):
+    if params.get("share_stitch_quality") is not True or not telemetry_enabled():
         return None
     # Never forward the task's metric bag or the local quality manifest.
     report: dict[str, object] = {"stitch_mode": "hd" if source == "stitch_hd" else "flat"}

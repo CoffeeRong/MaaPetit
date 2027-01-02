@@ -9,7 +9,6 @@ maapetit-config.workspace = true
 maapetit-storage.workspace = true
 log.workspace = true
 reqwest.workspace = true
-semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "net"] }
@@ -36,5 +35,5 @@ winsafe = { workspace = true, features = ["advapi", "kernel"] }
 # Sentry 0.49 使用 reqwest 0.13，诊断附件上传仍用工作区的 0.12。
 sentry-reqwest = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls"] }
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 tempfile = "3"

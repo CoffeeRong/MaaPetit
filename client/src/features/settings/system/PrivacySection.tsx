@@ -1,6 +1,5 @@
 import { useSettingMatch } from '@/features/settings/settingFilter';
 import { useTranslation } from 'react-i18next';
-import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { isTelemetryBlockedByBuild } from '@/stores/telemetrySwitch';
@@ -24,7 +23,7 @@ export function PrivacySection() {
     setHelpImproveSoftware,
     setHelpImproveUsageTelemetry,
     setHelpImproveCoastalSamples,
-    setAllHelpImprove,
+    disableAllHelpImprove,
     projectInterface,
   } = useAppStore(
     useShallow((state) => ({
@@ -39,7 +38,7 @@ export function PrivacySection() {
       setHelpImproveSoftware: state.setHelpImproveSoftware,
       setHelpImproveUsageTelemetry: state.setHelpImproveUsageTelemetry,
       setHelpImproveCoastalSamples: state.setHelpImproveCoastalSamples,
-      setAllHelpImprove: state.setAllHelpImprove,
+      disableAllHelpImprove: state.disableAllHelpImprove,
       projectInterface: state.projectInterface,
     })),
   );
@@ -122,19 +121,20 @@ export function PrivacySection() {
         </div>
       )}
 
-      {/* 帮助改进软件（支持一键关闭全部，也可分项独立开关） */}
-      <div
-        id="card-telemetry"
-        hidden={
-          !show(
-            'settings.helpImproveSoftware',
-            'settings.helpImproveDiagnostics',
-            'settings.helpImproveUsageTelemetry',
-            'settings.helpImproveCoastalSamples',
-          )
-        }
-        className="mp-card"
-      >
+      {/* 帮助改进软件（仅桌面端可用，支持一键关闭全部，也可分项独立开关） */}
+      {tauriRuntime && (
+        <div
+          id="card-telemetry"
+          hidden={
+            !show(
+              'settings.helpImproveSoftware',
+              'settings.helpImproveDiagnostics',
+              'settings.helpImproveUsageTelemetry',
+              'settings.helpImproveCoastalSamples',
+            )
+          }
+          className="mp-card"
+        >
         <div className="mp-card-head flex items-center justify-between gap-3">
           <div className="inline-flex items-center gap-1 min-w-0">
             <h3 className="mp-card-title">{t('settings.helpImproveSoftware')}</h3>
@@ -147,20 +147,13 @@ export function PrivacySection() {
               }
             />
           </div>
-          {!telemetryBlocked && (
+          {!telemetryBlocked && anyTelemetryEnabled && (
             <button
               type="button"
-              onClick={() => setAllHelpImprove(!anyTelemetryEnabled)}
-              className={clsx(
-                'mp-btn mp-btn-sm shrink-0',
-                anyTelemetryEnabled
-                  ? 'mp-btn-ghost text-text-secondary hover:text-error'
-                  : 'mp-btn-ghost text-accent',
-              )}
+              onClick={disableAllHelpImprove}
+              className="mp-btn mp-btn-sm mp-btn-ghost shrink-0 text-text-secondary hover:text-error"
             >
-              {anyTelemetryEnabled
-                ? t('settings.helpImproveDisableAll')
-                : t('settings.helpImproveEnableAll')}
+              {t('settings.helpImproveDisableAll')}
             </button>
           )}
         </div>
@@ -230,7 +223,8 @@ export function PrivacySection() {
             />
           </div>
         </div>
-      </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -676,9 +676,11 @@ export interface AppSettings {
   autoStartRemovedInstanceName?: string; // 被删除的自动执行配置名称（用于提示用户）
   /** 前置动作轮询设备就绪后、连接前的额外延迟秒数（默认 5，仅通过编辑 mxu.json 修改） */
   preActionConnectDelaySec?: number;
-  /** 是否开启错误与崩溃诊断上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
+  /** 隐私政策遥测同意记录（需匹配当前政策版本且时间戳有效，遥测开关才会生效） */
+  telemetryConsent?: TelemetryConsentRecord;
+  /** 是否开启错误与崩溃诊断上报（帮助改进软件），默认 false；需有效隐私政策同意记录后才生效，调试 / 开发版本强制关闭 */
   helpImproveSoftware?: boolean;
-  /** 是否开启匿名功能与性能统计上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启匿名功能与性能统计上报（帮助改进软件），默认 false；需有效隐私政策同意记录后才生效，调试 / 开发版本强制关闭 */
   helpImproveUsageTelemetry?: boolean;
   /** Windows HDR 画面兼容模式：自动识别 / 强制浮点采集 / 关闭（默认 auto） */
   hdrCaptureMode?: HdrCaptureMode;
@@ -690,7 +692,7 @@ export interface AppSettings {
   windowPinClickThrough?: boolean;
   /** 仅记录手动选择的不透明度，不保存自动值。 */
   windowPinOpacity?: number;
-  /** 是否开启视觉场景采样上报（钓鱼与白线路线，自动遮罩 UID），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启视觉场景采样上报（钓鱼与白线路线，自动遮罩 UID），默认 false；需有效隐私政策同意记录后才生效，调试 / 开发版本强制关闭 */
   helpImproveCoastalSamples?: boolean;
   /** 独立调试信息悬浮窗配置（默认关闭） */
   debugOverlay?: DebugOverlaySettings;
@@ -698,6 +700,13 @@ export interface AppSettings {
   aggregatorSource?: AggregatorSource;
   /** 玩的是哪个区服：游戏里的一天从什么时候开始，社区市场看哪边的数据，都跟着它 */
   gameServer?: GameServer;
+}
+
+export interface TelemetryConsentRecord {
+  /** 已确认的隐私政策版本（如 '1.0'） */
+  policyVersion: string;
+  /** 确认时间戳（Unix 毫秒正有限数） */
+  confirmedAt: number;
 }
 
 // MXU 配置文件完整结构

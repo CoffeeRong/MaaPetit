@@ -25,6 +25,7 @@ const sources: SettingsSource[] = manifest.import.map((file) =>
   JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')),
 );
 const project = {
+  version: '1.0.0',
   setting: sources.flatMap((source) => source.setting ?? []),
   option: Object.assign({}, ...sources.map((source) => source.option)),
 };
@@ -39,6 +40,7 @@ vi.mock('@/components/options/OptionEditor', () => ({
     globalScope ? createElement('span', { 'data-option': optionKey }) : null,
 }));
 const delivery = vi.hoisted(() => ({ enable: false, botCommands: false, botControl: false }));
+const telemetry = vi.hoisted(() => ({ software: false, usage: false, coastal: false }));
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (select: (state: unknown) => unknown) => select({
     externalNotification: { delivery },
@@ -50,15 +52,15 @@ vi.mock('@/stores/appStore', () => ({
     fishingOverlay: { enabled: false, antiCapture: false },
     debugOverlay: { enabled: false, antiCapture: false },
     minimapSettings: { autoShow: false },
-    helpImproveSoftware: false,
-    helpImproveUsageTelemetry: false,
-    helpImproveCoastalSamples: false,
+    helpImproveSoftware: telemetry.software,
+    helpImproveUsageTelemetry: telemetry.usage,
+    helpImproveCoastalSamples: telemetry.coastal,
     setFishingOverlay: () => {},
     setDebugOverlay: () => {},
     setHelpImproveSoftware: () => {},
     setHelpImproveUsageTelemetry: () => {},
     setHelpImproveCoastalSamples: () => {},
-    setAllHelpImprove: () => {},
+    disableAllHelpImprove: () => {},
   }),
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }) }));
@@ -127,8 +129,9 @@ it('keeps the grouped desktop and web navigation in display order', () => {
   expect(settingsPages(false, true)).toEqual(
     pages.filter((p) => p.id !== 'overlays' && p.id !== 'ai-assistant'),
   );
-  // Privacy (including UID cover) stays visible in WebUI on every host.
-  expect(settingsPages(false, true).some((p) => p.id === 'privacy')).toBe(true);
+  // Privacy stays visible in WebUI on Windows hosts (for UID cover) and is hidden on non-Windows WebUI.
+  expect(settingsPages(false, true, true).some((p) => p.id === 'privacy')).toBe(true);
+  expect(settingsPages(false, true, false).some((p) => p.id === 'privacy')).toBe(false);
   expect(settingsPages(true, false)).toEqual(pages.filter((p) => p.id !== 'update'));
 });
 
@@ -271,4 +274,29 @@ it('anchors the support navigation group to the bottom outside active search', (
   );
   expect(source).toContain("const pinSupportBottom = !matches && index > 0 && item.group === 'support';");
   expect(source).toContain("pinSupportBottom ? 'mt-auto' : index > 0 && 'mt-1'");
+});
+
+it('does not offer a one-click enable-all button for telemetry in Privacy', () => {
+  vi.stubEnv('DEV', false);
+  Object.assign(platform, { desktop: true, backendOS: 'windows', controllerName: 'petit_windows' });
+  Object.assign(telemetry, { software: false, usage: false, coastal: false });
+  try {
+    const offHtml = renderToStaticMarkup(createElement(PrivacySection));
+    expect(offHtml).not.toContain('settings.helpImproveEnableAll');
+    expect(offHtml).not.toContain('settings.helpImproveDisableAll');
+
+    telemetry.software = true;
+    const onHtml = renderToStaticMarkup(createElement(PrivacySection));
+    expect(onHtml).not.toContain('settings.helpImproveEnableAll');
+    expect(onHtml).toContain('settings.helpImproveDisableAll');
+
+    // WebUI does not persist or reflect host telemetry switches, so the telemetry card is desktop-only.
+    platform.desktop = false;
+    const webHtml = renderToStaticMarkup(createElement(PrivacySection));
+    expect(webHtml).not.toContain('id="card-telemetry"');
+  } finally {
+    vi.unstubAllEnvs();
+    Object.assign(platform, { desktop: false, backendOS: 'windows', controllerName: 'petit_windows' });
+    Object.assign(telemetry, { software: false, usage: false, coastal: false });
+  }
 });

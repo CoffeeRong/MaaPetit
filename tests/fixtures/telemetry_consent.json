@@ -1,0 +1,123 @@
+{
+  "policyVersion": "1.0",
+  "cases": [
+    {
+      "name": "missing_settings_keys",
+      "settings": {},
+      "expectedConsent": false,
+      "expectedSoftware": false
+    },
+    {
+      "name": "switch_true_without_consent",
+      "settings": {
+        "helpImproveSoftware": true
+      },
+      "expectedConsent": false,
+      "expectedSoftware": false
+    },
+    {
+      "name": "consent_not_an_object",
+      "settings": {
+        "helpImproveSoftware": true,
+        "telemetryConsent": "1.0"
+      },
+      "expectedConsent": false,
+      "expectedSoftware": false
+    },
+    {
+      "name": "stale_policy_version",
+      "settings": {
+        "helpImproveSoftware": true,
+        "telemetryConsent": {
+          "policyVersion": "0.9",
+          "confirmedAt": 1766000000000
+        }
+      },
+      "expectedConsent": false,
+      "expectedSoftware": false
+    },
+    {
+      "name": "zero_confirmed_at",
+      "settings": {
+        "helpImproveSoftware": true,
+        "telemetryConsent": {
+          "policyVersion": "1.0",
+          "confirmedAt": 0
+        }
+      },
+      "expectedConsent": false,
+      "expectedSoftware": false
+    },
+    {
+      "name": "negative_confirmed_at",
+      "settings": {
+        "helpImproveSoftware": true,
+        "telemetryConsent": {
+          "policyVersion": "1.0",
+          "confirmedAt": -42
+        }
+      },
+      "expectedConsent": false,
+      "expectedSoftware": false
+    },
+    {
+      "name": "string_confirmed_at",
+      "settings": {
+        "helpImproveSoftware": true,
+        "telemetryConsent": {
+          "policyVersion": "1.0",
+          "confirmedAt": "1766000000000"
+        }
+      },
+      "expectedConsent": false,
+      "expectedSoftware": false
+    },
+    {
+      "name": "valid_consent_with_switch_false",
+      "settings": {
+        "helpImproveSoftware": false,
+        "telemetryConsent": {
+          "policyVersion": "1.0",
+          "confirmedAt": 1766000000000
+        }
+      },
+      "expectedConsent": true,
+      "expectedSoftware": false
+    },
+    {
+      "name": "valid_consent_with_switch_missing",
+      "settings": {
+        "telemetryConsent": {
+          "policyVersion": "1.0",
+          "confirmedAt": 1766000000000
+        }
+      },
+      "expectedConsent": true,
+      "expectedSoftware": false
+    },
+    {
+      "name": "valid_consent_with_switch_string_true",
+      "settings": {
+        "helpImproveSoftware": "true",
+        "telemetryConsent": {
+          "policyVersion": "1.0",
+          "confirmedAt": 1766000000000
+        }
+      },
+      "expectedConsent": true,
+      "expectedSoftware": false
+    },
+    {
+      "name": "valid_consent_with_switch_true",
+      "settings": {
+        "helpImproveSoftware": true,
+        "telemetryConsent": {
+          "policyVersion": "1.0",
+          "confirmedAt": 1766000000000
+        }
+      },
+      "expectedConsent": true,
+      "expectedSoftware": true
+    }
+  ]
+}

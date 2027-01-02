@@ -1145,17 +1145,16 @@ export default {
       'Gửi báo cáo sự cố, thống kê tác vụ, cùng nhật ký và ảnh chụp lỗi liên quan từ các tác vụ thất bại đến Sentry để khắc phục sự cố. Nhật ký và ảnh chụp có thể chứa thông tin tài khoản game. Bạn có thể tắt bất cứ lúc nào.',
     helpImproveDiagnostics: 'Chẩn đoán lỗi & sự cố',
     helpImproveDiagnosticsHint:
-      'Gửi ngăn xếp sự cố, vết tác vụ và nhật ký/ảnh chụp lỗi (đã che UID ở góc dưới bên phải) để khắc phục sự cố.',
+      'Gửi ngăn xếp sự cố, vết tác vụ và nhật ký/ảnh chụp lỗi (đã che UID ở góc dưới bên phải và tiêu đề điện thoại trong game) để khắc phục sự cố.',
     helpImproveUsageTelemetry: 'Dữ liệu sử dụng & hiệu năng ẩn danh',
     helpImproveUsageTelemetryHint:
       'Báo cáo kết quả tác vụ không chứa thông tin cá nhân, hiệu suất câu cá/chặt gỗ và thống kê backend hiển thị/suy luận (tối đa 24 sự kiện/ngày mỗi thiết bị, không có UID hay đường dẫn).',
     helpImproveCoastalSamples: 'Lấy mẫu cảnh hình ảnh',
     helpImproveCoastalSamplesHint:
-      'Thỉnh thoảng tải lên các khung hình quan trọng đã che UID trong tác vụ câu cá và tuyến đường vạch trắng (tối đa 8/ngày mỗi thiết bị, ưu tiên lần trượt và cảnh tối) để cải thiện mô hình thị giác bóng cá và vạch trắng.',
+      'Thỉnh thoảng tải lên các khung hình quan trọng đã che UID ở góc dưới bên phải và tiêu đề điện thoại trong game trong tác vụ câu cá và tuyến đường vạch trắng (tối đa 8/ngày mỗi thiết bị, ưu tiên lần trượt và cảnh tối) để cải thiện mô hình thị giác bóng cá và vạch trắng.',
     helpImproveCardHint:
-      "Không thu thập thông tin tài khoản hay nội dung nhạy cảm dạng văn bản; ảnh chụp tự động che UID ở góc dưới bên phải. Có thể tắt tất cả bằng một lần nhấp hoặc bật/tắt từng mục.",
+      "Mặc định tắt tất cả. Không thu thập thông tin tài khoản hay nội dung nhạy cảm dạng văn bản; ảnh chụp tự động che UID ở góc dưới bên phải và tiêu đề điện thoại trong game. Có thể bật từng mục hoặc tắt tất cả bằng một lần nhấp.",
     helpImproveDisableAll: "Tắt tất cả",
-    helpImproveEnableAll: "Bật tất cả",
     helpImproveSoftwareDisabledHint:
       'Báo cáo dữ liệu ẩn danh bị tắt trong bản debug / phát triển.',
     maxLogsPerInstance: 'Số nhật ký tối đa mỗi phiên bản',
@@ -2947,6 +2946,19 @@ export default {
   // First-Run Setup Wizard
   firstRun: {
     stepNotice: 'Thông báo',
+    stepPrivacy: 'Quyền riêng tư & Dữ liệu',
+    privacyTitle: 'Quyền riêng tư & Dữ liệu tùy chọn',
+    privacySubtitle:
+      'Cả ba mục đều tắt theo mặc định. Dữ liệu ẩn danh chỉ được gửi cho các mục bạn chủ động bật và xác nhận.',
+    privacyUpgradeBanner:
+      'Theo Chính sách quyền riêng tư v{{version}}, các tùy chọn đo lường từ phiên bản trước đã được đặt lại thành tắt. Bạn có thể bật từng mục hoặc giữ tắt tất cả để tiếp tục.',
+    privacyScreenshotBadge: 'Có ảnh chụp · Tự động che UID',
+    privacyContributionNote: 'Sự tiến bộ của MaaPetit đến từ dữ liệu đo từ xa do người dùng đóng góp. Dù quyết định thế nào, chúng tôi luôn tôn trọng bạn.',
+    privacyFooterNote:
+      'Từ chối hoặc tắt bất kỳ lúc nào trong Cài đặt › Quyền riêng tư & Bảo vệ không ảnh hưởng đến tính năng tự động hóa cục bộ.',
+    privacyPolicyLink: 'Xem toàn bộ chính sách quyền riêng tư',
+    privacyConfirmContinue: 'Xác nhận & Tiếp tục',
+    privacyChangeLaterHint: 'Có thể thay đổi bất kỳ lúc nào trong Cài đặt › Quyền riêng tư & Bảo vệ',
     stepGoals: 'Bạn muốn tự động hóa những gì?',
     stepPrepare: 'Chuẩn bị game',
     freeNoticeTitle: 'Tuyên bố miễn phí & mã nguồn mở',

@@ -233,11 +233,11 @@ Python Agent 运行在独立子进程 `./python/python.exe -u -m maapetit.agent 
 
 ## 遥测与隐私边界
 
-MaaPetit 的诊断与遥测设计遵循最小化与默认脱敏原则，代码层面的硬边界分布在 `interface.json`、`client/src/stores/telemetrySwitch.ts`、`client/src/services/telemetryService.ts`、`client/src-tauri/crates/maapetit-telemetry/src/telemetry.rs` 与 `coastal_samples.py` 中：
+MaaPetit 的诊断与遥测设计遵循最小化与默认脱敏原则，代码层面的硬边界分布在 `interface.json`、`client/src/stores/telemetrySwitch.ts`、`client/src/services/telemetryService.ts`、`client/src-tauri/crates/maapetit-config/src/telemetry.rs`、`client/src-tauri/crates/maapetit-telemetry/src/telemetry.rs` 与 `coastal_samples.py` 中：
 
-1. **开发构建强制熔断**：前端 `isTelemetryBlockedByBuild()` 在 `import.meta.env.DEV` 或非正式发行构建下直接禁用遥测通道，本地开发调试不会向线上端点发送杂音数据。
+1. **开发构建强制熔断**：前端 `isTelemetryBlockedByBuild()`（判定 `import.meta.env.DEV` 或非正式发行版本）与 Rust 端 `maapetit-config/src/telemetry.rs` 的 `is_telemetry_debug_version()`（判定调试或非正式发行版本）共同在非正式构建下禁用遥测通道，本地开发调试不会向线上端点发送杂音数据。
 2. **剔除系统身份信息**：Rust 端初始化 Sentry 时固定设置 `send_default_pii(false)`，仅使用由本机硬件标识单向哈希生成的匿名 `MACHINE_ID`，不采集操作系统登录名、计算机名、IP 或账号信息。
-3. **三项独立用户开关**：用户在设置中可随时分别开关 `helpImproveSoftware`（错误与崩溃诊断，含失败日志与遮罩 UID 的失败现场截图包）、`helpImproveUsageTelemetry`（匿名功能与性能统计，每日最多 40 条结构化 JSON，不含 UID 与路径）和 `helpImproveCoastalSamples`（视觉场景采样，覆盖钓鱼与白线路线任务，每日最多 8 张，优先异常与暗光场景）。
+3. **三项默认关闭、需在当前隐私政策下逐项明确同意的独立用户开关**：用户可在首次启动引导或设置中按需分别开启 `helpImproveSoftware`（错误与崩溃诊断，含失败日志与遮罩 UID 的失败现场截图包）、`helpImproveUsageTelemetry`（匿名功能与性能统计，每日最多 40 条结构化 JSON，不含 UID 与路径）和 `helpImproveCoastalSamples`（视觉场景采样，覆盖钓鱼与白线路线任务，每日最多 8 张，优先异常与暗光场景）。
 4. **自由文本折叠脱敏**：前端 `summarizeInputValue` 在上报任务配置摘要时，会将所有自由文本输入字段（如官方启动器本地路径、自定义兑换码、过滤关键词、Webhook 地址）统一脱敏为 `'filled'` 或 `'empty'` 两个枚举状态，原始字符串绝不出本机。
 5. **游戏截图遮黑 UID**：无论是开发者采图（`InspectUIAction`）、失败现场诊断附件，还是 `coastal_samples.py` 的钓鱼与白线路线视觉采样，都会在编码 JPEG/PNG 前先调用 `diagnostics.diagnostic_image(frame, full_frame=True)`，把玩家 UID 会出现的两处涂黑：画面右下角，以及游戏内手机标题里名字下面的一行。仅凭截图无法判断手机是否打开，因此两处每张都涂。游戏四周也可能有黑边，夜里和画面分不清，因此不看像素，只按截图的宽高列出游戏可能占的位置（整张，以及夹在黑边中间的 16:10、16:9 和 21:9），每个位置都涂这两处。宿主上传和导出的截图、客户端的反馈截图都按 `resource/data/diagnostic_images.json` 里的数，用同一套算法。任务失败时，宿主上传 `on_error/` 里的 PNG 和 JPEG 前会再涂一次，无法解码或尺寸不像整张游戏画面的不上传，张数记在事件的 `attachment.warnings`。
 

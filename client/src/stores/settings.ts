@@ -27,7 +27,7 @@ import { loadExternalNotificationSettings, serializeExternalNotificationSettings
 import { DEFAULT_LOG_RETENTION_DAYS, resolveLogRetentionPolicy } from '@/utils/storagePolicy';
 import { clampBackgroundBlur } from '@/utils/wallpaper';
 import { patchWebUIAppearance, patchWebUILayout, type WebUIAppearance, type WebUILayout } from './appearanceStorage';
-import { isTelemetryBlockedByBuild } from './telemetrySwitch';
+import { hasValidTelemetryConsent, isTelemetryBlockedByBuild, normalizeTelemetryConsent } from './telemetrySwitch';
 
 /** Each browser keeps these itself (`appearanceStorage.ts`), as it need not look like the program on the desktop. What the host has of them stays as it is */
 type Own<Key> = Key extends keyof WebUIAppearance ? { own: 'appearance' } : Key extends keyof WebUILayout ? { own: 'layout' } : { own?: never };
@@ -190,23 +190,37 @@ export const SAVED_OTHERWISE = {
     read: (reading) => retention(reading).logRetentionConfigured,
     write: (logRetentionConfigured) => ({ logRetentionConfigured }),
   }),
+  telemetryConsent: otherwise<AppSettings['telemetryConsent'], 'telemetryConsent'>({
+    keys: ['telemetryConsent'],
+    first: undefined,
+    read: ({ saved }) => normalizeTelemetryConsent(saved.telemetryConsent),
+    write: (telemetryConsent) => ({ telemetryConsent }),
+  }),
   helpImproveSoftware: otherwise({
     keys: ['helpImproveSoftware'],
-    first: true,
-    read: (reading) => mayReport(reading) && (reading.saved.helpImproveSoftware ?? true),
+    first: false,
+    read: (reading) =>
+      mayReport(reading) &&
+      hasValidTelemetryConsent(reading.saved.telemetryConsent) &&
+      reading.saved.helpImproveSoftware === true,
     write: (helpImproveSoftware) => ({ helpImproveSoftware }),
   }),
-  // It had no switch of its own at first, and whoever had turned the other one off meant both
   helpImproveUsageTelemetry: otherwise({
     keys: ['helpImproveUsageTelemetry'],
-    first: true,
-    read: (reading) => mayReport(reading) && (reading.saved.helpImproveUsageTelemetry ?? reading.saved.helpImproveCoastalSamples ?? true),
+    first: false,
+    read: (reading) =>
+      mayReport(reading) &&
+      hasValidTelemetryConsent(reading.saved.telemetryConsent) &&
+      reading.saved.helpImproveUsageTelemetry === true,
     write: (helpImproveUsageTelemetry) => ({ helpImproveUsageTelemetry }),
   }),
   helpImproveCoastalSamples: otherwise({
     keys: ['helpImproveCoastalSamples'],
-    first: true,
-    read: (reading) => mayReport(reading) && (reading.saved.helpImproveCoastalSamples ?? true),
+    first: false,
+    read: (reading) =>
+      mayReport(reading) &&
+      hasValidTelemetryConsent(reading.saved.telemetryConsent) &&
+      reading.saved.helpImproveCoastalSamples === true,
     write: (helpImproveCoastalSamples) => ({ helpImproveCoastalSamples }),
   }),
   explorationSettings: otherwise({

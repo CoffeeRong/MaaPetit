@@ -31,6 +31,12 @@ fn startup_survives_missing_ca_certificates() {
             r#"{"name":"offline","version":"1.0.0","telemetry":{"sentry":{"dsn":"https://public@127.0.0.1:9/1"}}}"#,
         )
         .unwrap();
+        std::fs::create_dir_all(dir.path().join("config")).unwrap();
+        std::fs::write(
+            dir.path().join("config/mxu-offline.json"),
+            r#"{"version":"2","instances":[],"settings":{"helpImproveSoftware":true,"telemetryConsent":{"policyVersion":"1.0","confirmedAt":1766000000000}}}"#,
+        )
+        .unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -223,8 +229,8 @@ impl Drop for RunTelemetryTestGuard {
             drop(guard);
             sentry::Hub::main().bind_client(None);
         });
-        DIAGNOSTICS_ENABLED.store(true, Ordering::SeqCst);
-        ROUTE_TELEMETRY_ENABLED.store(true, Ordering::SeqCst);
+        DIAGNOSTICS_ENABLED.store(false, Ordering::SeqCst);
+        ROUTE_TELEMETRY_ENABLED.store(false, Ordering::SeqCst);
     }
 }
 
@@ -366,4 +372,53 @@ fn an_event_says_how_many_screenshots_were_left_out() {
     };
     assert_eq!(status, "not_maskable");
     assert!(detail.contains("(2 left out)"), "{detail}");
+}
+
+#[test]
+fn startup_config_defaults_disabled_and_requires_valid_consent() {
+    let cases = [
+        (None, false),
+        (Some(r#"{"version":"2","instances":[],"settings":{"helpImproveSoftware":true}}"#), false),
+        (
+            Some(
+                r#"{"version":"2","instances":[],"settings":{"helpImproveSoftware":true,"telemetryConsent":{"policyVersion":"0.9","confirmedAt":1766000000000}}}"#,
+            ),
+            false,
+        ),
+        (
+            Some(
+                r#"{"version":"2","instances":[],"settings":{"helpImproveSoftware":true,"telemetryConsent":{"policyVersion":"1.0","confirmedAt":0}}}"#,
+            ),
+            false,
+        ),
+        (
+            Some(
+                r#"{"version":"2","instances":[],"settings":{"helpImproveSoftware":false,"telemetryConsent":{"policyVersion":"1.0","confirmedAt":1766000000000}}}"#,
+            ),
+            false,
+        ),
+        (
+            Some(
+                r#"{"version":"2","instances":[],"settings":{"helpImproveSoftware":true,"telemetryConsent":{"policyVersion":"1.0","confirmedAt":1766000000000}}}"#,
+            ),
+            true,
+        ),
+    ];
+
+    for (config_json, expected_enabled) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("interface.json"),
+            r#"{"name":"optin","version":"1.0.0","telemetry":{"sentry":{"dsn":"https://public@127.0.0.1:9/1"}}}"#,
+        )
+        .unwrap();
+        if let Some(json_str) = config_json {
+            std::fs::create_dir_all(dir.path().join("config")).unwrap();
+            std::fs::write(dir.path().join("config/mxu-optin.json"), json_str).unwrap();
+        }
+        let state = AppConfigState::open(dir.path(), dir.path());
+        let cfg = build_startup_config(&state).expect("startup config");
+        assert_eq!(cfg.enabled, expected_enabled, "config_json={config_json:?}");
+        assert!(!cfg.route_telemetry_enabled);
+    }
 }

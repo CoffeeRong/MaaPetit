@@ -6,7 +6,7 @@
 //! 设计要点：
 //! - DSN 仅来自 interface.json 的 `telemetry.sentry.dsn`；空 DSN 或未开启时不初始化、不上报。
 //! - 初始化发生在 Tauri `setup()`（早于前端），使 WebView 起来之前的崩溃也能覆盖。
-//! - 用户开关（帮助改进软件）与构建期闸门（调试 / 开发版本）都在本模块判定。
+//! - 用户同意与开关（帮助改进软件）及构建期闸门由 `maapetit-config::telemetry` 统一判定，本模块按其结果启停。
 //! - `send_default_pii = false`；结构化日志与截图附件均随现有“帮助改进软件”开关启停。
 //! - 网络：SDK 后台异步发送、队列有界，退出时单独限制整个遥测收尾的等待时间。
 //! - 事件模型：一次进程运行 = 一个 Session（Release Health），
@@ -49,11 +49,11 @@ static TELEMETRY_GUARD: Mutex<Option<sentry::ClientInitGuard>> = Mutex::new(None
 static TELEMETRY_CONFIG: Mutex<Option<TelemetryInitConfig>> = Mutex::new(None);
 static LIFECYCLE: LazyLock<Lifecycle> = LazyLock::new(Lifecycle::new);
 /// 错误与运行诊断开关（崩溃、任务 Span、失败事件与截图）。
-static DIAGNOSTICS_ENABLED: AtomicBool = AtomicBool::new(true);
+static DIAGNOSTICS_ENABLED: AtomicBool = AtomicBool::new(false);
 /// 每次用户切换错误诊断开关时递增，用于在途外部截图上传立即取消。
 static DIAGNOSTICS_CONSENT_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// 路线与坐标调优遥测开关（航点偏移、脱困与采集交互统计）。
-static ROUTE_TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(true);
+static ROUTE_TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(false);
 /// 匿名机器 ID（计算一次后复用，同时作为 Sentry user.id）。
 static MACHINE_ID: OnceLock<String> = OnceLock::new();
 /// 最新完整性校验结果（status, reason），用于给遥测事件与日志打标签。
@@ -78,8 +78,8 @@ pub struct TelemetryInitConfig {
     pub dsn: String,
     /// 是否启用错误与运行诊断（用户 opt-in 且非调试版）。
     pub enabled: bool,
-    /// 是否启用路线与坐标调优遥测（默认开启）。
-    #[serde(default = "default_true")]
+    /// 是否启用路线与坐标调优遥测（默认关闭）。
+    #[serde(default)]
     pub route_telemetry_enabled: bool,
     /// release：MXU@<mxuVersion>+<appName>@<appVersion>。
     pub release: String,
@@ -302,10 +302,6 @@ const fn default_sample_rate() -> f32 {
     1.0
 }
 
-const fn default_true() -> bool {
-    true
-}
-
 fn sync_feature_flags(enabled: bool, route_enabled: bool) {
     let prev = DIAGNOSTICS_ENABLED.swap(enabled, Ordering::SeqCst);
     if prev != enabled {
@@ -406,14 +402,12 @@ fn build_startup_config(app_config: &AppConfigState) -> Option<TelemetryInitConf
     let app_name = app_config.loaded_project_name().unwrap_or_default().to_string();
     let app_version = project_interface.version.unwrap_or("0.0.0").to_string();
 
-    // 用户开关缺省视为开启，与前端 `helpImproveSoftware ?? true` 一致
+    // 严格 opt-in：必须同时具备当前隐私政策有效同意记录与显式 true 开关
     let (enabled, route_telemetry_enabled, channel) = {
         let config = app_config.snapshot().value;
         let settings = config.get("settings");
         let enabled = settings
-            .and_then(|s| s.get("helpImproveSoftware"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+            .is_some_and(|s| maapetit_config::telemetry_switch_enabled(s, "helpImproveSoftware"));
         let route_telemetry_enabled = false;
         let channel = settings
             .and_then(|s| s.get("mirrorChyan"))
@@ -472,31 +466,9 @@ fn is_blocked_by_build(app_version: &str) -> bool {
     cfg!(debug_assertions) || is_debug_version(app_version)
 }
 
-/// 资源项目版本是否为非正式版本，与前端 `isDebugVersion` 保持一致。
+/// 资源项目版本是否为非正式版本，委托给 `maapetit_config` 与前端 `isDebugVersion` 保持一致。
 fn is_debug_version(version: &str) -> bool {
-    if version.is_empty() {
-        return false;
-    }
-    if version == "DEBUG_VERSION" {
-        return true;
-    }
-
-    let normalized = version.trim_start_matches(['v', 'V']);
-
-    if let Ok(parsed) = semver::Version::parse(normalized) {
-        if parsed.pre.is_empty() {
-            return false;
-        }
-        // 仅 beta / rc 属于对外预发布，其余（ci.123、alpha.1 等）按调试版处理
-        return !parsed
-            .pre
-            .as_str()
-            .split('.')
-            .any(|tag| tag == "beta" || tag == "rc");
-    }
-
-    // 与前端一致：无法解析的版本不额外限制，也不以 1.0.0 为最低版本。
-    false
+    maapetit_config::is_telemetry_debug_version(version)
 }
 
 fn publish_config(config: TelemetryInitConfig) -> Option<u64> {

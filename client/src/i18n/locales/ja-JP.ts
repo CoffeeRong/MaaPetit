@@ -1267,17 +1267,16 @@ export default {
       'クラッシュ、タスク統計、失敗したタスクの関連ログとエラースクリーンショットを Sentry に送信し、問題の調査に役立てます。ログや画像にはゲームのアカウント情報が含まれる場合があります。いつでも無効にできます。',
     helpImproveDiagnostics: 'エラーとクラッシュ診断',
     helpImproveDiagnosticsHint:
-      'クラッシュ情報、タスクトレース、失敗時のログとスクリーンショット（右下 UID マスク済み）を送信して問題調査に役立てます。',
+      'クラッシュ情報、タスクトレース、失敗時のログとスクリーンショット（右下およびゲーム内スマホタイトルの UID マスク済み）を送信して問題調査に役立てます。',
     helpImproveUsageTelemetry: '匿名機能・パフォーマンス統計',
     helpImproveUsageTelemetryHint:
       'UID やパスを含まないタスク成否、釣り・伐採効率、解像度や推論バックエンド統計を送信（1 端末あたり 1 日最大 40 件）し、品質改善に役立てます。',
     helpImproveCoastalSamples: '視覚シーンサンプリング',
     helpImproveCoastalSamplesHint:
-      '釣りや白線ルート実行中に右下 UID をマスクしたキーフレーム画像を低頻度で送信（1 端末あたり 1 日最大 8 枚、異常・暗所優先）し、魚影や白線認識モデルの改善に役立てます。',
+      '釣りや白線ルート実行中に右下およびゲーム内スマホタイトルの UID をマスクしたキーフレーム画像を低頻度で送信（1 端末あたり 1 日最大 8 枚、異常・暗所優先）し、魚影や白線認識モデルの改善に役立てます。',
     helpImproveCardHint:
-      'アカウント情報や機密平文は送信せず、スクリーンショットは右下 UID を自動マスクします。一括オフや項目別の切り替えが可能です。',
+      '既定ではすべてオフです。アカウント情報や機密平文は送信せず、スクリーンショットは右下とゲーム内スマホタイトルの UID を自動マスクします。項目別のオンや一括オフが可能です。',
     helpImproveDisableAll: 'すべてオフ',
-    helpImproveEnableAll: 'すべてオン',
     helpImproveSoftwareDisabledHint: 'デバッグ / 開発版のため、匿名データ送信は無効になっています',
     maxLogsPerInstance: 'インスタンスあたりのログ上限',
     maxLogsPerInstanceHint: '上限を超えると古いログから自動的に破棄します（推奨 500～2000）',
@@ -3067,6 +3066,19 @@ export default {
   // 初回セットアップウィザード
   firstRun: {
     stepNotice: 'ご利用案内',
+    stepPrivacy: 'プライバシーとデータ',
+    privacyTitle: 'プライバシーと任意データ送信',
+    privacySubtitle:
+      '以下の 3 項目は既定でオフです。明示的にオンにして確認した項目のみ匿名データを送信します。',
+    privacyUpgradeBanner:
+      'プライバシーポリシー v{{version}} に従い、旧バージョンの任意テレメトリ設定は既定でオフにリセットされました。必要に応じて個別にオンにするか、すべてオフのまま続行できます。',
+    privacyScreenshotBadge: 'スクショ含む · UID 自動マスク',
+    privacyContributionNote: 'MaaPetit の進歩は、ユーザーのテレメトリデータの提供に支えられています。いずれにせよ、あなたの判断を尊重します。',
+    privacyFooterNote:
+      '拒否しても、後から「設定 › プライバシーと保護」でオフにしても、ローカルの自動化機能には影響しません。',
+    privacyPolicyLink: 'プライバシーポリシー全文を見る',
+    privacyConfirmContinue: '確認して続行',
+    privacyChangeLaterHint: '「設定 › プライバシーと保護」からいつでも変更できます',
     stepGoals: 'やりたいことを選ぶ',
     stepPrepare: 'ゲームの準備',
     freeNoticeTitle: '無料オープンソース・転売防止のお知らせ',

@@ -13,7 +13,7 @@ import { patchWebUIAppearance } from '@/stores/appearanceStorage';
 import { isTauri } from '@/utils/paths';
 import { moveItem } from '@/utils/lists';
 import { changedSetting } from '../settings';
-import { isTelemetryBlockedByBuild, setTelemetryEnabled } from '../telemetrySwitch';
+import { createTelemetryConsent, isTelemetryBlockedByBuild, setTelemetryEnabled } from '../telemetrySwitch';
 import { persistRuntimeLogs } from '@/utils/runtimeLogPersistence';
 import { VALID_LOG_RETENTION_DAYS } from '@/utils/storagePolicy';
 import type { AppState } from '../types';
@@ -95,26 +95,56 @@ export function createPreferencesSlice(set: AppStore['setState'], get: AppStore[
       // 调试 / 开发版本强制关闭，忽略开启请求
       const blocked = isTelemetryBlockedByBuild(get().projectInterface);
       const next = blocked ? false : enabled;
-      set({ helpImproveSoftware: next });
+      set(
+        next
+          ? { helpImproveSoftware: true, telemetryConsent: createTelemetryConsent() }
+          : { helpImproveSoftware: false },
+      );
       setTelemetryEnabled(next, false);
     },
     setHelpImproveUsageTelemetry: (enabled) => {
       const blocked = isTelemetryBlockedByBuild(get().projectInterface);
-      set({ helpImproveUsageTelemetry: blocked ? false : enabled });
+      const next = blocked ? false : enabled;
+      set(
+        next
+          ? { helpImproveUsageTelemetry: true, telemetryConsent: createTelemetryConsent() }
+          : { helpImproveUsageTelemetry: false },
+      );
     },
     setHelpImproveCoastalSamples: (enabled) => {
       const blocked = isTelemetryBlockedByBuild(get().projectInterface);
-      set({ helpImproveCoastalSamples: blocked ? false : enabled });
-    },
-    setAllHelpImprove: (enabled) => {
-      const blocked = isTelemetryBlockedByBuild(get().projectInterface);
       const next = blocked ? false : enabled;
+      set(
+        next
+          ? { helpImproveCoastalSamples: true, telemetryConsent: createTelemetryConsent() }
+          : { helpImproveCoastalSamples: false },
+      );
+    },
+    disableAllHelpImprove: () => {
       set({
-        helpImproveSoftware: next,
-        helpImproveUsageTelemetry: next,
-        helpImproveCoastalSamples: next,
+        helpImproveSoftware: false,
+        helpImproveUsageTelemetry: false,
+        helpImproveCoastalSamples: false,
       });
-      setTelemetryEnabled(next, false);
+      setTelemetryEnabled(false, false);
+    },
+    applyTelemetryPreferences: ({
+      helpImproveSoftware,
+      helpImproveUsageTelemetry,
+      helpImproveCoastalSamples,
+    }) => {
+      const blocked = isTelemetryBlockedByBuild(get().projectInterface);
+      const software = blocked ? false : helpImproveSoftware;
+      const usage = blocked ? false : helpImproveUsageTelemetry;
+      const coastal = blocked ? false : helpImproveCoastalSamples;
+      const anyEnabled = software || usage || coastal;
+      set({
+        helpImproveSoftware: software,
+        helpImproveUsageTelemetry: usage,
+        helpImproveCoastalSamples: coastal,
+        telemetryConsent: anyEnabled ? createTelemetryConsent() : undefined,
+      });
+      setTelemetryEnabled(software, false, { immediate: true });
     },
     addCustomAccent: (accent) => {
       set((state) => ({

@@ -50,12 +50,13 @@ const pages: TocItem[] = [
 
 /**
  * Desktop-only pages (`overlays`, `ai-assistant`) stay hidden in the LAN WebUI;
- * `privacy` is always shown because the UID cover setting can also be toggled from WebUI.
+ * `privacy` stays visible in WebUI on Windows hosts (for the UID cover), and is hidden on non-Windows WebUI
+ * where both screen privacy and desktop-only telemetry cards are absent.
  */
-export function settingsPages(desktop: boolean, updates: boolean) {
+export function settingsPages(desktop: boolean, updates: boolean, windows = true) {
   return pages.filter(
     ({ id }) =>
-      (desktop || (id !== 'overlays' && id !== 'ai-assistant')) &&
+      (desktop || (id !== 'overlays' && id !== 'ai-assistant' && (windows || id !== 'privacy'))) &&
       (updates || id !== 'update'),
   );
 }

@@ -1270,17 +1270,16 @@ export default {
       'Send crash reports, task statistics, and relevant logs and error screenshots from failed tasks to Sentry for troubleshooting. Logs and screenshots may contain game account information. You can turn this off at any time.',
     helpImproveDiagnostics: 'Error & Crash Diagnostics',
     helpImproveDiagnosticsHint:
-      'Send crash stacks, task traces, and failure logs/screenshots (with bottom-right UID masked) for troubleshooting.',
+      'Send crash stacks, task traces, and failure logs/screenshots (with bottom-right and in-game phone title UID masked) for troubleshooting.',
     helpImproveUsageTelemetry: 'Anonymous Usage & Performance Telemetry',
     helpImproveUsageTelemetryHint:
       'Report PII-free task outcomes, fishing/logging efficiency, and display/inference backend stats (at most 40 events/day per device, no UID or paths).',
     helpImproveCoastalSamples: 'Visual Scene Sampling',
     helpImproveCoastalSamplesHint:
-      'Occasionally upload UID-masked key frames during fishing and white-line route tasks (at most 8/day per device, prioritizing misses and dark scenes) to improve fish shadow and white-line vision models.',
+      'Occasionally upload key frames with bottom-right and in-game phone title UID masked during fishing and white-line route tasks (at most 8/day per device, prioritizing misses and dark scenes) to improve fish shadow and white-line vision models.',
     helpImproveCardHint:
-      'No account info or sensitive plaintext is collected, and screenshots automatically mask the bottom-right UID. Disable all in one click or toggle individually.',
+      'Disabled by default. No account info or sensitive plaintext is collected, and screenshots mask UID regions at the bottom-right and in-game phone title. Opt in individually or disable all in one click.',
     helpImproveDisableAll: 'Disable all',
-    helpImproveEnableAll: 'Enable all',
     helpImproveSoftwareDisabledHint:
       'Anonymous data reporting is disabled in debug / development builds.',
     maxLogsPerInstance: 'Max logs per workflow',
@@ -3071,6 +3070,19 @@ export default {
   // First-Run Setup Wizard
   firstRun: {
     stepNotice: 'Notice',
+    stepPrivacy: 'Privacy & Data',
+    privacyTitle: 'Privacy & Optional Telemetry',
+    privacySubtitle:
+      'All three options are off by default. Anonymous data is uploaded only for items you explicitly enable and confirm.',
+    privacyUpgradeBanner:
+      'Under Privacy Policy v{{version}}, optional telemetry and sampling switches from previous versions have been reset to off. Enable individual items if you wish, or keep all off to continue.',
+    privacyScreenshotBadge: 'Screenshots · UID masked',
+    privacyContributionNote: 'MaaPetit improves because of the telemetry data our users choose to share. Either way, we respect your decision.',
+    privacyFooterNote:
+      'Declining or turning off any option later in Settings › Privacy & Protection does not affect local automation features.',
+    privacyPolicyLink: 'View full privacy policy',
+    privacyConfirmContinue: 'Confirm & Continue',
+    privacyChangeLaterHint: 'You can change this anytime in Settings › Privacy & Protection',
     stepGoals: 'What would you like to automate?',
     stepPrepare: 'Prepare the Game',
     freeNoticeTitle: 'Free & Open-Source Statement',

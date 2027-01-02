@@ -1,10 +1,29 @@
 import { useState } from 'react';
 import { useAppStore } from '@/stores/appStore';
+import { hasValidTelemetryConsent, isTelemetryBlockedByBuild } from '@/stores/telemetrySwitch';
+import type { TelemetryConsentRecord } from '@/types/config';
+import type { ProjectInterface } from '@/types/interface';
+import { isTauri } from '@/utils/paths';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
-/** Keep in step with SETUP_VERSION in FirstRunSetup, which stays lazily loaded. */
-export const SETUP_VERSION = 1;
+/** First-run wizard milestones: 1 = notice & presets, 2 = privacy opt-in step. */
+export const SETUP_VERSION_NOTICE = 1;
+export const SETUP_VERSION = 2;
+
+export function needsFirstRunSetup(
+  setupVersion: number,
+  projectInterface: ProjectInterface | null,
+  telemetryConsent: TelemetryConsentRecord | undefined,
+): boolean {
+  if (setupVersion < SETUP_VERSION_NOTICE) return true;
+  if (setupVersion < SETUP_VERSION) {
+    if (!projectInterface) return false;
+    if (hasValidTelemetryConsent(telemetryConsent)) return false;
+    return isTauri() && !isTelemetryBlockedByBuild(projectInterface);
+  }
+  return false;
+}
 
 type LoadingState = 'loading' | 'success' | 'error';
 
@@ -49,6 +68,7 @@ export function useAppBindings() {
       setRightPanelCollapsed: state.setRightPanelCollapsed,
       onboardingCompleted: state.onboardingCompleted,
       setupVersion: state.setupVersion,
+      telemetryConsent: state.telemetryConsent,
       backgroundImage: state.backgroundImage,
     })),
   );

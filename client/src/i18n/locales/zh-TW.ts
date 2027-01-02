@@ -1265,17 +1265,16 @@ export default {
       '向 Sentry 傳送崩潰、任務統計及失敗任務的相關日誌與錯誤截圖，協助排查問題。日誌和截圖可能包含遊戲帳號資訊，可隨時關閉。',
     helpImproveDiagnostics: '錯誤與崩潰診斷',
     helpImproveDiagnosticsHint:
-      '回報崩潰堆疊、任務鏈路及失敗任務的日誌與錯誤截圖（自動遮罩右下角 UID），用於快速定位故障。',
+      '回報崩潰堆疊、任務鏈路及失敗任務的日誌與錯誤截圖（自動遮罩右下角與遊戲內手機標題處 UID），用於快速定位故障。',
     helpImproveUsageTelemetry: '匿名功能與效能統計',
     helpImproveUsageTelemetryHint:
       '回報不含 UID、路徑或聊天內容的任務成敗、釣魚/砍樹效率與解析度/推論後端統計（每台裝置每日最多 40 條），用於衡量版本品質。',
     helpImproveCoastalSamples: '視覺場景採樣',
     helpImproveCoastalSamplesHint:
-      '在釣魚與白線路線任務中低頻上傳已遮罩右下角 UID 的關鍵幀截圖（每台裝置每日最多 8 張，優先異常與暗光場景），用於持續最佳化魚影與白線識別模型。',
+      '在釣魚與白線路線任務中低頻上傳已遮罩右下角與遊戲內手機標題處 UID 的關鍵幀截圖（每台裝置每日最多 8 張，優先異常與暗光場景），用於持續最佳化魚影與白線識別模型。',
     helpImproveCardHint:
-      '所有回報均不含帳號或明文敏感資訊、截圖自動遮罩右下角 UID，可一鍵全部關閉或分項獨立開關。',
+      '預設全部關閉；所有回報均不含帳號或明文敏感資訊，截圖自動遮罩右下角與遊戲內手機標題處 UID，可逐項按需開啟或一鍵全部關閉。',
     helpImproveDisableAll: '一鍵全部關閉',
-    helpImproveEnableAll: '一鍵全部開啟',
     helpImproveSoftwareDisabledHint: '目前為除錯 / 開發版本，已停用匿名資料回報',
     maxLogsPerInstance: '每個實例保留的日誌上限',
     maxLogsPerInstanceHint: '超出上限會自動丟棄最舊的日誌（建議 500～2000）',
@@ -3025,6 +3024,17 @@ export default {
   // 首次啟動設定精靈
   firstRun: {
     stepNotice: '使用須知',
+    stepPrivacy: '隱私與資料',
+    privacyTitle: '隱私與可選資料回報',
+    privacySubtitle: '以下三項均預設關閉。僅在你明確開啟並確認後，軟體才會依所選項目上傳匿名資料。',
+    privacyUpgradeBanner:
+      '依據隱私政策 v{{version}}，舊版本的可選遙測與採樣開關已重設為預設關閉。你可以依需求逐項開啟，或全部保持關閉直接繼續。',
+    privacyScreenshotBadge: '含截圖 · 自動遮擋 UID',
+    privacyContributionNote: 'MaaPetit 的進步離不開使用者的遙測資料貢獻。無論如何，我們尊重你的決定。',
+    privacyFooterNote: '拒絕或隨時在「設定 › 隱私與保護」中關閉不影響任何本機自動化功能。',
+    privacyPolicyLink: '檢視完整隱私政策',
+    privacyConfirmContinue: '確認並繼續',
+    privacyChangeLaterHint: '可隨時在「設定 › 隱私與保護」中變更',
     stepGoals: '你想用它做什麼',
     stepPrepare: '準備遊戲',
     freeNoticeTitle: '免費開源防詐騙聲明',
