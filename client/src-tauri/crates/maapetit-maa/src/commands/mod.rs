@@ -13,6 +13,7 @@ pub(crate) mod run;
 pub(crate) mod state;
 pub(crate) mod toolkit;
 pub(crate) mod window_hold;
+pub mod window_selection;
 
 #[cfg(windows)]
 mod task_power;

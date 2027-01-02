@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use maapetit_hdr::ManagedController;
 
-use super::types::MaaState;
+use super::types::{ControllerConfig, MaaState};
 use maapetit_storage as utils;
 
 pub const ERR_MAA_UNAVAILABLE: &str = "SHOP_OCR_MAA_UNAVAILABLE";
@@ -181,7 +181,10 @@ fn is_petit_planet_window(name: &str, class_name: &str) -> bool {
     lower_class == "unitywndclass" && lower_name.contains("petit")
 }
 
-fn capture_via_existing_instance(state: &MaaState) -> Option<MaaImageBuffer> {
+fn capture_via_existing_instance(
+    state: &MaaState,
+    selected_handle: Option<u64>,
+) -> Option<MaaImageBuffer> {
     let (controller, is_busy) = {
         let instances = state.instances.lock().ok()?;
         instances
@@ -190,6 +193,16 @@ fn capture_via_existing_instance(state: &MaaState) -> Option<MaaImageBuffer> {
                 let ctrl = inst.controller.as_ref()?;
                 if !ctrl.connected() {
                     return None;
+                }
+                // With a manually selected window, only reuse the instance
+                // that is actually connected to it; capturing another
+                // instance's stream (e.g. the game's own window) would read
+                // the wrong screen.
+                if let Some(selected) = selected_handle {
+                    match inst.controller_config.as_ref() {
+                        Some(ControllerConfig::Win32 { handle, .. }) if *handle == selected => {}
+                        _ => return None,
+                    }
                 }
                 Some((ctrl.clone(), inst.busy()))
             })
@@ -214,13 +227,23 @@ fn capture_via_existing_instance(state: &MaaState) -> Option<MaaImageBuffer> {
 }
 
 fn capture_via_win32_window() -> Result<MaaImageBuffer, String> {
-    let windows = catch_toolkit_ffi(Toolkit::find_desktop_windows)?
-        .map_err(|_| ERR_TOOLKIT_UNAVAILABLE.to_string())?;
-    let target = windows
-        .iter()
-        .find(|w| is_petit_planet_window(&w.window_name, &w.class_name))
-        .ok_or_else(|| ERR_WINDOW_NOT_FOUND.to_string())?;
-    let hwnd = target.hwnd;
+    // A manually selected window (e.g. Moonlight) wins over the game's own
+    // class/title, exactly as it does for discovery and connection. While a
+    // selection exists, do not fall back to guessing a different window.
+    let manual = super::window_selection::active_window();
+    let hwnd = if manual.is_some() {
+        super::window_selection::active_resolved_window()
+            .ok_or_else(|| ERR_WINDOW_NOT_FOUND.to_string())?
+            .handle as usize
+    } else {
+        let windows = catch_toolkit_ffi(Toolkit::find_desktop_windows)?
+            .map_err(|_| ERR_TOOLKIT_UNAVAILABLE.to_string())?;
+        let target = windows
+            .iter()
+            .find(|w| is_petit_planet_window(&w.window_name, &w.class_name))
+            .ok_or_else(|| ERR_WINDOW_NOT_FOUND.to_string())?;
+        target.hwnd
+    };
 
     let mut guard = runtime()
         .capture
@@ -650,7 +673,16 @@ pub async fn aggregator_capture_shop_item_impl(
     let state = state.clone();
     tokio::task::spawn_blocking(move || {
         state.library.ensure_loaded().map_err(|_| ERR_MAA_UNAVAILABLE.to_string())?;
-        let image = match capture_via_existing_instance(&state) {
+        let selected_handle = if super::window_selection::active_window().is_some() {
+            Some(
+                super::window_selection::active_resolved_window()
+                    .ok_or_else(|| ERR_WINDOW_NOT_FOUND.to_string())?
+                    .handle,
+            )
+        } else {
+            None
+        };
+        let image = match capture_via_existing_instance(&state, selected_handle) {
             Some(img) if img.width() > 0 && img.height() > 0 => img,
             _ => capture_via_win32_window()?,
         };
