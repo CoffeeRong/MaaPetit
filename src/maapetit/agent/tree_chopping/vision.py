@@ -777,6 +777,36 @@ def segment_tiles_and_canopy(
     )
 
 
+def _path_pixels(
+    hsv: Frame, bgr: Frame, hud: MaskBool, resolved: TilePreset, calibration: TileLabCalibration | None,
+) -> MaskBool:
+    lighting = calibration.lighting if calibration is not None else None
+    if lighting is None:
+        lighting = _detect_path_lighting_hsv(hsv, bgr, resolved, PLAYER_TILE_CENTER_XY)
+    path_bool = np.zeros_like(hud)
+    for rng in active_path_ranges(resolved, lighting):
+        path_bool |= rng.match(hsv, bgr)
+    path_bool &= hud
+    return path_bool
+
+
+def _clean_tiles(pixels: MaskBool) -> Frame:
+    opening = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    closing = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+    opened = cv2.morphologyEx(pixels.astype(np.uint8) * 255, cv2.MORPH_OPEN, opening)
+    return cv2.morphologyEx(opened, cv2.MORPH_CLOSE, closing)
+
+
+def _path_components(pixels: MaskBool) -> Frame:
+    raw_path = _clean_tiles(pixels)
+    num_p, labels_p, stats_p, _ = cv2.connectedComponentsWithStats(raw_path)
+    path_mask = np.zeros_like(raw_path)
+    for lp in range(1, num_p):
+        if int(stats_p[lp, cv2.CC_STAT_AREA]) >= 220:
+            path_mask[labels_p == lp] = 255
+    return path_mask
+
+
 def _segment_tiles_and_canopy_uncached(
     frame: Frame,
     preset: TilePreset | str | Mapping[str, Any] | None = None,
@@ -791,13 +821,7 @@ def _segment_tiles_and_canopy_uncached(
     hud = build_chop_hud_mask(h, w) == 0
     player_free = build_player_sprite_mask(h, w) == 0
 
-    lighting = calibration.lighting if calibration is not None else None
-    if lighting is None:
-        lighting = _detect_path_lighting_hsv(hsv, bgr, resolved, PLAYER_TILE_CENTER_XY)
-    path_bool = np.zeros((h, w), dtype=bool)
-    for rng in active_path_ranges(resolved, lighting):
-        path_bool |= rng.match(hsv, bgr)
-    path_bool &= hud
+    path_bool = _path_pixels(hsv, bgr, hud, resolved, calibration)
 
     chop_bool = np.zeros((h, w), dtype=bool)
     for rng in resolved.chop_ranges:
@@ -866,19 +890,8 @@ def _segment_tiles_and_canopy_uncached(
         & (~chop_bool)
     )
 
-    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-    k_close = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
-
-    raw_path = cv2.morphologyEx(path_bool.astype(np.uint8) * 255, cv2.MORPH_OPEN, k_open)
-    raw_path = cv2.morphologyEx(raw_path, cv2.MORPH_CLOSE, k_close)
-    num_p, labels_p, stats_p, _ = cv2.connectedComponentsWithStats(raw_path)
-    path_mask = np.zeros_like(raw_path)
-    for lp in range(1, num_p):
-        if int(stats_p[lp, cv2.CC_STAT_AREA]) >= 220:
-            path_mask[labels_p == lp] = 255
-
-    raw_chop = cv2.morphologyEx(chop_bool.astype(np.uint8) * 255, cv2.MORPH_OPEN, k_open)
-    raw_chop = cv2.morphologyEx(raw_chop, cv2.MORPH_CLOSE, k_close)
+    path_mask = _path_components(path_bool)
+    raw_chop = _clean_tiles(chop_bool)
 
     sx = w / 1280.0
     sy = h / 720.0
@@ -1422,17 +1435,28 @@ def estimate_grid_skew_deg(
     preset: TilePreset | str | Mapping[str, Any] | None = None,
     *,
     calibration: TileLabCalibration | None = None,
+    require_road_edges: bool = False,
 ) -> float | None:
     """Estimate signed horizontal camera yaw skew (`[-45, +45]` deg) via 4-fold polygon-edge circular mean.
 
     Uses the smooth continuous `path_mask` main rail as the primary datum (falling back to `path | chop`
     only when `< 420` path pixels are visible) so side `chop` spurs never perturb the rail edge angle.
     """
-    path_mask, chop_mask, _ = segment_tiles_and_canopy(
-        frame,
-        preset=preset,
-        calibration=calibration,
-    )
+    resolved = resolve_tile_preset(preset)
+    if require_road_edges and not resolved.chop_ranges and calibration is None:
+        # A road-only preset cannot produce a chop fallback or a relative Lab
+        # anchor. Skip canopy, trunk and task-spot analysis for this measurement.
+        bgr = frame[:, :, :3]
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        hud = build_chop_hud_mask(*frame.shape[:2]) == 0
+        path_mask = _path_components(_path_pixels(hsv, bgr, hud, resolved, None))
+        chop_mask = None
+    else:
+        path_mask, chop_mask, _ = segment_tiles_and_canopy(frame, preset=resolved, calibration=calibration)
+    return _grid_skew_from_masks(path_mask, chop_mask, require_road_edges)
+
+
+def _grid_skew_from_masks(path_mask: Frame, chop_mask: Frame | None, require_road_edges: bool) -> float | None:
     h, w = path_mask.shape[:2]
     ox, oy = PLAYER_TILE_CENTER_XY
     foreshorten = float(GRID_STEP_Y) / float(GRID_STEP_X)  # 0.75
@@ -1441,11 +1465,24 @@ def estimate_grid_skew_deg(
     x0, x1 = max(0, int(round(w * 0.06))), min(w, int(round(w * 0.92)))
     band = np.zeros_like(path_mask)
     band[y0:y1, x0:x1] = path_mask[y0:y1, x0:x1]
-    if int(np.count_nonzero(band)) < 420:
-        union = cv2.bitwise_or(path_mask, chop_mask)
-        band[y0:y1, x0:x1] = union[y0:y1, x0:x1]
-    if int(np.count_nonzero(band)) < 420:
-        return None
+    if cv2.countNonZero(band) < 420:
+        if chop_mask is None:
+            return None
+        region = band[y0:y1, x0:x1]
+        cv2.bitwise_or(region, chop_mask[y0:y1, x0:x1], dst=region)
+        if cv2.countNonZero(band) < 420:
+            return None
+
+    # On broad paving, clipping can create longer axis-aligned edges than the real road.
+    # Exclude artificial boundaries for standalone alignment, leaving route behavior intact.
+    interior = None
+    road_edges: list[tuple[float, float]] = []
+    if require_road_edges:
+        blocked = cv2.bitwise_or(build_chop_hud_mask(h, w), build_player_sprite_mask(h, w))
+        usable = np.zeros_like(band)
+        usable[y0:y1, x0:x1] = cv2.bitwise_not(blocked[y0:y1, x0:x1])
+        # Account for the 4.5 px polygon simplification tolerance.
+        interior = cv2.erode(usable, np.ones((11, 11), dtype=np.uint8))
 
     contours, _ = cv2.findContours(band, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     sum_cos4 = 0.0
@@ -1469,10 +1506,41 @@ def estimate_grid_skew_deg(
             seg_len = math.hypot(dx, dy)
             if seg_len < 24.0:
                 continue
+            if interior is not None:
+                # Short contours from leaves, shadows and furniture can outnumber road edges.
+                if seg_len < w * 0.08:
+                    continue
+                # The player can hide the center of an otherwise visible road.
+                visible = 0
+                for t in (0.25, 0.5, 0.75):
+                    mx = int(round(ox + float(p0[0]) + dx * t))
+                    my = int(round(oy + (float(p0[1]) + dy * t) * foreshorten))
+                    if interior[my, mx]:
+                        visible += 1
+                if visible < 2:
+                    continue
             ang4 = 4.0 * math.atan2(dy, dx)
+            if interior is not None:
+                road_edges.append((ang4, seg_len))
             sum_cos4 += seg_len * math.cos(ang4)
             sum_sin4 += seg_len * math.sin(ang4)
             total_len += seg_len
+
+    if require_road_edges:
+        # Demand two agreeing edges and a majority by length. Work in fourfold
+        # angle space so perpendicular sides of the same paving count together.
+        if len(road_edges) < 2:
+            return None
+        agreement = math.cos(math.radians(4 * 5))
+        groups = (
+            [(a, length) for a, length in road_edges if math.cos(a - ref) >= agreement]
+            for ref, _ in road_edges
+        )
+        group = max(groups, key=lambda edges: sum(length for _, length in edges))
+        if len(group) < 2 or sum(length for _, length in group) <= total_len / 2:
+            return None
+        sum_cos4 = sum(length * math.cos(a) for a, length in group)
+        sum_sin4 = sum(length * math.sin(a) for a, length in group)
 
     if total_len < 30.0 or math.hypot(sum_cos4, sum_sin4) < 0.15 * total_len:
         return None

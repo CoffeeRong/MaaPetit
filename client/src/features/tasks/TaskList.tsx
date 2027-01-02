@@ -1,6 +1,7 @@
+import { LoopContext, LoopRows } from './TaskLoop';
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { isTaskAvailable, isPretaskName } from '@/tasks';
-import { useCallback, useRef, useEffect } from 'react';
+import { useCallback, useContext, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
@@ -455,6 +456,7 @@ export function TaskList({
     })),
   );
 
+  const { drafts } = useContext(LoopContext);
   const isInstanceRunning = instance?.isRunning || false;
   const { state: menuState, showAt: showMenuAt, hide: hideMenu } = useContextMenu();
   const { importFromClipboard, importFromFile } = useImportConfigActions(instance?.id ?? '');
@@ -487,6 +489,11 @@ export function TaskList({
       // 使用 requestAnimationFrame 确保 DOM 已更新
       requestAnimationFrame(() => {
         // 使用 instant 避免与任务入场动画冲突产生视觉跳动
+        const activeBlock = scrollContainerRef.current?.querySelector('[data-adding-loop]');
+        if (activeBlock) {
+          activeBlock.lastElementChild?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+          return;
+        }
         scrollContainerRef.current?.scrollTo({
           top: scrollContainerRef.current.scrollHeight,
           behavior: 'instant',
@@ -703,7 +710,7 @@ export function TaskList({
   const showPreActions = preActions.length > 0;
   const canReorderPreActions = !isInstanceRunning && preActions.length > 1;
 
-  if (tasks.length === 0) {
+  if (tasks.length === 0 && drafts.length === 0) {
     const emptyBody = desktopMode ? (
       <div className="flex-1 flex flex-col items-center justify-center text-center px-5 py-8 gap-2.5 min-h-[140px]">
         <ListTodo className="w-8 h-8 text-text-muted opacity-30" />
@@ -839,30 +846,16 @@ export function TaskList({
           )}
 
           {/* 任务列表 */}
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleDragEnd}
-            modifiers={[restrictHorizontalMovement]}
-          >
-            <SortableContext
-              items={normalTasks.map((t) => t.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              <div className={desktopMode ? 'space-y-1' : 'space-y-2'}>
-                {normalTasks.map((task) => (
-                  <TaskItem
-                    key={task.id}
-                    instanceId={instance.id}
-                    task={task}
-                    desktopMode={desktopMode}
-                    isSelected={desktopMode && selectedTaskId === task.id}
-                    onSelect={desktopMode ? () => onSelectTask?.(task.id) : undefined}
-                  />
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
+          <LoopRows tasks={normalTasks} instance={instance} sensors={sensors}>{task => (
+            <TaskItem
+              key={task.id}
+              instanceId={instance.id}
+              task={task}
+              desktopMode={desktopMode}
+              isSelected={desktopMode && selectedTaskId === task.id}
+              onSelect={desktopMode ? () => onSelectTask?.(task.id) : undefined}
+            />
+          )}</LoopRows>
         </div>
       </FloatingScroll>
       {menuState.isOpen && (

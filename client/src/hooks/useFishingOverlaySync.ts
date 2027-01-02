@@ -1,3 +1,4 @@
+import { materializeLoops } from '@/utils/taskLoop';
 import { useIslandResources } from './useIslandResources';
 import { useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -89,7 +90,7 @@ export function islandTask(state: FishingTaskState, mode: IslandSceneMode) {
   for (const inst of candidates) {
     if (!inst.isRunning) continue;
     const statuses = state.instanceTaskRunStatus?.[inst.id];
-    const task = inst.selectedTasks.find(item => statuses?.[item.id] === 'running');
+    const task = materializeLoops(inst.selectedTasks).find(item => statuses?.[item.id] === 'running');
     if (!task) continue;
     const entry = entries.get(task.taskName);
     const route = task.optionValues?.SixFishing_RouteOnly;
@@ -144,7 +145,8 @@ function findIslandActivity(
 
     const statuses = instanceTaskRunStatus?.[inst.id];
     if (statuses && Object.keys(statuses).length > 0) {
-      const runningTasks = inst.selectedTasks.filter((task) => statuses[task.id] === 'running');
+      const queue = materializeLoops(inst.selectedTasks);
+      const runningTasks = queue.filter((task) => statuses[task.id] === 'running');
       if (runningTasks.length > 0) {
         for (const task of runningTasks) {
           const scene = classifyIslandTask(task, taskEntriesByName);
@@ -153,7 +155,7 @@ function findIslandActivity(
         continue;
       }
 
-      const nextPendingTask = inst.selectedTasks.find((task) => statuses[task.id] === 'pending');
+      const nextPendingTask = queue.find((task) => statuses[task.id] === 'pending');
       if (nextPendingTask) {
         const scene = classifyIslandTask(nextPendingTask, taskEntriesByName);
         if (matches(scene)) return { instance: inst, scene };

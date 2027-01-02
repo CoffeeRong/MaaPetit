@@ -103,8 +103,8 @@ const ORDINARY: &[BuiltinTask] = &[
     BuiltinTask {
         key: "custom_movement",
         entry: "MaaPetit_CustomMovement",
-        zh: "自定义移动",
-        en: "Custom Movement",
+        zh: "自定义行动",
+        en: "Custom Actions",
     },
     BuiltinTask {
         key: crate::FishingScene::Coast.task_name(),

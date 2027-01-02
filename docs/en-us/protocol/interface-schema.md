@@ -174,7 +174,7 @@ Hidden/developer tasks exist for developer testing and manual UI snapshot calibr
 | `coastal_patrol_test` | `tasks/Fishing.json` | `MaaPetit_CoastalPatrolTest` | `developer` (hidden) | `false` | None |
 | `inspect_daily_ui` | `tasks/Fishing.json` | `MaaPetit_InspectUI` | `developer` (hidden) | `false` | `Inspect_Tag` |
 | `auto_recovery` | `tasks/AutoRecovery.json` | `MaaPetit_AutoRecovery` | `experimental` | `false` | `AutoRecovery_UseStarCode` (off by default) enables `AutoRecovery_StarCode` on Windows; `AutoRecovery_CustomMovement` switch with an ordered list of steps in `AutoRecovery_Movements` |
-| `custom_movement` | `tasks/CustomMovement.json` | `MaaPetit_CustomMovement` | `experimental` | `false` | `CustomMovement_Movements` with an ordered list of movement or wait steps |
+| `custom_movement` | `tasks/CustomMovement.json` | `MaaPetit_CustomMovement` | `experimental` | `false` | `CustomMovement_Movements` with an ordered list of actions |
 | `daily_routine` | `tasks/Daily.json` | `MaaPetit_DailyRoutine` | `daily` (dev placeholder) | `false` | `Daily_Modules`, `Daily_T1_Modules`, `Daily_T2_Modules`, `Daily_BuyStarAnchors`, `Daily_CropMarketMinRatio`, `Daily_StarExpressMaxOrders`, `Daily_ReturnHome`, `Daily_SkipCompletedToday`, `Daily_LittleCornerBrowseCount`, `Daily_DeleteReadMail`, `GameKey_Phone`, `GameKey_Map`, `GameKey_Backpack`, `GameKey_Interact` |
 | `crop_market_check` | `tasks/Daily.json` | `MaaPetit_CropMarket` | `daily` (dev placeholder) | `false` | `Daily_CropMarketMinRatio`, `GameKey_Map`, `GameKey_Interact` |
 | `galactic_bazaar_daily` | `tasks/Daily.json` | `MaaPetit_GalacticBazaar` | `daily` (dev placeholder) | `false` | `GameKey_Map`, `GameKey_Phone` |
@@ -486,9 +486,23 @@ These 10 options belong to the `[daily]` placeholder tasks (`daily_routine`, `cr
 | --- | --- | --- | --- | --- |
 | `AutoRecovery_UseStarCode` | Use a Star Code for Auto-Recovery | switch | No | `Yes`, `No` |
 | `AutoRecovery_StarCode` | Destination Star Code | input | — | `star_code` |
-| `AutoRecovery_CustomMovement` | Custom Movement After Returning Home | switch | Yes | `Yes`, `No` |
-| `AutoRecovery_Movements` | Movement Steps | input | — | `steps` |
+| `AutoRecovery_CustomMovement` | Custom Actions After Returning Home | switch | Yes | `Yes`, `No` |
+| `AutoRecovery_Movements` | Action Steps | input | — | `steps` |
 
 | Key | Label | Type | Default case | Cases or inputs |
 | --- | --- | --- | --- | --- |
-| `CustomMovement_Movements` | Movement Steps | input | — | `steps` |
+| `CustomMovement_Movements` | Action Steps | input | — | `steps` |
+
+The client stores `steps` as a JSON string passed to `movements` at runtime. An exported steps file contains a nonempty array of pairs. Both the action and its argument are strings. See the [Custom Actions example](../manual/features/README.md#custom-actions).
+
+| Action | Argument |
+| --- | --- |
+| `forward`, `backward`, `left`, `right` | Seconds or a whole-cell count from `cells:1` to `cells:149` |
+| `wait`, `pickup_tap`, `pickup_hold`, `left_tap`, `left_hold` | 0.01–30 seconds with up to three decimal places |
+| `turn_left`, `turn_right` | 1–360 degrees with up to three decimal places |
+| `align_line`, `align_grid`, `align_player` | Fast `fast`, Standard `0` or Fine `fine` |
+| `chair_sit`, `chair_stand`, `chair_left`, `chair_right` | Fixed at `2` |
+| `enter_building`, `exit_building`, `fish_forward` | Fixed at `0`. The game screen determines completion. |
+| `neighbor_room`, `neighbor_anchor` | `any` or the neighbor's Chinese name |
+| `switch_tool` | `hand`, `rod`, `net`, `tongs`, `axe`, `shovel`, `water`, `roller` |
+| `off` | Skip this step |

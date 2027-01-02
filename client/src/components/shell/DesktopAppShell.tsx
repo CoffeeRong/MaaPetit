@@ -60,7 +60,7 @@ export function DesktopAppShell({
       data-window-platform={isTauri() ? detectPlatform() : undefined}
       className={`h-[100dvh] md:h-full w-full flex flex-col overflow-x-auto overflow-y-hidden md:overflow-hidden bg-bg-canvas relative ${backgroundImageDataUrl || snow ? 'has-background-image' : ''}`}
     >
-      <div className={`${currentPage === 'aggregator' ? 'min-w-0' : 'min-w-[375px] md:min-w-0'} w-full flex-1 min-h-0 flex flex-col relative`}>
+      <div className={`${currentPage === 'main' || currentPage === 'aggregator' ? 'min-w-0' : 'min-w-[375px] md:min-w-0'} w-full flex-1 min-h-0 flex flex-col relative`}>
         <BackgroundOverlay imageDataUrl={backgroundImageDataUrl} onError={onBackgroundError}>
           {snow && <SnowfallOverlay animate={interfaceMotionEnabled} wallpaper={!!backgroundImageDataUrl} />}
 

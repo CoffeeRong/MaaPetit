@@ -1,0 +1,16 @@
+[
+  ["enter_building", "0", true],
+  ["exit_building", "0", true],
+  ["enter_building", "0.0", true],
+  ["exit_building", "0.0", true],
+  ["fish_forward", "0.0", true],
+  ["enter_building", "2", false],
+  ["neighbor_room", "any", true],
+  ["neighbor_room", "云果", true],
+  ["neighbor_room", "0", false],
+  ["neighbor_room", "", false],
+  ["neighbor_anchor", "any", true],
+  ["neighbor_anchor", "绵朵莉", true],
+  ["neighbor_anchor", "0", false],
+  ["neighbor_anchor", "", false]
+]

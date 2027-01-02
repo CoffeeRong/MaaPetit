@@ -24,6 +24,9 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  Upload,
+  Undo2,
+  Redo2,
   FileText,
   History,
   Pencil,
@@ -39,6 +42,10 @@ import { useAppStore } from '@/stores/appStore';
 import { AddTaskPanel } from './AddTaskPanel';
 import { LogsPanel } from './LogsPanel';
 import { EmptyInstanceGuide, TaskList } from './TaskList';
+import { useFlowHistory } from './useFlowHistory';
+import { LoopContext } from './TaskLoop';
+import { loopRunProgress } from '@/utils/taskLoop';
+import { useTaskLoops } from './useTaskLoops';
 import { CheckboxMark } from '@/components/ui/TriStateCheckbox';
 import { TaskDetailPanel } from './task-item/TaskDetailPanel';
 import { ContextMenu, useContextMenu, type MenuItem } from '@/components/ui/ContextMenu';
@@ -755,28 +762,24 @@ export function TasksPage() {
   );
   const storedSelectedId = getSelectedTaskId(activeInstance?.id);
 
-  // Resolve and validate desktop focus per instance; fall back to running task or first task
-  const resolvedSelectedTask = useMemo(() => {
-    if (!activeInstance || tasks.length === 0) return null;
-    if (storedSelectedId) {
-      const exact = tasks.find((task) => task.id === storedSelectedId);
-      if (exact) return exact;
-    }
-    const statusMap = instanceTaskRunStatus[activeInstance.id];
-    if (statusMap) {
-      const running = tasks.find((task) => statusMap[task.id] === 'running');
-      if (running) return running;
-    }
-    return tasks[0] ?? null;
-  }, [activeInstance, tasks, storedSelectedId, instanceTaskRunStatus]);
+  const statusMap = activeInstance ? instanceTaskRunStatus[activeInstance.id] : undefined;
+  const runProgress = useMemo(() => activeInstance?.isRunning
+    ? loopRunProgress(tasks, statusMap) : null, [activeInstance?.isRunning, statusMap, tasks]);
+  const runningId = runProgress?.runningId;
+  const resolvedSelectedTask = tasks.find(task => task.id === storedSelectedId)
+    ?? tasks.find(task => task.id === runningId) ?? tasks[0] ?? null;
 
+  // Follow each change of running row once. The player can still inspect
+  // another row while that step is running.
+  const focusInstanceId = activeInstance?.id;
   useEffect(() => {
-    if (!activeInstance) return;
+    if (focusInstanceId && runningId) setSelectedTaskId(focusInstanceId, runningId);
+  }, [focusInstanceId, runningId, setSelectedTaskId]);
+  useEffect(() => {
+    if (!focusInstanceId || runningId) return;
     const targetId = resolvedSelectedTask?.id ?? null;
-    if (storedSelectedId !== targetId) {
-      setSelectedTaskId(activeInstance.id, targetId);
-    }
-  }, [activeInstance, resolvedSelectedTask, storedSelectedId, setSelectedTaskId]);
+    if (storedSelectedId !== targetId) setSelectedTaskId(focusInstanceId, targetId);
+  }, [focusInstanceId, runningId, resolvedSelectedTask, storedSelectedId, setSelectedTaskId]);
 
   const isRunning = Boolean(activeInstance?.isRunning);
   const prevRunningRef = useRef(isRunning);
@@ -830,21 +833,46 @@ export function TasksPage() {
 
   const someEnabled = enabledCount > 0 && !allEnabled;
 
-  const statusMap = activeInstance ? instanceTaskRunStatus[activeInstance.id] : undefined;
-  const runProgress = useMemo(() => {
-    if (!isRunning) return null;
-    const map = statusMap ?? {};
-    const activeTasks = tasks.filter((task) => task.enabled || task.runOnce || map[task.id]);
-    const total = Math.max(activeTasks.length, 1);
-    const completed = activeTasks.filter(
-      (task) => map[task.id] === 'succeeded' || map[task.id] === 'failed',
-    ).length;
-    const currentIndex = Math.min(completed + 1, total);
-    return { currentIndex, completed, total };
-  }, [isRunning, statusMap, tasks]);
-
   const presets = projectInterface?.preset ?? [];
-  const hasQueue = tasks.length > 0 || Boolean(activeInstance?.preActions?.length);
+  const { context, restoreDrafts } = useTaskLoops(instanceId, tasks, showAddTaskPanel && !isRunning, () => {
+    setShowAddTaskPanel(true);
+    if (isNarrowSplit) setNarrowPane('detail');
+  });
+  const { target, openLoop, drafts } = context;
+  const edit = useMemo(() => ({
+    selectedTasks: activeInstance?.selectedTasks ?? [],
+    preActions: activeInstance?.preActions,
+    selectedId: storedSelectedId ?? null,
+    drafts,
+  }), [activeInstance?.selectedTasks, activeInstance?.preActions, storedSelectedId, drafts]);
+  const history = useFlowHistory(
+    !instanceId || isRunning ? '' : JSON.stringify([instanceId, currentControllerName, currentResourceName]),
+    edit,
+    next => {
+      setShowAddTaskPanel(false);
+      restoreDrafts(next.drafts);
+      setSelectedTaskId(instanceId, next.selectedId);
+      updateInstance(instanceId, { selectedTasks: next.selectedTasks, preActions: next.preActions });
+    },
+  );
+  const hasQueue = drafts.length > 0 || tasks.length > 0 || Boolean(activeInstance?.preActions?.length);
+  const editActions = (
+    <div className="flex items-center gap-0.5">
+      {([
+        [Undo2, t('flowEdit.undo') + ' (Ctrl+Z)', history.undo, !history.canUndo],
+        [Redo2, t('flowEdit.redo') + ' (Ctrl+Shift+Z)', history.redo, !history.canRedo],
+        [Upload, t('flowEdit.importFlow'), () => void handleImportNewFlow('file'), !projectInterface?.name],
+        [Download, t('flowEdit.exportFlow'), () => activeInstance && handleExportFlowToFile(activeInstance),
+          !projectInterface?.name || !activeInstance?.selectedTasks.length],
+      ] as const).map(([Icon, label, action, disabled]) => (
+        <button key={label} type="button" aria-label={label} data-mp-tooltip={label}
+          disabled={disabled || isRunning} onClick={action}
+          className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30">
+          <Icon size={16} />
+        </button>
+      ))}
+    </div>
+  );
   const narrowPaneOptions = [
     { value: 'queue' as const, label: `${t('redesign.mobile.queueTab', '队列')} · ${tasks.length}` },
     { value: 'detail' as const, label: t('redesign.mobile.configTab', '配置') },
@@ -888,6 +916,7 @@ export function TasksPage() {
   );
 
   return (
+    <LoopContext.Provider value={context}>
     <PageFrame
       key="main-view"
       split
@@ -1088,7 +1117,7 @@ export function TasksPage() {
             )}
           >
             {/* 44px .queue-head */}
-            <div className="mp-queue-toolbar shrink-0 px-4 flex items-center justify-between gap-2 text-reading text-text-secondary select-none">
+            <div className="mp-queue-toolbar shrink-0 px-2 min-[375px]:px-4 flex items-center justify-between gap-1 text-reading text-text-secondary select-none">
               {isRunning && runProgress ? (
                 isMobile ? (
                   <span className="tabular-nums text-body text-text-secondary truncate">
@@ -1119,6 +1148,7 @@ export function TasksPage() {
                     }
                   />
 
+                  {editActions}
                   <Button
                     id="add-task-button"
                     variant="quiet"
@@ -1127,7 +1157,8 @@ export function TasksPage() {
                     ariaLabel={t('taskList.addTask')}
                     tooltip={t('taskList.addTask')}
                     onClick={() => {
-                      toggleAddTaskPanel();
+                      if (target) openLoop(null);
+                      else toggleAddTaskPanel();
                       if (isNarrowSplit) setNarrowPane('detail');
                     }}
                     aria-expanded={showAddTaskPanel}
@@ -1176,8 +1207,14 @@ export function TasksPage() {
             }
             className="mp-page-pane mp-island-pane flex-1 min-w-0 flex flex-col min-h-0 bg-bg-elevated overflow-hidden"
           >
+            {!hasQueue && !isRunning && (
+              <div className="flex justify-end px-4 pt-2">{editActions}</div>
+            )}
             {showAddTaskPanel ? (
-              <AddTaskPanel desktopMode onDone={() => setShowAddTaskPanel(false)} />
+              <AddTaskPanel desktopMode onDone={() => {
+                setShowAddTaskPanel(false);
+                if (isNarrowSplit && target) setNarrowPane('queue');
+              }} />
             ) : tasks.length === 0 ? (
               <EmptyInstanceGuide
                 instanceId={activeInstance.id}
@@ -1187,6 +1224,7 @@ export function TasksPage() {
               />
             ) : (
               <TaskDetailPanel
+                key={resolvedSelectedTask?.id}
                 instanceId={activeInstance.id}
                 task={resolvedSelectedTask}
                 runElapsedSec={runElapsedSec}
@@ -1656,5 +1694,6 @@ export function TasksPage() {
         />
       )}
     </PageFrame>
+    </LoopContext.Provider>
   );
 }

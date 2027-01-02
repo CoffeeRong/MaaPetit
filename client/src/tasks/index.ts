@@ -21,7 +21,7 @@ export { convertPresetOptionValue, createDefaultOptionValue, initializeAllOption
 export { findSwitchCase, isOptionModifiedFromDefault, splitPrimaryAndAdvancedOptions } from './optionHelpers';
 export { countFilledInputs, formatInputOptionViolation, getInputFieldPatternError, getInputMinFilled, normalizeInputFieldValue, validateInstanceInputOptions } from './inputOptionValidation';
 export { formatCheckboxCountViolation, getCheckboxMaxCount, getCheckboxMinCount, validateInstanceCheckboxCounts } from './checkboxOptionValidation';
-export { directions, movementStepsSummary, parseSteps, validStep, type Direction, type MovementStep } from './movementSteps';
+export { summarizeSteps, isWalking, movementSummaryKey, toolNames, parseStepFile, movementCells, movementSeconds, MAX_MOVEMENT_CELLS, changeAction, alignmentLevels, isAlignment, isDoor, isRoomAction, isChair, isTurn, directions, movementStepsSummary, parseSteps, validStep, type Direction, type MovementStep } from './movementSteps';
 export { collectPasswordPlaintextsFromRunnableTasks, decryptPasswordOptionValues, isPasswordInput, preparePasswordOptionValues, redactSecretsInText } from './passwordOptionValues';
 export { migrateAutoCookTask } from './autoCookMigration';
 export { migrateSpotFlow } from './spotFishingMigration';

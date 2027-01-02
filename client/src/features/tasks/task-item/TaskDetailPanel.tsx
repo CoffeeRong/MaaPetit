@@ -1,3 +1,4 @@
+import { loopStatus } from '@/utils/taskLoop';
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { FailureFeedbackButton } from '@/features/tasks/FailureFeedbackButton';
@@ -93,7 +94,7 @@ export function TaskDetailPanel({
   const instance = instances.find((i) => i.id === instanceId);
   const isInstanceRunning = instance?.isRunning || false;
   const taskRunStatus: TaskRunStatus = task
-    ? instanceTaskRunStatus[instanceId]?.[task.id] || 'idle'
+    ? loopStatus(task, instanceTaskRunStatus[instanceId])
     : 'idle';
 
   const isMxuTask = task ? isMxuSpecialTask(task.taskName) : false;
@@ -163,7 +164,7 @@ export function TaskDetailPanel({
   const disclosureLabel = descOpen ? t('taskItem.collapseDescription') : t('taskItem.expandDescription');
   const hasOptions = Boolean(taskDef?.option && taskDef.option.length > 0);
   const hasDescription = Boolean(rawDescription);
-  const canEditOptions = canEditTaskOptions({
+  const canEditOptions = !(isInstanceRunning && task.loop) && canEditTaskOptions({
     isInstanceRunning,
     taskRunStatus,
     taskName: task.taskName,
@@ -179,12 +180,12 @@ export function TaskDetailPanel({
     <FloatingScroll className="mp-pane-scroll px-3 py-4 md:px-5 md:py-5 lg:px-8 lg:py-6 @container">
       <div className="mp-flow-content w-full flex flex-col gap-4 md:gap-5">
         {isMobile && (
-          <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5 p-1.5 rounded-panel border border-border bg-bg-panel/70">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5 p-1.5 rounded-panel border border-border bg-bg-panel/70">
             <button
               type="button"
               disabled={isDetailRunBlocked}
               onClick={() => instance && void taskStartService.start(instance, { singleTaskId: task.id })}
-              className="h-8 px-2.5 rounded-sm border border-border-strong bg-bg-elevated text-xs font-semibold text-text-primary inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed hover:bg-bg-hover transition-colors"
+              className="h-8 min-w-0 px-1 min-[375px]:px-2.5 rounded-sm border border-border-strong bg-bg-elevated text-xs font-semibold text-text-primary inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed hover:bg-bg-hover transition-colors"
             >
               <Play className="w-3.5 h-3.5 text-accent shrink-0" />
               <span className="truncate">{t('contextMenu.runSingleTask')}</span>
@@ -193,7 +194,7 @@ export function TaskDetailPanel({
               type="button"
               disabled={isDetailRunBlocked}
               onClick={() => instance && void taskStartService.start(instance, { startFromTaskId: task.id })}
-              className="h-8 px-2.5 rounded-sm border border-border-strong bg-bg-elevated text-xs font-semibold text-text-primary inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed hover:bg-bg-hover transition-colors"
+              className="h-8 min-w-0 px-1 min-[375px]:px-2.5 rounded-sm border border-border-strong bg-bg-elevated text-xs font-semibold text-text-primary inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed hover:bg-bg-hover transition-colors"
             >
               <ChevronsDown className="w-3.5 h-3.5 text-accent shrink-0" />
               <span className="truncate">{t('contextMenu.runFromHere')}</span>

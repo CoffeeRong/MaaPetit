@@ -43,6 +43,14 @@ Each task row offers inline controls on the right and additional actions in its 
 | **Run Once** (right-click menu) | Includes an unchecked task in the next run only, then clears it afterward |
 | **Drag Handle** (left edge) | Reorders tasks within the queue |
 
+## Loops and flow editing
+
+For `A → (B, C) × 3 → D`, add A and create a loop from the task picker. Drag B and C into the indented area or add them from inside the loop. Type 3 for the total rounds, then put D outside the loop. The execution order is `A → B → C → B → C → B → C → D`. Starting from C runs `C → B → C → B → C → D`.
+
+- **Edit a loop.** Type the total or use the plus and minus buttons. The total includes the first round. Each group permits up to 200 additional task entries. Drag the header to move the group. Ungrouping retains the tasks. Empty loops are temporary drafts. If a new round cannot retain a protected password or path, the web client cannot save the edit. Ungroup the tasks or edit on the host with the original account.
+- **Undo and redo.** Use the arrows above the queue, `Ctrl+Z` to undo, and `Ctrl+Shift+Z` or `Ctrl+Y` to redo. The editor keeps up to 50 changes. Text fields keep native shortcuts. Changing the flow, controller or resource, starting a run or leaving the page clears the history.
+- **Share a flow.** Export a TXT file from the queue toolbar. Importing it creates a new flow with the task order, loop groups and total rounds intact. Schedules are omitted. The sharing rules filter sensitive fields such as passwords and local paths. Review the parameters before running an imported flow.
+
 ## Auto-Recovery
 
 By default, the task visits a friend. If the visitors tab stays active after the task clicks the friends tab, it retries the switch up to twice. Once the list loads, the task scrolls to the top, skips the close friends notice if present, and starts with the first friend. It verifies each selection before requesting a visit.
@@ -51,15 +59,55 @@ After an explicit rejection, it waits for the message to clear and moves to the 
 
 On macOS, save any images, files or rich text on the clipboard and copy plain text first. On Windows and macOS, enable **Use a Star Code for Auto-Recovery**, enter eight letters or digits including at least one letter, and keep the game in the foreground. Keep the region prefix on international servers (e.g. `USA-ABCD2345`). Windows types and verifies the code without using the clipboard. The task returns home after confirming arrival. Invalid codes, failed visits and timeouts stop the task without trying friends. This setting does not affect coastal patrol recovery.
 
-Select **Add Task → Experimental Tasks → Auto-Recovery** and expand the task to configure a movement list. Click **Add step** to append a row. Drag the left handle to reorder steps, edit durations in place, or use the buttons to duplicate or remove a step. Each step can move forward, backward, left or right, or wait in place for 0.01 to 30 seconds with up to two decimal places. Turn off Custom Movement After Returning Home to stay at the landing point while keeping the steps.
+Select **Add Task → Experimental Tasks → Auto-Recovery** and expand the task to configure a movement list. Click **Add step** to append a row. Drag the left handle to reorder steps, edit durations in place, or use the buttons to duplicate or remove a step. Each step can move forward, backward, left or right, or wait in place for 0.01 to 30 seconds with up to three decimal places. Enter 1–149 whole cells to calculate a read-only duration for straight movement from rest. Clear the cell count to edit seconds. Turn off Custom Actions After Returning Home to stay at the landing point while keeping the steps.
 
 Once the main HUD is stable after returning home, the default route moves backward for 2 seconds, right for 0.7 seconds, backward for 2.5 seconds and right for 2 seconds. Camera angle and obstacles can affect the final position.
 
-## Custom Movement
+## Custom Actions
 
-Select **Add Task → Experimental Tasks → Custom Movement** and expand the task to configure a movement list. Click **Add step** to append a row. Drag the left handle to reorder steps, edit durations in place, or use the buttons to duplicate or remove a step. Each step can move forward, backward, left or right, or wait in place for 0.01 to 30 seconds with up to two decimal places. The default route moves backward for 0.7 seconds, then right for 1 second; clearing the list makes the task a no-op.
+Choose **Add Task → Experimental Tasks → Custom Actions**. For your first test, turn off Resident Assist and keep the game in the foreground. Run one action on its own before putting it in a loop. Press `F11` to stop.
 
-The task replays the configured movement and wait keys in order without screen recognition or game interaction, like a key macro. It is useful for fixed key sequences between other tasks. Like other queued tasks, it automatically pauses Resident Assist while running and resumes it afterward.
+### Edit and share steps
+
+Add a step and choose an action. Drag its left handle to reorder it or use the buttons on the right to move, duplicate or delete it. On narrow screens, select a task in the queue and switch to its configuration. The default sequence moves backward for 0.7 seconds, then right for 1 second. An empty sequence finishes immediately.
+
+**Export steps** saves the current action list as JSON. **Import steps** checks the entire file before you append the steps or replace the current list. Invalid files leave the current steps intact. This example equips the rod, fishes ahead and returns to empty hands.
+
+```json
+[["switch_tool", "rod"], ["fish_forward", "0"], ["switch_tool", "hand"]]
+```
+
+### Movement, pickup and chairs
+
+- For forward, backward, left and right, enter 1–149 whole cells. The read-only time estimates straight movement from rest. Clear the cell count to edit seconds. Movement and wait times range from 0.01 to 30 seconds with up to three decimal places. Obstacles and terrain changes can affect the result.
+- Tap or hold pickup and the left mouse button. Holding the left button defaults to 2.5 seconds, roughly the time for three axe swings. Hits depend on positioning.
+- Stand beside the chair with the sit prompt visible. Sitting and standing tap Interact (F by default). Turning left or right while seated taps the corresponding movement key (A or D by default). Each action waits two seconds. Arrange these steps in the order you need.
+
+### Switch tools and fish ahead
+
+Place the desired tool on the wheel. **Switch tool** taps the wheel shortcut (Tab by default), identifies the icon, moves the pointer to it and clicks. If the wheel does not appear after a tap, it tries holding the shortcut and releasing it over the icon. Both modes wait 0.5 seconds after selection. Choose empty hands, fishing rod, bug net, beach tongs, pickaxe, shovel, watering can or paint roller. An unconfirmed icon stops the task.
+
+**Fish ahead** equips the rod automatically. Stand on the bank facing the water. The character stays in place and fishes within reach. The sequence advances after three consecutive scans with water in the forward casting area and no reachable target. Finding a target resets the count. If water appears only behind the character or at the top of the screen, move closer to the bank and face the water. The task stops if the camera adjustment fails, three consecutive scans cannot confirm water ahead, or fishing fails repeatedly. This action does not patrol or eat automatically.
+
+### Turns and camera alignment
+
+Regular turns use the saved camera sensitivity when available. For multiples of 90°, matching white markings or paving before and after the turn allow a correction that preserves the initial offset. Without a reference, the turn uses sensitivity alone and the log marks the angle as unverified.
+
+White-line, paving and character alignment first move the mouse down by 2,500 pixels to raise the camera and show more ground. The camera stays at this overhead angle after alignment.
+
+Choose Fast, Standard or Fine separately for each alignment. White stripes require three consecutive frames within ±0.10°, ±0.05° or ±0.03°, respectively. Paving tolerances are ±4°, ±2.5° or ±1°. Character alignment searches in steps of 4°, 2° or 1°. Actual accuracy depends on pose and clothing. Existing steps use Standard. If the camera overshoots repeatedly, reduce in-game sensitivity or choose Fast.
+
+Choose **Align camera to paving** to turn horizontally to the nearest grid axis using straight edges of fan or square paving. Face roughly the intended direction and keep the edge visible. White-line alignment accepts a single horizontal or vertical white stripe on dark ground. Use a long stripe with both ends visible. Keep vertical stripes near the centerline to reduce perspective bias. A white T in any orientation also works. The bar aligns to the nearest horizontal or vertical axis. Straight stripes, T shapes and branched markings can appear together. Horizontal and vertical markings are compared relative to their nearest axes. Conflicting readings are logged and stop movement. If the center T is hidden, marks on either side of the same row can be used to estimate the center angle. Neither action requires a duration. Failure stops this movement.
+
+Align camera with character compares the symmetry of the back across a small horizontal arc. Start within about 18° of a rear view, with the character still and unobstructed. This cannot distinguish front from back. Asymmetric outfits may cause an offset or stop the sequence.
+
+### Buildings and neighbor rooms
+
+Walk up to the door until the enter or leave prompt appears. The phone key (Esc by default) opens the phone. The task scrolls down the app list to find Home Decor, waits one second after opening it and checks portraits on the left for the first or a named neighbor. It verifies the name at the top left and only clicks the bottom-right Visit Neighbor button. If that button is missing it exits the app and stops. Movement stops if the target or scene change cannot be confirmed.
+
+Position via Home Decor continues after the visit. It holds Backward (S by default) until the exit prompt appears, releases the key, rechecks the prompt and interacts (F by default). Once outdoors, the action waits 4 seconds, turns right about 180° and aligns to white markings or paving. Use markings parallel or perpendicular to the doorway. Keep the character and mouse still. The action stops if alignment cannot be verified. Only developer mode saves masked images of the latest turn in `debug/vision/` (`exit_turn_origin.png`, `exit_turn_landing.png` and `exit_turn_final.png`). The sequence stops if no exit is found within ten seconds or loading cannot be confirmed. Use the original room visit action to stay inside.
+
+Keep the game window size and aspect ratio stable during a run. Tool and phone selections depend on their on-screen positions. Test icon and text recognition on their own when using an ultrawide screen, display scaling or HDR. Home Decor currently relies on Chinese UI text.
 
 ## Adding Tasks & Special Actions
 

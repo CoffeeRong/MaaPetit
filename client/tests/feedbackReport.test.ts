@@ -117,3 +117,15 @@ describe('feedback report', () => {
     expect(feedbackUrl).toBe('https://github.com/architect9331/MaaPetit/issues/new?template=bug_report.yml');
   });
 });
+
+it('includes failed and running occurrences after the first round', () => {
+  const first = state.instances[0];
+  const snapshot = captureFeedback({
+    ...state,
+    instances: [{ ...first, selectedTasks: first.selectedTasks.map(t => ({ ...t, loop: { id: 'g', rounds: 2 } })) }],
+    instanceTaskRunStatus: { one: { 'fishing_coastal~loop2': 'failed', 'daily~loop2': 'running' } },
+  }, { entries: [] });
+  expect(snapshot.tasks).toEqual([
+    { name: 'fishing_coastal', status: 'failed' }, { name: 'daily', status: 'running' },
+  ]);
+});

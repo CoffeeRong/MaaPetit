@@ -1,4 +1,5 @@
 import type { PageView } from '@/components/shell/pages';
+import type { SelectedTask } from '@/types/interface';
 import type { ChannelDeliveryResult } from '@/notifications/delivery';
 import type {
   ProjectInterface,
@@ -259,7 +260,7 @@ export interface AppState extends Settings {
   addTaskToInstance: (
     instanceId: string,
     task: { name: string; option?: string[]; description?: string },
-    options?: { prepend?: boolean },
+    options?: { prepend?: boolean; loop?: SelectedTask['loop'] },
   ) => void;
   /** v2.3.0: 应用预设配置到实例 */
   applyPreset: (instanceId: string, presetName: string) => void;
@@ -281,6 +282,7 @@ export interface AppState extends Settings {
       expanded?: boolean;
       customName?: string;
       /** 覆盖 switch 选项的初始值（key 为选项 key，value 为 boolean） */
+      loop?: SelectedTask['loop'];
       switchOverrides?: Record<string, boolean>;
     },
   ) => string;
@@ -305,7 +307,7 @@ export interface AppState extends Settings {
   renameTask: (instanceId: string, taskId: string, newName: string) => void;
 
   // 任务右键菜单操作
-  duplicateTask: (instanceId: string, taskId: string) => void;
+  duplicateTask: (instanceId: string, taskId: string) => false | void;
   moveTaskUp: (instanceId: string, taskId: string) => void;
   moveTaskDown: (instanceId: string, taskId: string) => void;
   moveTaskToTop: (instanceId: string, taskId: string) => void;

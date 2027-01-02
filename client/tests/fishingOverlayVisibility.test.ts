@@ -769,3 +769,17 @@ describe('native scene ownership', () => {
     }
   });
 });
+
+it.each(['beachcombing', 'fishing_coastal'])('binds the live second round of %s', name => {
+  const task = { ...makeTask('a', name), loop: { id: 'g', rounds: 2 } };
+  const state = {
+    instances: [makeInstance('main', true, [task])],
+    projectInterface: PROJECT_INTERFACE,
+    instanceTaskRunStatus: { main: { a: 'succeeded', 'a~loop2': 'running' } } as const,
+    maaTaskIdMapping: { main: { 4: 'a', 9: 'a~loop2' } },
+  };
+  expect(islandTask(state, 'auto')?.taskId).toBe(9);
+  const active = name === 'beachcombing' ? isBeachcombingOverlayActive : isFishingOverlayActive;
+  expect(active(state)).toBe(true);
+  expect(active({ ...state, instanceTaskRunStatus: { main: { a: 'succeeded', 'a~loop2': 'pending' } } })).toBe(true);
+});

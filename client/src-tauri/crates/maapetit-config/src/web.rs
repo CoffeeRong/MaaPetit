@@ -158,6 +158,29 @@ fn previous(list: &Value, value: &Value) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
+// A loop reference never grants access to another ID's private fields. Check the
+// merged host values, since two identical web projections can hide different paths
+// or credentials. Reject the whole edit before writing a lossy copy.
+fn check_loop_copy(tasks: &[Value], task: &Value, saved: &Value) -> Result<(), CommitError> {
+    let Some(source) = task.get("loopSource") else {
+        return Ok(());
+    };
+    let id = source.as_str().ok_or(Invalid("无效循环来源"))?;
+    let round = stable_id(task)?
+        .strip_prefix(id)
+        .and_then(|suffix| suffix.strip_prefix("~loop"))
+        .and_then(|number| number.parse::<u16>().ok());
+    let original = tasks.iter().find(|row| row["id"] == id);
+    if !matches!(round, Some(2..=201))
+        || !original.is_some_and(|row| {
+            row["taskName"] == saved["taskName"] && row["optionValues"] == saved["optionValues"]
+        })
+    {
+        return Err(Invalid("循环副本与首轮参数不一致，请在宿主检查受保护的密码或路径"));
+    }
+    Ok(())
+}
+
 /// Reject out-of-range weekdays and invalid clock times before publication.
 fn schedules(value: &Value) -> Result<(), CommitError> {
     if value.is_null() {
@@ -642,6 +665,12 @@ impl ConfigChange {
                 }
                 replace(&mut saved, task, TASK);
                 merge_options(&mut saved["optionValues"], &task["optionValues"], project)?;
+                check_loop_copy(&tasks, task, &saved)?;
+                // Web queues use stable IDs. Do not retain stale desktop loop metadata.
+                if let Some(row) = saved.as_object_mut() {
+                    row.remove("loop");
+                    row.remove("loopSource");
+                }
                 tasks.push(saved);
             }
             instance["tasks"] = Array(tasks);
@@ -914,6 +943,35 @@ mod tests {
             false
         );
         remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn loop_copies_cannot_drop_or_redirect_host_only_options() {
+        let pi = json!({"task":[{"name":"test"}], "option":{"form":{"type":"input","inputs":[
+            {"name":"password","password":true},{"name":"path","input_type":"folder"},{"name":"label"}
+        ]}}});
+        let first = json!({"id":"t","taskName":"test","enabled":true,"optionValues":{
+            "form":{"type":"input","values":{"label":"ok","password":"private","path":"local"}}
+        }});
+        let mut previous = json!({"settings":{},"instances":[{"id":"i","name":"A","tasks":[first]}]});
+        let mut copy = task_view(&first, Some(&pi));
+        copy["id"] = json!("t~loop2");
+        copy["loopSource"] = json!("t");
+        let mut change = ConfigChange {
+            _locks: None,
+            revision: 0,
+            config: json!({"settings":{},"instances":[{"id":"i","name":"A",
+                "tasks":[task_view(&first, Some(&pi)), copy]}]}),
+            change: None,
+        };
+        assert!(matches!(change.merge(&previous, Some(&pi), true), Err(Invalid(_))));
+        let mut existing = first.clone();
+        existing["id"] = json!("t~loop2");
+        previous["instances"][0]["tasks"] = json!([first, existing]);
+        let merged = change.merge(&previous, Some(&pi), false).unwrap();
+        assert_eq!(merged["instances"][0]["tasks"][1]["optionValues"], first["optionValues"]);
+        change.config["instances"][0]["tasks"][1]["loopSource"] = json!("unrelated");
+        assert!(matches!(change.merge(&previous, Some(&pi), true), Err(Invalid(_))));
     }
 
     #[test]

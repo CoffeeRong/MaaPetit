@@ -32,7 +32,7 @@ MaaPetit 采用 MaaFramework ProjectInterface v2 规范（`interface_version: 2`
 | `tasks/Navigation.json` | `option`, `task` | 自动寻路相关任务及选项 |
 | `tasks/Presets.json` | `preset` | 新建配置页时可选的 6 套内置任务预设 |
 | `tasks/AutoRecovery.json` | `option`, `task` | 独立自动复位任务，通过友呼或指定星空码拜访星球，确认回家加载完成后按配置移动或等待 |
-| `tasks/CustomMovement.json` | `option`, `task` | 独立自定义移动任务，按配置顺序模拟移动或等待按键 |
+| `tasks/CustomMovement.json` | `option`, `task` | 独立自定义行动任务，按配置顺序执行行动 |
 
 ## interface.json 顶层字段
 
@@ -136,8 +136,8 @@ MaaPetit 在 `interface.json` 中声明 1 个 Windows 控制器与 2 个 Linux �
 | `close_game` | 关闭游戏 | `tasks/CloseGame.json` | `game_control` | `false` | 否 | `MaaPetit_CloseGame` | `CloseGame_Mode` |
 | `coastal_patrol_test` | 海岸巡逻跑图测试（不钓鱼） | `tasks/Fishing.json` | `developer` | `false` | 是 | `MaaPetit_CoastalPatrolTest` | 无 |
 | `inspect_daily_ui` | 一键采图与 OCR 校准导出 | `tasks/Fishing.json` | `developer` | `false` | 是 | `MaaPetit_InspectUI` | `Inspect_Tag` |
-| `auto_recovery` | 自动复位 | `tasks/AutoRecovery.json` | `experimental` | `false` | 否 | `MaaPetit_AutoRecovery` | `AutoRecovery_UseStarCode` 默认关闭，开启后使用 `AutoRecovery_StarCode`（仅 Windows）；`AutoRecovery_CustomMovement` 开关，子选项 `AutoRecovery_Movements` 保存按顺序排列的移动步骤 |
-| `custom_movement` | 自定义移动 | `tasks/CustomMovement.json` | `experimental` | `false` | 否 | `MaaPetit_CustomMovement` | `CustomMovement_Movements` 保存按顺序排列的移动或等待步骤 |
+| `auto_recovery` | 自动复位 | `tasks/AutoRecovery.json` | `experimental` | `false` | 否 | `MaaPetit_AutoRecovery` | `AutoRecovery_UseStarCode` 默认关闭，开启后使用 `AutoRecovery_StarCode`（仅 Windows）；`AutoRecovery_CustomMovement` 开关，子选项 `AutoRecovery_Movements` 保存按顺序排列的行动步骤 |
+| `custom_movement` | 自定义行动 | `tasks/CustomMovement.json` | `experimental` | `false` | 否 | `MaaPetit_CustomMovement` | `CustomMovement_Movements` 保存按顺序排列的行动步骤 |
 | `daily_routine` | 日常一条龙（开发中占位） | `tasks/Daily.json` | `daily` | `false` | 是 | `MaaPetit_DailyRoutine` | `Daily_Modules`, `Daily_T1_Modules`, `Daily_T2_Modules`, `Daily_BuyStarAnchors`, `Daily_CropMarketMinRatio`, `Daily_StarExpressMaxOrders`, `Daily_ReturnHome`, `Daily_SkipCompletedToday`, `Daily_LittleCornerBrowseCount`, `Daily_DeleteReadMail`, `GameKey_Phone`, `GameKey_Map`, `GameKey_Backpack`, `GameKey_Interact` |
 | `crop_market_check` | 今日菜市查价与出货（开发中占位） | `tasks/Daily.json` | `daily` | `false` | 是 | `MaaPetit_CropMarket` | `Daily_CropMarketMinRatio`, `GameKey_Map`, `GameKey_Interact` |
 | `galactic_bazaar_daily` | 星空街市每日交游（开发中占位） | `tasks/Daily.json` | `daily` | `false` | 是 | `MaaPetit_GalacticBazaar` | `GameKey_Map`, `GameKey_Phone` |
@@ -459,9 +459,23 @@ MaaPetit 在 `interface.json` 中声明 1 个 Windows 控制器与 2 个 Linux �
 | --- | --- | --- | --- | --- |
 | `AutoRecovery_UseStarCode` | 使用指定星空码复位 | switch | No | `Yes`, `No` |
 | `AutoRecovery_StarCode` | 目标星空码 | input | — | `star_code` |
-| `AutoRecovery_CustomMovement` | 回家后自定义移动 | switch | Yes | `Yes`, `No` |
-| `AutoRecovery_Movements` | 移动步骤 | input | — | `steps` |
+| `AutoRecovery_CustomMovement` | 回家后自定义行动 | switch | Yes | `Yes`, `No` |
+| `AutoRecovery_Movements` | 行动步骤 | input | — | `steps` |
 
 | 键 | 标签 | 类型 | 默认分支 | 分支或输入字段 |
 | --- | --- | --- | --- | --- |
-| `CustomMovement_Movements` | 移动步骤 | input | — | `steps` |
+| `CustomMovement_Movements` | 行动步骤 | input | — | `steps` |
+
+客户端把 `steps` 保存为 JSON 字符串，运行时传给 `movements`。导出的步骤文件直接使用非空二维数组，每项包含动作名和参数两个字符串。示例见[自定义行动](../manual/features/README.md#自定义行动)。
+
+| 动作名 | 参数 |
+| --- | --- |
+| `forward`、`backward`、`left`、`right` | 秒数，或 `cells:1` 到 `cells:149` 的整格数 |
+| `wait`、`pickup_tap`、`pickup_hold`、`left_tap`、`left_hold` | 0.01 至 30 秒，最多三位小数 |
+| `turn_left`、`turn_right` | 1 至 360 度，最多三位小数 |
+| `align_line`、`align_grid`、`align_player` | 快速 `fast`、标准 `0` 或精细 `fine` |
+| `chair_sit`、`chair_stand`、`chair_left`、`chair_right` | 固定 `2` |
+| `enter_building`、`exit_building`、`fish_forward` | 固定 `0`，由画面判定结束 |
+| `neighbor_room`、`neighbor_anchor` | `any` 或友邻中文名 |
+| `switch_tool` | `hand`、`rod`、`net`、`tongs`、`axe`、`shovel`、`water`、`roller` |
+| `off` | 跳过该步 |

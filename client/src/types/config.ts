@@ -30,6 +30,8 @@ export interface SavedTask {
   expanded?: boolean;
   /** 各选项的子选项折叠状态（optionKey → 是否折叠）；缺省 = 展开，向后兼容 */
   collapsedOptions?: Record<string, boolean>;
+  loop?: { id: string; rounds: number };
+  loopSource?: string;
 }
 
 // 保存的设备信息

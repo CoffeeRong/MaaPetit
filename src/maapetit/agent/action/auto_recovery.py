@@ -609,7 +609,7 @@ def _wait_for_home_loaded(runtime: Runtime, *, expired: Callable[[], bool] = _no
 def _home_movements(params: dict[str, object]) -> tuple[MovementStep, ...]:
     enabled = params.get("custom_movement", True)
     if not isinstance(enabled, bool):
-        raise ValueError("回家后自定义移动开关无效。")
+        raise ValueError("回家后自定义行动开关无效。")
     if not enabled:
         return ()
     return parse_movement_steps(params, default_steps=_DEFAULT_HOME_MOVEMENTS)

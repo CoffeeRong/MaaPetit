@@ -1,3 +1,4 @@
+import { materializeLoops } from './taskLoop';
 import { archiveRadius, type FailureFeedback } from './taskFailureFeedback';
 import type { AppState } from '@/stores/types';
 import type { ClientConfigDiagnosticSnapshot } from './diagnosticContext';
@@ -48,12 +49,12 @@ export function captureFeedback(
   const clean = (text: string) => cleanFeedbackLine(text, 300, secrets);
   const tasks = failure
     ? [{ name: clean(failure.taskName), status: 'failed' }]
-    : active?.selectedTasks.flatMap((task) => {
+    : active ? materializeLoops(active.selectedTasks).flatMap((task) => {
         const status = state.instanceTaskRunStatus[active.id]?.[task.id];
         return status === 'failed' || status === 'running'
           ? [{ name: clean(task.taskName), status }]
           : [];
-      }) ?? [];
+      }) : [];
 
   const entries = failure ? failure.logs : [];
   if (!failure && active) {

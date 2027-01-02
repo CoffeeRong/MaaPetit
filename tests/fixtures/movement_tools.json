@@ -1,0 +1,5 @@
+{
+  "tools": ["hand", "rod", "net", "tongs", "axe", "shovel", "water", "roller"],
+  "route": [["switch_tool", "rod"], ["fish_forward", "0"], ["switch_tool", "hand"], ["wait", "0.125"]],
+  "invalid": [["switch_tool", "off"], ["switch_tool", "0"], ["fish_forward", "1"], ["fish_forward", "rod"]]
+}

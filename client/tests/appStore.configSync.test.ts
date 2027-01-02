@@ -227,6 +227,37 @@ describe('multi-client config sync stability (WebUI + Desktop)', () => {
     });
   });
 
+  it('blocks duplicating a task that would overfill the loop without changing the queue', () => {
+    useAppStore.getState().importConfig(makeConfig());
+    const instance = useAppStore.getState().instances[0];
+    const row = { ...instance.selectedTasks[0], loop: { id: 'group', rounds: 201 } };
+    useAppStore.setState({ instances: [{ ...instance, selectedTasks: [row] }] });
+    expect(useAppStore.getState().duplicateTask(instance.id, row.id)).toBe(false);
+    expect(useAppStore.getState().instances[0].selectedTasks).toEqual([row]);
+    const smaller = { ...row, loop: { ...row.loop, rounds: 101 } };
+    useAppStore.setState({ instances: [{ ...instance, selectedTasks: [smaller] }] });
+    useAppStore.getState().duplicateTask(instance.id, row.id);
+    expect(filterTasksForRun(useAppStore.getState().instances[0].selectedTasks)).toHaveLength(202);
+  });
+
+  it('does not save or beacon new IDs for locked passwords in a loop', async () => {
+    useAppStore.getState().importConfig(makeConfig());
+    const instance = useAppStore.getState().instances[0];
+    const task = { ...instance.selectedTasks[0], loop: { id: 'group', rounds: 2 } };
+    useAppStore.setState({
+      configPersistenceReady: true,
+      lockedSecrets: [{ reason: 'keyMissing', field: 'password', scope: {
+        kind: 'passwordOption', container: 'instances', instanceId: instance.id, taskId: task.id, optionKey: 'form',
+      } }],
+      instances: [{ ...instance, selectedTasks: [task] }],
+    });
+    useAppStore.getState().setTheme('light');
+    expect(flushPendingConfig()).toBeNull();
+    useAppStore.getState().setTheme('dark');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.saved).toHaveLength(0);
+  });
+
   afterEach(() => {
     useAppStore.setState(initialState, true);
     vi.useRealTimers();

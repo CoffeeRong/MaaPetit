@@ -1,3 +1,4 @@
+import { loopStatus } from '@/utils/taskLoop';
 import {
   useAccountStateStore,
   periodCompleted,
@@ -7,6 +8,7 @@ import {
 } from '@/stores/accountStateStore';
 import { useRedeemCodesStore } from '@/stores/redeemCodesStore';
 import { maskUidInText } from '@/utils/uid';
+import { toast } from 'sonner';
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSortable } from '@dnd-kit/sortable';
@@ -22,6 +24,7 @@ import {
   generateTaskPipelineOverride,
   validateInstanceInputOptions,
   movementStepsSummary,
+  movementSummaryKey,
   isMxuSpecialTask,
   getMxuSpecialTask,
   findMxuOptionByKey,
@@ -132,7 +135,7 @@ export function useTaskRow({
     removeTaskFromInstance,
     confirmBeforeDelete,
     renameTask,
-    duplicateTask,
+    duplicateTask: duplicate,
     moveTaskUp,
     moveTaskDown,
     moveTaskToTop,
@@ -181,7 +184,7 @@ export function useTaskRow({
   );
 
   // 获取任务运行状态
-  const taskRunStatus: TaskRunStatus = instanceTaskRunStatus[instanceId]?.[task.id] || 'idle';
+  const taskRunStatus: TaskRunStatus = loopStatus(task, instanceTaskRunStatus[instanceId]);
 
   // 获取实例运行状态（含单流互斥）
   const instance = instances.find((i) => i.id === instanceId);
@@ -276,7 +279,7 @@ export function useTaskRow({
   const isCompact = isInstanceRunning && !task.enabled && !task.runOnce && taskRunStatus === 'idle';
 
   // 判断是否可以编辑选项：运行中仅 idle 或已提交到当前原生分段且非 start_game 的 pending 任务可编辑
-  const canEditOptions = canEditTaskOptions({
+  const canEditOptions = !(isInstanceRunning && task.loop) && canEditTaskOptions({
     isInstanceRunning,
     taskRunStatus,
     taskName: task.taskName,
@@ -481,7 +484,7 @@ export function useTaskRow({
             if (firstInput.input_type === 'movement_steps') {
               const summary = movementStepsSummary(inputValue);
               previewValue = summary
-                ? t('movementSteps.summary', summary)
+                ? t(movementSummaryKey(summary), { ...summary })
                 : t('taskRuntime.inputFormatError');
             }
             previews.push({
@@ -587,6 +590,10 @@ export function useTaskRow({
       showMenu,
     ],
   );
+
+  const duplicateTask = useCallback((instanceId: string, taskId: string) => {
+    if (duplicate(instanceId, taskId) === false) toast.info(t('taskLoop.invalid'));
+  }, [duplicate, t]);
 
   const handleRunFromHere = useCallback(async () => {
     if (!instance || isRunBlocked) return;

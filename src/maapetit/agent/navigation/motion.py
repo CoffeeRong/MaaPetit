@@ -338,19 +338,26 @@ def pitch_to_top_down(
     step_delay: float = 0.03,
     settle_delay: float = 0.12,
     relative_camera_fn: Callable[[Any, int, int], Any] | None = None,
-) -> None:
-    """将第三人称镜头平滑压低至最俯视视角。"""
+    expired: Callable[[], bool] | None = None,
+) -> bool:
+    """分段调整至俯视视角。停止、超时或镜头输入被拒绝时返回 False。"""
+    def cancelled() -> bool:
+        return bool(runtime.stopped) or (expired is not None and expired())
+
     if relative_camera_fn is None:
         from .controller import relative_camera as cam_fn
     else:
         cam_fn = relative_camera_fn
     adapter.check()
     for _ in range(steps):
-        if runtime.stopped:
-            return
-        cam_fn(runtime.controller, 0, dy_step)
+        # Existing motion callbacks can return None on success.
+        if cancelled() or cam_fn(runtime.controller, 0, dy_step) is False:
+            return False
         runtime.sleep(step_delay)
+    if cancelled():
+        return False
     runtime.sleep(settle_delay)
+    return not cancelled()
 
 
 class ForegroundMotionDriver:

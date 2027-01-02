@@ -1,3 +1,4 @@
+import { restoreLoopRows } from '@/utils/taskLoop';
 import {
   migrateSpotFlow,
   isMxuSpecialTask,
@@ -128,7 +129,7 @@ export function prepareConfigImport(
     const controller = inst.controllerName
       ? pi?.controller.find((c) => c.name === inst.controllerName)
       : pi?.controller[0];
-    const normalizedTasks = inst.tasks.map((t) => {
+    const normalizedTasks = restoreLoopRows(inst.tasks).map((t) => {
       const taskName = normalizeLegacyTaskName(t.taskName);
       const override = controller && t.enabledByController?.[controller.name];
       const enabled = typeof override === 'boolean' ? override : t.enabled;
@@ -169,6 +170,7 @@ export function prepareConfigImport(
             id: t.id,
             taskName: t.taskName,
             customName: t.customName,
+            loop: t.loop,
             enabled: t.enabled,
             enabledByController: t.enabledByController,
             optionValues: restoreMxuSwitches(t.taskName, t.optionValues),
@@ -194,6 +196,7 @@ export function prepareConfigImport(
             id: t.id,
             taskName: t.taskName,
             customName: t.customName,
+            loop: t.loop,
             enabled: t.enabled,
             enabledByController: t.enabledByController,
             optionValues: mergedValues,
@@ -218,6 +221,7 @@ export function prepareConfigImport(
           id: t.id,
           taskName: t.taskName,
           customName: t.customName,
+          loop: t.loop,
           enabled: t.enabled,
           enabledByController: t.enabledByController,
           optionValues: mergedValues,

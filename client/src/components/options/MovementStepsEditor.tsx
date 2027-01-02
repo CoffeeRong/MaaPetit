@@ -1,3 +1,5 @@
+import { MovementStepFiles } from './MovementStepFiles';
+import { MovementStepFields } from './MovementStepFields';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,9 +11,12 @@ import {
   SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { directions, movementStepsSummary, parseSteps, validStep, type Direction, type MovementStep } from '@/tasks';
 import { moveItem } from '@/utils/lists';
 import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Trash2 } from 'lucide-react';
+import {
+  changeAction, directions, isTurn, isWalking, MAX_MOVEMENT_CELLS, movementCells, movementSummaryKey,
+  parseSteps, summarizeSteps, validStep, type Direction, type MovementStep,
+} from '@/tasks';
 
 interface Props {
   label: ReactNode;
@@ -37,11 +42,11 @@ function SortableMovementStep({
 }) {
   const { t } = useTranslation();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
-  const [direction, seconds] = step;
-  const control = 'h-9 min-w-0 rounded-lg border border-border bg-bg-secondary px-2 text-text-primary';
+  const [direction] = step;
+  const invalid = !validStep(step);
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform && { ...transform, x: 0, scaleX: 1, scaleY: 1 }), transition }}
-      className="relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)_5.5rem] @min-[400px]:grid-cols-[auto_minmax(0,1fr)_6.5rem_auto] data-[dragging=true]:z-10 data-[dragging=true]:shadow-lg data-[dragging=true]:border-accent items-center gap-2 rounded-lg border border-border bg-bg-secondary p-2"
+      className="relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] @min-[390px]:grid-cols-[auto_minmax(0,1fr)_11rem] @min-[530px]:grid-cols-[auto_minmax(0,1fr)_11rem_auto] data-[dragging=true]:z-10 data-[dragging=true]:shadow-lg data-[dragging=true]:border-accent items-center gap-2 rounded-lg border border-border bg-bg-secondary p-2"
       data-testid="movement-step" data-dragging={isDragging}>
       <button type="button" {...attributes} {...listeners} disabled={disabled}
         className="flex min-h-9 min-w-9 touch-none cursor-grab items-center justify-center gap-1 rounded-md text-text-secondary hover:bg-bg-hover active:cursor-grabbing"
@@ -49,15 +54,12 @@ function SortableMovementStep({
         <GripVertical size={17} /><span className="text-xs tabular-nums">{index + 1}</span>
       </button>
       <SelectDropdown className="min-w-0" value={direction} ariaLabel={`${t('movementSteps.direction')} ${index + 1}`}
-        disabled={disabled} onChange={next => onChange([next as Direction, seconds])}
+        disabled={disabled} onChange={next => onChange(changeAction(step, next as Direction))}
         options={directions.map(item => ({ value: item, label: t(`movementSteps.${item}`) }))} />
-      <label className="flex min-w-0 items-center gap-1 text-xs text-text-secondary">
-        <input className={`${control} w-full tabular-nums text-center aria-invalid:border-error`}
-          inputMode="decimal" aria-invalid={!validStep(step)} disabled={disabled || direction === 'off'}
-          value={seconds} onChange={event => onChange([direction, event.target.value])} />
-        {t('movementSteps.seconds')}
-      </label>
-      <div className="col-span-full flex items-center justify-end @min-[400px]:col-span-1">
+      <div className="col-span-full flex min-w-0 items-center gap-2 @min-[390px]:col-span-1">
+        <MovementStepFields step={step} index={index} disabled={disabled} invalid={invalid} onChange={onChange} />
+      </div>
+      <div className="col-span-full flex items-center justify-end @min-[530px]:col-span-1">
         <button type="button" data-mp-tooltip={t('movementSteps.up')} aria-label={`${t('movementSteps.up')} ${index + 1}`}
           disabled={disabled || index === 0} onClick={() => onMove(-1)}
           className="rounded-md p-1.5 text-text-secondary hover:bg-bg-hover disabled:opacity-30"><ArrowUp size={16} /></button>
@@ -71,10 +73,16 @@ function SortableMovementStep({
           disabled={disabled} onClick={onRemove}
           className="rounded-md p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error disabled:opacity-30"><Trash2 size={15} /></button>
       </div>
-      {!validStep(step) && <p className="col-span-full text-xs text-error">{error}</p>}
+      {invalid && !movementCells(step) && <p className="col-span-full text-xs text-error">{isTurn(direction) ? t('movementSteps.angle') : error}</p>}
     </div>
   );
 }
+
+const actionHints: Partial<Record<Direction, string>> = {
+  enter_building: 'doorHint', exit_building: 'doorHint', neighbor_room: 'roomHint', neighbor_anchor: 'anchorHint',
+  turn_left: 'angle', turn_right: 'angle', align_line: 'alignHint', align_grid: 'gridHint', align_player: 'playerHint',
+  switch_tool: 'toolHint', fish_forward: 'fishHint',
+};
 
 export function MovementStepsEditor({ label, value, disabled, error, onChange }: Props) {
   const { t } = useTranslation();
@@ -99,20 +107,27 @@ export function MovementStepsEditor({ label, value, disabled, error, onChange }:
     save(moveItem(steps, ids.indexOf(String(active.id)), ids.indexOf(String(over.id))));
   };
   const ids = steps.map((_, index) => `step-${index}`);
-  const invalid = steps.some(step => !validStep(step));
-  const summary = movementStepsSummary(value);
-  const total = summary?.time ?? 0;
+  const summary = summarizeSteps(steps);
   return (
     <div className="@container min-w-0 space-y-3">
-      <div className="flex min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">{label}</div>
-        {steps.length > 0 && !invalid && <span className="shrink-0 text-xs tabular-nums text-text-secondary">
-          {t('movementSteps.summary', { count: steps.length, time: Number(total.toFixed(2)) })}
+        {steps.length > 0 && summary && <span className="shrink-0 text-xs tabular-nums text-text-secondary">
+          {t(movementSummaryKey(summary), { ...summary })}
         </span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <MovementStepFiles steps={steps} disabled={disabled} invalid={!summary} save={save} />
       </div>
       {steps.length === 0 && <p className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-text-secondary">
         {t('movementSteps.empty')}
       </p>}
+      {steps.some(([d]) => isWalking(d)) && <p className="text-xs text-text-secondary">
+        {t('movementSteps.cellHint', { max: MAX_MOVEMENT_CELLS })}
+      </p>}
+      {Array.from(new Set(steps.map(([direction]) => actionHints[direction]))).map(hint =>
+        hint && <p key={hint} className="text-xs text-text-secondary">{t(`movementSteps.${hint}`)}</p>
+      )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           <div className="space-y-2">

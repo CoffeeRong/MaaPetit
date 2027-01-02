@@ -2,7 +2,9 @@ import { TaskGameLanguageNotice } from '@/components/ui/GameLanguageNotice';
 import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { LoopCatalog, LoopContext } from './TaskLoop';
+import { maxRounds } from '@/utils/taskLoop';
+import { useContext, useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -248,6 +250,9 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
   const pretasks = useMemo(() => getPretaskItems(projectInterface), [projectInterface]);
 
   const instance = activeInstance;
+  const { target, openLoop } = useContext(LoopContext);
+  const loop = target ?? undefined;
+  const full = loop && loop.rounds > maxRounds(1 + (instance?.selectedTasks.filter(row => row.loop?.id === loop.id).length ?? 0));
   const allInstances = useAppStore(state => state.instances);
   const registered = isTauri() ? [] : allInstances.flatMap(source =>
     (source.preActions ?? []).filter(action => action.program === 'registered:' + action.id)
@@ -266,10 +271,11 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
   const taskCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     instance?.selectedTasks.forEach((t) => {
+      if (loop && t.loop?.id !== loop.id) return;
       counts[t.taskName] = (counts[t.taskName] || 0) + 1;
     });
     return counts;
-  }, [instance?.selectedTasks]);
+  }, [instance?.selectedTasks, loop]);
 
   // 获取当前实例选中的控制器和资源
   // 未选择时，使用第一个控制器/资源作为默认值判断兼容性
@@ -363,7 +369,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
     }
 
     // 添加特殊任务到列表
-    const taskId = addMxuSpecialTask(instance.id, specialTask.taskName, initialValues);
+    const taskId = addMxuSpecialTask(instance.id, specialTask.taskName, initialValues, loop ? { loop } : undefined);
 
     // 如果实例正在运行，立即调用 PostTask 追加到执行队列
     if (instance.isRunning && instance.activeRunId) {
@@ -425,7 +431,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
     }
 
     // 先添加任务到列表
-    addTaskToInstance(instance.id, task);
+    addTaskToInstance(instance.id, task, loop ? { loop } : undefined);
 
     // 如果实例正在运行，启动游戏任务不支持运行中追加，轻提示用户将在下次启动时生效
     if (instance.isRunning && instance.activeRunId && isStartGameTaskName(task.name)) {
@@ -549,12 +555,12 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
 
   // 将过滤后的任务与前置任务按分组归类
   const filteredPretasks = useMemo(() => {
-    if (!instance) return [];
+    if (!instance || loop) return [];
     return pretasks.filter((item) => {
       const label = resolveI18nText(item.label, langKey) || item.name || item.exec;
       return matchesPinyinQuery(searchQuery, item.name || '', label);
     });
-  }, [instance, pretasks, searchQuery, resolveI18nText, langKey]);
+  }, [instance, pretasks, searchQuery, resolveI18nText, langKey, loop]);
 
   const { groupedTasks, ungroupedTasks, groupedPretasks, ungroupedPretasks } = useMemo(() => {
     if (!hasGroups) {
@@ -915,7 +921,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
         </div>
         <button
           type="button"
-          disabled={disabled}
+          disabled={disabled || full}
           onClick={() => !disabled && onAdd()}
           className={clsx(
             'mp-btn mp-btn-sm shrink-0 transition-opacity',
@@ -976,7 +982,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
         <header className="shrink-0 px-5 lg:px-8 pt-5 lg:pt-6 pb-3 border-b border-border">
           <div className="mp-flow-content flex items-center justify-between gap-3">
             <h2 className="text-title font-semibold text-text-primary shrink-0">
-              {t('taskList.addTask')}
+              {loop ? t('taskLoop.into') + ' × ' + loop.rounds : t('taskList.addTask')}
             </h2>
             <SearchInput
               className="flex-1 max-w-[420px]"
@@ -998,6 +1004,10 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
 
         <FloatingScroll className="mp-pane-scroll px-5 lg:px-8 pt-1 pb-5 lg:pb-6">
           <div className="mp-flow-content pr-1 space-y-3">
+            {instance && !instance.isRunning && !loop && matchesPinyinQuery(searchQuery, 'loop', t('taskLoop.label')) && (
+              <LoopCatalog onCreate={next => { setSearchQuery(''); openLoop(next); }} />
+            )}
+            {full && <p className="text-body text-warning">{t('taskLoop.invalid')}</p>}
             {hasGroups ? (
               <>
                 {sortedGroups.map((group) => {
@@ -1043,7 +1053,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
                 </div>
                 {projectSpecialTasks.length > 0 && renderDesktopTaskItems(projectSpecialTasks)}
                 <div className="flex flex-col gap-0.5">
-                  {!isTauri() ? hostActions : renderDesktopRow({
+                  {loop ? null : !isTauri() ? hostActions : renderDesktopRow({
                     key: '__pre_action__',
                     taskName: '__pre_action__',
                     label: t('action.preAction'),
@@ -1068,7 +1078,8 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
               </div>
             )}
 
-            {filteredTasks.length === 0 && filteredPretasks.length === 0 && (
+            {filteredTasks.length === 0 && filteredPretasks.length === 0 &&
+              (loop || !matchesPinyinQuery(searchQuery, 'loop', t('taskLoop.label'))) && (
               <div className="py-10 text-center text-sm text-text-muted">
                 {t('addTaskPanel.noResults')}
               </div>
@@ -1228,7 +1239,8 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
             )}
 
             {/* 无搜索结果提示 */}
-            {filteredTasks.length === 0 && filteredPretasks.length === 0 && (
+            {filteredTasks.length === 0 && filteredPretasks.length === 0 &&
+              (loop || !matchesPinyinQuery(searchQuery, 'loop', t('taskLoop.label'))) && (
               <div className="py-2 text-center text-sm text-text-muted">
                 {t('addTaskPanel.noResults')}
               </div>

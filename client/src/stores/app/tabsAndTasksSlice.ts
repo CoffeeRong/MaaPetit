@@ -1,3 +1,4 @@
+import { insertTask, moveLoopRows, validRounds } from '@/utils/taskLoop';
 import i18n, { getInterfaceLangKey } from '@/i18n';
 import { toast } from 'sonner';
 import {
@@ -206,6 +207,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
               id: t.id,
               taskName: t.taskName,
               customName: t.customName,
+              loop: t.loop,
               enabled: t.enabled,
               enabledByController: cacheTaskEnabledForController(
                 t.enabledByController,
@@ -319,7 +321,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
       set((state) => ({
         // prepend: pretask 等前置任务固定置于列表顶部
         instances: mapInstanceTasks(state.instances, instanceId, (tasks) =>
-          options?.prepend ? [newTask, ...tasks] : [...tasks, newTask],
+          options?.prepend ? [newTask, ...tasks] : insertTask(tasks, newTask, options?.loop),
         ),
         lastAddedTaskId: newTask.id, // 记录最近添加的任务 ID
         animatingTaskIds: [...state.animatingTaskIds, newTask.id], // 加入动画列表
@@ -388,6 +390,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
         enabled?: boolean;
         expanded?: boolean;
         customName?: string;
+        loop?: SelectedTask['loop'];
         switchOverrides?: Record<string, boolean>;
       },
     ) => {
@@ -447,7 +450,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
       };
 
       set((state) => ({
-        instances: mapInstanceTasks(state.instances, instanceId, (tasks) => [...tasks, newTask]),
+        instances: mapInstanceTasks(state.instances, instanceId, (tasks) => insertTask(tasks, newTask, taskOptions?.loop)),
         lastAddedTaskId: newTask.id,
         animatingTaskIds: [...state.animatingTaskIds, newTask.id],
       }));
@@ -465,7 +468,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
     reorderTasks: (instanceId, oldIndex, newIndex) =>
       set((state) => ({
         instances: mapInstanceTasks(state.instances, instanceId, (tasks) =>
-          moveItem(tasks, oldIndex, newIndex),
+          moveLoopRows(tasks, oldIndex, newIndex),
         ),
       })),
 
@@ -575,6 +578,11 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
       if (taskIndex === -1) return;
 
       const originalTask = instance.selectedTasks[taskIndex];
+      const loop = originalTask.loop;
+      if (loop) {
+        const size = instance.selectedTasks.filter(row => row.loop?.id === loop.id).length;
+        if (!validRounds(loop.rounds, size + 1)) return false;
+      }
 
       // 计算新任务的显示名称
       const copySuffix = i18n.t('common.copySuffix');
@@ -619,7 +627,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
       set((state) => ({
         instances: mapInstanceTasks(state.instances, instanceId, (tasks) => {
           const taskIndex = tasks.findIndex((t) => t.id === taskId);
-          return moveItem(tasks, taskIndex, taskIndex - 1);
+          return moveLoopRows(tasks, taskIndex, taskIndex - 1);
         }),
       })),
 
@@ -628,7 +636,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
       set((state) => ({
         instances: mapInstanceTasks(state.instances, instanceId, (tasks) => {
           const taskIndex = tasks.findIndex((t) => t.id === taskId);
-          return moveItem(tasks, taskIndex, taskIndex + 1);
+          return moveLoopRows(tasks, taskIndex, taskIndex + 1);
         }),
       })),
 
@@ -636,7 +644,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
     moveTaskToTop: (instanceId, taskId) =>
       set((state) => ({
         instances: mapInstanceTasks(state.instances, instanceId, (tasks) =>
-          moveItem(
+          moveLoopRows(
             tasks,
             tasks.findIndex((t) => t.id === taskId),
             0,
@@ -648,7 +656,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
     moveTaskToBottom: (instanceId, taskId) =>
       set((state) => ({
         instances: mapInstanceTasks(state.instances, instanceId, (tasks) =>
-          moveItem(
+          moveLoopRows(
             tasks,
             tasks.findIndex((t) => t.id === taskId),
             tasks.length - 1,
@@ -902,6 +910,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
           id: generateId(),
           taskName: t.taskName,
           customName: t.customName,
+          loop: t.loop,
           enabled: t.enabled,
           enabledByController: t.enabledByController ? { ...t.enabledByController } : undefined,
           // 内置任务的选项由 MXU 单独定义，按项目选项清理会把它们全部丢弃。
