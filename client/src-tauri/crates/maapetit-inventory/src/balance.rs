@@ -38,6 +38,13 @@ pub(super) struct Balances {
     /// A late count must not undo a newer delta. Another independent debit still applies.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub adjusted_us: Calibrations,
+    /// A clean, complete tab also establishes zero for unlisted items. Keep one
+    /// timestamp instead of writing the entire furniture catalog into the save.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub whole_us: BTreeMap<String, u64>,
+    /// Runs of one source are serial. Keep one cursor per source, independent of later scans.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub applied: BTreeMap<String, Cursor>,
     /// What a later version has put there. It stays in the file.
     #[serde(flatten)]
     left: Map<String, Value>,
@@ -51,7 +58,27 @@ impl Balances {
                 return None;
             }
         }
+        if !saved.whole_us.keys().all(|name| crate::materials::tabs().any(|tab| tab == name)) {
+            return None;
+        }
         Some(saved)
+    }
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub(super) struct Cursor {
+    pub session: String,
+    pub batches: usize,
+    pub end_us: u64,
+    pub review: bool,
+    /// As in `Balances`.
+    #[serde(flatten)]
+    left: Map<String, Value>,
+}
+
+impl Cursor {
+    pub fn new(session: &str, batches: usize, end_us: u64, review: bool) -> Self {
+        Self { session: session.into(), batches, end_us, review, ..Self::default() }
     }
 }
 
@@ -87,13 +114,24 @@ pub(super) fn decide(
     }
     let replaced = balances.get(id).copied().unwrap_or_default();
     let adjusted = adjustments.and_then(|rows| rows.get(id)).copied().unwrap_or_default();
-    let mut marks = levels.map(|i| replaced[i].max(adjusted[i]));
+    order(levels.map(|i| replaced[i].max(adjusted[i])), start, end, cached)
+}
+
+fn order(mut marks: impl Iterator<Item = u64> + Clone, start: u64, end: u64, cached: bool) -> Order {
     if marks.clone().all(|mark| mark < start || (cached && mark == end)) {
         Order::Apply
     } else if marks.all(|mark| mark > end) {
         Order::Covered
     } else {
         Order::Review
+    }
+}
+
+impl Balances {
+    pub fn addition(&self, id: &str, tab: &str, start: u64, end: u64) -> Order {
+        let item = self.calibrated_us.get(id).map_or(0, |marks| marks[0]);
+        let whole = self.whole_us.get(tab).copied().unwrap_or_default();
+        order(std::iter::once(item.max(whole)), start, end, false)
     }
 }
 
@@ -117,7 +155,8 @@ mod tests {
 
     #[test]
     fn what_a_later_version_has_put_there_stays() {
-        let saved = json!({ "calibrated_us": { "41002": [1, 0, 0] }, "later": { "craft": 3 } });
+        let cursor = json!({ "session": "s", "batches": 1, "end_us": 5, "review": false, "steps": [1, 2] });
+        let saved = json!({ "calibrated_us": { "41002": [1, 0, 0] }, "applied": { "cooking": cursor }, "later": { "craft": 3 } });
         assert_eq!(json!(Balances::parse(&saved).unwrap()), saved);
         assert!(Balances::parse(&json!({ "adjusted_us": { "41002": [1] } })).is_none());
     }

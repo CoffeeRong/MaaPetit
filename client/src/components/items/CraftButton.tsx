@@ -19,7 +19,7 @@ export function CraftButton({ item, name, count }: { item: LivingItem; name: str
   const full = useCraftQueueStore((state) => state.entries.length >= MAX_CRAFT_KINDS) && !queued;
   const busy = useCraftRun((state) => state.busy);
   const wished = useWishlistStore(({ record }) => record?.wishes[id]?.count ?? 1);
-  if (!item.craft) return null;
+  if (!item.craft || (count === 0 && !queued)) return null;
   const pieces = count ?? wished;
   const added = queued >= (count ?? 1);
   const tip = busy ? t('craftQueue.busyTip')

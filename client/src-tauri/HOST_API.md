@@ -76,6 +76,8 @@
 
 `footprint-scan` 只读常驻页。主机按会话保存到 `footprints` 账号记录，`cards` 按固定编号保存已过档位、当前量和待领或盖章状态，`scan` 给出分组、覆盖范围和最近一次完整扫描时间。未知值为 null。页面仅可修改 `sort`，不能提交成就进度。主动停止不保存，异常中断只保存明确账号已读的部分。
 
+`craft-queue` 报告的 `batches` 按顺序累计已确认批次，含家具 `id`、本批 `made`、`materials`（每项为 [材料名, 单件用量, 制作前持有量]）、`start_us` 和 `end_us`（UTC 微秒）。中止后仍结算已确认的批次。持有量来自详情页连续一致的读数。库存库用它校准单一余量，缺少可靠读数时按原记录扣料。分星级的材料不能用总数覆盖。主机端在账号锁内一次保存材料余量、成品数量和已处理批次位置。背包的成品 `levels[0].count` 在 `sure` 为 false 时仅表示已确认的下限。`kept.unsaved` 包含 `materials` 时，请重扫背包核对余量。已处理的批次不重复结算。
+
 ### 项目与媒体
 
 - `GET /interface`、`GET /assets/project`、`GET /music/bugu-tunes/songs`

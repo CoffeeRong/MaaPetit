@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dislikeTests, giftPieces, giftUnlockHints, planGifts, possibleLikes, spareCount, type GiftGoal, type GiftLike, type GiftSupply, type MadeGift, type Receiver } from '@/records/giftPlan/giftPlan';
+import { dislikeTests, giftPieces, giftUnlockHints, planGifts, takenBy, possibleLikes, spareCount, type GiftGoal, type GiftLike, type GiftSupply, type MadeGift, type Receiver } from '@/records/giftPlan/giftPlan';
 
 const like = (name: string, items: string[], more: Partial<GiftLike> = {}): GiftLike =>
   ({ reaction: 'like', key: `#${name}`, name, found: false, items: new Set(items), inferred: new Set(), ...more });
@@ -17,6 +17,17 @@ const names = (receivers: Receiver[], have: GiftSupply, goal: GiftGoal = 'cost')
 
 /** The same numbers every time, each below what is asked for. */
 const randoms = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+
+it('uses a finished gift instead of charging its recipe again after the backpack refreshes', () => {
+  const name = '手工图桌';
+  const who = person('a', [like('桌子', [name])]);
+  const recipe = new Map([['30104', 5]]);
+  const have = supply({ made: new Map([[name, { source: 'craft', materials: recipe, value: 10 }]]), materials: new Map([['30104', 20]]) });
+  const cost = (stock: GiftSupply) => takenBy(planGifts([who], stock, 'cost').gifts.get('a')!, stock);
+  expect(cost(have)).toEqual(recipe);
+  const stocked = { ...have, bag: new Map([[name, { id: '1101', known: 2, possible: Infinity, value: 10, keepLast: true }]]) };
+  expect(cost(stocked)).toEqual(new Map([['1101', 1]]));
+});
 
 describe('what can unlock one preference', () => {
   it('does not transfer observations to another neighbor or override a refusal', () => {

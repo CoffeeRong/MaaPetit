@@ -4,7 +4,7 @@ import { checkCrafts, shortBy } from '@/records/crafts';
 import { certainCount, type Inventory } from '@/records/inventory';
 import { craftProfit, type CraftProfit } from '@/catalog/craftProfit';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
-import { livingShortfall } from '@/records/living';
+import { missingLiving } from '@/records/living';
 
 export const CRAFT_QUEUE_KEY = 'maapetit-craft-queue-v1';
 export const CRAFT_RUN_KEY = 'maapetit-craft-run-v1';
@@ -100,10 +100,7 @@ export function craftWishes(catalog: LivingCatalog, wishes: Wishes): CraftEntry[
 
 /** 从原始愿望中扣除已确认的成品，只生成一次预览，不再扣用户在弹窗里填的数。 */
 export function missingCrafts(entries: CraftBatch, inventory: Inventory): CraftEntry[] {
-  return entries.flatMap(({ id, count }) => {
-    const need = livingShortfall(inventory, { id, count }) ?? count;
-    return need > 0 ? [{ id, count: need }] : [];
-  });
+  return missingLiving(entries, inventory);
 }
 
 /** 预览与写入都按合并后的种数检查，超限不截断。替换时原队列不计入。 */

@@ -108,7 +108,10 @@ export function BackpackControls({ section }: { section: BackpackSectionId | rea
 }
 
 /** 「背包 ×2」；没看清数量时只说在背包里，沿用的旧数后面标明 */
-function bagCountText({ count, old }: Entry, t: TFunction): string {
+const compactCount = ({ count, minimum }: Entry) => minimum ? `≥${minimum}` : `×${count ?? '?'}`;
+
+function bagCountText({ count, minimum, old }: Entry, t: TFunction): string {
+  if (minimum) return t('bag.minimum', { count: minimum });
   if (count === null) return t(old ? 'bag.inBagOld' : 'bag.inBag');
   return t(old ? 'bag.countOld' : 'bag.count', { count });
 }
@@ -128,7 +131,7 @@ export function BackpackCount({ entry, compact = false }: { entry: Entry | null;
       className={clsx('mp-pill mp-pill-sm shrink-0 tabular-nums', entry.old ? 'mp-pill-neutral' : 'mp-pill-accent')}
       {...(compact ? { 'data-mp-tooltip': text, 'aria-label': text } : {})}
     >
-      {compact ? `×${entry.count ?? '?'}` : text}
+      {compact ? compactCount(entry) : text}
     </span>
   );
 }
@@ -145,7 +148,7 @@ export function BackpackBadge({ entry, children }: { entry: Entry | null; childr
           data-mp-tooltip={`${bagCountText(entry, t)} · ${readAt(entry, t)}`}
           className={clsx('mp-icon-count z-20', entry.old && 'border-dashed text-text-muted')}
         >
-          {`×${entry.count ?? '?'}`}
+          {compactCount(entry)}
         </span>
       )}
     </span>
@@ -158,7 +161,7 @@ export function BackpackLine({ entry }: { entry: Entry | null }) {
   if (!entry) return null;
   return (
     <p className="text-xs text-text-secondary" data-living-bag>
-      {`${t(entry.count === null ? 'bag.unreadLine' : 'bag.countLine')} · ${readAt(entry, t)}`}
+      {`${t(entry.count === null && !entry.minimum ? 'bag.unreadLine' : 'bag.countLine')} · ${readAt(entry, t)}`}
       {entry.old && <span className="block">{t('bag.oldNote')}</span>}
     </p>
   );

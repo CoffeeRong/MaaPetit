@@ -63,7 +63,7 @@ export function BatchDialog({ catalog, source, onClose, onImported }: {
   const { entries, locked } = useCraftQueueStatus();
   const { seen, missing } = source;
   // 切换扣库存时保留两种模式下各自填写的件数。取消勾选再选回也保留。
-  const [deduct, setDeduct] = useState(false);
+  const [deduct, setDeduct] = useState(missing !== undefined);
   const [full, setFull] = useState(source.entries);
   const [shortfall, setShortfall] = useState(missing ?? []);
   const setRows = deduct ? setShortfall : setFull;
@@ -104,6 +104,9 @@ export function BatchDialog({ catalog, source, onClose, onImported }: {
             <CheckboxMark state={deduct ? 'on' : 'off'} />
             {t('craftQueue.deduct')}
           </button>
+        )}
+        {deduct && !rows.length && (
+          <p role="status" className="text-text-secondary" data-craft-covered>{t('craftQueue.covered')}</p>
         )}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 tabular-nums">

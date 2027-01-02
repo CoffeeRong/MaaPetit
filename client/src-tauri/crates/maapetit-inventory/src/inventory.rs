@@ -10,16 +10,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
-use super::balance::{calibrate, now_us, over_us, Balances};
+use super::balance::{calibrate, decide, now_us, over_us, Balances, Cursor, Order};
 use super::ingredients::{Ingredients, Item, Reading};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
 use super::tab::{number_of, things, Tab, Tabs};
-use crate::materials::{tabs, valid_material_id, Material, MATERIALS};
+use crate::materials::{home_tab, tabs, valid_material_id, Material, LIVING, MATERIALS};
 
 /// The part that has the ingredients. The others have the names of the `tabs`.
 pub const INGREDIENTS: &str = "ingredients";
 const BALANCES: &str = "balances";
 const BAD_CHANGE: &str = "背包修改格式无效。";
+const BAD_BALANCES: &str = "背包里各个数量的确认时间读不出来，这次没有改。完整扫描一次背包就能恢复。";
 const BAD_TAB: &str = "背包里这一栏的记录读不出来，没有改。再扫描一次这一栏就能恢复。";
 
 pub struct Inventory {
@@ -35,6 +36,13 @@ pub struct Inventory {
     changed: BTreeSet<&'static str>,
     /// What was typed in, given away or taken back. A scan touches nothing.
     pub touched: Touched,
+}
+
+/// A confirmed cost. The source may also have observed the total before spending.
+pub struct Debit<'a> {
+    pub id: &'a str,
+    pub units: u64,
+    pub held: Option<u64>,
 }
 
 /// What a scan saw on one tab.
@@ -59,10 +67,15 @@ fn touch(touched: &mut Touched, id: &str, levels: BTreeSet<usize>) {
 }
 
 impl Inventory {
-    /// A gift and its undo invalidate earlier observations. Unlike a replacement these must not cancel other spending.
+    /// A gift, its undo and confirmed spending all invalidate earlier observations.
+    /// Unlike a replacement these must not cancel other spending.
     fn adjust(&mut self, id: &str, levels: BTreeSet<usize>) {
+        self.adjust_at(id, levels, now_us());
+    }
+
+    fn adjust_at(&mut self, id: &str, levels: BTreeSet<usize>, when: u64) {
         if let Some(balances) = self.balances.as_mut().filter(|_| !levels.is_empty()) {
-            calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), now_us());
+            calibrate(&mut balances.adjusted_us, BTreeMap::from([(id.to_owned(), levels.clone())]), when);
             self.changed.insert(BALANCES);
         }
         touch(&mut self.touched, id, levels);
@@ -81,6 +94,124 @@ impl Inventory {
             self.balances = Some(Balances::default());
             self.changed.insert(BALANCES);
         }
+    }
+
+    /// The cursor and all stock changes go through the same locked save. A scan can replace
+    /// counts, but cannot make a previously applied run eligible for replay.
+    pub(crate) fn cursor(&self, source: &str) -> Result<Option<&Cursor>, String> {
+        Ok(self.balances.as_ref().ok_or(BAD_BALANCES)?.applied.get(source))
+    }
+
+    pub(crate) fn applied(&mut self, source: &str, cursor: Cursor) -> Result<(), String> {
+        self.balances.as_mut().ok_or(BAD_BALANCES)?.applied.insert(source.into(), cursor);
+        self.changed.insert(BALANCES);
+        Ok(())
+    }
+
+    /// A newer replacement covers the debit. A newer delta (e.g. a gift) only
+    /// invalidates the observed total: still subtract the confirmed cost once.
+    pub(crate) fn consume(&mut self, debit: &Debit<'_>, start: u64, end: u64, at: &str) -> Order {
+        let Debit { id, units, held } = *debit;
+        let Some(balances) = &self.balances else { return Order::Review };
+        let material = MATERIALS.get(id);
+        let ingredient = material.is_some_and(Material::is_ingredient);
+        let levels = material.map_or(1, Material::levels);
+        let marks = if ingredient {
+            let Ok(stock) = &self.ingredients else { return Order::Review };
+            stock.as_ref().map(|stock| &stock.calibrated_us)
+        } else {
+            Some(&balances.calibrated_us)
+        };
+        let empty = BTreeMap::new();
+        let marks = marks.unwrap_or(&empty);
+        let decision = decide(marks, None, id, 0..levels, start, end, false);
+        if decision != Order::Apply {
+            return decision;
+        }
+        let valid = held.filter(|n| (units..=MAX_COUNT).contains(n));
+        let observed = valid.filter(|_| {
+            decide(marks, Some(&balances.adjusted_us), id, 0..levels, start, end, false) == Order::Apply
+        });
+        // The detail describes the pre-batch balance. Keep the observation and the spend
+        // on the action clock, not the later time the cumulative report reaches the host.
+        let level = if let Some(total) = observed.filter(|_| levels == 1) {
+            if !self.replace_total(id, total - units, start, at, ingredient) {
+                return Order::Review;
+            }
+            0
+        } else if ingredient {
+            let Ok(Some(stock)) = &mut self.ingredients else { return Order::Review };
+            let Some(level) = stock.consume(id, units, observed) else { return Order::Review };
+            self.changed.insert(INGREDIENTS);
+            level
+        } else {
+            let Some((name, held)) = number_of(&self.tabs, id) else { return Order::Review };
+            let mut number = held.clone();
+            if !number.consume(units) {
+                return Order::Review;
+            }
+            number.typed = true;
+            number.at = Some(at.into());
+            self.put_on_tab(name, id, number);
+            0
+        };
+        self.adjust_at(id, BTreeSet::from([level]), end);
+        if valid != held { Order::Review } else { Order::Apply }
+    }
+
+    /// Only an item with a single balance can be replaced from an aggregate reading.
+    fn replace_total(&mut self, id: &str, left: u64, start: u64, at: &str, ingredient: bool) -> bool {
+        if ingredient {
+            let Ok(section) = self.ingredients_mut() else { return false };
+            let stock = section.get_or_insert_default();
+            if !stock.observed(id, &BTreeMap::from([(0, left)]), Some(at)) {
+                return false;
+            }
+            stock.note_balance(id, std::iter::once(0), start);
+        } else {
+            let place = self.place_of(id);
+            if self.broken.contains(&place) {
+                return false;
+            }
+            self.replace_counts(Touched::from([(id.to_owned(), BTreeSet::from([0]))]), start);
+            self.put_on_tab(place, id, Number::typed(left, at));
+        }
+        true
+    }
+
+    /// Credit a confirmed non-ingredient output. Only a fresh number or a
+    /// complete look that established zero can give an exact new total.
+    pub(crate) fn produce(&mut self, id: &str, units: u64, start: u64, end: u64, at: &str) -> Order {
+        let (Some(balances), Some(tab)) = (&self.balances, home_tab(id)) else { return Order::Review };
+        if self.broken.contains(&tab) || MATERIALS.get(id).is_some_and(Material::is_ingredient) {
+            return Order::Review;
+        }
+        let decision = balances.addition(id, tab, start, end);
+        if decision != Order::Apply {
+            return decision;
+        }
+        let mut number = match number_of(&self.tabs, id) {
+            Some((_, held)) if !held.old => held.clone(),
+            held => Number {
+                minimum: held.is_some() || !self.tabs.get(tab).is_some_and(Tab::whole),
+                ..Number::typed(0, at)
+            },
+        };
+        if number.count.is_none() {
+            number.minimum = true;
+            number.count = Some(u64::from(number.used == 0));
+            number.used = 0;
+        }
+        let count = number.count.unwrap_or_default().saturating_add(units);
+        if count > MAX_COUNT || units == 0 {
+            return Order::Review;
+        }
+        number.count = Some(count);
+        number.typed = true;
+        number.at = Some(at.into());
+        self.put_on_tab(tab, id, number);
+        self.adjust(id, BTreeSet::from([0]));
+        Order::Apply
     }
 
     /// What is recorded under the names of the tabs, and the ingredients. One part that makes no sense costs nobody the others.
@@ -189,7 +320,7 @@ impl Inventory {
 
     /// Where a number that is typed in goes: to the tab that shows all things of its kind, else to the one that has it.
     fn place_of(&self, id: &str) -> &'static str {
-        let home = MATERIALS.get(id).and_then(Material::tab);
+        let home = home_tab(id);
         home.or_else(|| Some(number_of(&self.tabs, id)?.0)).unwrap_or("planting")
     }
 
@@ -227,11 +358,15 @@ impl Inventory {
             let others = others.into_iter().filter(|(id, _)| !touched.contains_key(id));
             let others: BTreeMap<_, _> = others.map(|(id, reading)| (id, reading.total())).collect();
             for (id, count) in &others {
-                if count.is_some() {
+                if count.is_some() || LIVING.contains_key(name) {
                     replaced.insert(id.clone(), BTreeSet::from([0]));
                 }
             }
             if to_its_end && doubt == 0 {
+                if let Some(balances) = self.balances.as_mut().filter(|_| LIVING.contains_key(name)) {
+                    balances.whole_us.insert(name.into(), over);
+                    self.changed.insert(BALANCES);
+                }
                 for (id, material) in MATERIALS.iter() {
                     if !material.is_ingredient() && material.shown_at(name) && !touched.contains_key(id) && !others.contains_key(id) {
                         replaced.insert(id.clone(), BTreeSet::from([0]));
@@ -250,7 +385,7 @@ impl Inventory {
         self.replace_counts(replaced, over);
         for (id, name, number) in stand {
             // A look at the tab that shows all of its kind says more than any other tab, so it has to stand there.
-            let home = MATERIALS.get(id).and_then(Material::tab).filter(|home| scanned.contains(home));
+            let home = home_tab(id).filter(|home| scanned.contains(home));
             self.put_on_tab(home.unwrap_or(name), id, number);
         }
         let found = shown.into_iter().filter_map(|(id, shown)| {

@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use super::given::{self, Gifts};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
-use crate::materials::{valid_material_id, Material, MATERIALS};
+use crate::materials::{home_tab, valid_material_id};
 
 const MAX_ITEMS: usize = 4096;
 
@@ -26,7 +26,7 @@ pub(super) fn things(tabs: &Tabs) -> impl Iterator<Item = &String> {
 
 /// How many there are of a thing that is no ingredient, and the tab that says so.
 pub(super) fn number_of<'a>(tabs: &'a Tabs, id: &str) -> Option<(&'static str, &'a Number)> {
-    let home = MATERIALS.get(id).and_then(Material::tab);
+    let home = home_tab(id);
     // A clean look at the tab that shows all of its kind did not show it: whatever another tab said before is over.
     let gone = home.and_then(|home| tabs.get(home)).filter(|tab| tab.whole() && !tab.numbers.contains_key(id));
     let shown = tabs.iter().filter_map(|(name, tab)| Some((*name, tab.numbers.get(id)?)));
@@ -49,7 +49,7 @@ pub(super) struct Tab {
     left: Map<String, Value>,
 }
 
-const TABLES: [&str; 4] = ["items", "carried", "edited", "read_at"];
+const TABLES: [&str; 5] = ["minimum", "items", "carried", "edited", "read_at"];
 const FIELDS: [&str; 5] = ["unknown", "whole", "source", "updated_at", "carried_at"];
 
 impl Tab {
@@ -127,7 +127,7 @@ impl Tab {
         let mut summary = Summary { at: Some(self.at.clone()), unknown, whole: self.to_its_end, found: 0, unread: 0, old: 0 };
         for level in self.numbers.values().map(|number| Level::new(Some(number), false)) {
             summary.found += usize::from(level.count > 0 || level.unread);
-            summary.unread += usize::from(level.unread);
+            summary.unread += usize::from(level.unread || (level.count > 0 && !level.sure));
             summary.old += usize::from(level.old.is_some());
         }
         Some(summary)
@@ -156,6 +156,7 @@ impl Tab {
             Some(entries).filter(|entries| entries.len() <= MAX_ITEMS)
         };
         let is_count = |count: &Value| count.is_null() || count.as_u64().is_some_and(|n| (1..=MAX_COUNT).contains(&n));
+        let minimum = table("minimum", Value::is_boolean)?;
         let (edited, read_at) = (table("edited", Value::is_string)?, table("read_at", Value::is_string)?);
         let (carried, items) = (table("carried", is_count)?, section.get("items").and_then(|_| table("items", is_count))?);
         let mut numbers = BTreeMap::new();
@@ -171,6 +172,7 @@ impl Tab {
             }
         }
         for (id, number) in &mut numbers {
+            number.minimum = minimum.get(id).and_then(Value::as_bool).unwrap_or(false);
             if let Some(at) = edited.get(id).and_then(Value::as_str) {
                 number.at = Some(at.to_string());
             }
@@ -203,6 +205,9 @@ impl Tab {
                 section["carried_at"] = json!(carried_at);
             } else if number.count != Some(0) {
                 section["items"][id] = json!(number.count);
+            }
+            if number.minimum {
+                section["minimum"][id] = json!(true);
             }
             if number.typed {
                 section["edited"][id] = json!(number.at);

@@ -46,6 +46,18 @@ impl Material {
     }
 }
 
+/// The furniture and the outfits that a tab of the backpack shows, by the handbook that has them.
+pub static LIVING: LazyLock<BTreeMap<&'static str, BTreeSet<u64>>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../src/data/handbook/livingTabs.json"))
+        .expect("invalid list of furniture and outfits")
+});
+pub(super) fn home_tab(id: &str) -> Option<&'static str> {
+    MATERIALS.get(id).and_then(Material::tab).or_else(|| {
+        let id = id.parse::<u64>().ok()?;
+        LIVING.iter().find(|(_, ids)| ids.contains(&id)).map(|(name, _)| *name)
+    })
+}
+
 /// By id.
 pub static MATERIALS: LazyLock<BTreeMap<String, Material>> = LazyLock::new(|| {
     #[derive(Deserialize)]

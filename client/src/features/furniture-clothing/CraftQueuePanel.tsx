@@ -42,7 +42,7 @@ export function CraftQueuePanel({ catalog, onOpen }: {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { entries, unsettled, atLeast, move, setCount, remove, clear } = useCraftQueueStore();
-  const { busy, stopping, lines, progress, collected, whose } = useCraftRun();
+  const { busy, stopping, lines, progress, collected, whose, reviewMaterials } = useCraftRun();
   const inventory = useBackpack((state) => state.record?.inventory ?? null);
   const queued = useMemo(() => new Set(entries.map(({ id }) => id)), [entries]);
   const full = entries.length >= MAX_CRAFT_KINDS;
@@ -139,6 +139,9 @@ export function CraftQueuePanel({ catalog, onOpen }: {
         </div>
       </div>
       <p className="text-caption text-text-secondary">{t('craftQueue.note')}</p>
+      {!busy && reviewMaterials && (
+        <p role="status" className="text-sm text-warning" data-craft-review>{t('craftQueue.reviewMaterials')}</p>
+      )}
 
       {lines.length > 0 && (
         <CraftProgress lines={lines} progress={progress} collected={collected} whose={whose} busy={busy} nameOf={nameOf} language={language} />

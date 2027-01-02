@@ -89,7 +89,7 @@
               "schema_version": 1,
               "last_scan": "0123456789abcdef0123456789abcdef",
               "sections": {
-                "balances": { "calibrated_us": { "30104": [1, 0, 0], "1128": [1, 0, 0], "44062": [1, 0, 0] } },
+                "balances": { "whole_us": { "clothing": 1, "furniture": 1 }, "calibrated_us": { "30104": [1, 0, 0], "1128": [1, 0, 0], "44062": [1, 0, 0] } },
                 "consumables": { "items": { "2010024": 4 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "planting": { "items": { "30104": 120 }, "unknown": 1, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "creatures": { "items": { "44062": 2 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
@@ -197,7 +197,7 @@
               "schema_version": 1,
               "last_scan": "0123456789abcdef0123456789abcdef",
               "sections": {
-                "balances": { "calibrated_us": { "30104": [1, 0, 0], "1128": [1, 0, 0], "44062": [1, 0, 0] } },
+                "balances": { "whole_us": { "clothing": 1 }, "calibrated_us": { "30104": [1, 0, 0], "1128": [1, 0, 0], "44062": [1, 0, 0] } },
                 "consumables": { "items": {}, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "planting": { "items": {}, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "creatures": { "items": { "44062": 2 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },

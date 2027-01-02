@@ -73,6 +73,13 @@ export interface LivingCatalog {
 /** 怎么获得：自己做、格连商店，其余是资料里的来源原文；都没有时是「来源未知」 */
 export const CRAFT_WAY = 'craft';
 export const GLENN_WAY = 'glenn';
+export const TV_BOX = '络米电视购盲盒';
+export const TV_BOX_PRICE = 3000;
+
+/** 礼盒标价只说明抽一次的费用，不能作为指定款的单价。 */
+export function fromTvBox(item: LivingItem): boolean {
+  return item.sources?.includes(TV_BOX) ?? false;
+}
 export const UNKNOWN_WAY = 'unknown';
 
 export function livingWays(item: LivingItem): string[] {

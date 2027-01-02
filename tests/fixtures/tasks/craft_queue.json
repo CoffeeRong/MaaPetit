@@ -22,6 +22,16 @@
         "status": "succeeded",
         "lines": ["家具制作结束"],
         "account": "CN:500000001",
+        "account_certain": true,
+        "started_at": "2026-12-25T00:00:00Z",
+        "kept": null,
+        "batches": [
+          { "id": "1383", "made": 2, "start_us": 1798156800000000, "end_us": 1798156801000000, "materials": [["陨星矿石", 10, 60]] },
+          { "id": "2098", "made": 3, "start_us": 1798156802000000, "end_us": 1798156803000000, "materials": [["碎木", 10, 50], ["陨星矿石", 10, 40]] },
+          { "id": "1742", "made": 1, "start_us": 1798156804000000, "end_us": 1798156805000000, "materials": [["白百合", 5, 6]] },
+          { "id": "1600", "made": 1, "start_us": 1798156806000000, "end_us": 1798156807000000, "materials": [["银杏木", 10, 27], ["杉木", 10, 14]] },
+          { "id": "145000", "made": 1, "start_us": 1798156808000000, "end_us": 1798156809000000, "materials": [["铁矿石", 30, 30]] }
+        ],
         "queue": [
           { "id": "1383", "name": "灿烂月亮椅", "count": 2, "made": 2, "state": "done", "lacking": {} },
           { "id": "2098", "name": "灿烂星双人椅", "count": 999, "made": 3, "state": "short", "lacking": { "陨星矿石": 9960 } },
@@ -34,6 +44,7 @@
         "crafted": ["灿烂月亮椅", "红橡木软垫单人椅"],
         "carried": ["灿烂月亮椅"]
       },
+      "kept": { "outcome": "saved", "account": "CN:500000001", "in_use": true, "unsaved": ["materials"] },
       "host": [
         {
           "asked": [["GET /account-record?record=marks&accountKey=CN%3A500000001&toChange=true"]],

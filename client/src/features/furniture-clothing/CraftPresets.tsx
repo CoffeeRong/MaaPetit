@@ -44,6 +44,7 @@ function PresetDialog({ catalog, saveCurrent, close }: { catalog: LivingCatalog;
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const save = (key: string, before: CraftBatch | null, next: CraftBatch | null) => {
     const result = editCraftPreset(key, before, next);
+    if (result === 'invalid') toast.info(t('craftQueue.invalidPreset'));
     if (result === 'changed') toast.info(t('craftQueue.importChanged'));
     if (result === 'saved') {
       setName('');

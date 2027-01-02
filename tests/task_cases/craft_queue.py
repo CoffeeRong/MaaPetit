@@ -11,4 +11,7 @@ MOST = {"kinds": MAX_ORDERS, "count": MAX_WANTED}
 def report(params, said):
     assert {line["state"] for line in said["queue"]} == set(get_args(CraftState.__value__))
     seen = SimpleNamespace(crafted=said["crafted"], carried=said["carried"])
-    return CraftReport(CraftPlan(params["session"], tuple(CraftOrder(**line) for line in said["queue"])), seen)
+    result = CraftReport(CraftPlan(params["session"], tuple(CraftOrder(**line) for line in said["queue"])), seen)
+    result.account_certain, result.started_at = said["account_certain"], said["started_at"]
+    result.batches = said["batches"]
+    return result

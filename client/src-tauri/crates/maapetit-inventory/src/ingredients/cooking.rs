@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{file, Ingredients, Number, MAX_COUNT, MAX_MATERIALS, MAX_STARS};
-use crate::balance::{calibrate, decide, Calibrations, Order};
+use super::{file, Ingredients, MAX_COUNT, MAX_MATERIALS, MAX_STARS};
+use crate::balance::{decide, Calibrations, Order};
 use crate::materials::{valid_material_id, Material, MATERIALS};
 use crate::number::Touched;
 
@@ -41,28 +41,6 @@ pub struct Applied {
 }
 
 impl Ingredients {
-    fn observed(&mut self, id: &str, levels: &Levels, at: Option<&str>) -> bool {
-        let size = if levels.contains_key(&0) { 1 } else { MAX_STARS };
-        if levels.is_empty()
-            || (size == 1 && levels.len() != 1)
-            || self.numbers.get(id).is_some_and(|old| old.len() != size)
-            || (!self.numbers.contains_key(id) && self.numbers.len() >= MAX_MATERIALS)
-        {
-            return false;
-        }
-        let mut entered = vec![None; size];
-        for (&star, &count) in levels {
-            let mut number = Number::read(Some(count), "");
-            number.at = at.map(str::to_owned);
-            entered[star.saturating_sub(1)] = Some(number);
-        }
-        if self.enter(id, entered).is_none() {
-            return false;
-        }
-        self.updated_at = at.map(str::to_owned);
-        true
-    }
-
     /// Spend known levels before unassigned units. When only older counts exist,
     /// keep their age and never turn a depleted old stack into a confirmed zero.
     fn spend(&mut self, id: &str, used: &Levels, uncertain: bool) -> bool {
@@ -145,11 +123,6 @@ impl Ingredients {
             result.done.push((id, levels.values().sum()));
         }
         result
-    }
-
-    pub(crate) fn note_balance(&mut self, id: &str, stars: impl Iterator<Item = usize>, end: u64) {
-        let levels = stars.map(|s| s.saturating_sub(1)).collect();
-        calibrate(&mut self.calibrated_us, Touched::from([(id.to_owned(), levels)]), end);
     }
 
     pub(crate) fn order(

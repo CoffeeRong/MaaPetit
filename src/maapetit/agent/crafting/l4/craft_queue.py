@@ -27,11 +27,12 @@ from maapetit.agent.crafting.l3.crafting import CraftMacros, Crafted
 from maapetit.agent.layers.l3.coverage import Part
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
-from maapetit.agent.layers.l4.task_report import TaskReport, run_task
+from maapetit.agent.layers.l4.task_report import run_task
 from maapetit.agent.layers.task import Task
 from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.current_account import RunAccount
-from maapetit.agent.shared.l4.reading import run_account
+from maapetit.agent.shared.inventory import stock_time
+from maapetit.agent.shared.l4.reading import AccountReport, run_account
 
 LABEL = "家具制作"
 MAX_ORDERS = 100
@@ -98,18 +99,18 @@ class CraftPlan:
         return CraftOrder(str(entry.get("id", "")), name.strip(), count)
 
 
-class CraftReport(TaskReport):
+class CraftReport(AccountReport):
     """What the queue reports: the ``account`` the pieces belong to, every line with how many were made so
     far, and what the cards showed."""
 
     def __init__(self, plan: CraftPlan, macros: CraftMacros, path: Path | None = None):
         super().__init__(LABEL, plan.session, path or report_path())
-        self.account: str | None = None
+        self.batches: list[dict[str, Any]] = []
         self._orders = plan.orders
         self._macros = macros
 
     def found(self) -> dict[str, Any]:
-        return {"account": self.account,
+        return {**super().found(), "kept": None, "batches": self.batches,
                 "queue": [{"id": order.id, "name": order.name, "count": order.count, "made": order.made,
                            "state": order.state, "lacking": order.lacking} for order in self._orders],
                 "crafted": sorted(self._macros.crafted), "carried": sorted(self._macros.carried)}
@@ -153,10 +154,18 @@ def craft_order(macros: CraftMacros, order: CraftOrder, report: CraftReport) -> 
                 text += f"，也可能是读成了「{alike}」"
             report.close(order, "missing", text)
             return
+        start = stock_time()
         crafted = macros.make(order.name, order.left)
+        end = stock_time()
         order.made += crafted.made
         short = lacking(crafted, order.left)
         if crafted.made:
+            # Only a confirmed result goes into the cumulative report, before leaving the result page.
+            report.batches.append({
+                "id": order.id, "made": crafted.made, "start_us": start, "end_us": end,
+                # The detail was stable before confirmation. Report what it showed, never a computed balance.
+                "materials": [[m.name, m.need, m.held] for m in crafted.materials],
+            })
             report.publish(f"{order.name} · 做好 {crafted.made} 件，共 {order.made}/{order.count}", required=True)
             macros.back()
         # Short of the whole rest is no reason to stop: the game makes 99 at once at most, and the
@@ -184,6 +193,7 @@ def craft_queue(macros: CraftMacros, plan: CraftPlan, report: CraftReport) -> st
                 raise MacroFailed("游戏里登录的账号变了，后面的没有做。再开始一次就按现在的账号做。")
             report.account = whose.now.key
             macros.task.log("读到了游戏右下角的 UID，图鉴的收集进度按这个账号标。")
+        report.account_certain = whose.now.shown
         try:
             craft_order(macros, order, report)
         except Exception:

@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use super::balance::{Calibrations, MAX_STARS};
+use super::balance::{calibrate, Calibrations, MAX_STARS};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
 use crate::materials::{valid_material_id, Material, MATERIALS, MAX_MATERIALS, PLACES, STOVE};
 
@@ -173,6 +173,50 @@ impl Ingredients {
     fn drop_uncounted(&mut self) {
         let stacks = &self.stacks;
         self.uncounted.retain(|id, number| number.used > 0 && stacks.iter().any(|stack| stack["material"] == *id));
+    }
+
+    /// Replace only the observed levels, shared by the stove and workbench.
+    pub(super) fn observed(&mut self, id: &str, levels: &BTreeMap<usize, u64>, at: Option<&str>) -> bool {
+        let size = if levels.contains_key(&0) { 1 } else { MAX_STARS };
+        if levels.is_empty()
+            || (size == 1 && levels.len() != 1)
+            || self.numbers.get(id).is_some_and(|old| old.len() != size)
+            || (!self.numbers.contains_key(id) && self.numbers.len() >= MAX_MATERIALS)
+        {
+            return false;
+        }
+        let mut entered = vec![None; size];
+        for (&star, &count) in levels {
+            let mut number = Number::read(Some(count), "");
+            number.at = at.map(str::to_owned);
+            entered[star.saturating_sub(1)] = Some(number);
+        }
+        if self.enter(id, entered).is_none() {
+            return false;
+        }
+        self.updated_at = at.map(str::to_owned);
+        true
+    }
+
+    pub(crate) fn note_balance(&mut self, id: &str, stars: impl Iterator<Item = usize>, end: u64) {
+        let levels = stars.map(|s| s.saturating_sub(1)).collect();
+        calibrate(&mut self.calibrated_us, Touched::from([(id.to_owned(), levels)]), end);
+    }
+
+    /// A workbench names no star level. Only one possible stack may supply it.
+    pub(super) fn consume(&mut self, id: &str, units: u64, held: Option<u64>) -> Option<usize> {
+        let item = self.item(id);
+        if item.starless || item.levels.len() != MATERIALS.get(id)?.levels()
+            || item.levels.iter().any(|level| !level.sure || level.maybe) {
+            return None;
+        }
+        let mut positive = item.levels.iter().enumerate().filter(|(_, level)| level.count > 0);
+        let (level, available) = positive.next()?;
+        // A changed total could belong to any star level, even if the old record had only one.
+        if positive.next().is_some() || held.is_some_and(|total| total != available.count) {
+            return None;
+        }
+        self.numbers.get_mut(id)?.get_mut(level)?.as_mut()?.consume(units).then_some(level)
     }
 
     /// Put in what a scan read on some tabs of the backpack: the names of those that show all of a category,

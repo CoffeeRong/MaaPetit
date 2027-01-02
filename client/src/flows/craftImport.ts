@@ -21,6 +21,10 @@ export function prepareWishImport(account: string, entries: CraftBatch): CraftIm
 
 export async function importCrafts(source: CraftImport, selected: CraftBatch, replace: boolean): Promise<boolean> {
   if (useCraftRun.getState().busy) return false;
-  if (source.account !== undefined && source.account !== useWishlistStore.getState().record?.accountKey) return false;
+  if (source.account !== undefined) {
+    if (source.account !== useWishlistStore.getState().record?.accountKey) return false;
+    const fresh = prepareWishImport(source.account, source.entries);
+    if (!sameCrafts(fresh.missing ?? fresh.entries, source.missing ?? source.entries)) return false;
+  }
   return useCraftQueueStore.getState().importBatch(source.seen, selected, replace);
 }

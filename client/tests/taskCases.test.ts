@@ -139,7 +139,9 @@ it.each(WAYS)('$name $where', async ({ name, desktop }) => {
   for (const { report: { session, ...report }, kept, host: rest = [] } of runs) {
     submitted.length = 0;
     // The host goes by the session, the page by all else. A browser gets it as text, and there nobody can watch.
-    const forPage = kept ? { ...Object.fromEntries(SHOWN.map((field) => [field, report[field]])), kept } : report;
+    // Crafting still reconciles the device queue and handbook even though the host now settles materials.
+    const shown = name === 'craft_queue' ? [...SHOWN, 'account', 'queue', 'crafted', 'carried'] : SHOWN;
+    const forPage = kept ? { ...Object.fromEntries(shown.map((field) => [field, report[field]])), kept } : report;
     const answers = desktop ? watched(forPage) : { session, ...report, ...(kept && { kept }) };
     const played = playHost([...(read ? [{ asked: [read], answers }] : []), ...rest], desktop);
     await start(params);

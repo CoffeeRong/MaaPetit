@@ -8,6 +8,7 @@
  * stay on the list, and be done again.
  */
 import { notifyToast } from '@/utils/notifyToast';
+import type { Reading } from '@/records/reading';
 import { hasEnded, keepThenShow, newSession, polling, reportPage, type ReadReport, type ReportPage, type TaskReport } from './reportRun';
 
 /** A run that was noted: the session it reports under, and what the host calls it. */
@@ -49,7 +50,7 @@ interface ChecklistTask<R, List> extends ReportPage {
 /** What else becomes of the report in the end, whichever way it came. null: there is none, or it cannot be read. */
 type Ended<R> = (report: R | null) => Promise<void>;
 
-export function createChecklistRun<R extends TaskReport, List>({ read, list, clear, ...page }: ChecklistTask<R, List>) {
+export function createChecklistRun<R extends TaskReport & Reading, List>({ read, list, clear, ...page }: ChecklistTask<R, List>) {
   const { run, task, text, addLine, showLines } = reportPage(page);
   const { store } = page;
   const lastLine = (): string | undefined => store.getState().lines.slice(-1)[0];
@@ -113,7 +114,8 @@ export function createChecklistRun<R extends TaskReport, List>({ read, list, cle
     const over = open !== null && (await hostRuns(open.run).catch(() => null)) === false;
     const report = await latest();
     // When nobody can say whose game it was, nothing of it is kept in anybody's records
-    await keepThenShow(report?.account ? { account: report.account } : null, () => ended(report ?? null));
+    const whose = report?.kept?.outcome === 'saved' ? report.kept : report?.account ? { account: report.account } : null;
+    await keepThenShow(whose, () => ended(report ?? null));
     // Not being able to read the report is not the same as there being none: then the run stays unsettled, for the next visit or another page to read it. When the
     // player asks again and it still cannot be read, it is given up, or no other run could ever start.
     const gaveUp = over && again && report === undefined;

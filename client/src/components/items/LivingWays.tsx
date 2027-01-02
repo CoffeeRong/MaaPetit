@@ -2,6 +2,8 @@ import { useTranslation } from 'react-i18next';
 import {
   CRAFT_WAY,
   GLENN_WAY,
+  TV_BOX,
+  TV_BOX_PRICE,
   isGiftBoxWay,
   livingLabel,
   livingMaterialName,
@@ -51,7 +53,8 @@ export function LivingWays({ catalog, item, onSearchAggregator }: {
               </>
             )}
             {isGiftBoxWay(way) && onSearchAggregator && <ShopSearchButton name={way} onSearch={onSearchAggregator} />}
-            {way !== GLENN_WAY && way !== CRAFT_WAY && item.price !== undefined && item.currency && (
+            {way === TV_BOX && <span className="text-text-secondary">{t('handbook.living.tvBox', { price: TV_BOX_PRICE })}</span>}
+            {way !== TV_BOX && way !== GLENN_WAY && way !== CRAFT_WAY && item.price !== undefined && item.currency && (
               <span className="tabular-nums text-text-secondary">{item.price} {livingLabel(item.currency, language)}</span>
             )}
           </li>

@@ -10,18 +10,18 @@ export const craftPresets = createDeviceRecord('maapetit-craft-presets-v1', mapO
 
 /** 同名的预设在确认期间变了，不能悄悄覆盖。null 分别表示新建、删除。 */
 export function editCraftPreset(name: string, before: CraftBatch | null, next: CraftBatch | null) {
+  const key = name.trim();
+  const entries = next === null ? null : sanitizeCraftQueue(next).filter(entry => entry.id.trim());
+  if (!key || entries?.length === 0) return 'invalid';
   let changed = false;
   const saved = craftPresets.change(now => {
-    const previous = Object.prototype.hasOwnProperty.call(now, name) ? now[name] : null;
+    const previous = Object.prototype.hasOwnProperty.call(now, key) ? now[key] : null;
     const matches = previous && before ? sameCrafts(previous, before) : previous === before;
     if (!matches) return now;
-    const updated = { ...now };
-    if (next) {
-      changed = true;
-      return { ...updated, [name]: sanitizeCraftQueue(next) };
-    }
-    delete updated[name];
     changed = true;
+    if (entries) return { ...now, [key]: entries };
+    const updated = { ...now };
+    delete updated[key];
     return updated;
   });
   return !saved ? 'failed' : changed ? 'saved' : 'changed';

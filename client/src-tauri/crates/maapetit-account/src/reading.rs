@@ -21,8 +21,9 @@ pub(super) const BAD_REPORT: &str = "扫描报告格式无效。";
 pub(super) struct Found {
     /// Tells it from all others.
     pub session: String,
-    /// Whose game it was, settled when the scan started. It goes to nobody else, whatever the client shows by now.
-    pub account: String,
+    /// Whose game it was, settled when the scan started. It goes to nobody else, whatever the client shows by now. Nobody can have said so of
+    /// what a task has done all the same (`open_changes`).
+    pub account: Option<String>,
     /// The game showed that. Else it is the account the client treats as the current one.
     pub certain: bool,
     /// When it began. What the player changed since is newer than what it read (`Entries::touched`).
@@ -75,31 +76,48 @@ impl Opened<'_> {
 impl Found {
     /// Open the record of the account whose game it was, unless something speaks against taking it in there.
     pub fn open<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
-        let locked = files.lock(root)?;
-        let account = files.changed_key(root, &self.account)?;
-        let mut entries = files.open(&locked, &account, form)?;
-        let new = entries.last_scan.as_ref() != Some(&self.session);
-        if new {
+        let mut record = self.opened(root, files, form)?;
+        let entries = &mut record.entries;
+        record.new = entries.last_scan.as_ref() != Some(&self.session);
+        if record.new {
             self.may_go_in(root, entries.updated_at.as_deref())?;
         }
         entries.last_scan = Some(self.session.clone());
-        let at = self.at();
-        entries.keep_touched(|changed| during(changed, &self.since, &at));
-        Ok(Opened { account, entries, at, unsaved: Vec::new(), marked: 0, new, locked, files })
+        record.at = self.at();
+        entries.keep_touched(|changed| during(changed, &self.since, &record.at));
+        Ok(record)
     }
 
-    /// Into a record that was changed last at this time.
-    ///
-    /// What a scan found takes the place of what is there. So it has to be certain whose it is: the game showed that, or there is no other account
-    /// it could be. With several the one that the client goes on with is a guess, and it is known here for no more than that.
+    /// The same for what a task has done in the game, one confirmed thing after the other, also when it was stopped. Each of them has its own
+    /// time and is taken in once: that is for the record to see to. It is no look at anything, so what the player has changed stays noted.
+    pub fn open_changes<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
+        let record = self.opened(root, files, form)?;
+        if self.is_known(root) { Ok(record) } else { Err(NotKept::Unsure) }
+    }
+
+    fn opened<'a>(&self, root: &'a Path, files: &'static AccountFiles, form: &Form) -> Result<Opened<'a>, NotKept> {
+        let account = self.account.as_deref().ok_or(NotKept::Unsure)?;
+        let locked = files.lock(root)?;
+        let account = files.changed_key(root, account)?;
+        let entries = files.open(&locked, &account, form)?;
+        Ok(Opened { account, entries, at: now(), unsaved: Vec::new(), marked: 0, new: true, locked, files })
+    }
+
+    /// Whether anybody can say whose it is: the game showed that, or there is no other account it could be. With several the one that the client
+    /// goes on with is a guess, and it is known here for no more than that.
+    fn is_known(&self, root: &Path) -> bool {
+        let somebody_else = || Some(certain_key(root).as_deref().unwrap_or(DEFAULT_KEY)) != self.account.as_deref();
+        self.certain || !(several_known(root) || self.left_at.is_some() && somebody_else())
+    }
+
+    /// Into a record that was changed last at this time. What a scan found takes the place of what is there.
     fn may_go_in(&self, root: &Path, updated_at: Option<&str>) -> Result<(), NotKept> {
-        let left_over = self.left_at.is_some();
         // In seconds: of a change in the same one nobody knows whether it came before.
-        if left_over && updated_at >= self.left_at.as_deref() {
+        if self.left_at.is_some() && updated_at >= self.left_at.as_deref() {
             return Err(NotKept::Outdated);
         }
-        let somebody_else = || certain_key(root).as_deref().unwrap_or(DEFAULT_KEY) != self.account;
-        if !self.certain && (self.broke_off || several_known(root) || left_over && somebody_else()) {
+        // It looks for the UID once more when it is done, and one that broke off has not.
+        if !self.is_known(root) || !self.certain && self.broke_off {
             return Err(NotKept::Unsure);
         }
         Ok(())
@@ -122,7 +140,7 @@ impl Found {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let session = format!("{:032x}", NEXT.fetch_add(1, Ordering::Relaxed));
-        Self { session, account: account.to_string(), certain, since: "9999-12-31T00:00:00Z".into(), broke_off: false, left_at: None, fields }
+        Self { session, account: Some(account.to_string()), certain, since: "9999-12-31T00:00:00Z".into(), broke_off: false, left_at: None, fields }
     }
 }
 
@@ -148,6 +166,7 @@ pub(super) struct Kept {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Unsaved {
+    Materials,
     /// What is known of them already does not read.
     Ingredients,
     /// The marks of what was seen do not read, or could not be saved.
@@ -158,6 +177,7 @@ impl Unsaved {
     /// The same for the log of a run that no page watches.
     fn lost(self) -> &'static str {
         match self {
+            Self::Materials => "部分耗材或制作结果无法确认，请重新扫描背包核对余量",
             Self::Ingredients => "食材没有存下来，原来的库存记录读不出来，在灶台完整扫描一次库存可以恢复",
             Self::Marks => "看到的没有在图鉴里标成已收集，这个账号的收集标记读不出来或者存不下",
         }

@@ -27,7 +27,6 @@
 //!   there: a handbook that has begun stays as whole as it is, and what the player has unmarked by then stays unmarked.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::LazyLock;
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -35,7 +34,7 @@ use serde_json::{json, Map, Value};
 pub(super) use super::account_files::MARKS as FILES;
 use super::account_files::{now, LockedFiles};
 use super::entries::{as_it_stands, Entries, Form, Part};
-use super::materials::{Material, MATERIALS};
+use super::materials::{Material, LIVING, MATERIALS};
 use super::reading::{Found, NotKept};
 
 pub(super) const FORM: Form =
@@ -191,11 +190,6 @@ pub(super) fn update(locked: &LockedFiles, key: &str, entries: &mut Entries, cha
     FILES.save(locked, key, &entries.file(&FORM, &stamp))
 }
 
-/// The furniture and the outfits that a tab of the backpack shows, by the handbook that has them.
-static LIVING: LazyLock<BTreeMap<&'static str, BTreeSet<u64>>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../src/data/handbook/livingTabs.json"))
-        .expect("invalid list of furniture and outfits")
-});
 /// The neighbors' version of an outfit is another thing, with a number so much above that of the player's own
 /// (`catalog/neighborVersion.ts` of the client). No handbook has it.
 const FOR_NEIGHBORS: u64 = 1_100_000;

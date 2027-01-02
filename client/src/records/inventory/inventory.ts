@@ -156,7 +156,7 @@ export const ingredientsDamaged = ({ unreadable }: Inventory): boolean => unread
  * `known` are surely there, `possible` counts whatever was not seen or not read as there: Infinity without a limit. The
  * same twice is a known number. What `known` is enough for is enough, what `possible` is not enough for is not, and
  * nobody knows about the rest: 0 `known` does not say that there is none, 0 `possible` does. Both are as of the last look at it, with
- * what was typed in and given away since: of a piece crafted or bought after that nobody tells the record
+ * what was typed in and given away since: confirmed workbench output is included
  */
 export interface HeldCount {
   known: number;
@@ -184,7 +184,7 @@ export function heldForDish(inventory: Inventory | null, id: string): HeldCount 
   return { known: totalOf(item), possible: item.levels.some(({ maybe }) => maybe) ? Infinity : heldCount(inventory, id).possible };
 }
 
-/** The numbers of an ingredient's star levels, the lowest first, and whether nothing is open about each: then a 0 says that there is none */
+/** The numbers of each star level, the lowest first, and whether nothing is open about each: then a 0 says that there is none */
 export function countedLevels(inventory: Inventory | null, id: string): { count: number; settled: boolean }[] {
   const { levels, starless } = itemOf(inventory, id);
   return levels.map(({ count, sure, maybe }) => ({ count, settled: sure && !maybe && !starless }));
@@ -224,7 +224,7 @@ export interface ShownItem {
 }
 
 function shownLevel({ count, sure, old, unread, at }: HostLevel): ShownLevel {
-  if (count > 0) return { is: 'counted', count, more: unread === true };
+  if (count > 0) return { is: 'counted', count, more: unread === true || !sure };
   if (unread) return { is: 'unread' };
   if (old !== undefined) return { is: 'old', count: old, at };
   return { is: sure ? 'none' : 'open' };
@@ -246,6 +246,8 @@ export const isStocked = ({ levels, starless }: Pick<ShownItem, 'levels' | 'star
 export interface Entry {
   /** null when it is there, but not how many */
   count: number | null;
+  /** Confirmed output with an unknown starting balance */
+  minimum?: number;
   /** Of several star levels the time of the one read first: no part of the count is older */
   at: string | null;
   old: boolean;
@@ -264,7 +266,9 @@ export function entryOf(inventory: Inventory | null, id: string): Entry | null {
   if (!item) return null;
   const there = item.levels.filter(({ count, unread }) => count > 0 || unread);
   if (there.length || item.starless) {
-    return { count: isCertain(item) ? sum(there.map(({ count }) => count)) : null, old: false, ...since(there.length ? there : item.levels) };
+    const count = isCertain(item) ? totalOf(item) : null;
+    const minimum = count === null && item.levels.length === 1 && !isIngredient(id) ? totalOf(item) : 0;
+    return { count, ...(minimum > 0 && { minimum }), old: false, ...since(there.length ? there : item.levels) };
   }
   const old = item.levels.flatMap((level) => (level.old === undefined ? [] : [level]));
   if (!old.length) return null;

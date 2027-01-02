@@ -71,7 +71,7 @@ def test_no_two_modules_lean_on_each_other():
 def test_inventory_does_not_open_accounts_or_depend_on_the_host():
     inventory = ROOT / "client/src-tauri/crates/maapetit-inventory"
     sources = modules(inventory / "src")
-    assert {"balance", "ingredients", "inventory", "snapshot", "ffi"} <= sources.keys()
+    assert {"balance", "ingredients", "inventory", "settlement", "snapshot", "ffi"} <= sources.keys()
     assert circles(leans(sources)) == []
     assert not re.search(r"^maapetit-[\w-]+\s*[.=]", (inventory / "Cargo.toml").read_text(encoding="utf-8"), re.M)
     for name, code in sources.items():

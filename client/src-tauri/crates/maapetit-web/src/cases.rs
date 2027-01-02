@@ -153,6 +153,12 @@ async fn play(home: &Path, on: Page, name: &str, exchanges: &Value) {
             // A whole tab replaces even absent materials. Check the specified rows of that long table,
             // and compare the exact set of calibrated levels independently of the host's microsecond clock.
             let mut content = shortened(content, &stored[1], &exchange["some_stored"]);
+            if let Some(whole) = content.pointer_mut("/sections/balances/whole_us") {
+                for stamp in whole.as_object_mut().unwrap().values_mut() {
+                    assert!(stamp.as_u64().unwrap() > 0);
+                    *stamp = json!(1);
+                }
+            }
             for section in ["ingredients", "balances"] {
                 let Some(table) = content.pointer_mut(&format!("/sections/{section}/calibrated_us")) else { continue };
                 for levels in table.as_object_mut().unwrap().values_mut() {

@@ -4,10 +4,11 @@ import { createChecklistRun, reportReader, type RunProgress, type TaskReport } f
 import { useCraftQueueStore } from '@/records/craftQueue/store';
 import { craftLines, craftSeen, type CraftEntry, type CraftLine } from '@/records/craftQueue';
 import { saveMarks } from '@/records/marks/store';
+import type { Reading } from '@/records/reading';
 import type { LivingCatalog } from '@/catalog/livingCatalog';
 
 /** `account` 是制作时登录的账号 */
-interface CraftReport extends TaskReport {
+interface CraftReport extends TaskReport, Reading {
   queue?: unknown;
   /** 列表里看到的卡片：打着勾（以前做过）的，和带小袋子（背包里有）的家具名 */
   crafted?: unknown;
@@ -21,10 +22,11 @@ interface CraftRun extends RunProgress {
   collected: number;
   /** 补到了谁的图鉴：不是客户端现在的账号，或者说不准制作时登录的是哪个，所以没有补 */
   whose: 'other' | 'unknown' | null;
+  reviewMaterials: boolean;
 }
 
 /** 还没有结果的样子 */
-const NOTHING = { lines: [], progress: [], collected: 0, whose: null };
+const NOTHING = { lines: [], progress: [], collected: 0, whose: null, reviewMaterials: false };
 
 export const useCraftRun = create<CraftRun>(() => ({ busy: false, stopping: false, ...NOTHING }));
 
@@ -70,8 +72,11 @@ async function collectSeen(catalog: LivingCatalog, report: CraftReport | null): 
 /** 停下来以后：图鉴补上看到的；还是「制作中」的，没写到结果就断了，可能已经点过「确认制作」 */
 const showOutcome = (catalog: LivingCatalog) => async (report: CraftReport | null): Promise<void> => {
   const collected = await collectSeen(catalog, report);
+  const receipt = report?.kept;
   useCraftRun.setState(({ progress }) => ({
     ...collected,
+    reviewMaterials: progress.some(line => line.state === 'unknown' || line.state === 'working'
+      || (line.made > 0 && (receipt?.outcome !== 'saved' || receipt.unsaved.includes('materials')))),
     progress: progress.map((line) => (line.state === 'working' ? { ...line, state: 'unknown' } : line)),
   }));
 };

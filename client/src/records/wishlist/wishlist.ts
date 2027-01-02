@@ -1,5 +1,5 @@
 /** 愿望单里记什么，和照着它算的：按怎么获得分组，合计材料和价钱 */
-import { LIVING_CHANNELS, UNKNOWN_WAY, livingSourceGroups, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
+import { LIVING_CHANNELS, UNKNOWN_WAY, fromTvBox, livingSourceGroups, type LivingCatalog, type LivingItem } from '@/catalog/livingCatalog';
 
 export interface Wish {
   /** 想要几件，1～999 */
@@ -70,20 +70,26 @@ type WishGroups = Record<WishSection, WishRow[]>;
 export interface WishPrice { currency: string; amount: number }
 
 export function wishPrice(section: WishSection, { item, count }: WishRow): WishPrice | null {
-  if (section === 'craft') return null;
+  if (section === 'craft' || (section === 'other' && fromTvBox(item))) return null;
   const currency = section === 'glenn' ? COINS : item.currency;
   const each = section === 'glenn' ? item.glenn : item.price;
   return currency && each !== undefined ? { currency, amount: each * count } : null;
 }
 
 // 每个来源各算各的，即使两个商店都收碎钱也不合并。
-export function wishPrices(section: WishSection, rows: readonly WishRow[]): WishPrice[] {
+function wishCost(section: WishSection, rows: readonly WishRow[]) {
   const totals = new Map<string, number>();
+  let unpriced = 0;
   for (const row of rows) {
     const price = wishPrice(section, row);
     if (price) totals.set(price.currency, (totals.get(price.currency) ?? 0) + price.amount);
+    else if (section !== 'craft') unpriced += row.count;
   }
-  return [...totals].map(([currency, amount]) => ({ currency, amount }));
+  return { subtotals: [...totals].map(([currency, amount]) => ({ currency, amount })), unpriced };
+}
+
+export function wishPrices(section: WishSection, rows: readonly WishRow[]): WishPrice[] {
+  return wishCost(section, rows).subtotals;
 }
 
 interface WishGroup {
@@ -91,6 +97,7 @@ interface WishGroup {
   source: string;
   rows: WishRow[];
   subtotals: WishPrice[];
+  unpriced: number;
 }
 
 export function wishGroups(catalog: LivingCatalog, groups: WishGroups): WishGroup[] {
@@ -103,7 +110,7 @@ export function wishGroups(catalog: LivingCatalog, groups: WishGroups): WishGrou
   }
   const result: WishGroup[] = [];
   const add = (section: WishSection, source: string, rows: WishRow[]) => {
-    if (rows.length) result.push({ section, source, rows, subtotals: wishPrices(section, rows) });
+    if (rows.length) result.push({ section, source, rows, ...wishCost(section, rows) });
   };
   add('craft', 'craft', groups.craft);
   add('glenn', 'glenn', groups.glenn);

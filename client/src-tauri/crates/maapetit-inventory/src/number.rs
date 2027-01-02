@@ -18,6 +18,8 @@ pub type Touched = BTreeMap<String, BTreeSet<usize>>;
 pub(super) struct Number {
     /// `None`: it is there, but nobody could read how many. Never of an ingredient.
     pub count: Option<u64>,
+    /// Confirmed additions on top of an unknown balance. A new observation clears this.
+    pub minimum: bool,
     /// When it was read or typed in.
     pub at: Option<String>,
     pub typed: bool,
@@ -33,7 +35,7 @@ pub(super) struct Number {
 
 impl Number {
     pub(super) fn read(count: Option<u64>, at: &str) -> Self {
-        Self { count, at: Some(at.to_string()), typed: false, old: false, given: BTreeMap::new(), used: 0 }
+        Self { count, minimum: false, at: Some(at.to_string()), typed: false, old: false, given: BTreeMap::new(), used: 0 }
     }
 
     /// Pieces that nobody could count, where something else says when they were seen.
@@ -49,7 +51,12 @@ impl Number {
         Self { old: true, ..self }
     }
 
-    /// Subtract without replacing the observation or the undoable gifts: a cook knows what was spent even when the recorded stack was smaller.
+    /// Subtract from a known balance without replacing its observation or undoable gifts.
+    pub(super) fn consume(&mut self, units: u64) -> bool {
+        !self.old && self.count.is_some_and(|count| count >= units) && self.take_up_to(units) == units
+    }
+
+    /// A cook knows what was spent even when the recorded stack was smaller.
     pub(super) fn take_up_to(&mut self, units: u64) -> u64 {
         let Some(count) = self.count.as_mut() else { return 0 };
         let taken = units.min(*count);
@@ -119,8 +126,8 @@ impl Level {
         let count = stands.and_then(|number| number.count);
         Self {
             count: count.unwrap_or(0),
-            sure: count.is_some() || (number.is_none() && none),
-            old: number.filter(|number| number.old).map(|number| number.count),
+            sure: stands.is_some_and(|n| n.count.is_some() && !n.minimum) || (number.is_none() && none),
+            old: number.filter(|number| number.old).map(|number| number.count.filter(|_| !number.minimum)),
             unread: stands.is_some_and(|number| number.count.is_none()),
             maybe: false,
             at: number.and_then(|number| number.at.clone()),
