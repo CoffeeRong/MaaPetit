@@ -234,8 +234,9 @@
 | 友邻喜不喜欢一样东西：喜欢、不喜欢、两边都对得上、不知道 | 客户端 `catalog/giftReactions.ts` 的 `opinionOf`。推不推荐送是另一件事：`records/giftPlan/giftPlan.ts` | 客户端 `layers.test.ts` 的 `OWNERS`。礼物推荐（`records/giftPlan/giftSupply.ts`）自己翻名单，还没问这里：花的答案和花朵页不一样，等作者定 |
 | 四图鉴的筛选组合、联动和已选标签 | `catalog/handbookFilters.ts` 判断属性，`catalog/giftReactions.ts` 提供反应，`catalog/neighborGifts.ts` 匹配送礼条件。`records/handbookFilters` 统计候选数、派生摘要和删除结果。各图鉴记录模块处理上级变化、账号进度和依赖条件。`records/marks/useCreatureMarks.ts` 负责焕彩与收集。`components/items/HandbookFilters.tsx` 展示控件和标签，页面声明主项与细分 | 客户端的 `handbookFilters.test.ts`、`creatureRadiant.test.ts`、`livingHandbookFilters.test.ts`、`cookingWorkbenchFilters.test.ts` |
 | 哪些友邻已经结识，喜好解锁了哪些，今天还要给谁送 | 客户端 `records/neighbors/neighborProgress.ts` 的 `metNeighbors`、`foundState`、`giftDay`。图鉴、每日清单和礼物推荐都用 `metNeighbors`，手动选择优先。`records/marks/handbookMarksStore.ts` 把 `neighbor` 与明确取消的 `neighbor-unmet` 按账号一起写入。`rememberOverrides` 让撤销只恢复原账号中此次改过的两组标记。两边都没标过的继续按友邻记录判断。扫描只更新友邻记录。喜好进度按友邻和反应分组，解锁计数、批量修改和撤销时的差异由 `records/neighbors/preferenceProgress.ts` 计算。`flows/neighborPreferences.ts` 协调同一账号的结识标记与喜好记录 | 客户端 `neighborProgress.test.ts`、`neighborRecord.test.ts`、`giftPlanPanel.test.ts`、`dailyChecklist.test.ts`。另判断一遍，评审人才看得出 |
-| 今天给谁送什么，每样要几件，背包里拿得出几件 | 客户端 `records/giftPlan/giftPlan.ts` 的 `planGifts`、`giftPieces`、`spareCount`。要加进制作队列时，交给 `atLeast` 的是 `giftPieces`，不减已经排的。手头有什么能送，在 `records/giftPlan/giftSupply.ts` 里凑齐 | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`。另判断一遍，评审人才看得出 |
-| 礼物会不会解锁打开的喜好标签 | 客户端 `records/giftPlan/giftPlan.ts` 的 `giftUnlockHints` 复用 `opinionsOf` 和 `possibleLikes`。解锁状态不改变提示，反感先于喜爱。`catalog/handbookGiftTags.ts` 的 `observedGiftCredit` 按友邻和物品查实测记录。`records/giftPlan/giftPlan.ts` 的 `observedOverlap` 核对两条标签仍在匹配范围，供清单提示、自动推荐和服饰准备共用。实测命中免除多重匹配的排序扣分。未知的解锁状态仍降档，送礼时仍按 `doubtful` 决定是否自动记入。`catalog/handbookGiftItems.ts` 的 `giftPrice` 给清单和推荐提供单价。`records/giftPlan/giftSupply.ts` 的 `orderPreferenceItems` 按解锁可能性、背包成品、单件售价排序，成品问 `heldCount` | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`、`giftTagBackpack.test.ts`、`giftPlanPanel.test.ts` |
+| 今天给谁送什么，每样要几件，背包里拿得出几件 | 三个目标共用 `GIFT_GOALS`，在比较目标前先争取新喜好，再看人数和不确定性。好感度模式按每位友邻的 `giftBonds` 汇总未包装估算，缺失项另计。客户端 `records/giftPlan/giftPlan.ts` 的 `planGifts`、`giftPieces`、`spareCount`。要加进制作队列时，交给 `atLeast` 的是 `giftPieces`，不减已经排的。手头有什么能送，在 `records/giftPlan/giftSupply.ts` 里凑齐 | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`。另判断一遍，评审人才看得出 |
+| 送给这位友邻预计增加多少好感度 | `catalog/giftBond.ts` 估计未包装增量。`records/giftPlan/giftSupply.ts` 按当前图鉴的可赠条目生成 `giftBonds`，普通喜欢与反感冲突时不报正收益。详情从 `useGiftPeeks` 接收友邻和物品。`orderLovedGifts` 用点名编号读取背包，按有货、预计好感度排序。维护方法见下文「友邻资料与礼物编号」 | `giftBond.test.ts`、`giftItemPeek.test.ts`、`giftPlanPanel.test.ts` |
+| 礼物会不会解锁打开的喜好标签 | 客户端 `records/giftPlan/giftPlan.ts` 的 `giftUnlockHints` 复用 `opinionsOf` 和 `possibleLikes`。解锁状态不改变提示，推荐和解锁提示以 `namedFavorite` 确认点名最爱，优先于反感。一般喜欢仍让位于反感。`catalog/handbookGiftTags.ts` 的 `observedGiftCredit` 按友邻和物品查实测记录。`records/giftPlan/giftPlan.ts` 的 `observedOverlap` 核对两条标签仍在匹配范围，供清单提示、自动推荐和服饰准备共用。实测命中免除多重匹配的排序扣分。未知的解锁状态仍降档，送礼时仍按 `doubtful` 决定是否自动记入。`catalog/handbookGiftItems.ts` 的 `giftPrice` 给清单和推荐提供单价。`records/giftPlan/giftSupply.ts` 的 `orderPreferenceItems` 按解锁可能性、背包成品、单件售价排序，成品问 `heldCount` | 客户端 `giftPlan.test.ts`、`giftSupply.test.ts`、`giftTagBackpack.test.ts`、`giftPlanPanel.test.ts` |
 | 送出一件礼物要记下什么，撤销时怎么改回去 | 客户端 `flows/giftGiven.ts` 说送了什么、用掉什么。主机端 `neighbors.rs` 一次记下它、从背包减掉、把发现的喜好记成已解锁，撤销时也一起改回去；同一笔再记一次还是一笔。背包重新读到以前，页面推荐时先去掉刚用掉的几样：`records/giftPlan/giftPlanStore.ts` 的 `spentFrom` | 用例 `tests/fixtures/records/neighbors.json`：只改一边会报。客户端 `giftPlanPanel.test.ts` |
 
 ### 花朵和农作物
@@ -420,6 +421,13 @@
 | 存下来的，在主机端或者这台设备上；页面里拿着的；任务读到的一份；跑一个任务；调用；用几个模块办成的一件事 | record；store；reading；run；service；flow | | |
 | 聚合站，别的语言的界面上叫社区市场；上面的一条；它的五个频道 | aggregator；listing；channel | market：那是游戏里作物自己的菜市，菜价在 12:00 和 20:00 换 | `/aggregator/*`、`maapetit.aggregator.*`、`aggregatorSource` |
 | 到时间提醒买东西；菜价到了提醒 | reminder；price alert | subscription，或者两个混用 | `itemSubscriptions`、`vegetablePriceSubscriptions`，主机端的 `shopping`、`vegetablePrice` |
+
+## 友邻资料与礼物编号
+
+- `client/src/data/handbook/neighbors.json` 按游戏的星湾资料页维护。按 [#1679](https://github.com/architect9331/MaaPetit/pull/1679) 的记录，体型 `size` 是手工填写的。新增友邻时对照游戏里的体型和试穿结果，填 `small`、`medium` 或 `large`，不要从头像猜。核对下装与鞋子没有大号的限制。`scripts/sync_living_catalog.py` 更新服饰是否有友邻版和对应价格，不能替代这一步。
+- `gifts` 中的点名礼物按实际送出的编号维护，标签文字须与游戏一致。标签改名同时处理主机的旧记录、手动时间及撤销，更新手册翻译。运行 `uv run python scripts/build_neighbor_gifts.py`，图标变化时带 `--icons` 和本地图标包，再用 `--check` 核对。不要将玩家留图加入资源。
+- `neighborGiftTags.json` 中的 `flowerColors`、`beetles` 按游戏物品编号维护。核对 [BWIKI](https://wiki.biligame.com/xbgd/植物筛选) 与 [友邻清单](https://gameta.gg/petit-planet/zh-hans/neighbors/heyu/)，甲虫另查[分类表](https://petitplanet.wiki/Beetle)。一朵花能对应多种颜色。不能从花名推断，不能用喜好命中证明家具可赠。
+- 参考 [#1888](https://github.com/architect9331/MaaPetit/issues/1888)、[品质表](https://wiki.biligame.com/xbgd/友邻图鉴)和[逐件记录](https://kokorogu.com/puti-net-04)。优先检查可赠性和冲突，按编号核对未包装的礼物。单件记录是总值，不再叠加喜好。修改时同时验证缇卡的果果乐实验箱冲突、两件基础档未知的家具和同物不同人。
 
 ## 测试
 
