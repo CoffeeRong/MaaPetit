@@ -1,8 +1,8 @@
-//! Windows HDR WGC FP16 采集与 GPU 色调映射模块（GitHub Issue #50）。
+//! Windows 控制器的 WGC 采集服务及跨平台控制器句柄。
 //!
-//! - 跨平台导出 `HdrCaptureMode`、`HdrRuntimeConfig` 与纯数学/像素处理函数，便于离线单测；
-//! - Windows 平台额外提供显示器 HDR/参考白探测（`display`）、WGC FP16 + D3D11 Compute Shader
-//!   采集（`wgc_capture`）与零 PNG 编解码 `CustomController` 代理（`controller_proxy`）。
+//! FramePool 控制器持有一个采集线程。普通截图返回原始尺寸 BGR，由 Maa 处理坐标与缩放。
+//! 共享帧流使用同一帧池，在 GPU 上按请求缩放，借助事件和共享内存返回带时间戳的 BGR。
+//! SDR 使用 BGRA8，HDR 使用 FP16 和色调映射。非 FramePool 方式保留原生截图能力。
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU16, AtomicU8, Ordering};
@@ -16,10 +16,14 @@ mod ffi;
 #[cfg(target_os = "macos")]
 pub mod macos_capture;
 mod managed;
+#[cfg(all(windows, feature = "profile-frames"))]
+mod recording;
 #[cfg(windows)]
 mod shader;
 #[cfg(windows)]
 mod wgc_capture;
+#[cfg(windows)]
+mod stream;
 
 #[cfg(windows)]
 pub use ffi::HdrControllerHandle;
@@ -56,7 +60,7 @@ pub enum HdrCaptureMode {
     Auto,
     /// 强制走 WGC FP16 + GPU 色调映射。
     Force,
-    /// 关闭兼容包装，直接使用原生 `Win32Controller` 8-bit 采集。
+    /// 关闭 HDR 色调映射。FramePool 仍使用 Rust WGC 的 SDR 路径。
     Off,
 }
 
@@ -77,9 +81,18 @@ impl HdrCaptureMode {
         }
     }
 
-    /// 是否需要启用外层 `CustomController` 代理（`Auto` / `Force` 共享同一池键，支持免重连热切）。
+    /// 非 FramePool 截图方式是否需要 HDR 代理（`Auto` / `Force` 共享同一池键，支持免重连热切）。
     pub fn uses_proxy(self) -> bool {
         !matches!(self, Self::Off)
+    }
+
+    #[cfg(windows)]
+    fn needs_tonemap(self, display_is_hdr: bool) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Auto => display_is_hdr,
+            Self::Force => true,
+        }
     }
 
     fn to_u8(self) -> u8 {
@@ -363,7 +376,7 @@ pub fn strip_bgra_to_bgr(
     row_pitch: usize,
     width: usize,
     height: usize,
-    dst: &mut Vec<u8>,
+    dst: &mut [u8],
 ) -> bool {
     if width == 0 || height == 0 {
         return false;
@@ -387,15 +400,13 @@ pub fn strip_bgra_to_bgr(
     let Some(out_len) = width.checked_mul(height).and_then(|v| v.checked_mul(3)) else {
         return false;
     };
-    dst.clear();
-    dst.reserve(out_len);
-    for y in 0..height {
-        let row_start = y * row_pitch;
-        let row = &src[row_start..row_start + min_row_bytes];
-        for px in row.as_chunks::<4>().0 {
-            dst.push(px[0]);
-            dst.push(px[1]);
-            dst.push(px[2]);
+    if dst.len() != out_len {
+        return false;
+    }
+    for (src_row, dst_row) in src.chunks(row_pitch).zip(dst.chunks_exact_mut(width * 3)) {
+        let pixels = src_row[..min_row_bytes].as_chunks::<4>().0;
+        for (pixel, target) in pixels.iter().zip(dst_row.as_chunks_mut::<3>().0) {
+            target.copy_from_slice(&pixel[..3]);
         }
     }
     debug_assert_eq!(dst.len(), out_len);
@@ -545,9 +556,10 @@ mod tests {
         let mut src = vec![0xEEu8; 16 + 8]; // 第二行仅保留有效 8 字节也应合法
         src[0..8].copy_from_slice(&[1, 2, 3, 255, 4, 5, 6, 255]);
         src[16..24].copy_from_slice(&[7, 8, 9, 255, 10, 11, 12, 255]);
-        let mut dst = Vec::new();
+        let mut dst = [0; 12];
+        assert!(!strip_bgra_to_bgr(&src, 16, 2, 2, &mut dst[..11]));
         assert!(strip_bgra_to_bgr(&src, 16, 2, 2, &mut dst));
-        assert_eq!(dst, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(dst, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
         // row_pitch 不足或缓冲截断
         assert!(!strip_bgra_to_bgr(&src, 4, 2, 2, &mut dst));

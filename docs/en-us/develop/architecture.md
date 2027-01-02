@@ -20,7 +20,7 @@ MaaPetit runs as a single desktop process (`MaaPetit.exe`, built from the Tauri 
                                      | C FFI + ControllerBound RAII
                                      v
 +-------------------------------------------------------------------------+
-|  MaaFramework 5.14.2 (maafw/*.dll)                                      |
+|  MaaFramework 6.0.0 (maafw/*.dll)                                      |
 |  - Win32Controller (FramePool + Seize) or CustomController (HDR BGR)    |
 |  - Resource bundle (pipeline/*.json + PP-OCRv6 small) at 720p short side|
 +------------------------------------+------------------------------------+

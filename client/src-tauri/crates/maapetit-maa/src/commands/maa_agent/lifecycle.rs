@@ -115,6 +115,7 @@ pub(in super::super) async fn start_tasks(
             let maa_state_for_sink = Arc::clone(maa_state);
             let inst_id_for_sink = instance_id.clone();
             t.add_sink(move |msg, detail| {
+                let msg = crate::commands::utils::task_message(msg, detail);
                 // 先更新后端 TaskRunState（单一真相来源）
                 handle_task_callback(
                     &maa_state_for_sink,

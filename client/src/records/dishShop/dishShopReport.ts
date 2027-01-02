@@ -15,11 +15,12 @@ export interface DishScan {
   dishes: DishStack[];
 }
 
-export function parseDishScan(raw: string, token: string): DishScan {
+export function parseDishScan(raw: string, token?: string): DishScan {
   const data = JSON.parse(raw);
   const positive = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
   const slots = new Set<number>();
-  if (data?.scan !== token || !Array.isArray(data.dishes) || !Number.isFinite(Date.parse(data.time)) ||
+  if (typeof data?.scan !== 'string' || !data.scan || (token !== undefined && data.scan !== token) ||
+      !Array.isArray(data.dishes) || typeof data.time !== 'string' || !Number.isFinite(Date.parse(data.time)) ||
       !Number.isSafeInteger(data.skipped) || data.skipped < 0) throw new Error('Invalid shop scan');
   for (const row of data.dishes) {
     if (!Number.isSafeInteger(row?.slot) || row.slot < 0 || slots.has(row.slot) || !positive(row.stamina) ||

@@ -1,8 +1,8 @@
-//! 基于 `maa_framework::sys::MaaCustomControllerCreate` 的零 PNG 编解码 HDR 代理控制器。
+//! Maa 截图和共享内存订阅共用宿主的 WGC 采集服务。
 //!
 //! 关键设计：
-//! 1. **零编解码**：直接使用 `MaaImageBufferSetRawData(..., CV_8UC3=16)`（FP16 路径）与
-//!    `MaaImageBufferGetRawData -> SetRawData`（SDR 透传路径），绕过高层 `CustomControllerCallback` 的强制 PNG 编解码；
+//! 1. **零编解码**：直接使用 `MaaImageBufferSetRawData(..., CV_8UC3=16)`（SDR / HDR 帧池）与
+//!    `MaaImageBufferGetRawData -> SetRawData`（回退路径），绕过高层 `CustomControllerCallback` 的强制 PNG 编解码；
 //! 2. **零二次缩放**：内层 `inner: Win32Controller` 强制启用 `set_screenshot_use_raw_size(true)`（原生 1:1 客户区坐标），
 //!    仅在外层 `CustomController` 设置 `set_screenshot_target_short_side(display_short_side)`；
 //! 3. **零内存泄漏 / 零 UAF**：`HdrControllerHandle::drop` 严格按
@@ -10,13 +10,14 @@
 //! 4. **零 FFI panic UB**：所有 `extern "C"` trampoline 均用 `catch_unwind` 兜底。
 
 use super::display::{query_window_hdr_info, window_monitor_handle, MonitorHdrInfo};
-use super::wgc_capture::{CaptureError, WgcHdrCapturer};
+use super::stream::{FrameServer, Reply};
+use super::wgc_capture::{CaptureError, WgcCapturer};
 use super::{compute_exposure_scale, global_config, HdrCaptureMode};
+use maa_framework::common::Win32ScreencapMethod;
 use maa_framework::controller::Controller;
 use maa_framework::sys;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(test)]
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -163,25 +164,21 @@ impl ErrorBackoffState {
     }
 }
 
-/// 将 `last_info` 拆出 `capture` 互斥锁：`build_info_json` 仅锁轻量 `last_info`，
-/// 避免在 WGC 截屏/初始化等待期间阻塞状态查询；锁序固定为 `capture -> last_info`。
-struct SplitCaptureState<S> {
+/// Display metadata stays available even while the capture thread waits for a frame.
+pub(super) struct DisplayState {
     hwnd: u64,
     last_info: Mutex<MonitorHdrInfo>,
-    capture: Mutex<S>,
     hdr_tonemap_active: AtomicBool,
 }
 
-impl<S> SplitCaptureState<S> {
-    fn new(hwnd: u64, init_info: MonitorHdrInfo, state: S) -> Self {
+impl DisplayState {
+    fn new(hwnd: u64, init_info: MonitorHdrInfo) -> Self {
         Self {
             hwnd,
             last_info: Mutex::new(init_info),
-            capture: Mutex::new(state),
             hdr_tonemap_active: AtomicBool::new(false),
         }
     }
-
     fn read_info(&self) -> MonitorHdrInfo {
         self.last_info
             .lock()
@@ -195,9 +192,7 @@ impl<S> SplitCaptureState<S> {
             *g = info;
         }
     }
-}
 
-impl SplitCaptureState<CaptureState> {
     fn refresh_hdr_info(&self, st: &mut CaptureState) -> MonitorHdrInfo {
         let now = Instant::now();
         let cur_mon = window_monitor_handle(self.hwnd as isize);
@@ -241,143 +236,173 @@ impl SplitCaptureState<CaptureState> {
         }
     }
 
-    fn capture_hdr(&self, out_buf: *mut sys::MaaImageBuffer) -> bool {
-        let mode = global_config().mode();
-        let brightness = global_config().brightness();
-
-        if let Ok(mut st) = self.capture.lock() {
-            let info = self.refresh_hdr_info(&mut st);
-            if st.backoff.sync_context(mode, info.monitor_handle) {
-                log::info!(
-                    "HDR WGC: 模式或显示器变更，已重置退避/暂停状态 (mode={}, monitor=0x{:X})",
-                    mode.as_str(),
-                    info.monitor_handle
-                );
-            }
-            let want_hdr = match mode {
-                HdrCaptureMode::Off => false,
-                HdrCaptureMode::Force => true,
-                HdrCaptureMode::Auto => info.is_hdr,
-            };
-            if !want_hdr {
-                if st.capturer.take().is_some() {
-                    log::info!(
-                        "HDR WGC: 切回 SDR 透传，已释放 FP16 帧池 (mode={})",
-                        mode.as_str()
-                    );
-                }
-                st.bgr_buf.clear();
-                st.backoff.transient_streak = 0;
-            } else if !st.backoff.is_blocked(Instant::now()) {
-                let exposure = compute_exposure_scale(info.white_nits, brightness);
-                match self.try_wgc_capture(&mut st, exposure, out_buf) {
-                    Ok(()) => {
-                        st.backoff.on_success();
-                        self.hdr_tonemap_active.store(true, Ordering::Relaxed);
-                        return true;
-                    }
-                    Err(err) => {
-                        let decision = st.backoff.on_failure(ErrorKind::from(&err), Instant::now());
-                        if decision.drop_capturer {
-                            st.capturer = None;
-                            st.bgr_buf.clear();
-                        }
-                        Self::warn_throttled(&mut st, decision.summary, &err.to_string());
-                    }
-                }
-            }
-            self.hdr_tonemap_active.store(false, Ordering::Relaxed);
-        } else {
-            self.hdr_tonemap_active.store(false, Ordering::Relaxed);
-        }
-        false
-    }
-
-    fn try_wgc_capture(
+    fn capture<T>(
         &self,
         st: &mut CaptureState,
-        exposure: f32,
-        out_buf: *mut sys::MaaImageBuffer,
-    ) -> Result<(), CaptureError> {
-        if st.capturer.is_none() {
-            let cap = WgcHdrCapturer::new(self.hwnd as isize)?;
-            log::info!(
-                "HDR WGC FP16 帧池已就绪: hwnd=0x{:X}, white_nits={:.1}, exposure={:.3}",
-                self.hwnd,
-                st.cached_info.white_nits,
-                exposure
-            );
-            st.capturer = Some(cap);
+        frame_pool: bool,
+        mut read: impl FnMut(&mut WgcCapturer, f32) -> Result<T, CaptureError>,
+    ) -> Option<T> {
+        let mode = global_config().mode();
+        let info = self.refresh_hdr_info(st);
+        st.backoff.sync_context(mode, info.monitor_handle);
+        let tonemap = mode.needs_tonemap(info.is_hdr);
+        if st
+            .capturer
+            .as_ref()
+            .is_some_and(|cap| cap.is_sdr() == tonemap)
+        {
+            st.capturer = None;
         }
-        let CaptureState {
-            capturer, bgr_buf, ..
-        } = st;
-        let cap = capturer.as_mut().expect("capturer initialized");
-        let (w, h) = cap.capture_bgr(exposure, bgr_buf)?;
-        let expected_len = (w as usize).saturating_mul(h as usize).saturating_mul(3);
-        if w == 0 || h == 0 || bgr_buf.len() != expected_len {
-            return Err(CaptureError::Transient("BGR 缓冲尺寸校验失败".into()));
+        if (!tonemap && !frame_pool) || st.backoff.is_blocked(Instant::now()) {
+            self.hdr_tonemap_active.store(false, Ordering::Relaxed);
+            return None;
         }
-        let ok = unsafe {
-            sys::MaaImageBufferSetRawData(
-                out_buf,
-                bgr_buf.as_ptr() as *mut c_void,
-                w as i32,
-                h as i32,
-                CV_8UC3,
-            )
-        };
-        if ok != 0 {
-            Ok(())
-        } else {
-            Err(CaptureError::Transient(
-                "MaaImageBufferSetRawData 写入失败".into(),
-            ))
+        let exposure = compute_exposure_scale(info.white_nits, global_config().brightness());
+        let result = read_with_recovery(
+            &mut st.capturer,
+            frame_pool,
+            || WgcCapturer::new(self.hwnd as isize, !tonemap),
+            |cap| read(cap, exposure),
+        );
+        self.hdr_tonemap_active
+            .store(tonemap && result.is_ok(), Ordering::Relaxed);
+        match result {
+            Ok(value) => {
+                st.backoff.on_success();
+                Some(value)
+            }
+            Err(err) => {
+                let decision = st.backoff.on_failure(ErrorKind::from(&err), Instant::now());
+                if decision.drop_capturer {
+                    st.capturer = None;
+                }
+                Self::warn_throttled(st, decision.summary, &err.to_string());
+                None
+            }
         }
     }
 }
 
-struct CaptureState {
-    capturer: Option<WgcHdrCapturer>,
-    bgr_buf: Vec<u8>,
+// FramePool has no second capture backend. Replace a lost device once in
+// the same request before applying the normal cooldown to repeated failures.
+// A quiet subscription is a successful read and never triggers a rebuild.
+fn read_with_recovery<C, T>(
+    current: &mut Option<C>,
+    frame_pool: bool,
+    mut open: impl FnMut() -> Result<C, CaptureError>,
+    mut read: impl FnMut(&mut C) -> Result<T, CaptureError>,
+) -> Result<T, CaptureError> {
+    if current.is_none() {
+        *current = Some(open()?);
+    }
+    match read(current.as_mut().expect("initialized")) {
+        Err(CaptureError::DeviceLost(_)) if frame_pool => {
+            *current = None;
+            let replacement = current.insert(open()?);
+            read(replacement)
+        }
+        result => result,
+    }
+}
+
+pub(super) struct CaptureState {
+    status: Arc<DisplayState>,
+    frame_pool: bool,
+    capturer: Option<WgcCapturer>,
     cached_info: MonitorHdrInfo,
     last_info_at: Option<Instant>,
     backoff: ErrorBackoffState,
     last_warn_at: Option<Instant>,
 }
 
+impl CaptureState {
+    pub fn new(status: Arc<DisplayState>, frame_pool: bool) -> Self {
+        Self {
+            cached_info: status.read_info(),
+            status,
+            frame_pool,
+            capturer: None,
+            last_info_at: None,
+            backoff: ErrorBackoffState::default(),
+            last_warn_at: None,
+        }
+    }
+    pub fn snapshot(&mut self, pixels: &mut Vec<u8>) -> Option<(u32, u32)> {
+        self.status
+            .clone()
+            .capture(self, self.frame_pool, |cap, exposure| {
+                cap.capture_bgr(exposure, pixels)
+            })
+    }
+    pub fn next(
+        &mut self,
+        size: super::wgc_capture::StreamSize,
+        after: i64,
+        pixels: &mut [u8],
+    ) -> Reply {
+        match self.status.clone().capture(self, true, |cap, exposure| {
+            cap.next_bgr(size, after, exposure, pixels)
+        }) {
+            Some(Some(stamp)) => Reply::Frame(stamp),
+            Some(None) => Reply::Quiet,
+            None => Reply::Disconnected,
+        }
+    }
+}
+
 pub(super) struct ProxyContext {
     screencap_method: u64,
     pub(super) inner: Controller,
-    state: SplitCaptureState<CaptureState>,
+    state: Arc<DisplayState>,
+    server: FrameServer,
 }
 
 impl ProxyContext {
-    pub(super) fn new(inner: Controller, hwnd: u64, screencap_method: u64) -> Self {
-        let init_info = query_window_hdr_info(hwnd as isize);
-        Self {
-            screencap_method,
-            inner,
-            state: SplitCaptureState::new(
-                hwnd,
-                init_info,
-                CaptureState {
-                    capturer: None,
-                    bgr_buf: Vec::new(),
-                    cached_info: init_info,
-                    last_info_at: Some(Instant::now()),
-                    backoff: ErrorBackoffState::default(),
-                    last_warn_at: None,
-                },
-            ),
+    pub(super) fn new(inner: Controller, hwnd: u64, screencap_method: u64) -> Result<Self, String> {
+        let state = Arc::new(DisplayState::new(
+            hwnd,
+            query_window_hdr_info(hwnd as isize),
+        ));
+        let server = FrameServer::start(
+            state.clone(),
+            screencap_method == Win32ScreencapMethod::FRAME_POOL.bits(),
+        )
+        .map_err(|e| format!("WGC capture service: {e}"))?;
+        // Validate the selected backend before publishing it. The input-only
+        // inner controller cannot serve as a fallback for a broken WGC session.
+        if server.name.is_some() && !server.snapshot(|_, _| true) {
+            return Err("WGC failed to capture the initial frame".into());
         }
+        Ok(Self {
+            inner,
+            screencap_method,
+            state,
+            server,
+        })
+    }
+
+    pub(super) fn input_only(&self) -> bool {
+        self.server.name.is_some()
     }
 
     pub(super) fn screencap_into(&self, out_buf: *mut sys::MaaImageBuffer) -> bool {
         if out_buf.is_null() {
             return false;
         }
-        self.state.capture_hdr(out_buf) || self.screencap_inner_raw(out_buf)
+        self.server.snapshot(|(w, h), pixels| {
+            // SAFETY: the caller supplied a live Maa buffer. Maa copies the
+            // packed image while the snapshot consumer owns the allocation.
+            pixels.len() == w as usize * h as usize * 3
+                && unsafe {
+                    sys::MaaImageBufferSetRawData(
+                        out_buf,
+                        pixels.as_ptr() as *mut c_void,
+                        w as i32,
+                        h as i32,
+                        CV_8UC3,
+                    ) != 0
+                }
+        }) || (!self.input_only() && self.screencap_inner_raw(out_buf))
     }
 
     /// 零 PNG 编解码透传内层原生 `Win32Controller` 截屏裸像素。
@@ -410,6 +435,7 @@ impl ProxyContext {
         // `MaaControllerGetInfo` 会将 `type` 覆写为 `"custom"`，因此务必保留整数 `hwnd` 与 `screencap_method`。
         serde_json::json!({
             "hwnd": self.state.hwnd,
+            "frame_stream": self.server.name,
             "screencap_method": self.screencap_method,
             "hdr_mode": mode.as_str(),
             "hdr_tonemap": self.state.hdr_tonemap_active.load(Ordering::Relaxed),
@@ -425,6 +451,39 @@ impl ProxyContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quiet_stream_keeps_snapshot_and_device_loss_replaces_it_once() {
+        let mut source = Some(1);
+        let mut opens = 0;
+        let mut open = || {
+            opens += 1;
+            Ok(opens + 1)
+        };
+        let quiet = read_with_recovery(&mut source, true, &mut open, |_| Ok(None::<i64>));
+        assert_eq!(quiet.unwrap(), None);
+        assert_eq!(
+            read_with_recovery(&mut source, true, &mut open, |s| Ok(*s)).unwrap(),
+            1
+        );
+        let lost = || CaptureError::DeviceLost("test".into());
+        let frame = read_with_recovery(&mut source, true, &mut open, |s| {
+            if *s == 1 {
+                Err(lost())
+            } else {
+                Ok(*s)
+            }
+        });
+        assert_eq!(frame.unwrap(), 2);
+        assert_eq!(
+            read_with_recovery(&mut source, true, &mut open, |s| Ok(*s)).unwrap(),
+            2
+        );
+        assert!(
+            read_with_recovery(&mut source, true, &mut open, |_| Err::<(), _>(lost())).is_err()
+        );
+        assert_eq!(opens, 2);
+    }
 
     #[test]
     fn transient_keeps_capturer_until_threshold_and_resets_on_success() {
@@ -510,16 +569,15 @@ mod tests {
     }
 
     #[test]
-    fn split_capture_state_reads_last_info_without_blocking_on_capture_mutex() {
+    fn display_info_is_available_while_worker_waits() {
         let init = MonitorHdrInfo {
             monitor_handle: 42,
             is_hdr: true,
             is_acm_only: false,
             white_nits: 240.0,
         };
-        let hub = Arc::new(SplitCaptureState::new(0, init, ()));
-        // 模拟截屏线程长期持有 capture 锁
-        let _cap_guard = hub.capture.lock().unwrap();
+        let hub = Arc::new(DisplayState::new(0, init));
+        let _server = FrameServer::start(hub.clone(), true).unwrap();
 
         let hub_reader = Arc::clone(&hub);
         let (tx, rx) = std::sync::mpsc::channel();

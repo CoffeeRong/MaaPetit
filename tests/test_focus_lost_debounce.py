@@ -123,6 +123,27 @@ class FocusLostDebounceTests(unittest.TestCase):
         session.mark_started()
         return context, session
 
+    def test_capture_can_overlap_activation_but_input_still_waits_for_focus(self) -> None:
+        for work in (0.05, 0.25):
+            clock = _FakeClock(start=10.0)
+            context = _FakeContext()
+            session = tc_mod.ForegroundSession(context)
+            adapter = _FakeAdapter(clock, context)
+            adapter.is_foreground = False
+
+            def activate(window: _FakeAdapter) -> bool:
+                window.is_foreground = True
+                return True
+
+            with self._patched_runtime(clock), patch.object(tc_mod, "_activate_adapter", side_effect=activate):
+                session.wait(adapter, capture_only=True)
+                clock.sleep(work)
+                session.wait(adapter, capture_only=True)
+                self.assertAlmostEqual(clock.now, 10.0 + work)
+                session.wait(adapter, require_foreground=True)
+                session.wait(adapter, require_foreground=True)
+                self.assertAlmostEqual(clock.now, 10.0 + max(0.18, work))
+
     def test_transient_focus_glitch_is_ignored_without_pause_or_release(self) -> None:
         clock = _FakeClock(start=10.0)
         context, session = self._make_session()

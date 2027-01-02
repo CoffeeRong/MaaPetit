@@ -34,7 +34,7 @@ def read_json(path, default=None):
         return copy.deepcopy(default)
 
 
-def write_json(path, data):
+def write_json(path, data, *, sync: bool = True):
     """Publish a complete UTF-8 snapshot, leaving the old file intact on failure."""
     path = Path(path)
     content = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)+"\n"
@@ -44,10 +44,11 @@ def write_json(path, data):
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
+            if sync:
+                stream.flush()
+                os.fsync(stream.fileno())
         # Windows readers/scanners may briefly deny deletion of either file.
-        # Retry only the atomic publish, keeping the fsynced snapshot and old
+        # Retry only the atomic publish, keeping the complete snapshot and old
         # destination intact. Persistent access failures still reach callers
         # after at most 0.75 seconds of backoff; successful writes never wait.
         for attempt in range(5):

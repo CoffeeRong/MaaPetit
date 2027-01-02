@@ -23,10 +23,10 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 |                             |                 | mouse_guard.rs        | |
 |                             v                 | WH_MOUSE_LL 共享内存  | |
 +-----------------------------+-----------------+-----------+-----------+
-                              | FFI (maa-framework 1.22.0)  ^
+                              | FFI (maa-framework 2.0.0)  ^
                               v                             | 命名共享内存 (MPMG)
 +-----------------------------------------------------------+-------------+
-|                        MaaFramework 5.14.2 核心                         |
+|                        MaaFramework 6.0.0 核心                         |
 |   Win32Controller (FramePool / Seize) | PP-OCRv6 small | AgentClient    |
 +---------------------------------------+-------------------+-------------+
                                         | Agent IPC (socket_id)

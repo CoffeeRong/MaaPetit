@@ -44,7 +44,7 @@ wheels = [
 
 [[package]]
 name = "maafw"
-version = "5.14.2"
+version = "6.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "maaagentbinary" },
@@ -52,12 +52,12 @@ dependencies = [
     { name = "strenum" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/da/ca/0c0531703ddcdf9b9dab4f922dab11321676b154336891e55e8bc1659813/maafw-5.14.2-py3-none-macosx_13_0_arm64.whl", hash = "sha256:ca3a25a579a792b8bfab54c08d748cdcaee378466ada8bc8929ae4c9c369722b", size = 16598571, upload-time = "2026-09-29T06:21:30.24Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/ab/3e38bbf84d617d60deec0c966d832416c39ea06fe6da4c1d18f7ffc63c9c/maafw-5.14.2-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:97c24cefd3ec516dc5faf0a54bedaa72ba8e8727f9474576430899f3e17f9326", size = 18245477, upload-time = "2026-09-29T06:21:32.88Z" },
-    { url = "https://files.pythonhosted.org/packages/31/4a/7bbc9930a4d5d4ba88a348776575d4d7704a077d54d371d4b96aca9e2935/maafw-5.14.2-py3-none-manylinux2014_aarch64.whl", hash = "sha256:efd527505f2730cbec3f640fa3c261a9c3a375dbff61b139b582f1e43af9b0e8", size = 16742940, upload-time = "2026-09-29T06:21:35.036Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/7e/860cd82f91ac466243b75873e990a5ebc18681eea927979e5fb50f9a1d68/maafw-5.14.2-py3-none-manylinux2014_x86_64.whl", hash = "sha256:88a79252721819601b54d03c4d0dba0e4c0428f281be557c83e127d7f3948952", size = 18682552, upload-time = "2026-09-29T06:21:38.156Z" },
-    { url = "https://files.pythonhosted.org/packages/1c/71/0b83a8c17a9f02b8fc476cbf8eca6c1690f563cd4c4b036f355700dff274/maafw-5.14.2-py3-none-win_amd64.whl", hash = "sha256:3688dcf544a59a8529ceaab60e2c0367974ae496fdaa7c4d620105a98f0edd44", size = 24897514, upload-time = "2026-09-29T06:21:40.579Z" },
-    { url = "https://files.pythonhosted.org/packages/89/fc/c20f1aae5c629bdbfeafbe1c4f73f8c3e29a040ab37e02d1a89eb32f3478/maafw-5.14.2-py3-none-win_arm64.whl", hash = "sha256:c803cd89f25132c81891f1c254325ec5f71e0a5f23a1eb1301904444b355eb3b", size = 24048375, upload-time = "2026-09-29T06:21:43.15Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/3e/2839177be04902bc12f4825a38c451dc6a07addf2ed8dc74e1f04ad12d44/maafw-6.0.0-py3-none-macosx_13_0_arm64.whl", hash = "sha256:eb2baa4cf8d99cdba29be623fd7af240f5f6a61839be75610b9d3c72c667c765", size = 19409529, upload-time = "2026-12-06T09:52:26.669Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/21/8317fdcf7ee53268ce9a3476efa5fe6b080cb80abab701bb33485748dfb8/maafw-6.0.0-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:c0cdd6d41e993f5141030a13bb69fc4c817e8f902665ec2a3bd8e15edb7e11f8", size = 21587587, upload-time = "2026-12-06T09:52:29.969Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/63/ffddcb37754c39f70cfb29fe02ae907d7faf23722046c0bd760ed8256156/maafw-6.0.0-py3-none-manylinux2014_aarch64.whl", hash = "sha256:d34a98579fa3ed0270ce9de19a4cb1ac928b457503fa55cd9c47bdd97c514664", size = 21699173, upload-time = "2026-12-06T09:52:33.078Z" },
+    { url = "https://files.pythonhosted.org/packages/38/50/f88a125f71edad050fbd6fe317f9917323b9b57b78b4d73575a437709059/maafw-6.0.0-py3-none-manylinux2014_x86_64.whl", hash = "sha256:5b51cd637b61c00ba168ad0dd57543e84f19bc52664cc48fd1ccfdddb37bf2ed", size = 24035448, upload-time = "2026-12-06T09:52:36.266Z" },
+    { url = "https://files.pythonhosted.org/packages/31/4e/efe79be9d6901a1b937e6fef2e998822befd74fc2729eb2f3b36c0ca52c3/maafw-6.0.0-py3-none-win_amd64.whl", hash = "sha256:47c2665fb2e643020eaedbe0e7794dccbafc8041584696a4f226eb93cf87b3ae", size = 36912858, upload-time = "2026-12-06T09:52:40.432Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/ec/22dc3eed32d84917e7c91824d4d67383fc5c185eeac967a322433d2ee3e5/maafw-6.0.0-py3-none-win_arm64.whl", hash = "sha256:787709682ef8603ba8c4a24da6bd4e0fd6ff37ae2f20082971a99e0d0548c958", size = 37420953, upload-time = "2026-12-06T09:52:44.176Z" },
 ]
 
 [[package]]
@@ -89,7 +89,7 @@ release = [
 [package.metadata]
 requires-dist = [
     { name = "maaagentbinary", specifier = "==1.0.1" },
-    { name = "maafw", specifier = "==5.14.2" },
+    { name = "maafw", specifier = "==6.0.0" },
     { name = "numpy", specifier = "==1.26.4" },
     { name = "opencv-python", specifier = "==4.10.0.84" },
 ]

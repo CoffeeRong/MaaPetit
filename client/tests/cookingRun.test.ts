@@ -5,6 +5,7 @@ const host = vi.hoisted(() => ({
   marks: null as null | (() => Promise<void>),
   windows: false,
   read: vi.fn(),
+  listen: vi.fn(),
   run: vi.fn(),
   /** What a scan has reported, and what the host says became of it */
   report: null as null | { status: string; lines: string[]; kept: { outcome: string; account?: string; in_use?: boolean; unsaved?: string[] } | null },
@@ -29,7 +30,8 @@ import i18n from '@/i18n';
 import { startAutoCook } from '@/flows/autoCook';
 import { stopCookingRun, useCookingRun } from '@/flows/cookingRun';
 import { startInventoryScan, startRecipeScan } from '@/flows/cookingScan';
-import { scanDishes, selectDishes, useDishShop } from '@/flows/dishShop';
+vi.mock('@/services/maaService', () => ({ maaService: { onCallback: host.listen } }));
+import { restoreDishPlan, scanDishes, selectDishes, useDishShop } from '@/flows/dishShop';
 
 /** Whom the player has picked on a page. Null: nobody, and the pages go along with the game */
 const picked = () => useAccounts.getState().picked;
@@ -40,6 +42,7 @@ beforeEach(() => {
   useDishShop.setState(useDishShop.getInitialState());
   host.windows = false;
   host.read.mockReset();
+  host.listen.mockReset().mockResolvedValue(() => {});
   host.marks = null;
   host.report = { status: 'succeeded', lines: ['菜谱扫描完成'], kept: { outcome: 'saved', account: 'CN:100001', in_use: true, unsaved: [] } };
   host.run.mockReset();
@@ -47,6 +50,28 @@ beforeEach(() => {
 });
 
 describe('the tasks of the cooking workbench', () => {
+  it('restores only the matching scan edits and timing, but keeps preferences across scans', async () => {
+    host.windows = true;
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { setItem: storage.set.bind(storage), getItem: storage.get.bind(storage) });
+    const food = { scan: 'a', time: new Date().toISOString(), skipped: 0, dishes: [
+      { name: 'soup', slot: 1, prices: [53, 53], stamina: 70, buff: false, perfect: false },
+    ] };
+    const initial = useDishShop.getInitialState();
+    useDishShop.setState({ food, foodElapsedMs: 840 });
+    useDishShop.getState().editPlan({ miracle: true, edits: new Map([['1/53', 1]]) });
+    for (const scan of ['a', 'b']) {
+      useDishShop.setState(initial);
+      host.read.mockResolvedValue(JSON.stringify({ ...food, scan }));
+      await restoreDishPlan();
+      const state = useDishShop.getState();
+      expect(state.food?.scan).toBe(scan);
+      expect(state.draft.miracle).toBe(true);
+      expect(state.draft.edits.get('1/53')).toBe(scan === 'a' ? 1 : undefined);
+      expect(state.foodElapsedMs).toEqual(scan === 'a' ? 840 : null);
+    }
+  });
+
   it('freezes the submitted dish plan and drops only per-stack edits on rescan', async () => {
     host.windows = true;
     host.run.mockImplementation(async ({ onSuccess, params }) => {
@@ -60,11 +85,11 @@ describe('the tasks of the cooking workbench', () => {
     editPlan({ mode: 'ratio', buff: false, edits: new Map() });
     expect(useDishShop.getState().draft).toBe(submitted);
     useCookingRun.setState({ active: null, kind: null, messageKind: 'foodSelect', message: 'selected' });
-    editPlan({ perfect: true });
+    editPlan({ miracle: true });
     expect(useCookingRun.getState().message).toBe('');
     await scanDishes();
     expect(host.run).toHaveBeenCalledOnce();
-    expect(useDishShop.getState().draft).toEqual({ ...submitted, perfect: true, edits: new Map() });
+    expect(useDishShop.getState().draft).toEqual({ ...submitted, miracle: true, edits: new Map() });
   });
 
   it('keeps the plan after an aborted rescan and ignores incomplete progress', async () => {
@@ -214,20 +239,26 @@ describe('the tasks of the cooking workbench', () => {
   it('shows the progress of its own request to the dish shop, then why that ended', async () => {
     host.windows = true;
     const message = () => useCookingRun.getState().message;
-    const progress = (request: string, more: object) => host.read.mockResolvedValue(JSON.stringify({ request, ...more }));
-    host.run.mockImplementation(async ({ params, poll, pollIntervalMs, failureDetail, onError }) => {
-      expect(pollIntervalMs).toBe(1000);
+    const dispose = vi.fn();
+    host.listen.mockResolvedValue(dispose);
+    host.run.mockImplementation(async ({ instanceId, params, inference, failureDetail, onError }) => {
+      expect(inference).toBe('cpu');
+      const tick = (id: string, request: string) =>
+        host.listen.mock.calls[0][0]('MaaPetit.Task.Progress', { request, current: 37, completed: 21 }, id);
       const started = message();
-      progress('another', { slot: 37, checked: 21 });
-      await poll();
+      tick(instanceId, 'another');
+      tick('other', params.request);
       expect(message()).toBe(started);
-      progress(params.request, { slot: 37, checked: 21, error: 'why' });
-      await poll();
+      tick(instanceId, params.request);
       expect(message()).toContain('37');
+      expect(message()).toContain('21');
+      expect(host.read).not.toHaveBeenCalled();
+      host.read.mockResolvedValue(JSON.stringify({ request: params.request, error: 'why' }));
       onError(await failureDetail(), false);
-      await poll();
+      tick(instanceId, params.request);
     });
     await selectDishes('scan', { 1: [53] }, 0);
+    expect(dispose).toHaveBeenCalledOnce();
     expect(useCookingRun.getState()).toMatchObject({ kind: null, messageKind: 'foodSelect', message: 'why' });
     host.run.mockImplementation(async ({ onError }: RunOptions) => onError('x', true));
     await scanDishes();

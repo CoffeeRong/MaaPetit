@@ -82,8 +82,8 @@ class PondRuntime(Runtime):
         self._foreground_input().check()
         return relative_camera(self.controller, dx, dy, humanize=False)
 
-    def capture(self, *, stop_on_bad_frame=True):
-        frame = super().capture(stop_on_bad_frame=stop_on_bad_frame)
+    def capture(self, *, stop_on_bad_frame=True, reader=None):
+        frame = super().capture(stop_on_bad_frame=stop_on_bad_frame, reader=reader)
         if self.reel_frame is not None:
             self.reel_frame(frame)
         return frame

@@ -148,6 +148,24 @@ fn parses_inland_lake_radiant_catch_event() {
 }
 
 #[test]
+fn progress_is_scoped_to_the_agent_and_cannot_inject_native_events() {
+    let bus = EventBus::new(4);
+    let mut rx = bus.subscribe();
+    for data in [
+        r#"{"request":"a","current":1,"completed":2}"#,
+        r#"{"request":"a","current":2,"completed":1,"task_id":3}"#,
+        r#"{"request":"a","current":2,"completed":1}"#,
+    ] {
+        assert!(consume_progress(&format!("__MAAPETIT_PROGRESS_V1__{data}"), &bus, "shop"));
+    }
+    let CoreEvent::MaaCallback(payload) = rx.try_recv().unwrap() else {
+        panic!("expected progress callback");
+    };
+    assert_eq!(payload.message, "MaaPetit.Task.Progress");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn ignores_plain_output_and_rejects_malformed_client_events() {
     assert!(parse_agent_event_line("normal agent output")
         .expect("plain output")

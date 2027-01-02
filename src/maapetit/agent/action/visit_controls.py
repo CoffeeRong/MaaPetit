@@ -37,11 +37,11 @@ class VisitRuntime(Runtime):
         command, self.manual_command = self.manual_command, None
         return command
 
-    def capture(self, *, stop_on_bad_frame=True):
+    def capture(self, *, stop_on_bad_frame=True, reader=None):
         # Retain just the latest observation, before the pause UI changes the screen.
         self.check_stopped()
         self.refresh_after_pause = False
-        self.last_visit_frame = super().capture(stop_on_bad_frame=stop_on_bad_frame)
+        self.last_visit_frame = super().capture(stop_on_bad_frame=stop_on_bad_frame, reader=reader)
         return self.last_visit_frame
 
     def _controls_active(self):

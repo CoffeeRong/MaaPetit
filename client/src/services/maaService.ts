@@ -97,6 +97,9 @@ export interface MaaCallbackEvent {
 
 /** 回调消息详情（通用字段） */
 export interface MaaCallbackDetails {
+  request?: string;
+  current?: number;
+  completed?: number;
   screencap_method?: string;
   screencap_fallback?: boolean;
   error?: string;
@@ -399,7 +402,7 @@ export const maaService = {
    * @param paths 资源路径列表
    * @returns 资源加载请求 ID 列表，通过监听 maa-callback 事件获取完成状态
    */
-  async loadResource(instanceId: string, paths: string[], runId?: string): Promise<number[]> {
+  async loadResource(instanceId: string, paths: string[], runId?: string, inference?: 'cpu'): Promise<number[]> {
     log.info('加载资源, 实例:', instanceId, ', 路径数:', paths.length);
     paths.forEach((path, i) => {
       log.debug(`  路径[${i}]: ${path}`);
@@ -407,13 +410,13 @@ export const maaService = {
     if (!isTauri()) {
       const result = await apiPost<{ resIds: number[] }>(
         `/maa/instances/${instanceId}/resource/load`,
-        { paths, run_id: runId },
+        { paths, run_id: runId, inference },
       );
       const resIds = result.resIds ?? [];
       log.info('资源加载请求已发送 (HTTP), resIds:', resIds);
       return resIds;
     }
-    const resIds = await invoke<number[]>('maa_load_resource', { instanceId, paths, runId });
+    const resIds = await invoke<number[]>('maa_load_resource', { instanceId, paths, runId, inference });
     log.info('资源加载请求已发送, resIds:', resIds);
     return resIds;
   },

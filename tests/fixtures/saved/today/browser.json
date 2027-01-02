@@ -6,6 +6,7 @@
   "maapetit-craft-queue-v1": {"entries":[{"id":"1142","count":2},{"id":"1836","count":1}],"made":{"1836":2},"unsettled":{"session":"0123456789abcdef0123456789abcdef","run":"2","taken":{"1836":1}},"settled":null},
   "maapetit-craft-presets-v1": {"客厅":[{"id":"1142","count":2},{"id":"1836","count":3}]},
   "maapetit-craft-run-v1": {"session":"0123456789abcdef0123456789abcdef","run":"2","made":{"1836":1}},
+  "maapetit.dishShop": {"mode":"ratio","values":{"ratio":"2","reserve":"5000"},"buff":false,"miracle":true,"edits":{"1/53":2},"scan":"0123456789abcdef0123456789abcdef","elapsedMs":840},
   "maapetit-gift-plan-v1": {"goal":"visits","giveLast":false},
   "maapetit.aggregator.favorites": [{"itemName":"桌子","quantity":3,"catalogCategory":"家具","catalogQuality":"蓝色"}],
   "maapetit.aggregator.itemSubscriptions": [{"id":"01234567-89ab-4cde-8f01-23456789abcd","itemName":"桌子","remindAt":1798430400000,"sentAt":1798430400001,"unconfirmed":true,"pendingRequestId":"request"}],

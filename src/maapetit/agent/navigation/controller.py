@@ -91,12 +91,16 @@ class MouseInput(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("payload", InputPayload)]
 
 
-def send_mouse(user32, flags, *, dx=0, dy=0, data=0) -> bool:
-    event = MouseInput(type=0, payload=InputPayload(mouse=MouseEvent(
-        dx=dx, dy=dy, mouseData=data, dwFlags=flags)))
+def _send_mouse_events(user32, *events: MouseEvent) -> int:
+    inputs = (MouseInput * len(events))(*(MouseInput(type=0, payload=InputPayload(mouse=e)) for e in events))
     user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(MouseInput), ctypes.c_int]
     user32.SendInput.restype = wintypes.UINT
-    return bool(user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(event)) == 1)
+    return int(user32.SendInput(len(inputs), inputs, ctypes.sizeof(MouseInput)))
+
+
+def send_mouse(user32, flags, *, dx=0, dy=0, data=0) -> bool:
+    event = MouseEvent(dx=dx, dy=dy, mouseData=data, dwFlags=flags)
+    return _send_mouse_events(user32, event) == 1
 
 
 def _parse_win32_controller_info(info: object) -> tuple[int, int] | None:
@@ -682,7 +686,7 @@ class LinuxForegroundInput(ForegroundInput):
         if button not in (0, 1, 2, 3, 4):
             raise NavigationError("鼠标按键未登记。")
         if button in (3, 4):
-            # MaaFramework 5.14.2 UInput 把 X1/X2 映射成 BTN_LEFT，静默降级会误触发主键。
+            # MaaFramework 6.0.0 UInput 把 X1/X2 映射成 BTN_LEFT，静默降级会误触发主键。
             raise NavigationError("Linux 输入不支持鼠标侧键。")
         self.check()
         if verify_position is not None:
@@ -1720,6 +1724,29 @@ class Win32ForegroundInput(ForegroundInput):
         if not send_mouse(self.user32, flags, data=button-2 if button >= 3 else 0):
             self.buttons.discard(button)
             raise NavigationError("鼠标动作输入失败。")
+
+    def click_foreground(self, x: int, y: int, *, ref_size: tuple[int, int]) -> bool:
+        """One foreground click, for controls with independent visual feedback."""
+        if not self.foreground() or self.stopped():
+            return False
+        coords = self._window_point_coords(x, y, ref_size=ref_size, check_work_area=False)
+        if coords is None:
+            return False
+        _, sx, sy, _, _ = coords
+        with self._per_monitor_dpi():
+            if not self.user32.SetCursorPos(sx, sy):
+                return False
+            point = wintypes.POINT()
+            if not self.user32.GetCursorPos(ctypes.byref(point)) or (point.x, point.y) != (sx, sy):
+                return False
+            if self.stopped() or not self.foreground() or self.user32.WindowFromPoint(point) != self.hwnd:
+                return False
+            # Submit the pair in one call. If Windows accepts only the
+            # press, release it even if the game has lost focus meanwhile.
+            sent = _send_mouse_events(self.user32, MouseEvent(dwFlags=0x0002), MouseEvent(dwFlags=0x0004))
+            if sent == 1:
+                self.force_release_mouse()
+            return sent == 2
 
     def wheel_tick(self, delta: int) -> bool:
         """Send only MOUSEEVENTF_WHEEL so the pointer stays over the hovered map."""

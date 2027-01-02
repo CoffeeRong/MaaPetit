@@ -189,12 +189,16 @@ class _FakeWin32User32:
         self.cursor[0] = nx
         self.cursor[1] = ny
 
-    def _impl_SendInput(self, _count, inp_ptr, _size):
-        mouse = inp_ptr._obj.payload.mouse
-        self.events.append(("SendInput", int(mouse.dwFlags), int(mouse.dx), int(mouse.dy), tuple(self.cursor)))
-        if int(mouse.dwFlags) & 0x0001:
-            self.apply_relative_motion(int(mouse.dx), int(mouse.dy))
-        return 1
+    def WindowFromPoint(self, point):
+        return self.hwnd
+
+    def _impl_SendInput(self, count, inputs, _size):
+        for i in range(count):
+            mouse = inputs[i].payload.mouse
+            self.events.append(("SendInput", int(mouse.dwFlags), int(mouse.dx), int(mouse.dy), tuple(self.cursor)))
+            if int(mouse.dwFlags) & 0x0001:
+                self.apply_relative_motion(int(mouse.dx), int(mouse.dy))
+        return count
 
 
 def _make_win32_adapter(user32: _FakeWin32User32, *, controller=None) -> Win32ForegroundInput:
@@ -216,6 +220,24 @@ def _make_win32_adapter(user32: _FakeWin32User32, *, controller=None) -> Win32Fo
 
 
 class TestForegroundCursorBounds(unittest.TestCase):
+    def test_foreground_click_requires_the_game_at_the_target(self):
+        user = _FakeWin32User32()
+        adapter = _make_win32_adapter(user)
+        with mock.patch.object(user, "WindowFromPoint", return_value=1234):
+            self.assertFalse(adapter.click_foreground(640, 360, ref_size=(1280, 720)))
+        self.assertFalse(any(item[0] == "SendInput" for item in user.events))
+        self.assertTrue(adapter.click_foreground(640, 360, ref_size=(1280, 720)))
+        self.assertEqual([item[1] for item in user.events if item[0] == "SendInput"], [2, 4])
+
+    def test_partial_foreground_click_forces_release(self):
+        adapter = _make_win32_adapter(_FakeWin32User32())
+        with (
+            mock.patch("maapetit.agent.navigation.controller._send_mouse_events", return_value=1),
+            mock.patch.object(adapter, "force_release_mouse") as release,
+        ):
+            self.assertFalse(adapter.click_foreground(640, 360, ref_size=(1280, 720)))
+        release.assert_called_once()
+
     def test_safe_cursor_bounds_excludes_bottom_taskbar_and_insets_edges(self) -> None:
         u32_win = _FakeWin32User32(
             client_origin=(0, 31),

@@ -514,8 +514,8 @@ class SixRuntime(PondRuntime):
     aim_readout = None
     six_debug = None
 
-    def capture(self, *, stop_on_bad_frame=True):
-        frame = super().capture(stop_on_bad_frame=stop_on_bad_frame)
+    def capture(self, *, stop_on_bad_frame=True, reader=None):
+        frame = super().capture(stop_on_bad_frame=stop_on_bad_frame, reader=reader)
         hold = self.aim_readout
         if hold is not None and hold.check_nudge is not None:
             # Resolve a delayed nudge BEFORE the engine sees the frame. Fish,

@@ -5,16 +5,17 @@ const log = loggers.maa;
 
 // 回调结果类型
 export type CallbackResult = 'succeeded' | 'failed';
+type TaskResult = CallbackResult | 'cancelled';
 
 // 控制器连接结果缓存
 const ctrlCallbackCache = new Map<number, CallbackResult>();
 // 资源加载结果缓存
 const resCallbackCache = new Map<number, CallbackResult>();
 // 任务执行结果缓存
-const taskCallbackCache = new Map<number, CallbackResult>();
+const taskCallbackCache = new Map<number, TaskResult>();
 
 // 等待中的任务结果订阅者
-const taskResultWaiters = new Map<number, Set<(result: CallbackResult) => void>>();
+const taskResultWaiters = new Map<number, Set<(result: TaskResult) => void>>();
 
 // 缓存清理超时时间（30秒）
 const CACHE_CLEANUP_TIMEOUT = 30000;
@@ -64,12 +65,14 @@ export function startGlobalCallbackListener(): Promise<void> {
 
       // 缓存任务执行结果，并通知等待中的监视器
       if (details.task_id !== undefined) {
-        let result: CallbackResult | null = null;
+        let result: TaskResult | null = null;
 
         if (message === 'Tasker.Task.Succeeded') {
           result = 'succeeded';
         } else if (message === 'Tasker.Task.Failed') {
           result = 'failed';
+        } else if (message === 'Tasker.Task.Cancelled') {
+          result = 'cancelled';
         }
 
         if (result) {
@@ -203,7 +206,7 @@ export async function waitForTaskResult(
     timeoutMs?: number;
     signal?: AbortSignal;
   },
-): Promise<CallbackResult> {
+): Promise<TaskResult> {
   void startGlobalCallbackListener().catch(() => {});
 
   const cached = taskCallbackCache.get(taskId);
@@ -238,7 +241,7 @@ export async function waitForTaskResult(
       signal?.removeEventListener('abort', handleAbort);
     };
 
-    const handleResult = (result: CallbackResult) => {
+    const handleResult = (result: TaskResult) => {
       cleanup();
       taskCallbackCache.delete(taskId);
       resolve(result);
@@ -249,7 +252,7 @@ export async function waitForTaskResult(
       reject(createAbortError());
     };
 
-    const waiters = taskResultWaiters.get(taskId) || new Set<(result: CallbackResult) => void>();
+    const waiters = taskResultWaiters.get(taskId) || new Set<(result: TaskResult) => void>();
     waiters.add(handleResult);
     taskResultWaiters.set(taskId, waiters);
 

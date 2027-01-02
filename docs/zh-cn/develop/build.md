@@ -246,7 +246,7 @@ done | sort -rn | head -20
 
 根目录 `pyproject.toml` 与 `uv.lock` 作为全部 Python 依赖及 MaaFramework 原生动态库的单一真源（`[project].dependencies` 仅包含以下运行时依赖，`pillow` 等发版/开发辅助依赖隔离在 `[dependency-groups]` 中，不会进入运行包）：
 
-- `maafw==5.14.2`、`maaagentbinary==1.0.1`、`numpy==1.26.4`、`opencv-python==4.10.0.84`
+- `maafw==6.0.0`、`maaagentbinary==1.0.1`、`numpy==1.26.4`、`opencv-python==4.10.0.84`
 
 `scripts/release.py`（Windows）与 `scripts/package_linux.py`（Linux）在打包时执行 `uv export --frozen --no-default-groups` 并通过 `uv pip install --target --require-hashes --only-binary :all:` 安装锁定 wheel 与本地 `maapetit` 包，随后将 `site-packages/maa/bin` 与 `MaaAgentBinary` 直接移至运行包根目录的 `maafw/`（零重复下载、零重复副本）。升级 `maafw` 等依赖只需更新 `pyproject.toml` 并执行 `uv lock`；仅升级嵌入式 CPython 版本时需同步更新 `.python-version` 与 `build/runtime.lock.json`。
 

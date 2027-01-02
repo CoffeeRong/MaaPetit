@@ -19,11 +19,13 @@ from typing import TYPE_CHECKING, Protocol
 
 import cv2
 import numpy as np
+from maa.tasker import Tasker
 
 from maapetit.agent import video_annotations
 
 from maapetit.agent.fishing_vision import is_radiant_catch_text
 from maapetit.agent.glenn_sell_plan import canonicalize_known_fish
+from maapetit.agent.image_ocr import recognize
 from maapetit.agent.img_types import F32Array, Frame
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.vision import read_image
@@ -82,6 +84,7 @@ UNDONATED_BADGE_KEYWORDS = ("未捐赠", "未捐贈", "undonated", "not donated"
 _PANEL_BEIGE_BGR = np.array([207.0, 224.0, 232.0], dtype=np.float32)
 _WARN_TEMPLATE_REL_PATH = Path("resource/image/glenn_sell_undonated_warn.png")
 _WARN_TEMPLATE_THRESHOLD = 0.72
+_MAX_INVENTORY_COUNT = 9_999
 _INT_RE = re.compile(r"\d+")
 _CM_OR_PRICE_RE = re.compile(r"(?:cm|mm|kg|合计|合計|详情|詳情)", re.IGNORECASE)
 
@@ -247,7 +250,8 @@ def detect_grid_slots(
             continue
         kept.append((score, cx, cy))
 
-    kept.sort(key=lambda item: (item[2] // 40, item[1]))
+    # Cluster by height before ordering columns. A tile can cross a bucket boundary.
+    kept.sort(key=lambda item: item[2])
     rows: list[list[tuple[float, int, int]]] = []
     for item in kept:
         if not rows or abs(item[2] - rows[-1][0][2]) > 30:
@@ -375,9 +379,11 @@ def slot_visual_signature(frame: Frame, slot: GridSlot) -> F32Array:
     return cv2.resize(gray, (24, 24), interpolation=cv2.INTER_AREA).astype(np.float32)
 
 
-def _locate_yellow_qty_bubble_box(frame: Frame) -> tuple[int, int, int, int] | None:
+def _locate_yellow_qty_bubble_box(
+    frame: Frame, search: tuple[int, int, int, int] = BUBBLE_SLIDER_QTY_SEARCH_ROI,
+) -> tuple[int, int, int, int] | None:
     """Locate the exact `(x, y, w, h)` bounding box of the yellow circular quantity badge."""
-    rx, ry, rw, rh = _clamp_roi(frame, BUBBLE_SLIDER_QTY_SEARCH_ROI)
+    rx, ry, rw, rh = _clamp_roi(frame, search)
     patch = frame[ry : ry + rh, rx : rx + rw]
     hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
     ymask = (
@@ -404,6 +410,25 @@ def _locate_yellow_qty_bubble_roi(frame: Frame) -> tuple[int, int, int, int] | N
     return _locate_yellow_qty_bubble_box(frame)
 
 
+def quantity_digits(
+    frame: Frame, search: tuple[int, int, int, int] = BUBBLE_SLIDER_QTY_SEARCH_ROI,
+) -> Frame | None:
+    box = _locate_yellow_qty_bubble_box(frame, search)
+    if not box:
+        return None
+    x, y, w, h = box
+    return badge_digits(frame[y + 3 : y + h - 3, x + 3 : x + w - 3])
+
+
+def badge_digits(inner: Frame) -> Frame:
+    """Separate light lettering from the gold slider and amount badges."""
+    hsv = cv2.cvtColor(inner, cv2.COLOR_BGR2HSV)
+    white_digit_mask = (hsv[:, :, 2] > 210) & (hsv[:, :, 1] < 80)
+    canvas = np.full((inner.shape[0], inner.shape[1], 3), 255, dtype=np.uint8)
+    canvas[white_digit_mask] = 0
+    return canvas
+
+
 def _render_qty_bubble_for_only_rec(
     frame: Frame,
     bubble_box: tuple[int, int, int, int],
@@ -415,10 +440,7 @@ def _render_qty_bubble_for_only_rec(
     ax, ay, bw, bh = bubble_box
     inset = 3 if bw > 10 and bh > 10 else 0
     inner = _crop(frame, (ax + inset, ay + inset, max(4, bw - 2 * inset), max(4, bh - 2 * inset)))
-    hsv = cv2.cvtColor(inner, cv2.COLOR_BGR2HSV)
-    white_digit_mask = (hsv[:, :, 2] > 210) & (hsv[:, :, 1] < 80)
-    canvas = np.full((inner.shape[0], inner.shape[1], 3), 255, dtype=np.uint8)
-    canvas[white_digit_mask] = 0
+    canvas = badge_digits(inner)
     return cv2.copyMakeBorder(
         canvas,
         top=6,
@@ -486,10 +508,12 @@ def _extract_only_rec_candidates(detail: object) -> list[tuple[str, float]]:
 
 def recognize_line(context: object, image: Frame) -> list[tuple[str, float]]:
     """Recognize an already cropped line without running text detection."""
+    h, w = image.shape[:2]
+    if isinstance(context, Tasker):
+        return _extract_only_rec_candidates(recognize(context, image, (0, 0, w, h), only_rec=True))
     run_recognition = getattr(context, "run_recognition", None)
     if not callable(run_recognition):
         return []
-    h, w = image.shape[:2]
     roi_list = [0, 0, int(w), int(h)]
     override = {
         "MaaPetit_Daily_OCR": {
@@ -515,6 +539,7 @@ def read_number(
     *,
     roi: tuple[int, int, int, int] | None = None,
     min_score: float = 0.25,
+    max_value: int | None = None,
 ) -> tuple[int | None, float]:
     """Run MaaFramework `OCR` with `only_rec=True` and return `(parsed_int, best_score)`."""
     # The agent transmits the entire image to Maa even for only_rec with an ROI.
@@ -526,7 +551,7 @@ def read_number(
     for text, score in candidates:
         if score < min_score:
             continue
-        parsed = parse_positive_int_from_texts((text,))
+        parsed = parse_positive_int_from_texts((text,), max_value=max_value)
         if parsed is not None and score >= best_score:
             best_val = parsed
             best_score = score
@@ -551,27 +576,29 @@ def _any_keyword(texts: Iterable[str], keywords: Iterable[str]) -> bool:
     return any(kw.casefold() in joined for kw in keywords)
 
 
-def parse_positive_int_from_texts(texts: Iterable[str]) -> int | None:
-    """Extract a clean positive integer from OCR texts (ignoring units like `cm` or prices)."""
+def parse_positive_int_from_texts(texts: Iterable[str], *, max_value: int | None = None) -> int | None:
+    """Prefer standalone numbers over embedded digits, even for a single-pass OCR iterator."""
+    fallback = None
     for raw in texts:
         text = str(raw or "").strip()
         if not text or _CM_OR_PRICE_RE.search(text):
             continue
         cleaned = re.sub(r"^[x×*]+", "", text).strip()
-        if cleaned.isdigit():
-            val = int(cleaned)
-            if 1 <= val <= 9999:
-                return val
-    for raw in texts:
-        text = str(raw or "").strip()
-        if not text or _CM_OR_PRICE_RE.search(text):
+        match = _INT_RE.search(cleaned)
+        if match is None:
             continue
-        match = _INT_RE.search(text)
-        if match:
-            val = int(match.group(0))
-            if 1 <= val <= 9999:
-                return val
-    return None
+        value = int(match.group())
+        if value == 0 or (max_value is not None and value > max_value):
+            continue
+        if match.group() == cleaned:
+            return value
+        if fallback is None:
+            fallback = value
+    return fallback
+
+
+def _inventory_count(hits: Sequence[OCRHit], *, min_score: float = 0.25) -> int | None:
+    return parse_positive_int_from_texts(_texts_from_hits(hits, min_score=min_score), max_value=_MAX_INVENTORY_COUNT)
 
 
 def is_glenn_sell_screen(runtime: _OcrRuntime, frame: Frame) -> bool:
@@ -611,7 +638,7 @@ def read_tile_stack_count(
     if not slot.has_stack_number_hint and not slot.is_selected:
         return 1
     hits = runtime.ocr(roi=slot.stack_count_roi, frame=frame)
-    val = parse_positive_int_from_texts(_texts_from_hits(hits, min_score=0.50))
+    val = _inventory_count(hits, min_score=0.50)
     if val is not None and val >= 2:
         return val
     return None
@@ -629,17 +656,32 @@ def read_selected_quantity(
     to bypass PP-OCR DBNet's single-digit `1` miss. Gracefully falls back to standard
     `runtime.ocr()` when `context` is unavailable (e.g., offline tests).
     """
-    bubble_box = _locate_yellow_qty_bubble_box(frame)
+    value = read_slider(runtime, frame, BUBBLE_SLIDER_QTY_SEARCH_ROI)
+    if value is None and slot is not None:
+        return _inventory_count(runtime.ocr(roi=slot.selected_badge_roi, frame=frame))
+    return value
+
+
+def read_badge(runtime: _OcrRuntime, badge: Frame) -> int | None:
+    h, w = badge.shape[:2]
+    return _inventory_count(runtime.ocr(roi=(0, 0, w, h), frame=badge)) if w and h else None
+
+
+def read_slider(runtime: _OcrRuntime, frame: Frame, search: tuple[int, int, int, int]) -> int | None:
+    x, y, w, h = search
+    inset_top = BUBBLE_SLIDER_QTY_ROI[1] - BUBBLE_SLIDER_QTY_SEARCH_ROI[1]
+    fallback = (x, y + inset_top, w, h - inset_top)
+    bubble_box = _locate_yellow_qty_bubble_box(frame, search)
     if bubble_box is not None:
         ax, ay, bw, bh = bubble_box
         inset = 3 if bw > 10 and bh > 10 else 0
         inner_roi = _clamp_roi(frame, (ax + inset, ay + inset, max(4, bw - 2 * inset), max(4, bh - 2 * inset)))
 
         context = getattr(runtime, "context", None)
-        if context is not None and callable(getattr(context, "run_recognition", None)):
+        if isinstance(context, Tasker) or callable(getattr(context, "run_recognition", None)):
             preprocessed = _render_qty_bubble_for_only_rec(frame, bubble_box)
-            val_pre, score_pre = read_number(context, preprocessed)
-            val_raw, score_raw = read_number(context, frame, roi=inner_roi)
+            val_pre, score_pre = read_number(context, preprocessed, max_value=_MAX_INVENTORY_COUNT)
+            val_raw, score_raw = read_number(context, frame, roi=inner_roi, max_value=_MAX_INVENTORY_COUNT)
             if val_pre is not None and val_raw is not None:
                 return val_pre if (val_pre == val_raw or score_pre >= score_raw) else val_raw
             if val_pre is not None:
@@ -649,23 +691,17 @@ def read_selected_quantity(
 
         # Fallback for runtimes without `context` (or if `only_rec` returned nothing):
         # clamp top edge >= 424 so the unit coin price row above can never bleed in.
-        safe_top = max(BUBBLE_SLIDER_QTY_ROI[1], ay)
+        safe_top = max(fallback[1], ay)
         safe_bottom = min(frame.shape[0], ay + bh)
         if safe_bottom - safe_top >= 12:
             safe_roi = _clamp_roi(frame, (ax, safe_top, bw, safe_bottom - safe_top))
             hits = runtime.ocr(roi=safe_roi, frame=frame)
-            val = parse_positive_int_from_texts(_texts_from_hits(hits, min_score=0.25))
+            val = _inventory_count(hits)
             if val is not None:
                 return val
 
-    hits = runtime.ocr(roi=BUBBLE_SLIDER_QTY_ROI, frame=frame)
-    val = parse_positive_int_from_texts(_texts_from_hits(hits, min_score=0.25))
-    if val is not None:
-        return val
-    if slot is not None:
-        badge_hits = runtime.ocr(roi=slot.selected_badge_roi, frame=frame)
-        return parse_positive_int_from_texts(_texts_from_hits(badge_hits, min_score=0.25))
-    return None
+    hits = runtime.ocr(roi=fallback, frame=frame)
+    return _inventory_count(hits)
 
 
 def inspect_detail_bubble(

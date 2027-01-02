@@ -64,6 +64,30 @@ pub(super) fn parse_agent_event_line(line: &str) -> Result<Option<AgentEventPayl
     }))
 }
 
+/// Forward only a validated counter update. It cannot name a native callback
+/// or supply an instance id, and never goes through the agent log writer.
+pub(super) fn consume_progress(line: &str, events: &EventBus, instance: &str) -> bool {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Progress<'a> {
+        request: &'a str,
+        current: u32,
+        completed: u32,
+    }
+
+    let Some(data) = line.strip_prefix("__MAAPETIT_PROGRESS_V1__") else {
+        return false;
+    };
+    if data.len() <= MAX_CLIENT_EVENT_BYTES {
+        if let Ok(update) = serde_json::from_str::<Progress>(data) {
+            if !update.request.is_empty() && update.completed <= update.current {
+                emit_instance_callback(events, instance, "MaaPetit.Task.Progress", data);
+            }
+        }
+    }
+    true
+}
+
 /// One bounded queue per agent. Closing both pipes drains the last batch.
 type Line = (&'static str, String);
 

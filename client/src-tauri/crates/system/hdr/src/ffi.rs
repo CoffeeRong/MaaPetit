@@ -54,6 +54,10 @@ unsafe extern "C" fn cb_connect(arg: *mut c_void) -> sys::MaaBool {
         if !ctx.inner.connected() {
             return false;
         }
+        // Maa advertises NoScalingTouchPoints when screencap_method is None.
+        if ctx.input_only() {
+            return true;
+        }
         // 预热检查内层原生分辨率，确保后续 1:1 透传点击/滑动前句柄与客户区尺寸已就绪。
         if ctx
             .inner
@@ -243,7 +247,7 @@ impl HdrControllerHandle {
             .set_screenshot_use_raw_size(true)
             .map_err(|e| format!("设置内层 Win32 控制器 raw size 失败: {e}"))?;
 
-        let ctx = Box::new(ProxyContext::new(inner, hwnd, screencap_method));
+        let ctx = Box::new(ProxyContext::new(inner, hwnd, screencap_method)?);
         let ctx_ptr = Box::into_raw(ctx);
         let raw_ctrl = unsafe {
             sys::MaaCustomControllerCreate(

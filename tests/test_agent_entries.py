@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "src" / "maapetit" / "agent"
-ASK = ("import json, maapetit.agent.main; from maapetit.agent import registration as r; "
+ASK = ("import json; from maapetit.agent import main, registration as r; main.register_actions(None); "
        "print(json.dumps({'custom_action': [*r._ACTION_TYPES], 'custom_recognition': [*r._RECOGNITION_TYPES]}))")
 
 

@@ -252,6 +252,6 @@ Each row represents one stack. Expand it to adjust quantities at each price. Non
 
 - **Strength / Dough** keeps servings at or above the threshold, using the unrounded ratio.
 - **Reserve** counts protected and manually retained servings first, then keeps the highest ratios until the target is met. Whole servings can put you over the target.
-- Protect buffs or perfect dishes, or edit sale quantities per price. Edits override the policy until reset.
+- Protect buff dishes or the Miracle Feast series, or edit sale quantities per price. Edits override the policy until reset.
 
 **Select for sale** rechecks the target stacks and selects individual servings. Review the selection and confirm the sale yourself. The tool never sells or eats anything. Check for remaining selections after a stop or error. Rescan after changing accounts, inventory or sort order.

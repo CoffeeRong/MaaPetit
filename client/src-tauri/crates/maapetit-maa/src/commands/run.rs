@@ -626,6 +626,10 @@ impl Reservation {
                 }
                 runtime.remaining_segments = 0;
                 runtime.preparing = false;
+                if stopped {
+                    runtime.task_run_state.cancel_unfinished();
+                    return Some(());
+                }
                 if let Some(sel) = failed_selected_id {
                     runtime
                         .task_run_state
@@ -636,11 +640,7 @@ impl Reservation {
                     if status == "running" {
                         *status = "failed".to_owned();
                     } else if status == "pending" {
-                        *status = if stopped {
-                            "failed".to_owned()
-                        } else {
-                            "idle".to_owned()
-                        };
+                        *status = "idle".to_owned();
                     }
                 }
                 runtime.task_run_state.overall_status = Some("Failed".to_owned());
@@ -1666,7 +1666,7 @@ mod update_activity_tests {
                 let rt = instances.get("i").unwrap();
                 assert_eq!(rt.remaining_segments, 0);
                 assert!(!rt.preparing);
-                assert_eq!(rt.task_run_state.overall_status.as_deref(), Some("Failed"));
+                assert_eq!(rt.task_run_state.overall_status.as_deref(), (!stopped).then_some("Failed"));
                 assert_eq!(
                     rt.task_run_state.statuses.get("t-done").map(String::as_str),
                     Some("succeeded")
@@ -1676,21 +1676,21 @@ mod update_activity_tests {
                         .statuses
                         .get("t-running")
                         .map(String::as_str),
-                    Some("failed")
+                    Some(if stopped { "idle" } else { "failed" })
                 );
                 assert_eq!(
                     rt.task_run_state
                         .statuses
                         .get("t-pending")
                         .map(String::as_str),
-                    Some(if stopped { "failed" } else { "idle" })
+                    Some("idle")
                 );
                 assert_eq!(
                     rt.task_run_state
                         .statuses
                         .get("t-explicit")
                         .map(String::as_str),
-                    Some("failed")
+                    Some(if stopped { "idle" } else { "failed" })
                 );
             }
             let mut kinds = Vec::new();

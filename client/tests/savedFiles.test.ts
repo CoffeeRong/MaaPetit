@@ -96,6 +96,14 @@ const meant = ({ entries, ...settings }: SavedPlan) => ({
 /** What the pages know of all that was kept under a key, and what stands there. The two have to be the same */
 type Read = (pages: Pages, kept: never) => [known: unknown, kept: unknown] | Promise<[known: unknown, kept: unknown]>;
 const READ: Record<string, Read> = {
+  'maapetit.dishShop': async (_, saved: { scan: string }) => {
+    const { restoreDraft } = await import('@/records/dishShop/store');
+    const { draft, foodElapsedMs } = restoreDraft(
+      { mode: 'reserve', values: { ratio: '0', reserve: '0' }, buff: true, miracle: false, edits: new Map() },
+      { scan: saved.scan, time: '2026-12-28T08:00:00Z', skipped: 0,
+        dishes: [{ slot: 1, prices: [53, 53], name: 'soup', stamina: 70, buff: false, perfect: false }] });
+    return [{ ...draft, edits: Object.fromEntries(draft.edits), scan: saved.scan, elapsedMs: foodElapsedMs }, saved];
+  },
   'maapetit-cooking-autocook-plan-v1': ({ useAutoCookPlanStore }, plan: SavedPlan) => [useAutoCookPlanStore.getState().plan, meant(plan)],
   'maapetit-cooking-explore-plan-v1': ({ useExplorePlanStore }, plan: SavedPlan) => [useExplorePlanStore.getState().plan, plan],
   'maapetit-album-corrections-v1': ({ recallChoices }, corrections: { tab: 'fish'; raw: string; label: string }[]) => [
@@ -200,6 +208,9 @@ describe('what the pages keep now', () => {
     await queue.finish(settled, [{ id: '1836', made: 1 }]);
     await queue.begin(session, '2', pages.useCraftQueueStore.getState().entries);
     queue.take(session, [{ id: '1836', made: 1 }]);
+    const { saveDraft } = await import('@/records/dishShop/store');
+    saveDraft({ mode: 'ratio', values: { ratio: '2', reserve: '5000' }, buff: false, miracle: true, edits: new Map([['1/53', 2]]) },
+      { scan: session, time: '2026-12-28T08:00:00Z', skipped: 0, dishes: [] }, 840);
     pages.giftPlanOptions.change(() => ({ goal: 'visits', giveLast: false }));
     pages.setShoppingQuantity({ itemName: '桌子', catalogCategory: '家具', catalogQuality: '蓝色' }, 3);
     pages.addShoppingReminder('桌子', 1_798_430_400_000);

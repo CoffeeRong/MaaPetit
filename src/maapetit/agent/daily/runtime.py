@@ -178,6 +178,7 @@ def _wheel_tick(runtime: Runtime, adapter: Win32ForegroundInput, x: int, y: int,
 
 class Runtime:
     retry_empty_capture = False
+    capture_during_activation = False
     display_profile = DisplayProfile.WINDOWED
     frame_viewport: GameViewport | None = None
     _viewport_generation: int | None = None
@@ -289,20 +290,36 @@ class Runtime:
                 {"MaaPetit_Daily_Message": {"focus": {"Node.Action.Starting": focus}}},
             )
 
-    def capture(self, *, stop_on_bad_frame: bool = True) -> Frame:
+    def capture(
+        self, *, stop_on_bad_frame: bool = True, reader: Callable[[], Frame | None] | None = None
+    ) -> Frame:
         with _budget_timed("capture"):
-            return self._capture_inner(stop_on_bad_frame=stop_on_bad_frame)
+            return self._capture_inner(stop_on_bad_frame=stop_on_bad_frame, reader=reader)
 
-    def _capture_inner(self, *, stop_on_bad_frame: bool) -> Frame:
+    def capture_natural(self, controller_viewport: GameViewport, reader: Callable[[], Frame | None] | None) -> Frame:
+        """Read at UI scale while keeping input in the controller's coordinate space."""
+        with _budget_timed("capture"):
+            return self._capture_inner(stop_on_bad_frame=True, reader=reader, natural=controller_viewport)
+
+    def _capture_inner(
+        self, *, stop_on_bad_frame: bool, reader: Callable[[], Frame | None] | None = None,
+        natural: GameViewport | None = None,
+    ) -> Frame:
         session = active_session()
         if session is not None:
             session.set_allow_background(self.allow_background)
-            session.wait(allow_background=self.allow_background)
+            session.wait(allow_background=self.allow_background, capture_only=self.capture_during_activation)
         self.frame_viewport = None
         t0 = _wall_time.perf_counter()
-        job = self.controller.post_screencap()
-        job.wait()
-        frame = self.controller.cached_image if job.succeeded else None
+        if reader and session is not None:
+            # The next request may overwrite the previous borrowed image.
+            session.evidence.release_frame()
+        frame = reader() if reader else None
+        streamed = frame is not None and frame.size > 0
+        if frame is None:
+            job = self.controller.post_screencap()
+            job.wait()
+            frame = self.controller.cached_image if job.succeeded else None
         # FramePool can briefly return an empty frame. Retry before parse_frame
         # triggers the session safety stop, never reusing a failed job's cache.
         if self.retry_empty_capture and (frame is None or frame.size == 0):
@@ -319,12 +336,14 @@ class Runtime:
             viewport, valid_frame = session.parse_frame(frame)
         else:
             viewport, valid_frame = parse_game_frame(frame, self.display_profile)
-        normalized = viewport.normalize(valid_frame)
+        normalized = viewport.natural(valid_frame) if natural else viewport.normalize(valid_frame)
         generation = session.generation if session is not None else None
         if session is not None:
             session.evidence.remember_frame(normalized, generation)
         video_annotations.publish("keys", self._held_inputs())
-        self.frame_viewport = viewport
+        # The controller continues accepting its original short-side coordinates
+        # even when a separate stream renders at a different output size.
+        self.frame_viewport = natural if streamed and natural and viewport.frame_size != natural.frame_size else viewport
         self._viewport_generation = generation
         record_perf_sample("capture", elapsed_ms, frame_wh=viewport.frame_size)
         return normalized
@@ -502,6 +521,17 @@ class Runtime:
         """Process an already captured frame while the controller completes one click."""
         self._foreground_guard(require_foreground=True)
         self.check_stopped()
+        from maapetit.agent.navigation.controller import Win32ForegroundInput
+
+        adapter = self._foreground_input()
+        if isinstance(adapter, Win32ForegroundInput):
+            viewport = self._input_viewport()
+            if not adapter.click_foreground(*viewport.to_capture(x, y), ref_size=viewport.frame_size):
+                raise NavigationError("前台点击失败")
+            video_annotations.publish("click", [(x, y)])
+            self.check_stopped()
+            yield
+            return
         # Maa's default click holds for 50 ms. For feedback-driven controls
         # submit the release immediately and always drain it, even on stop.
         cx, cy = self._input_viewport().to_capture(x, y)

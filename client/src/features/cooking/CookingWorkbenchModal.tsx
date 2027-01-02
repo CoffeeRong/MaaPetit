@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
+  Coins,
   ChefHat,
   Compass,
   Flame,
@@ -33,6 +34,7 @@ import { CookingHandbook } from './CookingHandbook';
 import { CookingRecipeCollection } from './CookingRecipeCollection';
 import { RecipeStatusControl } from './CookingRecipeStatus';
 import { useRecipeFilters } from './useRecipeFilters';
+import { DishShopPanel } from './DishShopPanel';
 import { useRecipeNavigation, type CookingTab } from './useRecipeNavigation';
 import { RECIPES, getRecipeBuffLabel, getRecipeName, type Recipe } from '@/catalog/recipes';
 import { lastRead } from '@/records/account';
@@ -212,6 +214,7 @@ export function CookingWorkbenchModal({
     },
     { id: 'autoCook', label: t('cookingWorkbench.tabAutoCook'), badge: autoCookCount || undefined, icon: Flame },
     { id: 'explore', label: t('cookingWorkbench.tabExplore'), badge: exploreCount || undefined, icon: Compass },
+    { id: 'food', label: t('dishShop.tab'), icon: Coins },
   ];
 
   const collectionPill = <CookingRecipeCollection owned={owned} />;
@@ -253,8 +256,8 @@ export function CookingWorkbenchModal({
               onSelect={openTab}
             />
           }
-          context={collectionPill}
-          actions={<AlbumControls />}
+          context={tab === 'food' ? null : collectionPill}
+          actions={tab === 'food' ? null : <AlbumControls />}
         />
       ) : (
         <ModalHeader tabs={tabs} tab={tab} onSelect={openTab} onClose={onClose} navigationBack={navigationBack} />
@@ -283,6 +286,8 @@ export function CookingWorkbenchModal({
             <CookingHandbook filterState={filterState} statuses={statuses} known={known} onOpen={openDetail} onToggleOwned={toggleOwned} />
           </div>
         )}
+
+        {active === 'food' && <DishShopPanel />}
 
         {/* 只列库存材料 */}
         {active === 'inventory' && backpack && <CookingInventoryPanel account={backpack.accountKey} inventory={backpack.inventory} />}

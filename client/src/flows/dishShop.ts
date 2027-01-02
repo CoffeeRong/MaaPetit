@@ -1,28 +1,21 @@
-/** The dish shop: what is on its shelf, and picking what to sell. No page of it is open to players yet (#1542) */
 import { create } from 'zustand';
 import i18n from '@/i18n';
-import { parseDishScan, type DishScan, type Policy } from '@/records/dishShop';
+import { parseDishScan, type DishScan } from '@/records/dishShop';
+import { restoreDraft, saveDraft, type DishDraft } from '@/records/dishShop/store';
 import { getConfigDir, isWindowsOS, joinPath } from '@/utils/paths';
-import { cookingRunAvailable, say, sayDone, startCookingRun, useCookingRun, type CookingTask } from './cookingRun';
+import { COOKING_INSTANCE, cookingRunAvailable, say, sayDone, startCookingRun, useCookingRun, type CookingTask } from './cookingRun';
 
 /** What the player last set for the plan of the dish shop (`records/dishShop/dishShopPlan.ts`): it outlives the page. */
-interface DishDraft {
-  mode: Policy['mode'];
-  values: Record<Policy['mode'], string>;
-  buff: boolean;
-  perfect: boolean;
-  edits: ReadonlyMap<string, number>;
-}
-
 interface DishShop {
   draft: DishDraft;
   /** Nothing changes while a task of the cooking workbench goes */
   editPlan: (patch: Partial<DishDraft>) => void;
   food: DishScan | null;
+  foodElapsedMs: number | null;
 }
 
 export const useDishShop = create<DishShop>((set) => ({
-  draft: { mode: 'ratio', values: { ratio: '2', reserve: '5000' }, buff: false, perfect: false, edits: new Map() },
+  draft: { mode: 'ratio', values: { ratio: '2', reserve: '5000' }, buff: false, miracle: false, edits: new Map() },
   editPlan: (patch) => {
     const { active, messageKind } = useCookingRun.getState();
     if (active) return;
@@ -31,7 +24,24 @@ export const useDishShop = create<DishShop>((set) => ({
     if (messageKind === 'foodSelect') useCookingRun.setState({ messageKind: null, message: '' });
   },
   food: null,
+  foodElapsedMs: null,
 }));
+
+// Keep the agent's file as the single copy of the inventory. Only the matching
+// scan can inherit quantities, since slot numbers can change on every scan.
+export async function restoreDishPlan() {
+  const previous = useDishShop.getState();
+  if (!dishScanAvailable() || previous.food || useCookingRun.getState().active) return;
+  const food = await readConfigFile('glenn-food.json').then(raw => parseDishScan(raw)).catch(() => null);
+  const current = useDishShop.getState();
+  if (current.food || useCookingRun.getState().active || current.draft !== previous.draft) return;
+  const { draft, foodElapsedMs } = restoreDraft(current.draft, food);
+  useDishShop.setState({ food, draft, foodElapsedMs });
+}
+
+useDishShop.subscribe(({ draft, food, foodElapsedMs }, previous) => {
+  if (food && (previous.draft !== draft || previous.foodElapsedMs !== foodElapsedMs)) saveDraft(draft, food, foodElapsedMs, previous.food === food ? previous : undefined);
+});
 
 // The serving picker uses the Win32 foreground wheel under the pointer.
 export function dishScanAvailable(): boolean {
@@ -47,9 +57,19 @@ async function dishNames() {
   const { RECIPES, getRecipeName } = await import('@/catalog/recipes');
   const { EN_RECIPE_NAMES } = await import('@/catalog/recipesEn');
   const { localizedPackName } = await import('@/catalog/gameNames');
-  return Object.fromEntries(RECIPES.map(recipe => [
+  const { MATERIAL_PRICES } = await import('@/catalog/materialPrices');
+  const materials = new Set<string>();
+  for (const { name } of MATERIAL_PRICES) {
+    materials.add(name);
+    for (const locale of ['en', 'zh-TW', i18n.language]) {
+      const translated = localizedPackName(name, locale);
+      if (translated) materials.add(translated);
+    }
+  }
+  const names = Object.fromEntries(RECIPES.map(recipe => [
     recipe.id, [EN_RECIPE_NAMES[recipe.name], localizedPackName(recipe.name, 'zh-TW'), getRecipeName(recipe)],
   ]));
+  return { names, materials: [...materials] };
 }
 
 async function readConfigFile(name: string): Promise<string> {
@@ -57,51 +77,53 @@ async function readConfigFile(name: string): Promise<string> {
   return readTextFile(joinPath(await getConfigDir(), name));
 }
 
-/** The agent writes how far it is, and why it failed, to a file that names the request. */
+/** The agent writes why it failed to a file that names the request. */
 async function startShopRun(task: CookingTask, params: Record<string, unknown>, succeeded?: () => Promise<void>): Promise<void> {
   if (!dishScanAvailable()) return;
   await startCookingRun(task, async (perform) => {
-    const names = await dishNames();
+    const catalog = await dishNames();
     const request = crypto.randomUUID();
     let completed = false;
-    // Progress is optional, including while the agent is replacing the file.
-    const progress = async () => {
-      try {
-        const state = JSON.parse(await readConfigFile('glenn-food-progress.json'));
-        return state?.request === request ? state : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    await perform({
-      params: { ...params, request, names },
-      pollIntervalMs: 1000,
-      poll: async () => {
-        if (completed) return;
-        const state = await progress();
-        if (!state?.slot || completed) return;
-        const counts = i18n.t('dishShop.progress', { slot: state.slot, checked: state.checked });
-        say(i18n.t(task.running) + ' ' + counts);
-      },
-      failureDetail: async () => (await progress())?.error ?? '',
-      onSuccess: async () => {
-        completed = true;
-        await succeeded?.();
-        sayDone(task);
-      },
-      onError: (message, aborted) => {
-        completed = true;
-        say(aborted ? i18n.t('dishShop.stopped') : message);
-      },
-    });
+    const { maaService } = await import('@/services/maaService');
+    const active = useCookingRun.getState().active;
+    const unsubscribe = await maaService.onCallback((message, data, instanceId) => {
+      if (message !== 'MaaPetit.Task.Progress' || instanceId !== COOKING_INSTANCE ||
+          data.request !== request || !data.current || data.completed === undefined ||
+          completed || active?.signal.aborted || useCookingRun.getState().active !== active) return;
+      say(i18n.t(task.running) + ' ' + i18n.t('dishShop.progress', { slot: data.current, checked: data.completed }));
+    }).catch(() => undefined);
+    try {
+      await perform({
+        params: { ...params, request, ...catalog },
+        inference: 'cpu',
+        failureDetail: async () => {
+          try {
+            const state = JSON.parse(await readConfigFile('glenn-food-error.json'));
+            return state?.request === request ? state.error : '';
+          } catch {
+            return '';
+          }
+        },
+        onSuccess: async () => {
+          completed = true;
+          await succeeded?.();
+          sayDone(task);
+        },
+        onError: (message, aborted) => {
+          completed = true;
+          say(aborted ? i18n.t('dishShop.stopped') : message);
+        },
+      });
+    } finally {
+      unsubscribe?.();
+    }
   });
 }
 
-export function scanDishes(): Promise<void> {
-  const scan = crypto.randomUUID();
+export function scanDishes(scan: string = crypto.randomUUID()): Promise<void> {
   return startShopRun(SCAN, { scan }, async () => {
     const food = parseDishScan(await readConfigFile('glenn-food.json'), scan);
-    useDishShop.setState(({ draft }) => ({ food, draft: { ...draft, edits: new Map() } }));
+    useDishShop.setState(({ draft }) => ({ food, foodElapsedMs: null, draft: { ...draft, edits: new Map() } }));
   });
 }
 

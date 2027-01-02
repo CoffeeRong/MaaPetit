@@ -32,6 +32,8 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 mod job_object;
 #[cfg(windows)]
+pub(crate) use job_object::agent_process_job;
+#[cfg(windows)]
 pub use job_object::child_process_job;
 
 mod events;

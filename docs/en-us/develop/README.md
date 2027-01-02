@@ -1,6 +1,6 @@
 # Developer Overview
 
-MaaPetit is a desktop assistant for Petit Planet with Windows x64 and experimental Linux x86_64 support. It uses Tauri 2 (Rust + React 19), MaaFramework 5.14.2, and an embedded Python 3.12.10 Agent. Every external dependency, native DLL, Python wheel, and OCR model is pinned by version and SHA-256 so local and CI builds produce identical runtime layouts.
+MaaPetit is a desktop assistant for Petit Planet with Windows x64 and experimental Linux x86_64 support. It uses Tauri 2 (Rust + React 19), MaaFramework 6.0.0, and an embedded Python 3.12.10 Agent. Every external dependency, native DLL, Python wheel, and OCR model is pinned by version and SHA-256 so local and CI builds produce identical runtime layouts.
 
 ## Repository Layout
 
@@ -60,7 +60,7 @@ MaaPetit/
 | Build-host Python | `3.12.10` (`>= 3.11`) | `.python-version` / managed by `uv` |
 | Embedded Python | `3.12.10` | `.python-version` & `build/runtime.lock.json` |
 | Python Runtime Wheels | Locked runtime dependencies | `pyproject.toml` & `uv.lock` |
-| MaaFramework SDK | `5.14.2` | `build/runtime.lock.json` |
+| MaaFramework SDK | `6.0.0` | `build/runtime.lock.json` |
 | OCR Models | PP-OCRv6 small | `build/resource-models.lock.json` |
 
 ## Reading Path

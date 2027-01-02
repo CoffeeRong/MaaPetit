@@ -42,6 +42,7 @@ class FocusLost(NavigationError):
 
 _ACTIVE: ContextVar[ForegroundSession | None] = ContextVar("foreground_task", default=None)
 REFOCUS_INTERVAL = 3
+INPUT_REBIND_SECONDS = 0.18
 DEFAULT_STOP_POLL_INTERVAL = 0.1
 FOCUS_LOST_DEBOUNCE = 0.15
 FOCUS_LOST_POLL_INTERVAL = 0.025
@@ -184,6 +185,7 @@ class ForegroundSession:
         self._stop_cache: _StopCache | None = None
         self._bg_observation: _BackgroundObservation | None = None
         self._allow_background: bool = False
+        self._input_ready_at: float | None = None
         self.evidence = FailureEvidence()
         self.capture_size: tuple[int, int] | None = None  # The last screenshot, before `normalize`.
 
@@ -541,6 +543,7 @@ class ForegroundSession:
         *,
         require_foreground: bool = False,
         allow_background: bool = False,
+        capture_only: bool = False,
     ) -> None:
         if self.waiting and self._required_generation is None:
             return
@@ -552,6 +555,13 @@ class ForegroundSession:
             active = self._adapter
         else:
             active = adapter
+        if not capture_only and self._input_ready_at is not None:
+            remaining = self._input_ready_at - wall_time.monotonic()
+            if remaining > 0:
+                wall_time.sleep(remaining)
+            self._input_ready_at = None
+            if self.stopped() or active.stopped():
+                raise TaskStopped("任务已停止。")
         if not active.window_alive():
             self.window_closed()
         if self._required_generation is not None:
@@ -580,7 +590,11 @@ class ForegroundSession:
                         raise TaskStopped("任务已停止。")
                     wall_time.sleep(0.015)
                 if active.foreground() and not self.stopped():
-                    wall_time.sleep(0.18)
+                    # Verified read-only startup can use the Raw Input rebind interval.
+                    if capture_only:
+                        self._input_ready_at = wall_time.monotonic() + INPUT_REBIND_SECONDS
+                    else:
+                        wall_time.sleep(INPUT_REBIND_SECONDS)
         if bg_capable:
             if self.stopped():
                 raise TaskStopped("任务已停止。")

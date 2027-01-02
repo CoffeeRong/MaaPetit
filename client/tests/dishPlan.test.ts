@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planDishes } from '@/records/dishShop/dishShopPlan';
-import { parseDishScan, type DishStack } from '@/records/dishShop/dishShopReport';
+import { dishRows, editDishLevels, parseDishScan, planDishes, type DishStack } from '@/records/dishShop';
 
 const stew: DishStack = {
   slot: 14, name: '果香鱼壶', stamina: 70, buff: true, perfect: false,
@@ -35,4 +34,23 @@ describe('shop disposal', () => {
     expect(() => parseDishScan(JSON.stringify(scan), 'new')).toThrow();
     expect(() => parseDishScan(JSON.stringify({ ...scan, dishes: [stew, stew] }), 'old')).toThrow();
   });
+});
+
+it('combines matching price levels and distributes edits across physical slots', () => {
+  const dishes = [
+    { ...stew, slot: 16, prices: [53, 31, 53] }, stew,
+    { ...stew, slot: 17, buff: false }, { ...stew, slot: 18, perfect: true },
+    { ...stew, slot: 19, stamina: 80 },
+  ];
+  const plan = (edits = new Map<string, number>()) =>
+    planDishes(dishes, { mode: 'ratio', value: 2 }, new Set(), edits);
+  const rows = dishRows(plan().groups);
+  expect(rows).toHaveLength(4);
+  const row = rows.find(r => r.owned === 13)!;
+  expect(row).toMatchObject({ sell: 11, coins: 583 });
+  const level = row.levels[1];
+  const edits = editDishLevels(new Map(), [level], 10);
+  expect(plan(edits).sell[16]).toEqual([0]);
+  expect(plan(editDishLevels(edits, [level], 3)).sell[16]).toBeUndefined();
+  expect(plan(editDishLevels(edits, row.levels))).toEqual(plan());
 });

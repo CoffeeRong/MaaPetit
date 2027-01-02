@@ -53,9 +53,25 @@ pub fn child_process_job(child: &Child) -> Result<OwnedHandle, windows::core::Er
     Ok(owner)
 }
 
+/// The host job lives until application exit. This nested job ends with this
+/// agent, including workers which inherited its log pipe writers.
+pub(crate) fn agent_process_job(child: &Child) -> Option<OwnedHandle> {
+    assign_child(child);
+    match child_process_job(child) {
+        Ok(job) => Some(job),
+        Err(err) => {
+            warn!(
+                "Cannot supervise agent process tree (pid={}): {err}",
+                child.id()
+            );
+            None
+        }
+    }
+}
+
 /// 将 Agent 子进程绑定到 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job Object。
 /// 即使客户端因托盘退出、重启、崩溃或强制结束而跳过 Rust 析构，操作系统也会自动终止所有 Agent。
-pub(super) fn assign_child(child: &Child) {
+fn assign_child(child: &Child) {
     let job = AGENT_JOB.get_or_init(|| match create_kill_on_close_job() {
         Ok(handle) => Some(SendHandle(handle.0)),
         Err(err) => {

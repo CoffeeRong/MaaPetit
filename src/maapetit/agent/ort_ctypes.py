@@ -93,7 +93,7 @@ def _onnxruntime_library_names() -> tuple[str, ...]:
         return ("onnxruntime_maa.dll",)
     if sys.platform == "darwin":
         return ("libonnxruntime_maa.dylib", "libonnxruntime.dylib")
-    # MaaFramework 5.14.2 Linux 包实际附带 libonnxruntime.so.1（导出 VERS_1.19.2）。
+    # Linux wheels ship the SONAME rather than an unversioned symlink.
     return ("libonnxruntime_maa.so", "libonnxruntime.so.1", "libonnxruntime.so")
 
 
@@ -141,7 +141,7 @@ def find_onnxruntime_dll(
             candidates.extend(directory / name for name in names)
 
     if sys.platform == "darwin" and explicit_path is None:
-        # MaaFramework v5.14.2 ships libonnxruntime.1.19.2.dylib.
+        # macOS wheels include the complete runtime version in the dylib name.
         for directory in dict.fromkeys(path.parent for path in candidates):
             candidates.extend(sorted(directory.glob("libonnxruntime.*.dylib")))
     seen: set[str] = set()

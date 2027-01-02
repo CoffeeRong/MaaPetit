@@ -62,7 +62,7 @@ MaaPetit/
 | 构建机 Python / uv | `3.12.10` (`>= 3.11`) | `.python-version` / `uv` | `uv` 自动准备 `3.12.10` 并按 `uv.lock` 同步环境 |
 | 内嵌运行包 Python | `3.12.10` | `.python-version` 与 `build/runtime.lock.json` | 发行包自带独立 `python-3.12.10-embed-amd64.zip`，通过 `uv` 写入锁定 wheels |
 | Python 运行时 Wheels | 锁定的运行时依赖 | `pyproject.toml` 与 `uv.lock` | 跨平台锁文件，`[dependency-groups]` 与运行包严格隔离 |
-| MaaFramework SDK | `5.14.2` | `build/runtime.lock.json` | Python `maafw` wheel 与原生 DLL 均为 `5.14.2`；Rust 绑定 `maa-framework 1.22.0` |
+| MaaFramework SDK | `6.0.0` | `build/runtime.lock.json` | Python `maafw` wheel 与原生 DLL 均为 `6.0.0`；Rust 绑定 `maa-framework 2.0.0` |
 | 前端框架 | React `19.1.0` + Vite `7.0.4` | `client/package.json` | 配合 Tailwind CSS `4.1.18` 与 Zustand `5.0.10` |
 
 ## 阅读路径指引

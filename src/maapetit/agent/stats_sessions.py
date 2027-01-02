@@ -3,11 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-import json
-import os
 from typing import Any
 from uuid import uuid4
 
+from maapetit.agent.run_plan import run_plan
 from maapetit.agent.client_events import CatchTiming, confirmed, emit_harvest_session_committed
 
 
@@ -58,11 +57,8 @@ class SessionProgress:
 
 def run_plan_id() -> str | None:
     """The host starts a fresh Agent for the task group and supplies its run ID."""
-    try:
-        plan = json.loads(os.environ.get("PI_MAAPETIT_RUN_PLAN", "null"))
-    except ValueError:
-        return None
-    if not isinstance(plan, dict) or plan.get("schema_version") != 1:
+    plan = run_plan()
+    if plan is None:
         return None
     run_id = plan.get("id")
     return run_id if isinstance(run_id, str) and run_id else None

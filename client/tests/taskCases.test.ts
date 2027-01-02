@@ -70,7 +70,7 @@ it('has a page for every task, and a case for every page that starts one', () =>
 
 /** Started by a page of ours, and nothing holds the page and the agent to the same words. A line goes with its case */
 const WITHOUT_A_CASE = {
-  // The two runs of the dish shop (`foodScan`, `foodSelect`): another author's, and not open to players yet (#1542)
+  // The two runs of the dish shop (`foodScan`, `foodSelect`)
   MaaPetit_GlennFood: ['dishShop.ts'],
   // The visit beside a star code, which goes by itself and reports nothing. What the code looks like is in `starCode.test.ts`, as in the agent's `star_visit.py`
   MaaPetit_StarVisit: ['starVisitService.ts'],

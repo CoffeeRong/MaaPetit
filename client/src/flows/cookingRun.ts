@@ -41,8 +41,8 @@ export function cookingRunAvailable(): boolean {
   return isTauri();
 }
 
-const INSTANCE = 'maapetit-cuisine-scan';
-const run = createWorkbenchRun(INSTANCE, ({ active, stopping }) =>
+export const COOKING_INSTANCE = 'maapetit-cuisine-scan';
+const run = createWorkbenchRun(COOKING_INSTANCE, ({ active, stopping }) =>
   useCookingRun.setState(active ? { active, stopping } : { active, stopping, kind: null }));
 
 export const stopCookingRun = run.stop;
@@ -75,7 +75,7 @@ export function scanHere(task: Pick<CookingTask, 'name' | 'running'>) {
     say((!stopped && lines[lines.length - 1]) || '');
   };
   return {
-    instanceId: INSTANCE,
+    instanceId: COOKING_INSTANCE,
     run: { ...run, start },
     store: {
       getState: (): RunProgress => ({ busy: run.running(), stopping: useCookingRun.getState().stopping, lines }),

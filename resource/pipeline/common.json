@@ -337,6 +337,8 @@
     "recognition": "DirectHit",
     "action": "Custom",
     "custom_action": "maapetit.glenn_food",
+    "pre_delay": 0,
+    "post_delay": 0,
     "timeout": 900000
   },
   "MaaPetit_AlbumScanNext": {

@@ -2,24 +2,24 @@
   "schema_version": 1,
   "platform": "macos-aarch64",
   "python_version": "3.12.10",
-  "maafw_version": "5.14.2",
+  "maafw_version": "6.0.0",
   "python": {
     "name": "cpython-3.12.10+20250409-aarch64-apple-darwin-install_only.tar.gz",
     "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20250409/cpython-3.12.10%2B20250409-aarch64-apple-darwin-install_only.tar.gz",
     "sha256": "2d6477ecd10191675b7e7979e4b9e811fef36833ef3a7f3aa445eec305ce59a2"
   },
   "maafw": {
-    "name": "MAA-macos-aarch64-v5.14.2.zip",
-    "url": "https://github.com/MaaXYZ/MaaFramework/releases/download/v5.14.2/MAA-macos-aarch64-v5.14.2.zip",
-    "sha256": "6f0e452c68d9a47fde1d7db78005a41f3b84c53b6dd65ade6e005e8203a74083"
+    "name": "MAA-macos-aarch64-v6.0.0.zip",
+    "url": "https://github.com/MaaXYZ/MaaFramework/releases/download/v6.0.0/MAA-macos-aarch64-v6.0.0.zip",
+    "sha256": "cb478664d69242126bb7e366d828916df8bf9a2e8c7478f95137f411d4f132f9"
   },
   "wheels": [
     {
       "package": "maafw",
-      "version": "5.14.2",
-      "name": "maafw-5.14.2-py3-none-macosx_13_0_arm64.whl",
-      "url": "https://files.pythonhosted.org/packages/da/ca/0c0531703ddcdf9b9dab4f922dab11321676b154336891e55e8bc1659813/maafw-5.14.2-py3-none-macosx_13_0_arm64.whl",
-      "sha256": "ca3a25a579a792b8bfab54c08d748cdcaee378466ada8bc8929ae4c9c369722b"
+      "version": "6.0.0",
+      "name": "maafw-6.0.0-py3-none-macosx_13_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/ef/3e/2839177be04902bc12f4825a38c451dc6a07addf2ed8dc74e1f04ad12d44/maafw-6.0.0-py3-none-macosx_13_0_arm64.whl",
+      "sha256": "eb2baa4cf8d99cdba29be623fd7af240f5f6a61839be75610b9d3c72c667c765"
     },
     {
       "package": "MaaAgentBinary",

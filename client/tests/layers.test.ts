@@ -157,7 +157,7 @@ const TO_THE_HOST = 'utils/hostClient';
 const OTHER_NAMES = ['utils/backendApi', 'services/hostClient'];
 
 /** In no page yet, and why */
-const HELD_BACK = { 'features/cooking/DishShopPanel.tsx': 'the maintainers have not opened the dish shop to players yet (#1542)' };
+const HELD_BACK = {};
 
 /** Path under `src` -> source */
 type Sources = ReadonlyMap<string, string>;

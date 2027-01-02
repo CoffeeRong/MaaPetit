@@ -167,6 +167,15 @@ pub struct TaskRunState {
 }
 
 impl TaskRunState {
+    pub(super) fn cancel_unfinished(&mut self) {
+        for status in self.statuses.values_mut() {
+            if matches!(status.as_str(), "running" | "pending") {
+                *status = "idle".into();
+            }
+        }
+        self.overall_status = None;
+    }
+
     pub(super) fn register(&mut self, id: i64, selected: Option<&str>) {
         self.pending_task_ids.push(id);
         if let Some(key) = selected {

@@ -12,9 +12,9 @@ cbuffer Parameters : register(b0) {
     uint cropTop;
     uint imageWidth;
     uint imageHeight;
-    uint _pad0;
-    uint _pad1;
-    uint _pad2;
+    uint sourceWidth;
+    uint sourceHeight;
+    uint rawSdr;
 };
 
 float sanitizeChannel(float v) {
@@ -47,8 +47,23 @@ void main(uint3 pixel : SV_DispatchThreadID) {
         return;
     }
 
-    int3 srcCoord = int3((int)(pixel.x + cropLeft), (int)(pixel.y + cropTop), 0);
-    float3 raw = hdrFrame.Load(srcCoord).rgb;
+    float2 scale = float2(sourceWidth,sourceHeight) / float2(imageWidth,imageHeight);
+    float2 lo = pixel.xy * scale;
+    float2 hi = min((pixel.xy + 1) * scale, float2(sourceWidth,sourceHeight));
+    float3 raw = 0;
+    // Area-weighted box filter. Downsample before staging the texture.
+    for (uint y = (uint)lo.y; y < (uint)ceil(hi.y); ++y) {
+        for (uint x = (uint)lo.x; x < (uint)ceil(hi.x); ++x) {
+            float2 start = float2(x,y);
+            float2 weight = min(hi,start+1) - max(lo,start);
+            raw += hdrFrame.Load(int3(x+cropLeft,y+cropTop,0)).rgb * (weight.x * weight.y);
+        }
+    }
+    raw /= scale.x * scale.y;
+    if (rawSdr != 0) {
+        sdrFrame[pixel.xy] = float4(raw.bgr,1.0);
+        return;
+    }
     float3 rgb = float3(
         sanitizeChannel(raw.r),
         sanitizeChannel(raw.g),

@@ -35,6 +35,28 @@ pub fn emit_state_changed(events: &EventBus, instance_id: &str, kind: &str) {
     });
 }
 
+/// Maa 6.0 still emits the legacy terminal name for a cancelled task.
+pub(crate) fn task_message<'a>(message: &'a str, details: &str) -> &'a str {
+    if matches!(message, "Tasker.Task.Succeeded" | "Tasker.Task.Failed")
+        && serde_json::from_str::<serde_json::Value>(details)
+            .ok()
+            .and_then(|v| v["status"].as_i64())
+            == Some(i64::from(maa_framework::MaaStatus::CANCELLED.0))
+    {
+        "Tasker.Task.Cancelled"
+    } else {
+        message
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TaskEvent {
+    Starting,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
 /// 处理 MaaFramework 任务回调，在 Rust 侧更新 TaskRunState（单一真相来源）
 ///
 /// 应在 tasker sink 中调用，在 `emit_callback_event` 之前处理任务状态变更。
@@ -47,13 +69,14 @@ pub fn handle_task_callback(
     message: &str,
     details: &str,
 ) {
-    let is_started = message == "Tasker.Task.Starting";
-    let is_succeeded = message == "Tasker.Task.Succeeded";
-    let is_failed = message == "Tasker.Task.Failed";
-
-    if !is_started && !is_succeeded && !is_failed {
-        return;
-    }
+    use TaskEvent::*;
+    let mut event = match message {
+        "Tasker.Task.Starting" => Starting,
+        "Tasker.Task.Succeeded" => Succeeded,
+        "Tasker.Task.Failed" => Failed,
+        "Tasker.Task.Cancelled" => Cancelled,
+        _ => return,
+    };
 
     // 解析 task_id
     let task_id: i64 = match serde_json::from_str::<serde_json::Value>(details)
@@ -64,7 +87,7 @@ pub fn handle_task_callback(
         None => return,
     };
 
-    let (mut stopped, mut session) = (false, None);
+    let session;
     let all_done = {
         let mut instances = match maa_state.instances.lock() {
             Ok(g) => g,
@@ -80,7 +103,20 @@ pub fn handle_task_callback(
         if !state.pending_task_ids.contains(&task_id) {
             return;
         }
-        if is_started {
+        if instance.stop.requested() {
+            if event == Starting {
+                return;
+            }
+            event = Cancelled;
+        }
+        session = instance.sessions.get(&task_id).cloned();
+        if event == Cancelled {
+            // OnceLock preserves the original stop reason when the client stopped first.
+            instance.stop.set(crate::StopReason::User);
+            state.cancel_unfinished();
+            state.pending_task_ids.clear();
+            true
+        } else if event == Starting {
             // 任务开始：定位该任务在队列中的索引，更新当前索引和状态
             if let Some(idx) = state.pending_task_ids.iter().position(|&id| id == task_id) {
                 state.current_task_index = idx;
@@ -91,9 +127,7 @@ pub fn handle_task_callback(
             false // 未完成
         } else {
             // 任务成功或失败
-            stopped = instance.stop.requested();
-            session = instance.sessions.get(&task_id).cloned();
-            let status_str = if is_succeeded { "succeeded" } else { "failed" };
+            let status_str = if event == Succeeded { "succeeded" } else { "failed" };
             if let Some(selected_id) = state.mappings.get(&task_id).cloned() {
                 state.statuses.insert(selected_id, status_str.to_string());
             }
@@ -120,20 +154,25 @@ pub fn handle_task_callback(
     }; // 锁在此处释放
 
     // 遥测埋点（锁外调用，仅操作 telemetry 内部的 RUNS 锁）
-    if is_started {
+    if event == Starting {
         maapetit_telemetry::on_task_start(instance_id, task_id);
     } else {
-        if let Some(line) = maa_state.task_ended.get().and_then(|work| work(session.as_deref(), stopped)) {
+        if let Some(line) = maa_state.task_ended.get().and_then(|work| work(session.as_deref(), event == Cancelled)) {
             events.emit(CoreEvent::AgentOutput { instance_id: instance_id.to_owned(), stream: "stderr".to_owned(), line });
         }
-        maapetit_telemetry::on_task_finished(instance_id, task_id, is_succeeded);
+        if event == Cancelled {
+            // This closes the open child span with the same cancellation status.
+            maapetit_telemetry::on_run_cancelled(instance_id);
+        } else {
+            maapetit_telemetry::on_task_finished(instance_id, task_id, event == Succeeded);
+        }
         events.emit(CoreEvent::FishingStatsChanged);
         events.emit(CoreEvent::HarvestStatsChanged);
         events.emit(CoreEvent::RedeemCodesChanged);
         // It may have written the cooking record of the account.
         events.emit(CoreEvent::RecordsWritten);
     }
-    if all_done {
+    if all_done && event != Cancelled {
         maapetit_telemetry::on_run_finished(instance_id);
     }
 
@@ -154,6 +193,63 @@ pub fn emit_config_changed(events: &EventBus, revision: u64, change: Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_task_resets_unfinished_items_even_with_a_legacy_success_message() {
+        let state = Arc::new(MaaState::default());
+        let events = EventBus::new(16);
+        {
+            let mut instances = state.instances.lock().unwrap();
+            let run = &mut instances.entry("inst".into()).or_default().task_run_state;
+            run.register(1, Some("first"));
+            run.register(2, Some("next"));
+        }
+        let details = r#"{"task_id":1,"status":6000}"#;
+        let msg = task_message("Tasker.Task.Succeeded", details);
+        assert_eq!(msg, task_message("Tasker.Task.Failed", details));
+        handle_task_callback(&state, &events, "inst", msg, details);
+        let instances = state.instances.lock().unwrap();
+        let run = &instances["inst"].task_run_state;
+        assert!(run.statuses.values().all(|s| s == "idle"));
+        assert!(run.overall_status.is_none());
+    }
+
+    #[test]
+    fn stop_and_native_cancel_close_the_scan_once_in_either_order() {
+        for stop_first in [true, false] {
+            let state = Arc::new(MaaState::default());
+            let events = EventBus::new(32);
+            let run = crate::ActiveRun {
+                id: "run".into(), trigger: crate::RunTrigger::Manual, started_at: 0, policy: None,
+            };
+            let permit = crate::Reservation::acquire(&state, "inst", run, &events).unwrap();
+            {
+                let mut instances = state.instances.lock().unwrap();
+                let rt = instances.get_mut("inst").unwrap();
+                rt.record_submitted_task(1, "Scan", r#"[{"Scan":{"custom_action_param":{"session":"s"}}}]"#);
+                rt.task_run_state.register(1, Some("scan"));
+                rt.task_run_state.register(2, Some("next"));
+            }
+            let receipts = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let out = receipts.clone();
+            state.on_task_ended(move |session, stopped| {
+                out.lock().unwrap().push((session.map(str::to_owned), stopped));
+                None
+            });
+            let stop = || crate::stop_task(&state, "inst", "run").unwrap();
+            let cancel = || handle_task_callback(&state, &events, "inst", "Tasker.Task.Cancelled", r#"{"task_id":1}"#);
+            if stop_first { stop(); }
+            cancel();
+            if !stop_first { stop(); }
+            cancel();
+            assert!(permit.signal().requested());
+            assert_eq!(*receipts.lock().unwrap(), [(Some("s".to_owned()), true)]);
+            let instances = state.instances.lock().unwrap();
+            let queue = &instances["inst"].task_run_state;
+            assert!(queue.statuses.values().all(|s| s == "idle"));
+            assert!(queue.overall_status.is_none());
+        }
+    }
 
     #[test]
     fn intermediate_segment_completion_does_not_emit_tasks_completed() {

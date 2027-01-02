@@ -6,7 +6,11 @@ use std::{
 };
 
 /// Every spawned process has an owner, even during a failed or cancelled handshake.
-pub(crate) struct Process(std::process::Child);
+pub(crate) struct Process {
+    child: std::process::Child,
+    #[cfg(windows)]
+    tree: Option<std::os::windows::io::OwnedHandle>,
+}
 
 impl Process {
     pub(crate) fn attach(
@@ -18,19 +22,27 @@ impl Process {
     ) {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
-        (Self(child), stdout, stderr)
+        let process = Self {
+            #[cfg(windows)]
+            tree: crate::commands::maa_agent::agent_process_job(&child),
+            child,
+        };
+        (process, stdout, stderr)
     }
 
     pub(crate) fn status(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
-        self.0.try_wait()
+        self.child.try_wait()
     }
 
     /// Terminate the child process immediately without detaching its SDK client.
     /// Used on forced-stop timeouts so the IPC peer closes and `MaaTasker` unwinds
     /// before `AgentClient::disconnect` / `Destroy` runs.
     pub(crate) fn kill_now(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
+        // Close even when the parent has already crashed or been reaped.
+        #[cfg(windows)]
+        drop(self.tree.take());
+        if !matches!(self.status(), Ok(Some(_))) {
+            let _ = self.child.kill();
         }
     }
 
@@ -48,7 +60,7 @@ impl Process {
                     receiver.recv_timeout(Duration::from_millis(100))
                 {
                     if stop.requested() {
-                        let _ = self.0.kill();
+                        self.kill_now();
                         break;
                     }
                 }
@@ -62,10 +74,8 @@ impl Process {
 
 impl Drop for Process {
     fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
+        self.kill_now();
+        let _ = self.child.wait();
     }
 }
 
@@ -98,7 +108,7 @@ impl Agent {
     /// Shrink the SDK timeout before disconnecting when the child has already
     /// exited or been force-killed, avoiding a 60s wait on a dead IPC peer.
     pub(crate) fn shrink_timeout_if_dead(&mut self) {
-        if matches!(self.process.0.try_wait(), Ok(Some(_))) {
+        if matches!(self.process.status(), Ok(Some(_))) {
             let _ = self.client.0.set_timeout(1_000);
         }
     }
@@ -121,7 +131,7 @@ pub(crate) fn disconnect_agents(runs: &tokio_util::task::TaskTracker, agents: Ve
         let _pending = pending;
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            children.retain_mut(|child| matches!(child.0.try_wait(), Ok(None)));
+            children.retain_mut(|child| matches!(child.status(), Ok(None)));
             if children.is_empty() {
                 return;
             }
@@ -129,4 +139,73 @@ pub(crate) fn disconnect_agents(runs: &tokio_util::task::TaskTracker, agents: Ve
         }
         drop(children);
     });
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    #[test]
+    fn shutdown_releases_inherited_agent_log_pipes() {
+        for shutdown in ["handshake", "force", "drop", "parent-exited"] {
+            let mut child = Command::new("cmd.exe")
+                .args(["/d", "/q"])
+                .creation_flags(0x0800_0000)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            // Hold stdin through shutdown so EOF cannot end the grandchild for us.
+            let mut input = child.stdin.take().unwrap();
+            let (mut process, stdout, stderr) = Process::attach(child);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let err_tx = tx.clone();
+            thread::spawn(move || {
+                std::io::copy(&mut stderr.unwrap(), &mut std::io::sink()).unwrap();
+                let _ = err_tx.send("stderr");
+            });
+            thread::spawn(move || {
+                for line in BufReader::new(stdout.unwrap()).lines() {
+                    if line.unwrap().ends_with("worker-ready") {
+                        let _ = tx.send("ready");
+                    }
+                }
+                let _ = tx.send("stdout");
+            });
+            // Start the worker only once the agent has been assigned to both jobs.
+            input
+                .write_all(b"cmd /d /q /c \"echo worker-ready&set /p line=\"\r\n")
+                .unwrap();
+            let receive = || rx.recv_timeout(Duration::from_secs(5)).expect(shutdown);
+            assert_eq!(receive(), "ready");
+            let drained = || {
+                let mut pipes = [receive(), receive()];
+                pipes.sort();
+                assert_eq!(pipes, ["stderr", "stdout"]);
+            };
+            match shutdown {
+                "handshake" => {
+                    let stop = crate::StopSignal::default();
+                    stop.set(crate::StopReason::User);
+                    process.handshake(&stop, drained);
+                }
+                "force" => {
+                    process.kill_now();
+                    drained();
+                }
+                _ => {
+                    if shutdown == "parent-exited" {
+                        process.child.kill().unwrap();
+                        process.child.wait().unwrap();
+                    }
+                    drop(process);
+                    drained();
+                }
+            }
+        }
+    }
 }

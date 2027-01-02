@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { recipeById } from '@/catalog/handbookCooking';
 
-export type CookingTab = 'recipes' | 'inventory' | 'autoCook' | 'explore';
+export type CookingTab = 'recipes' | 'inventory' | 'autoCook' | 'explore' | 'food';
 
 /** `jumpSeq` goes up with every jump to this page from another one, so that the same dish can be asked for again */
 export function useRecipeNavigation(open: boolean, isPage: boolean, initialRecipeId?: string | null, jumpSeq?: number) {

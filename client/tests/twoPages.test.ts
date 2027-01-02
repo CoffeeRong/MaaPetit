@@ -36,6 +36,7 @@ async function open() {
     import('@/records/dailyChecklist/store'),
   ]);
   return {
+    dishShop: await import('@/records/dishShop/store'),
     ...options, ...corrections, ...albumMarks, ...shopping, ...prices, ...aggregator,
     // The dialog of the identities, opened now
     opened: aggregator.savedIdentities(),
@@ -65,8 +66,23 @@ const observed = (day: string): Observation => ({
   garden: { family: 'daisy', rows: 1, cols: 1, cells: ['teal'], obstacles: [false], boundaryMode: 'walled', targets: ['lime'] },
 });
 
+const scan = { scan: 'batch', time: '2026-12-28T08:00:00Z', skipped: 0,
+  dishes: [{ slot: 1, name: '汤', stamina: 1, buff: false, perfect: false, prices: [53, 55] }] };
+const draft = { mode: 'ratio' as const, values: { ratio: '2', reserve: '5000' }, buff: false, miracle: false, edits: new Map<string, number>() };
+const previous = { draft, foodElapsedMs: null };
+
 /** By key: what was kept, and `beside` it under other keys, what one page and then the other does, and what of it has to be there in the end */
 const CHANGES: Record<string, { says: string; kept?: unknown; beside?: Record<string, unknown>; one: Change; other: Change; both: (saved: never) => [saved: unknown, both: unknown] }[]> = {
+  'maapetit.dishShop': [
+    { says: 'two pages edit different prices and only one measures the scan',
+      one: ({ dishShop }) => dishShop.saveDraft({ ...draft, buff: true, edits: new Map([['1/53', 1]]) }, scan, 840, previous),
+      other: ({ dishShop }) => dishShop.saveDraft({ ...draft, miracle: true, edits: new Map([['1/55', 1]]) }, scan, null, previous),
+      both: ({ edits, buff, miracle, elapsedMs }) => [[edits, buff, miracle, elapsedMs], [{ '1/53': 1, '1/55': 1 }, true, true, 840]] },
+    { says: 'an old page cannot write quantities into a new scan',
+      one: ({ dishShop }) => dishShop.saveDraft(draft, { ...scan, scan: 'next' }, 700),
+      other: ({ dishShop }) => dishShop.saveDraft({ ...draft, edits: new Map([['1/55', 1]]) }, scan, null, previous),
+      both: ({ scan, edits, elapsedMs }) => [[scan, edits, elapsedMs], ['next', {}, 700]] },
+  ],
   'maapetit-craft-presets-v1': [
     { says: 'each saves a different preset', one: ({ editCraftPreset }) => editCraftPreset('a', null, queued.entries),
       other: ({ editCraftPreset }) => editCraftPreset('b', null, [{ id: LAMP, count: 3 }]),

@@ -45,7 +45,7 @@ class Reader:
         self.screen, self.text = screen, text
         self.reads = 0
 
-    def capture(self):
+    def capture(self, *, reader=None):
         self.viewport, content = parse_game_frame(self.screen)
         self.capture_vertical_scale = self.viewport.vertical_scale
         self.capture_horizontal_scale = self.viewport.horizontal_scale
@@ -91,11 +91,13 @@ def test_a_covered_uid_is_read_from_the_game_window(size, method, tmp_path):
 
 @pytest.mark.parametrize("size", WINDOWS)
 def test_the_food_shop_checks_the_account_behind_the_cover(size):
-    shop = ShopView(Reader(window(*size, COVER)))
+    reader = Reader(window(*size, COVER))
+    shop = ShopView(reader, MagicMock())
+    shop.ocr = reader.ocr
     with behind(window(*size, UID)):
-        assert glenn_food.shop_uid(shop) == "102337275"
+        assert glenn_food.shop_uid(shop, shop.capture()) == "102337275"
     with behind(None), pytest.raises(glenn_food.Unreadable, match="UID"):
-        glenn_food.shop_uid(shop)
+        glenn_food.shop_uid(shop, shop.capture())
 
 
 @pytest.mark.parametrize("size", [size for size in WINDOWS if size[0] / size[1] < 1.8])

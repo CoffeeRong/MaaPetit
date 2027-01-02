@@ -155,7 +155,7 @@ Optional parameters on `scripts/build.ps1`:
 
 `pyproject.toml` and `uv.lock` are the single source of truth for Python dependencies and MaaFramework native libraries (runtime packages under `[project].dependencies`; release/dev tools such as `pillow` stay isolated in `[dependency-groups]` and never enter the shipped runtime):
 
-- `maafw==5.14.2` (`maa/bin/` native libraries moved directly into `maafw/`)
+- `maafw==6.0.0` (`maa/bin/` native libraries moved directly into `maafw/`)
 - `maaagentbinary==1.0.1` (moved into `maafw/MaaAgentBinary/`)
 - `numpy==1.26.4`
 - `opencv-python==4.10.0.84`

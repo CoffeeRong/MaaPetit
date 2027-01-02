@@ -218,6 +218,25 @@ class GameViewport:
         return (self.left + max(0, min(width - 1, round(cx))),
                 self.top + max(0, min(height - 1, round(cy))))
 
+    @property
+    def natural_size(self) -> tuple[int, int]:
+        """Content dimensions at reference UI scale, preserving the game aspect."""
+        return round(1280 / self.horizontal_scale), round(720 / self.vertical_scale)
+
+    @property
+    def stream_size(self) -> tuple[int, int]:
+        # Leave black bars in place until parse_game_frame has validated them.
+        return self.natural_size if self.content_size == self.frame_size else self.frame_size
+
+    def natural(self, frame: Frame) -> Frame:
+        """Preserve UI proportions and return a view when the GPU already scaled it."""
+        width, height = self.content_size
+        if self.frame_size != self.content_size:
+            frame = frame[self.top : self.top + height, self.left : self.left + width]
+        if self.content_size == self.natural_size:
+            return frame
+        return cv2.resize(frame, self.natural_size)
+
     def normalize(self, frame: Frame) -> Frame:
         if self == REFERENCE_VIEWPORT:
             return frame

@@ -15,9 +15,9 @@
 
 桌面客户端基于 [MistEO/MXU](https://github.com/MistEO/MXU) v2.7.1，许可证见 `licenses/MXU-AGPL-3.0.txt`。分发修改后的客户端须遵守 AGPL-3.0 并提供对应源码。
 
-项目使用 [MaaXYZ/MaaFramework v5.14.2](https://github.com/MaaXYZ/MaaFramework/tree/v5.14.2) 的预编译动态库和同版本 Python bindings，许可证见 `licenses/MaaFramework-LGPL-3.0.md`。SDK 所附 MaaAgentBinary 许可证保留在对应目录。
+项目使用 [MaaXYZ/MaaFramework v6.0.0](https://github.com/MaaXYZ/MaaFramework/tree/v6.0.0) 的预编译动态库和同版本 Python bindings，许可证见 `licenses/MaaFramework-LGPL-3.0.md`。SDK 所附 MaaAgentBinary 许可证保留在对应目录。
 
-发布运行环境包含 CPython 3.12.10、maafw 5.14.2、MaaAgentBinary 1.0.1、NumPy 1.26.4、OpenCV-Python 4.10.0.84 和 StrEnum 0.4.15。各组件的许可证保留在嵌入式 Python 目录、wheel 的 `.dist-info` 或库目录；嵌入式 Python 压缩包的 SHA-256 校验值见 `build/runtime.lock.json`，Python wheel 锁与校验值见 `pyproject.toml` 和 `uv.lock`。
+发布运行环境包含 CPython 3.12.10、maafw 6.0.0、MaaAgentBinary 1.0.1、NumPy 1.26.4、OpenCV-Python 4.10.0.84 和 StrEnum 0.4.15。各组件的许可证保留在嵌入式 Python 目录、wheel 的 `.dist-info` 或库目录；嵌入式 Python 压缩包的 SHA-256 校验值见 `build/runtime.lock.json`，Python wheel 锁与校验值见 `pyproject.toml` 和 `uv.lock`。
 
 macOS ARM64 运行包使用 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20250409) 分发的 CPython 3.12.10、headless OpenCV 4.10.0.84、SciPy 1.13.1 和 PyObjC 11.0，其他视觉依赖与 Windows 保持同版本；锁文件见 `build/runtime.macos.lock.json`。Python 与各 wheel 附带的许可证随包保留。为避免与 MaaFramework 的 Objective-C 类冲突，macOS 构建将 headless OpenCV 中的 `CaptureDelegate` 等长改名为 `MPCaptureHelper`，修改和校验值记录于运行包的 `runtime-manifest.json`；该改名实现见 `scripts/release_macos.py`。
 

@@ -2855,6 +2855,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b454d911ac55068f53495488d8ccd0646eaa540c033a28ee15b07838afafb01f"
+
+[[package]]
 name = "js-sys"
 version = "0.3.85"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3045,9 +3051,9 @@ dependencies = [
 
 [[package]]
 name = "maa-framework"
-version = "1.22.0"
+version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4eb8616f05df177f499ac03b00b1c57df896d57987feccef86deabdd7941c4c0"
+checksum = "8c6c95b1018b5c8de9792f581e6f98fdd0bd0b9ab800ef44129a364b727ada0f"
 dependencies = [
  "bitflags 2.10.0",
  "maa-framework-sys",
@@ -3058,9 +3064,9 @@ dependencies = [
 
 [[package]]
 name = "maa-framework-sys"
-version = "5.13.0-beta.3"
+version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3f4abfb3a086a33e8a8f504400aea8de345109751005dfe7b75d5f9b36bfc97"
+checksum = "9f5e47395bfa7534036ede3823ff2fc2539cb7e5ab3f98a94d5608964c8f6543"
 dependencies = [
  "libloading 0.8.9",
  "once_cell",
@@ -3220,6 +3226,7 @@ dependencies = [
 name = "maapetit-hdr"
 version = "2.7.1-maapetit.37"
 dependencies = [
+ "jpeg-encoder",
  "libloading 0.8.9",
  "log",
  "maa-framework",

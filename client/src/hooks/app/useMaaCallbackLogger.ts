@@ -260,13 +260,14 @@ export function useMaaCallbackLogger() {
                 display: instance?.isRunning ? instance.runFrameSize : undefined,
               });
             } else if (run?.taskId === details.task_id &&
-              (message === 'Tasker.Task.Failed' || message === 'Tasker.Task.Succeeded')) {
+              (message === 'Tasker.Task.Failed' || message === 'Tasker.Task.Succeeded' || message === 'Tasker.Task.Cancelled')) {
               runs.delete(owner);
             } else {
               run = undefined;
             }
           }
 
+          if (message === 'Tasker.Task.Cancelled') return;
           // 根据消息类型处理
           handleCallback(
             currentActiveId,

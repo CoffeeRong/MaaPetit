@@ -1,202 +1,177 @@
-import { Fragment, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { CheckCheck, ChevronRight, Coins, Info, RefreshCw, RotateCcw, ScanLine, Square, Utensils, Zap } from 'lucide-react';
 import { stopCookingRun, useCookingRun } from '@/flows/cookingRun';
-import { dishScanAvailable, scanDishes, selectDishes, useDishShop } from '@/flows/dishShop';
-import type { DishScan } from '@/records/dishShop';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { CheckCheck, Clock, Coins, Info, RefreshCw, RotateCcw, ScanLine, Square, Timer, Utensils, Zap } from 'lucide-react';
+import { dishScanAvailable, restoreDishPlan, scanDishes, selectDishes, useDishShop } from '@/flows/dishShop';
+import { planDishes, type DishScan } from '@/records/dishShop';
 import { recipeById } from '@/catalog/handbookCooking';
-import { getRecipeName } from '@/catalog/recipes';
-import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { PolicyNumber, type PolicyControl } from './DishPolicy';
+import { DishTable } from './DishTable';
 import { SwitchTrack } from '@/components/ui/SwitchTrack';
 import { Segmented } from '@/components/ui/Segmented';
-import { planDishes } from '@/records/dishShop';
+
+function ScanTime({ food }: { food: DishScan }) {
+  const { t, i18n } = useTranslation();
+  const elapsedMs = useDishShop(state => state.foodElapsedMs);
+  const time = new Date(food.time).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' });
+  const measured = elapsedMs !== null;
+  const hint = [measured && t('dishShop.timingHint'), time, food.skipped && t('dishShop.skipped', { count: food.skipped })]
+    .filter(Boolean).join('\n');
+  const duration = measured
+    ? (elapsedMs / 1000).toLocaleString(i18n.language, {
+      style: 'unit', unit: 'second', minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }) : time;
+  return (
+    <span tabIndex={0} data-mp-tooltip={hint} aria-label={duration + ' ' + hint}
+      className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold tabular-nums">
+      {measured ? <Timer size={16} className="text-success" /> : <Clock size={16} className="text-text-muted" />}
+      {duration}
+    </span>
+  );
+}
+
+function StopButton() {
+  const { t } = useTranslation();
+  const { kind, stopping, message } = useCookingRun();
+  const scanning = kind === 'foodScan';
+  return (
+    <button className={scanning ? 'mp-btn mp-btn-sm mp-btn-danger' : 'mp-btn mp-btn-danger'}
+      disabled={stopping} onClick={stopCookingRun} data-mp-tooltip={message}>
+      <Square size={scanning ? 14 : 16} /> {t(scanning ? 'cookingWorkbench.inventoryScanStop' : 'dishShop.stopSelecting')}
+    </button>
+  );
+}
 
 export function DishShopPanel() {
   const { t } = useTranslation();
   const { food } = useDishShop();
-  const { kind, messageKind, message, stopping } = useCookingRun();
+  const { kind } = useCookingRun();
   const available = dishScanAvailable();
-  const active = kind === 'foodScan' || kind === 'foodSelect';
-  const scan = active ? (
-    <button className="mp-btn mp-btn-sm mp-btn-danger" disabled={stopping} onClick={stopCookingRun}>
-      <Square size={14} /> {t('cookingWorkbench.inventoryScanStop')}
-    </button>
-  ) : (
+  useEffect(() => { void restoreDishPlan(); }, []);
+  // Only the panel that received the click can observe the result's first paint.
+  const pending = useRef<{ scan: string; startedAt: number } | null>(null);
+  useLayoutEffect(() => {
+    const timing = pending.current;
+    if (!timing || timing.scan !== food?.scan) return;
+    pending.current = null;
+    if (document.hidden) return;
+    let task: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      task = window.setTimeout(() => {
+        if (useDishShop.getState().food !== food || document.hidden) return;
+        useDishShop.setState({ foodElapsedMs: performance.now() - timing.startedAt });
+      }, 0);
+    });
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(task);
+    };
+    document.addEventListener('visibilitychange', cancel, { once: true });
+    return () => {
+      document.removeEventListener('visibilitychange', cancel);
+      cancel();
+    };
+  }, [food]);
+  const scanning = kind === 'foodScan';
+  const scan = scanning ? <StopButton /> : (
     <button className="mp-btn mp-btn-sm" disabled={!available || !!kind}
-      data-mp-tooltip={t('dishShop.hint')} onClick={() => void scanDishes()}>
-      {food ? <RefreshCw size={15} /> : <ScanLine size={16} />} {t('dishShop.scan')}
+      data-mp-tooltip={t('dishShop.hint')} onClick={event => {
+        const scan = crypto.randomUUID();
+        pending.current = { scan, startedAt: event.timeStamp };
+        void scanDishes(scan);
+      }}>
+      {food ? <RefreshCw size={15} /> : <ScanLine size={16} />} {t(food ? 'dishShop.rescan' : 'dishShop.scan')}
     </button>
   );
-  const status = !available ? t('dishShop.windows')
-    : messageKind === 'foodSelect' || messageKind === 'foodScan' ? message : '';
   return (
-    <section className="shrink-0 space-y-4 text-sm text-text-primary">
-      {status && <p role="status" className="text-text-secondary">{status}</p>}
+    <section className="@container flex shrink-0 flex-col gap-3 text-sm text-text-primary">
       {food?.dishes.length ? (
         <Planner key={food.scan} food={food} disabled={!available || !!kind} scan={scan} />
       ) : <div className="flex flex-col items-center gap-4 py-16 text-center">
         <ScanLine size={36} className="text-accent" />
         <p className="max-w-md leading-relaxed text-text-secondary">
-          {food ? t('dishShop.empty') : stopping ? t('dishShop.stopped') : t('dishShop.hint')}
+          {!available ? t('dishShop.windows') : t(food ? 'dishShop.empty' : 'dishShop.hint')}
         </p>
+        {food && !scanning && <ScanTime food={food} />}
         {scan}
       </div>}
     </section>
   );
 }
 
-function range(low: number, high: number, digits = 0) {
-  const start = low.toFixed(digits);
-  const end = high.toFixed(digits);
-  return start === end ? start : start + ' – ' + end;
-}
-
 function Planner({ food, disabled, scan }: { food: DishScan; disabled: boolean; scan: React.ReactNode }) {
-  const [emptyKey, setEmptyKey] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<number | null>(null);
   const { t } = useTranslation();
-  const { draft: { mode, values, buff, perfect, edits }, editPlan } = useDishShop();
-  const protectedSlots = useMemo(() => new Set(food.dishes.filter(
-    d => (d.buff && buff) || (d.perfect && perfect),
-  ).map(d => d.slot)), [food, buff, perfect]);
-  const value = Number(values[mode]);
-  const valid = values[mode] !== '' && Number.isFinite(value) && value >= 0;
-  const plan = useMemo(() => planDishes(food.dishes, { mode, value }, protectedSlots, edits),
-    [food, mode, value, protectedSlots, edits]);
-  const short = mode === 'reserve' && plan.stamina < value;
-  const rows = useMemo(() => {
-    const stacks = new Map<number, typeof plan.groups>();
-    for (const group of plan.groups) {
-      const slot = group.dish.slot;
-      const levels = stacks.get(slot) ?? [];
-      levels.push(group);
-      stacks.set(slot, levels);
+  const { kind } = useCookingRun();
+  const { draft: { mode, values, buff, miracle, edits }, editPlan } = useDishShop();
+  const protection = useMemo(() => {
+    const reasons = new Map<number, string>();
+    for (const dish of food.dishes) {
+      const labels = [];
+      if (buff && dish.buff) labels.push(t('dishShop.buffKeep'));
+      if (miracle && recipeById.get(dish.name)?.category === 'miracle') labels.push(t('dishShop.miracleKeep'));
+      if (labels.length) reasons.set(dish.slot, labels.join(', '));
     }
-    return Array.from(stacks.values(), levels => {
-      const dish = levels[0].dish;
-      const recipe = recipeById.get(dish.name);
-      return {
-        levels, dish, name: recipe ? getRecipeName(recipe) : dish.name,
-        sell: levels.reduce((n, g) => n + g.sell, 0),
-        coins: levels.reduce((n, g) => n + g.sell * g.price, 0),
-      };
-    }).sort((a, b) => b.dish.prices.length - a.dish.prices.length || a.dish.slot - b.dish.slot);
-  }, [plan, t]);
+    return reasons;
+  }, [food, buff, miracle, t]);
+  const [preview, setPreview] = useState<number | null>(null);
+  const saved = Number(values[mode]);
+  const value = preview ?? saved;
+  const control: PolicyControl = {
+    value, mode, disabled, preview: setPreview,
+    commit(next) {
+      setPreview(null);
+      editPlan({ values: { ...values, [mode]: String(next) } });
+    },
+  };
+  const baseline = useMemo(() => planDishes(food.dishes, { mode, value: saved }, protection, edits),
+    [food, mode, saved, protection, edits]);
+  const plan = preview === null ? baseline : planDishes(food.dishes, { mode, value }, protection, edits);
+  const short = mode === 'reserve' && plan.stamina < value;
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="inline-flex items-center gap-2">
           <Segmented size="sm" value={mode} onChange={mode => editPlan({ mode })} options={[
-            { value: 'ratio', label: t('dishShop.ratio'), disabled }, { value: 'reserve', label: t('dishShop.reserve'), disabled },
+            { value: 'ratio', label: t('dishShop.efficiency'), disabled }, { value: 'reserve', label: t('dishShop.reserve'), disabled },
           ]} />
-          <input className="mp-input mp-control-sm w-24 text-right tabular-nums" type="number" min="0"
-            step={mode === 'ratio' ? .1 : 1} aria-label={t('dishShop.' + mode)} value={values[mode]}
-            disabled={disabled} onChange={event => editPlan({ values: { ...values, [mode]: event.target.value } })} />
+          {mode === 'ratio' && <span>{t('dishShop.keep')}</span>}
+          <PolicyNumber key={mode} control={control} />
           <span tabIndex={0} data-mp-tooltip={t(mode === 'ratio' ? 'dishShop.ratioHint' : 'dishShop.reserveHint')}>
             <Info size={15} className="text-text-muted" />
           </span>
         </div>
-        {([['buffKeep', 'buff', buff], ['perfectKeep', 'perfect', perfect]] as const).map(([key, field, on]) =>
+        {([['buffKeep', 'buff', buff], ['miracleKeep', 'miracle', miracle]] as const).map(([key, field, on]) =>
           <button key={key} type="button" role="switch" aria-checked={on}
             className="inline-flex items-center gap-2" disabled={disabled} onClick={() => editPlan({ [field]: !on })}>
             <SwitchTrack compact checked={on} /> {t('dishShop.' + key)}
           </button>)}
         <div className="ml-auto flex items-center gap-3">
-          {food.skipped > 0 && <span className="text-xs text-text-secondary">
-            {t('dishShop.skipped', { count: food.skipped })}
-          </span>}
-          <span className="text-xs tabular-nums text-text-muted">
-            {new Date(food.time).toLocaleTimeString()}
-          </span>
+          <ScanTime food={food} />
           {scan}
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-7 gap-y-2 tabular-nums">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 tabular-nums">
         {([[Zap, 'stamina', plan.stamina], [Utensils, 'count', plan.count], [Coins, 'coins', plan.coins]] as const)
           .map(([Icon, key, number]) => <div key={key} className="flex items-center gap-2">
             <Icon size={17} className={key === 'stamina' ? 'text-success' : key === 'coins' ? 'text-warning' : 'text-accent'} />
             <span className="text-text-secondary">{t('dishShop.' + key)}</span>
-            <strong className="text-lg">{valid ? number.toLocaleString() : '—'}</strong>
+            <strong className="text-lg">{number.toLocaleString()}</strong>
           </div>)}
         {short && <span role="alert">{t('dishShop.shortage')}</span>}
-        <div className="ml-auto flex items-center gap-2">
-          {edits.size > 0 && <button className="mp-btn mp-btn-sm mp-btn-ghost" disabled={disabled} onClick={() => editPlan({ edits: new Map() })}>
-            <RotateCcw size={14} /> {t('dishShop.reset')}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {edits.size > 0 && <button aria-label={t('dishShop.reset')} data-mp-tooltip={t('dishShop.reset')}
+            className="mp-btn mp-btn-sm mp-btn-ghost" disabled={disabled} onClick={() => editPlan({ edits: new Map() })}>
+            <RotateCcw size={14} />
           </button>}
-          <button className="mp-btn mp-btn-primary" disabled={disabled || !valid || !plan.count || short}
-            onClick={() => void selectDishes(food.scan, plan.sell, mode === 'reserve' ? Math.ceil(value) : 0)}>
-            <CheckCheck size={16} /> {t('dishShop.select')}
-          </button>
+          {kind === 'foodSelect' ? <StopButton /> : (
+            <button className="mp-btn mp-btn-primary" disabled={disabled || preview !== null || !plan.count || short}
+              onClick={() => void selectDishes(food.scan, plan.sell, mode === 'reserve' ? Math.ceil(value) : 0)}>
+              <CheckCheck size={16} /> {t('dishShop.select')}
+            </button>
+          )}
         </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="mp-table mp-table-compact whitespace-nowrap tabular-nums">
-          <thead><tr>
-            {['name', 'energy', 'price', 'ratio', 'owned', 'sale', 'coins'].map(key => (
-              <th key={key} className={key === 'name' ? '' : 'r'}>{t('dishShop.' + key)}</th>
-            ))}
-          </tr></thead>
-          <tbody>
-            {rows.map(({ levels, dish, name, sell, coins }) => {
-              const open = expanded === dish.slot;
-              const cheapest = levels[0];
-              const priciest = levels[levels.length - 1];
-              const locked = protectedSlots.has(dish.slot);
-              const toggle = () => setExpanded(open ? null : dish.slot);
-              return (
-                <Fragment key={dish.slot}>
-                  <tr className={open ? 'mp-tr-selected cursor-pointer' : 'cursor-pointer'} onClick={toggle}>
-                    <td>
-                      <button type="button" aria-expanded={open} className="flex items-center gap-2 font-medium">
-                        <ChevronRight size={14} className={'text-text-muted transition-transform ' + (open ? 'rotate-90' : '')} />
-                        <HandbookItemIcon name={dish.name} size={32} className="!bg-transparent !p-0" />
-                        {name}
-                        {dish.perfect && <span className="mp-pill mp-pill-neutral">{t('dishShop.perfect')}</span>}
-                        {dish.buff && <span className="mp-pill mp-accent-tint">{t('dishShop.buff')}</span>}
-                      </button>
-                    </td>
-                    <td className="r">{dish.stamina}</td>
-                    <td className="r">{range(cheapest.price, priciest.price)}</td>
-                    <td className="r">{range(priciest.ratio, cheapest.ratio, 2)}</td>
-                    <td className="r">{dish.prices.length}</td>
-                    <td className="r">
-                      <div className="flex items-center justify-end gap-2">
-                        <span className="h-1.5 w-14 overflow-hidden rounded-full bg-bg-tertiary" aria-hidden>
-                          <span className="block h-full rounded-full bg-accent" style={{ width: (100 * sell / dish.prices.length) + '%' }} />
-                        </span>
-                        <span className={'w-6 font-semibold ' + (sell ? 'text-accent' : 'text-text-muted')}>{sell}</span>
-                      </div>
-                    </td>
-                    <td className="r font-semibold">{coins ? coins.toLocaleString() : '—'}</td>
-                  </tr>
-                  {open && levels.map(level => (
-                    <tr key={level.key} className="bg-bg-secondary/50">
-                      <td colSpan={2} />
-                      <td className="r">{level.price}</td>
-                      <td className="r">{level.ratio.toFixed(3)}</td>
-                      <td className="r">{level.indices.length}</td>
-                      <td className="r">
-                        <input type="number" min="0" max={level.indices.length} step="1"
-                          value={emptyKey === level.key ? '' : level.sell} onBlur={() => setEmptyKey(null)}
-                          disabled={locked || disabled} aria-label={[name, level.price, t('dishShop.sale')].join(' ')}
-                          className="mp-input mp-control-sm w-20 text-right"
-                          onChange={e => {
-                            setEmptyKey(e.target.value === '' ? level.key : null);
-                            const next = new Map(edits);
-                            if (e.target.value === '') next.delete(level.key);
-                            else next.set(level.key, Number(e.target.value));
-                            editPlan({ edits: next });
-                          }} />
-                      </td>
-                      <td className="r">{(level.sell * level.price).toLocaleString()}</td>
-                    </tr>
-                  ))}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <DishTable {...{ plan, baseline, control, protection }} />
     </>
   );
 }

@@ -3373,3 +3373,21 @@ html.dark .mp-stage-spotlight {
     0 2px 0 rgba(244, 63, 94, 0.35),
     0 0 14px rgba(244, 63, 94, 0.22);
 }
+
+.dish-quantity {
+  height: 1.65rem;
+  padding-inline: .25rem;
+  border: 1px solid transparent;
+  appearance: textfield;
+}
+.dish-quantity::-webkit-inner-spin-button { appearance: none; }
+.dish-quantity:enabled:is(:hover, :focus) {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-elevated);
+}
+
+.dish-scale {
+  width: 100%;
+  min-width: clamp(12rem, 36cqi - 5rem, 36rem);
+  padding-inline: 8px;
+}

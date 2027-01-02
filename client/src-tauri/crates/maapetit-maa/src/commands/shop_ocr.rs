@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use maa_framework::buffer::MaaImageBuffer;
 use maa_framework::common::{MaaStatus, Win32InputMethod, Win32ScreencapMethod};
-use maa_framework::controller::Controller;
 use maa_framework::resource::Resource;
 use maa_framework::tasker::Tasker;
 use maa_framework::toolkit::Toolkit;
@@ -49,6 +48,7 @@ struct CachedOcrEngine {
 
 struct CachedWin32Capture {
     hwnd: usize,
+    hdr_proxy: bool,
     controller: ManagedController,
 }
 
@@ -213,58 +213,6 @@ fn capture_via_existing_instance(state: &MaaState) -> Option<MaaImageBuffer> {
     controller.cached_image().ok()
 }
 
-fn controller_matches_hdr_mode(controller: &ManagedController) -> bool {
-    #[cfg(windows)]
-    {
-        let want_proxy = maapetit_hdr::global_config().mode().uses_proxy();
-        matches!(controller, ManagedController::HdrCustom(_)) == want_proxy
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = controller;
-        true
-    }
-}
-
-fn wrap_connected_win32_controller(
-    native: Controller,
-    hwnd: usize,
-    method: u64,
-) -> ManagedController {
-    #[cfg(windows)]
-    {
-        if !maapetit_hdr::global_config().mode().uses_proxy() {
-            return ManagedController::Native(native);
-        }
-        match maapetit_hdr::HdrControllerHandle::wrap(native.clone(), hwnd as u64, method) {
-            Ok(hdr_ctrl) => {
-                let _ = hdr_ctrl.set_screenshot_target_short_side(720);
-                let outer_ok = hdr_ctrl
-                    .post_connection()
-                    .map(|id| hdr_ctrl.wait(id) == MaaStatus::SUCCEEDED && hdr_ctrl.connected())
-                    .unwrap_or(false);
-                if outer_ok {
-                    ManagedController::HdrCustom(hdr_ctrl)
-                } else {
-                    let _ = native.set_screenshot_use_raw_size(false);
-                    let _ = native.set_screenshot_target_short_side(720);
-                    ManagedController::Native(native)
-                }
-            }
-            Err(_) => {
-                let _ = native.set_screenshot_use_raw_size(false);
-                let _ = native.set_screenshot_target_short_side(720);
-                ManagedController::Native(native)
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (hwnd, method);
-        ManagedController::Native(native)
-    }
-}
-
 fn capture_via_win32_window() -> Result<MaaImageBuffer, String> {
     let windows = catch_toolkit_ffi(Toolkit::find_desktop_windows)?
         .map_err(|_| ERR_TOOLKIT_UNAVAILABLE.to_string())?;
@@ -279,10 +227,11 @@ fn capture_via_win32_window() -> Result<MaaImageBuffer, String> {
         .lock()
         .map_err(|_| ERR_CAPTURE_FAILED.to_string())?;
 
+    let hdr_proxy = maapetit_hdr::global_config().mode().uses_proxy();
     if let Some(cached) = guard.as_ref() {
         if cached.hwnd == hwnd
             && cached.controller.connected()
-            && controller_matches_hdr_mode(&cached.controller)
+            && cached.hdr_proxy == hdr_proxy
         {
             if let Ok(id) = cached.controller.post_screencap() {
                 if cached.controller.wait(id) == MaaStatus::SUCCEEDED {
@@ -303,22 +252,22 @@ fn capture_via_win32_window() -> Result<MaaImageBuffer, String> {
         Win32ScreencapMethod::GDI,
     ];
     for method in methods {
-        let Ok(native) = Controller::new_win32(
-            hwnd as *mut std::ffi::c_void,
+        let Ok(controller) = super::maa_core::win32_controller(
+            hwnd as u64,
             method.bits(),
             Win32InputMethod::SEIZE.bits(),
             Win32InputMethod::SEIZE.bits(),
+            hdr_proxy,
         ) else {
             continue;
         };
-        let _ = native.set_screenshot_target_short_side(720);
-        let Ok(conn_id) = native.post_connection() else {
+        let _ = controller.set_screenshot_target_short_side(720);
+        let Ok(conn_id) = controller.post_connection() else {
             continue;
         };
-        if native.wait(conn_id) != MaaStatus::SUCCEEDED || !native.connected() {
+        if controller.wait(conn_id) != MaaStatus::SUCCEEDED || !controller.connected() {
             continue;
         }
-        let controller = wrap_connected_win32_controller(native, hwnd, method.bits());
         let Ok(cap_id) = controller.post_screencap() else {
             continue;
         };
@@ -327,7 +276,11 @@ fn capture_via_win32_window() -> Result<MaaImageBuffer, String> {
         }
         if let Ok(img) = controller.cached_image() {
             if img.width() > 0 && img.height() > 0 {
-                *guard = Some(CachedWin32Capture { hwnd, controller });
+                *guard = Some(CachedWin32Capture {
+                    hwnd,
+                    hdr_proxy,
+                    controller,
+                });
                 return Ok(img);
             }
         }

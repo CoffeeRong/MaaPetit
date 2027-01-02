@@ -1,8 +1,8 @@
-"""What a task found is in the records before the next task of the queue starts, and before a page hears of the end.
+"""Check the ordering that the desktop runner relies on for account records.
 
-The host puts it there when the framework tells it that the task has ended (``on_task_ended`` in ``maapetit-maa``,
-``scan_reports.rs`` in ``maapetit-account``). That is early enough only because the framework goes on with nothing until
-the listener has returned. It does not promise that anywhere, so this asks the version that is installed.
+The host consumes a scan report in on_task_ended before starting the next task. The runner
+waits for the queue to drain (finished_segment in maapetit-maa) before returning results.
+In Maa 6 an individual job.done can already be true while the listener is still working.
 
 A task out of the queue has the session under which it reports from the host, which sees in its node that it takes one
 (``session.rs`` in ``maapetit-maa``): how the framework gives a node is asked here as well.
@@ -13,7 +13,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 import pytest
@@ -63,16 +62,11 @@ def run_queue() -> list[str]:
     quick = {"recognition": "DirectHit", "action": "Custom", "custom_action": "work", "pre_delay": 0, "post_delay": 0}
     jobs = [tasker.post_task(name, {name: quick}) for name in QUEUE]
 
-    def ask(name, job):
-        while not job.done:
-            time.sleep(0.002)
-        events.append(f"{name} has ended for a page")
-
-    pages = [threading.Thread(target=ask, args=page) for page in zip(QUEUE, jobs)]
-    for page in pages:
-        page.start()
-    for page in pages:
-        page.join()
+    while tasker.running:
+        time.sleep(0.002)
+    events.append("queue ended")
+    for job in jobs:
+        assert job.done
     return events
 
 
@@ -103,11 +97,11 @@ def test_the_host_sees_in_the_node_whether_its_task_takes_a_session(asked):
     assert asked["takes a session"] == {"scan": True, "mail": False, "sleep": False}
 
 
-def test_nothing_goes_on_before_the_host_has_seen_to_a_task_that_ended(asked):
-    events = asked["events"]
-    assert [event for event in events if "page" not in event] == [f"{name} {what}" for name in QUEUE for what in ("works", "is seen to")]
-    for name in QUEUE:
-        assert events.index(f"{name} is seen to") < events.index(f"{name} has ended for a page")
+def test_host_finishes_each_report_before_next_task_and_before_queue_drains(asked):
+    assert asked["events"] == [
+        *(f"{name} {what}" for name in QUEUE for what in ("works", "is seen to")),
+        "queue ended",
+    ]
 
 
 if __name__ == "__main__":
