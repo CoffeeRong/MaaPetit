@@ -13,7 +13,7 @@ import { NeighborDetail } from './NeighborDetail';
 import { NeighborGiftPlan } from './NeighborGiftPlan';
 import { useNeighborBrowser } from './useNeighborBrowser';
 import {
-  HandbookChoice, HandbookLayoutToggle, HandbookModal, HandbookSearch, HandbookTabLabel,
+  HandbookChoice, HandbookLayoutToggle, HandbookModal, HandbookEmpty, HandbookSearch, HandbookTabLabel,
   type HandbookLayout,
 } from '@/components/ui/HandbookUI';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
@@ -152,7 +152,7 @@ export function NeighborWorkbenchModal({
               onToggle={toggleNeighbor}
             />
           ) : (
-            <p className="py-10 text-center text-sm text-text-secondary">{t('handbook.noResults')}</p>
+            <HandbookEmpty />
           )}
         </div>
       )}

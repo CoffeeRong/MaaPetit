@@ -98,9 +98,14 @@ export function Tag({ value, result, onChange, field, id, compact }: Props & { i
   </button>;
 }
 
-export function StatusTags(props: Props) {
+export function StatusTags({ divided, ...props }: Props & { divided?: boolean }) {
   const ids = props.field.flag ? ['yes'] : visibleIds(props);
-  return ids.map(id => <Tag {...props} id={id} key={id} />);
+  return ids.map((id, i) => divided && i === 0
+    ? <span key={id} className="inline-flex max-w-full items-center gap-3">
+        <span aria-hidden className="ml-1 h-4 w-px shrink-0 bg-border" />
+        <Tag {...props} id={id} />
+      </span>
+    : <Tag {...props} id={id} key={id} />);
 }
 
 function All({ field, value, result, onChange }: Props) {

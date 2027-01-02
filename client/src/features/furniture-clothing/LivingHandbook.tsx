@@ -36,6 +36,7 @@ import {
   HandbookViewButton,
   HandbookLayoutToggle,
   HandbookModal,
+  HandbookEmpty,
   HandbookSearch,
   HandbookTabLabel,
   handbookControl,
@@ -353,9 +354,7 @@ function LivingBrowser({ catalog, view, onView, result, pending, owned, inventor
         ) : setProgress && <span data-set-progress>{t('filters.setsComplete', setProgress)}</span>}
       </CollectIconHint>}
       {waiting ? null : !visible.length ? (
-        <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-md border border-dashed border-border bg-bg-elevated text-sm text-text-secondary">
-          {t('handbook.noResults')}
-        </div>
+        <HandbookEmpty />
       ) : showSets ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2">
           {result.sets.map(({ id, count, total, owned }) => (

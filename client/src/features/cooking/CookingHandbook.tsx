@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
+import { HandbookEmpty } from '@/components/ui/HandbookUI';
 import { giftReactions, handbookReactions } from '@/catalog/giftReactions';
 import { recipeById } from '@/catalog/handbookCooking';
 import { RECIPES, type Recipe } from '@/catalog/recipes';
@@ -69,11 +70,7 @@ export function CookingHandbook({ filterState, statuses, known, onOpen, onToggle
         </span> : null}
       </CollectIconHint>}
       {result.waiting?.length ? null : recipes.length === 0 ? (
-        <div className="flex-1 min-h-[220px] flex flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border bg-bg-elevated p-8 text-center">
-          <p className="text-sm font-medium text-text-secondary">
-            {t('cookingWorkbench.noMatch')}
-          </p>
-        </div>
+        <HandbookEmpty>{t('cookingWorkbench.noMatch')}</HandbookEmpty>
       ) : layout === 'grid' ? (
         <div
           data-cooking-grid="true"

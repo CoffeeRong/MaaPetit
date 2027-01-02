@@ -156,7 +156,8 @@ export function HandbookFilters(props: FilterProps) {
     <Categories {...controls} field={{ ...category, hideEmpty: true, single: true }} />
     <div className="flex flex-wrap items-center gap-2 empty:hidden" data-handbook-status>
       {props.leading}
-      {status.map(field => <StatusTags key={field.key} {...controls} field={field} />)}
+      {status.map((field, i) => <StatusTags key={field.key} {...controls} field={field}
+        divided={i === 0 ? !!props.leading : !!(field.quickTags || status[i - 1].quickTags)} />)}
     </div>
     <div className="flex flex-wrap items-center gap-2 empty:hidden" data-handbook-dropdowns>
       {dropdowns.map(group => <div key={group[0].key} className="inline-flex flex-wrap items-center max-w-full gap-2"

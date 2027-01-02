@@ -20,6 +20,7 @@ import {
   HandbookChoice,
   HandbookLayoutToggle,
   HandbookModal,
+  HandbookEmpty,
   HandbookSearch,
   HandbookViewButton,
   handbookControl,
@@ -500,9 +501,7 @@ export function StarseaWorkbenchModal({
                 </div>
               )
             ) : (
-              <div className="flex-1 min-h-[200px] flex items-center justify-center rounded-md border border-dashed border-border bg-bg-elevated text-sm text-text-secondary">
-                {t('handbook.noResults')}
-              </div>
+              <HandbookEmpty />
             )}
           </div>
 
@@ -714,7 +713,7 @@ export function StarseaWorkbenchModal({
             </>
           ))}
         {!detailMode && !visible.length && (
-          <p className="text-sm text-text-secondary">{t('handbook.noResults')}</p>
+          <HandbookEmpty />
         )}
         {islet && (
           <div id={detailSectionId}>

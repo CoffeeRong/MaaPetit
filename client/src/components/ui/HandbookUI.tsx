@@ -6,7 +6,7 @@ import { SelectDropdown } from './SelectDropdown';
 import { PageFrame, PageHeader } from './PageFrame';
 import { PageNotices, type PageNotice } from './PageNotices';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { ArrowLeft, Grid2X2, List, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, Grid2X2, List, SearchX, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ModalPortal, useModalFocusTrap } from './Modal';
@@ -231,6 +231,16 @@ export function HandbookFilterRow({ children, className }: { children: ReactNode
       )}
     >
       {children}
+    </div>
+  );
+}
+
+export function HandbookEmpty({ children, icon: Icon = SearchX }: { children?: ReactNode; icon?: LucideIcon }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="flex flex-col items-center gap-2 px-4 py-10 text-center text-body text-text-secondary">
+      <Icon aria-hidden size={28} strokeWidth={1.5} className="text-text-muted" />
+      <p>{children ?? t('handbook.noResults')}</p>
     </div>
   );
 }

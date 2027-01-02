@@ -28,6 +28,7 @@ import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import {
   HandbookFilterRow,
   HandbookLayoutToggle,
+  HandbookEmpty,
   HandbookSearch,
   handbookSelected,
   type HandbookLayout,
@@ -436,7 +437,7 @@ export function FlowerCatalog({
           </div>
         )
       ) : (
-        <p className="text-sm text-text-secondary">{t('handbook.noResults')}</p>
+        <HandbookEmpty />
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

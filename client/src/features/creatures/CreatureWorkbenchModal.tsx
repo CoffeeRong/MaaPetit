@@ -43,6 +43,7 @@ import {
   HandbookChoice,
   HandbookLayoutToggle,
   HandbookModal,
+  HandbookEmpty,
   HandbookSearch,
   HandbookTabLabel,
   HandbookSection,
@@ -683,9 +684,7 @@ export function CreatureWorkbenchModal({
                   </div>
                 )
               ) : (
-                <div className="flex-1 min-h-[200px] flex items-center justify-center rounded-md border border-dashed border-border bg-bg-elevated text-sm text-text-secondary">
-                  {t('handbook.noResults')}
-                </div>
+                <HandbookEmpty />
               )}
 
               {!inAlbum && maxPage > 0 && (

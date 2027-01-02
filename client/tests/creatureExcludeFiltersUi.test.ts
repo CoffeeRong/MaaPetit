@@ -274,9 +274,12 @@ describe('CreatureWorkbenchModal independent condition controls', () => {
     });
     await click(buttons().find(el => el.textContent === i18n.t('common.done')), 'finish');
     expectCount(0);
-    expect(dom.document.body.textContent).toContain(i18n.t('handbook.noResults'));
+    const noResults = () => dom.document.body.elements().find(el =>
+      el.getAttribute('role') === 'status' && el.textContent === i18n.t('handbook.noResults'));
+    expect(noResults()).toBeDefined();
     await click(buttons().find(el => el.getAttribute('data-remove-filter') === 'weather' && el.getAttribute('data-value') === 'snow'), 'remove snow');
     expectCount(10);
+    expect(noResults()).toBeUndefined();
     await click(findByAttr('data-clear-filters'), 'clear filters');
     expectCount(255);
   });
