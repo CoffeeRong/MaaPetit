@@ -2,6 +2,16 @@
 
 This guide covers setting up a Windows x64 build machine, compiling the Tauri desktop client, assembling the locked Python + MaaFramework runtime, and syncing binaries locally.
 
+### Agent inventory library
+
+Before running cooking tasks or inventory tests directly in Python, run this command from the repository root. Rebuild after changing the crate. Use the same absolute `CARGO_TARGET_DIR` for builds and tests when overriding the output directory.
+
+```sh
+cargo build --manifest-path client/src-tauri/Cargo.toml --locked -p maapetit-inventory
+```
+
+The desktop host and daemon link the library directly. Python loads the corresponding dynamic library through its C ABI. Windows and Linux place it beside the executable. macOS places it in `Contents/Resources/runtime`.
+
 ## Build Environment Requirements
 
 - **Operating System**: Windows 10 or Windows 11 x64.

@@ -38,6 +38,7 @@ class ReleaseCacheTests(unittest.TestCase):
             root = Path(tmp)
             exe = root / "mxu.exe"
             exe.with_name("maapetitd.exe").write_bytes(b"MZ-daemon")
+            exe.with_name("maapetit_inventory.dll").write_bytes(b"MZ-inventory")
             exe.write_bytes(b"MZ-fake-desktop-client")
             licenses = self._make_fake_licenses(root / "stage")
             cache_dir = root / "client-cache"
@@ -45,6 +46,11 @@ class ReleaseCacheTests(unittest.TestCase):
             release.save_client_cache(cache_dir, exe, licenses)
             cached_exe, cached_licenses = release.validate_client_cache(cache_dir)
             self.assertEqual(cached_exe.with_name("maapetitd.exe").read_bytes(), b"MZ-daemon")
+            library = cached_exe.with_name("maapetit_inventory.dll")
+            self.assertEqual(library.read_bytes(), b"MZ-inventory")
+            library.unlink()
+            with self.assertRaisesRegex(ValueError, "missing maapetit_inventory.dll"):
+                release.validate_client_cache(cache_dir)
 
             self.assertEqual(cached_exe.read_bytes(), b"MZ-fake-desktop-client")
             self.assertTrue((cached_licenses / "index.json").is_file())
@@ -55,6 +61,7 @@ class ReleaseCacheTests(unittest.TestCase):
             root = Path(tmp)
             exe = root / "mxu.exe"
             exe.with_name("maapetitd.exe").write_bytes(b"MZ-daemon")
+            exe.with_name("maapetit_inventory.dll").write_bytes(b"MZ-inventory")
             exe.write_bytes(b"MZ-original")
             licenses = self._make_fake_licenses(root / "stage")
             cache_dir = root / "client-cache"
@@ -85,6 +92,7 @@ class ReleaseCacheTests(unittest.TestCase):
 
             exe = Path(tmp) / "mxu.exe"
             exe.with_name("maapetitd.exe").write_bytes(b"MZ-daemon")
+            exe.with_name("maapetit_inventory.dll").write_bytes(b"MZ-inventory")
             exe.write_bytes(b"MZ-embedded-test")
             licenses = self._make_fake_licenses(Path(tmp) / "stage")
             cache_dir = Path(tmp) / "client-cache"
@@ -190,6 +198,7 @@ class ReleaseCacheTests(unittest.TestCase):
             (fake_root / "interface.json").write_text(json.dumps({"version": "0.1.0"}), encoding="utf-8")
             exe = fake_root / "mxu.exe"
             exe.with_name("maapetitd.exe").write_bytes(b"MZ-daemon")
+            exe.with_name("maapetit_inventory.dll").write_bytes(b"MZ-inventory")
             exe.write_bytes(b"MZ")
             stages: list[Path] = []
 

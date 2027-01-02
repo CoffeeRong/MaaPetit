@@ -87,7 +87,7 @@ Standard 8-bit window capture blows out highlights and shifts UI template colors
 | `wgc_capture.rs` | Captures `R16G16B16A16_FLOAT` (scRGB FP16, `FP16_MAX = 65504.0`) frames via Windows Graphics Capture, crops client bounds within `CROP_ROUNDING_TOLERANCE_PX = 2`, and dispatches GPU tone mapping |
 | `shader.rs` & `hdr_tonemap.hlsl` | Dynamically loads Windows' built-in `d3dcompiler_47.dll` at runtime via `libloading` to compile the embedded `hdr_tonemap.hlsl` (`cs_5_0`) D3D11 Compute Shader. Adds **zero new Cargo crates** (`Cargo.lock` unchanged) and requires **no `fxc.exe`** on build hosts |
 | `controller_proxy.rs` | Wraps the native `Win32Controller` using `MaaCustomControllerCreate`, writing tone-mapped 8-bit BGR pixels directly into MaaFramework's frame buffer with **zero PNG encode/decode round-trip** while delegating mouse/keyboard `Seize` input to the inner Win32 handle |
-| `ffi.rs` | Raw C ABI declarations for MaaFramework custom controller callbacks and buffer setters |
+| `system/hdr/src/ffi.rs` | Raw C ABI declarations for MaaFramework custom controller callbacks and buffer setters |
 | `managed.rs` | `ManagedController`, `BoundTasker`, and `BoundAgentClient` (`ControllerBound` RAII wrappers) enforcing strict teardown order so native callbacks never outlive the proxy |
 
 `hdrCaptureMode` (`auto` by default, `force`, or `off`) is desktop-only (`isTauri()`); switching between `off` and `auto`/`force` requires reconnecting, whereas `hdrBrightness` (`50%` to `150%`, step `5%`) updates an atomic multiplier live without reconnecting. On the Python side, `coastal_samples.py`, `src/maapetit/agent/telemetry.py`, and `fishing_vision.py` recognize `custom+hwnd` controller metadata and exempt Windows Graphics Capture border pixels properly.
@@ -101,6 +101,12 @@ The host records the run outcome independently of delivery. The [notification sy
 - **Port and binding** — The default is `127.0.0.1:12701`. The desktop can try the next port when busy and binds `0.0.0.0` only after the user confirms `allowLanHttp` and restarts. The daemon requires an available port and a separate `--allow-lan` flag for LAN access. Both serve unencrypted HTTP.
 - **Endpoints** under `/api` include `/ws` (WebSocket state, log, and frame stream), `/interface`, `/account-state`, `/fishing-stats`, `/logs`, `/heartbeat`, `/maa/state`, `/maa/devices`, `/maa/windows`, and `/maa/instances/:id/*` for instance queue control and live screenshots from phones or LAN browsers.
 - **The pages of the desktop app** ask at the same addresses, in the same process and with no network in between (`inside.rs`, the `api` command), and hear of changes by Tauri events. What only the desktop can do, such as windows, files and programs, has Tauri commands of its own.
+
+### Inventory calculation and storage
+
+`maapetit-inventory` owns counts, levels, certainty, ordering of observations and spending. It has no account selection, file access or desktop runtime dependency. The Rust host calls it directly. The agent loads the dynamic library from the same crate through `shared/inventory_native.py`. The C ABI accepts in-process snapshots and structured operations. The agent still reconciles multiple frames of each cell before submitting a scan.
+
+`maapetit-account` owns the host's account lock and writes. Each round of cooking uses the same file lock in the agent, reads a fresh snapshot, applies the operations and atomically saves the result. Estimates only change a private snapshot and require no host service.
 
 ## Python 3.12 Agent Core (`maapetit.agent`)
 

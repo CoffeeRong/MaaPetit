@@ -2,6 +2,16 @@
 
 本文说明 MaaPetit 的本地开发调试入口、Windows/Linux 构建环境准备、`scripts/build.ps1` 打包动作、锁定依赖与许可证打包规则。GitHub Actions 自动发版、增量补丁生成与多线路镜像同步流程见 [测试、CI 与发布](testing-and-ci.md)。
 
+### 智能体的库存库
+
+单独运行 Python 做菜任务或库存测试前，在仓库根目录执行以下命令。每次修改库存库后重新构建。如果设置了 `CARGO_TARGET_DIR`，构建与测试使用同一个绝对路径。
+
+```sh
+cargo build --manifest-path client/src-tauri/Cargo.toml --locked -p maapetit-inventory
+```
+
+桌面和后台主机直接链接该库。Python 通过 C ABI 加载同一次构建的动态库。Windows 和 Linux 包将动态库放在可执行文件旁，macOS 包放在 `Contents/Resources/runtime`。
+
 ## 本地开发调试（Windows / Linux 通用）
 
 仓库采用标准工具链约定，**无需拷贝文件或解压便携包**：

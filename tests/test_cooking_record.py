@@ -124,7 +124,9 @@ def test_another_dish_does_not_change_the_times_used_by_album_removal(folder):
 
 
 def test_the_host_finds_in_the_backpack_what_was_counted_at_the_stove(folder):
-    record.merge_inventory_levels(KEY, {"41002": {1: 5, 3: 2}})
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("maapetit.agent.shared.backpack_record.stock_time", lambda: 123)
+        record.merge_inventory_levels(KEY, {"41002": {1: 5, 3: 2}})
     path, content = COUNTED
     assert written(folder, path) == content
 
@@ -214,7 +216,7 @@ def test_ingredients_come_off_once_although_their_earlier_place_cannot_be_cleare
     path, content = earlier(folder)
     held_open.add(path)
     said = []
-    assert cooking([5, 1], Account(SimpleNamespace(account_key=lambda: KEY)), said) == [(["草鱼"], 4), (["草鱼"], 3)]  # type: ignore[arg-type]
+    assert cooking([5, 1], Account(SimpleNamespace(account_key=lambda: KEY)), said) == [({"草鱼": 5}, 4), ({"草鱼": 1}, 3)]  # type: ignore[arg-type]
     assert (said, json.loads(path.read_text(encoding="utf-8"))) == ([], content)
     with pytest.raises(record.CookingRecordError):
         record.mark_unlocked(KEY, ["菌菇汤"])  # a dish is in that file itself, so it is not saved
@@ -229,10 +231,10 @@ def test_what_cannot_be_saved_waits_and_comes_off_with_the_next(folder, held_ope
     held_open.add(backpack_path(KEY))
     said = []
     with Account(SimpleNamespace(account_key=lambda: KEY, log=said.append)) as account:  # type: ignore[arg-type]
-        assert cooking([5, 1], account, said) == [([], 9), ([], 9)]
+        assert cooking([5, 1], account, said) == [({}, 9), ({}, 9)]
         assert (len(said), json.loads(path.read_text(encoding="utf-8"))) == (1, content)
         held_open.clear()
-        assert cooking([1], account, said) == [(["草鱼"], 2)]
+        assert cooking([1], account, said) == [({"草鱼": 1}, 2)]
         assert said[1:] == ["库存记录已扣掉前面用掉的：草鱼 6 个。"]
         held_open.add(backpack_path(KEY))
         cooking([1], account, said)

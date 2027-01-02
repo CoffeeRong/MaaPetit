@@ -1,6 +1,6 @@
 """The game's materials, which what an account has is counted by, and where in the game all there is of one can be seen.
 
-Built from two bundled files under ``resource/data``, which the host reads as well (``maapetit-account/src/materials.rs``):
+Built from two bundled files under ``resource/data``, which the host reads as well (``maapetit-inventory/src/materials.rs``):
 
 - ``material_prices.json``: every material by id, with its name, category, quality, prices and cooking tags
 - ``item_places.json``: the places of the game that show what an account has, and the kinds of things each shows all of

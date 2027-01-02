@@ -3078,6 +3078,7 @@ version = "2.7.1-maapetit.37"
 dependencies = [
  "chrono",
  "log",
+ "maapetit-inventory",
  "maapetit-storage",
  "reqwest 0.12.28",
  "serde",
@@ -3234,6 +3235,15 @@ dependencies = [
  "serde",
  "serde_json",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "maapetit-inventory"
+version = "2.7.1-maapetit.37"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

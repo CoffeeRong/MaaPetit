@@ -162,6 +162,7 @@ class _Rounds:
 
     def _cook_round(self, ready: Ready, start: Start) -> int:
         """Click 开始烹饪 and see the round through. Returns the portions it made."""
+        self._stock.starting()
         if start.click(ready.observation, ready.button).stale:
             raise self._policy.not_clicked()
         self._policy.clicked(ready.batch)

@@ -9,13 +9,12 @@
 //! - what a look that left nothing open did not show is not there;
 //! - after a look that left something open, what it did not show is an old number, or not known.
 //!
-//! Looks are kept in their order, and old numbers apart from those that stand, so nothing depends
-//! on the computer's clock: the times only say how old a number is. There is one exception. Within
-//! the few minutes of one look, what was typed in, given away or taken off the list while it was under way
-//! is newer than what it read, and stands (`Touched`).
+//! Ordered looks distinguish old and current counts. A scan leaves levels changed
+//! while it ran alone (`Touched`). For late writes, the balance module compares
+//! original observation and spending windows with the recorded per-level timestamps.
 //!
-//! What a look makes of the numbers is said here alone. The agent changes them for what cooking reads in a slot and what it
-//! uses up, and works out what follows from them as well (`shared/inventory.py`): both read the cases in
+//! The host and the agent use this same implementation. Cooking observes individual stacks and spends them
+//! through the native binding. Both callers exercise the cases in
 //! `tests/fixtures/cooking/inventory_events.json`. A client is told what follows (`View`) and decides
 //! nothing. How it is written down is in `file`; it is one part of the `inventory`.
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,12 +22,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use super::balance::{Calibrations, MAX_STARS};
 use super::number::{which_tab_counts, Level, Number, Shown, Summary, Touched, MAX_COUNT};
 use crate::materials::{valid_material_id, Material, MATERIALS, MAX_MATERIALS, PLACES, STOVE};
 
+pub(crate) mod cooking;
 mod file;
-
-const MAX_STARS: usize = 3;
 
 #[derive(Serialize)]
 pub(super) struct Item {
@@ -80,7 +79,7 @@ impl Look {
 
 /// What a scan read of one ingredient.
 #[derive(Clone, Default)]
-pub(super) struct Reading {
+pub struct Reading {
     /// A number for each star level; empty when no stack of it could be read.
     pub counts: Vec<u64>,
     /// The stacks that could not, as in `Ingredients`.
@@ -88,6 +87,24 @@ pub(super) struct Reading {
 }
 
 impl Reading {
+    /// On a partial scan, zero is also the placeholder for an unseen level.
+    fn note_levels(&self, id: &str, replaced: &mut Touched) {
+        let levels = replaced.entry(id.to_owned()).or_default();
+        for (level, count) in self.counts.iter().enumerate() {
+            if *count > 0 {
+                levels.insert(level);
+            }
+        }
+        for stack in &self.stacks {
+            match stack["stars"].as_u64() {
+                None | Some(0) => levels.clear(),
+                Some(star) => {
+                    levels.remove(&(star as usize - 1));
+                }
+            }
+        }
+    }
+
     /// How many there are in all; `None` when a stack could not be read.
     pub(super) fn total(&self) -> Option<u64> {
         self.stacks.is_empty().then(|| self.counts.iter().sum())
@@ -95,7 +112,7 @@ impl Reading {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Ingredients {
+pub struct Ingredients {
     /// By material id, one for each star level; `None` is not known.
     numbers: BTreeMap<String, Vec<Option<Number>>>,
     /// Seen but not read: `{"rank", "stars", "count"}`, with `"material"` when it was recognized, and `"at"` where no
@@ -105,6 +122,9 @@ pub(super) struct Ingredients {
     uncounted: BTreeMap<String, Number>,
     /// The last one at each place, the oldest first.
     looks: Vec<Look>,
+    /// Last replacement of each level in UTC microseconds. Unlike the count this survives deletion.
+    /// Zero means no calibration. Gifts and cooking deltas never advance these markers.
+    pub(super) calibrated_us: Calibrations,
     /// What changed it last, and when.
     by_hand: bool,
     updated_at: Option<String>,
@@ -157,12 +177,23 @@ impl Ingredients {
 
     /// Put in what a scan read on some tabs of the backpack: the names of those that show all of a category,
     /// each with whether nothing stayed open there, and what was read, wherever it was. What was `touched` since the scan
-    /// began stays as it is (`leave`).
-    pub(super) fn scan(&mut self, tabs: &[(&str, bool)], mut found: BTreeMap<String, Reading>, touched: &Touched, at: &str) {
+    /// began stays as it is (`leave`). Returns the levels replaced by this scan.
+    pub(super) fn scan(&mut self, tabs: &[(&str, bool)], mut found: BTreeMap<String, Reading>, touched: &Touched, at: &str) -> Touched {
+        // A complete tab also replaces absent stacks with zero. A partial tab leaves unobserved
+        // levels alone. Never promote an unread stack (or the old quantity carried for it).
+        let mut replaced = Touched::new();
+        for (id, material) in MATERIALS.iter().filter(|(_, m)| m.is_ingredient()) {
+            if tabs.iter().any(|(place, whole)| *whole && shown_at(place, id)) {
+                replaced.insert(id.clone(), (0..material.levels()).collect());
+            }
+        }
         let touched: Vec<_> = touched.iter().map(|(id, levels)| (id, levels, self.only(id))).collect();
         for (tab, whole) in tabs {
             let (here, elsewhere) = found.into_iter().partition(|(id, _)| shown_at(tab, id));
             found = elsewhere;
+            for (id, reading) in &here {
+                reading.note_levels(id, &mut replaced);
+            }
             self.look(tab, *whole, &here, at);
         }
         // Seen on a tab that shows only part of its category: that says how many there are, and nothing of others.
@@ -174,6 +205,7 @@ impl Ingredients {
             if which_tab_counts(recorded.into_iter().chain([Shown { tab: true, number: &read, home: false }])) == Some(false) {
                 continue;
             }
+            reading.note_levels(&id, &mut replaced);
             self.remove(&id);
             self.stacks.extend(reading.stacks.into_iter().map(|mut stack| {
                 stack["at"] = json!(at);
@@ -182,10 +214,14 @@ impl Ingredients {
             self.put(id, reading.counts.into_iter().map(|count| Some(Number::read(Some(count), at))).collect());
         }
         for (id, levels, stood) in touched {
+            if let Some(changed) = replaced.get_mut(id) {
+                changed.retain(|level| !levels.contains(level));
+            }
             self.leave(id, levels, stood);
         }
         self.by_hand = false;
         self.updated_at = Some(at.to_string());
+        replaced
     }
 
     /// Leave these star levels of an ingredient as they `stood`, with a stack there that nobody could count, whatever a scan has read there
@@ -218,7 +254,7 @@ impl Ingredients {
 
     /// Put in what a scan of the list at the stove read, in the form of a section: `items`, how many there are at each star level,
     /// and `unresolved`, the stacks that it could not read, some of them without a name.
-    pub(super) fn scan_stove(&mut self, whole: bool, items: Map<String, Value>, unresolved: Vec<Value>, touched: &Touched, at: &str) -> Result<(), String> {
+    pub(super) fn scan_stove(&mut self, whole: bool, items: Map<String, Value>, unresolved: Vec<Value>, touched: &Touched, at: &str) -> Result<Touched, String> {
         let counts = file::clean_counts(&Value::Object(items));
         let stacks: Option<Vec<Value>> = unresolved.iter().map(file::clean_unresolved).collect();
         let (counts, stacks) = counts.zip(stacks.filter(|stacks| stacks.len() <= MAX_MATERIALS)).ok_or("库存扫描结果格式无效。")?;
@@ -227,9 +263,9 @@ impl Ingredients {
         for stack in named {
             found.entry(stack["material"].as_str().unwrap_or_default().into()).or_default().stacks.push(stack);
         }
-        self.scan(&[(STOVE, whole)], found, touched, at);
+        let replaced = self.scan(&[(STOVE, whole)], found, touched, at);
         self.stacks.extend(nameless);
-        Ok(())
+        Ok(replaced)
     }
 
     /// The star levels of an ingredient as one number: of those that stand or, without any, of the old ones. Whatever is
@@ -404,7 +440,7 @@ impl Ingredients {
     }
 
     /// The last look left nothing open, whatever the ingredient: what is not listed is not there.
-    fn complete(&self) -> bool {
+    pub(crate) fn complete(&self) -> bool {
         PLACES[STOVE].iter().all(|category| self.last_look_at(category).is_some_and(|look| look.whole))
     }
 
@@ -504,7 +540,7 @@ mod tests {
     use super::*;
 
     fn cases() -> Vec<Value> {
-        let cases = include_str!("../../../../../../tests/fixtures/cooking/inventory_events.json");
+        let cases = include_str!("../../../../../tests/fixtures/cooking/inventory_events.json");
         serde_json::from_str(cases).unwrap()
     }
 
@@ -555,7 +591,6 @@ mod tests {
                 let says_so = format!("{} at {}", story["says"], step["at"]);
                 let at = step["at"].as_str().unwrap();
                 let mut now = stored.as_ref().map_or_else(Ingredients::default, |stored| Ingredients::parse(stored).unwrap());
-                let mut played = true;
                 let mut touched = Touched::new();
                 for (_, id, levels) in touches.iter().filter(|(touched_at, ..)| step["since"].as_str().is_some_and(|since| since <= *touched_at)) {
                     touched.entry(id.to_string()).or_default().extend(levels);
@@ -593,11 +628,28 @@ mod tests {
                     // What was used up some other way is as good as a gift that is not undone.
                     now.each(|number| number.settle("yunguo"));
                 } else {
-                    played = false; // the agent's own: a list of one ingredient, a use from a known level
+                    let (how, key) = if step.get("read").is_some() {
+                        ("read", "read")
+                    } else if step.get("used").is_some() {
+                        ("used", "used")
+                    } else {
+                        ("maybe", "perhaps_used")
+                    };
+                    let levels: Vec<_> = step[key].as_object().unwrap().iter().collect();
+                    let event = serde_json::from_value(json!({
+                        "how": how, "levels": levels, "observed": {}, "at": at,
+                    })).unwrap();
+                    now.apply(&Calibrations::new(), event);
                 }
-                if played {
-                    assert_eq!(now.section(), step["stored"], "{says_so}");
-                }
+                // The JSON map in the fixture loses insertion order in Rust. Compare
+                // every generated stack, including duplicates, in material order.
+                let ordered = |mut section: Value| {
+                    if step.get("perhaps_used").is_some() {
+                        section["unresolved"].as_array_mut().unwrap().sort_by_key(|s| s["material"].to_string());
+                    }
+                    section
+                };
+                assert_eq!(ordered(now.section()), ordered(step["stored"].clone()), "{says_so}");
                 stored = Some(step["stored"].clone());
                 let now = Ingredients::parse(&step["stored"]).unwrap();
                 assert_eq!(now.section(), step["stored"], "{says_so}");

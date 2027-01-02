@@ -20,7 +20,7 @@ from maapetit.agent.shared.readings import Agreement
 
 from maapetit.agent.cooking.slots.l3.chosen_slot import SlotChoice
 from maapetit.agent.cooking.slots.l3.picker_list import ALL_TAB, OpenSlot, PageVisitor, PickerList, Point
-from maapetit.agent.cooking.stock.ledger import Badge, Survey
+from maapetit.agent.cooking.stock.ledger import Badge, Survey, stock_time
 from maapetit.agent.cooking.stock.units import Stack, StackKey
 
 _Found = dict[str, list[Stack]]  # stacks by ingredient
@@ -298,6 +298,7 @@ class SlotSurveyor:
         after (``slot_fill``). Starts above where the stacks began last time, unless that page
         already shows one of them, and is over once all of those were met again: then it knows as
         much as the survey that found them."""
+        start = stock_time()
         walk = _IngredientWalk(self._page, choice, tab, badges=held is not None or choice.require_stars)
         hints = self._pages.hints
         walked = self._pages.survey(walk, hints.first(choice.name, tab)) or hints.walked(choice.name, tab)
@@ -308,7 +309,7 @@ class SlotSurveyor:
         hints.replace(choice.name, tab, tops, walked)
         stacks = tuple(Stack(_key(ring.cell), ring.cell.count) for ring in walk.rings.readings)
         hidden = choice.require_stars and any(not stack.key.stars for stack in stacks)
-        return walked.of(Survey(tab, stacks), unread=_hidden_stars(choice.name) if hidden else None)
+        return walked.of(Survey(tab, stacks, observed=(start, stock_time())), unread=_hidden_stars(choice.name) if hidden else None)
 
     def survey_selected(self, choices: Sequence[SlotChoice], wanted: set[str],
                         plain: Collection[str] = ()) -> dict[str, Covered[Survey]]:
@@ -330,6 +331,7 @@ class SlotSurveyor:
     def _survey_tab(self, choices: Sequence[SlotChoice], choice: SlotChoice, names: set[str],
                     tab: int, plain: Collection[str]) -> dict[str, Covered[Survey]]:
         """Read ``names`` under ``tab`` (or 全部) of the list that ``choice``'s slot opens."""
+        start = stock_time()
         with self._pages.opened(choice.index):
             if not self._pages.switch(tab):
                 tab = ALL_TAB
@@ -345,7 +347,8 @@ class SlotSurveyor:
             # Known pages from a partial survey could end the next walk before a hidden stack.
             for name in hidden:
                 self._pages.hints.forget(name, tab)
-        return {name: walked.of(Survey(tab, tuple(stacks), walk.badges.get(name)),
+        observed = start, stock_time()
+        return {name: walked.of(Survey(tab, tuple(stacks), walk.badges.get(name), observed),
                                 unread=_hidden_stars(name) if name in hidden else None)
                 for name, stacks in found.items()}
 

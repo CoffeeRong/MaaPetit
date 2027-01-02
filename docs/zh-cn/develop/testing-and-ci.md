@@ -33,6 +33,7 @@ uv run --no-project python scripts/release.py check
 
 ```powershell
 uv sync --frozen
+cargo build --manifest-path client/src-tauri/Cargo.toml --locked -p maapetit-inventory
 uv run --frozen ty check
 uv run --frozen pytest -v
 

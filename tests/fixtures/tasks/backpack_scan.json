@@ -82,12 +82,14 @@
             }
           },
           "some_of": ["unknown"],
+          "some_stored": ["calibrated_us"],
           "stored": [
             "config/backpack/CN/500000001.json",
             {
               "schema_version": 1,
               "last_scan": "0123456789abcdef0123456789abcdef",
               "sections": {
+                "balances": { "calibrated_us": { "30104": [1, 0, 0], "1128": [1, 0, 0], "44062": [1, 0, 0] } },
                 "consumables": { "items": { "2010024": 4 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "planting": { "items": { "30104": 120 }, "unknown": 1, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "creatures": { "items": { "44062": 2 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
@@ -95,6 +97,7 @@
                 "furniture": { "items": { "1128": 26 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "others": { "items": { "201016": 3 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "ingredients": {
+                  "calibrated_us": { "30220": [1, 0, 0], "41001": [1, 1, 1], "41002": [1, 1, 1] },
                   "items": { "30220": [10], "41001": [12, 0, 4] }, "coverage": "partial",
                   "unresolved": [{ "rank": 0, "stars": 0, "count": null, "material": "50130" }],
                   "looks": [{ "place": "creatures", "at": "2026-12-25T00:00:00Z", "whole": true }, { "place": "planting", "at": "2026-12-25T00:00:00Z", "whole": false }],
@@ -187,12 +190,14 @@
             }
           },
           "some_of": ["unknown"],
+          "some_stored": ["calibrated_us"],
           "stored": [
             "config/backpack/CN/500000001.json",
             {
               "schema_version": 1,
               "last_scan": "0123456789abcdef0123456789abcdef",
               "sections": {
+                "balances": { "calibrated_us": { "30104": [1, 0, 0], "1128": [1, 0, 0], "44062": [1, 0, 0] } },
                 "consumables": { "items": {}, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "planting": { "items": {}, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "creatures": { "items": { "44062": 2 }, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
@@ -200,6 +205,7 @@
                 "furniture": { "items": { "1128": 26 }, "unknown": 0, "whole": false, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "others": { "items": {}, "unknown": 0, "source": "scan", "updated_at": "2026-12-25T00:00:00Z" },
                 "ingredients": {
+                  "calibrated_us": { "30220": [1, 0, 0], "41001": [1, 1, 1], "41002": [1, 1, 1] },
                   "items": {},
                   "looks": [{ "place": "creatures", "at": "2026-12-25T00:00:00Z", "whole": true }, { "place": "planting", "at": "2026-12-25T00:00:00Z", "whole": true }],
                   "source": "scan", "updated_at": "2026-12-25T00:00:00Z"

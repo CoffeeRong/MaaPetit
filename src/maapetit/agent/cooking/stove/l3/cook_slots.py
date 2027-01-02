@@ -78,6 +78,7 @@ class ChosenSlots:
         them decided again by what the slots took. Without a batch control on the cooking screen a cook makes 1, so each
         slot needs 1. Ends the cook when a slot cannot be filled or the stock is used up."""
         policy, run = self._policy, self._run
+        self._stock.recheck()
         for plan in self.plans:  # in every round: what a list showed may be forgotten since the last one (``Ledger.used``)
             plan.counted = self._stock.shown(plan.choice.name) is not None
         end = policy.used_up(self._spent({

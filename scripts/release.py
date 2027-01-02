@@ -583,7 +583,7 @@ def validate_client_cache(cache_dir: Path) -> tuple[Path, Path]:
     exe_path = cache_dir / "mxu.exe"
     licenses_dir = cache_dir / "licenses/dependencies"
     meta_path = cache_dir / "meta.json"
-    for required in (exe_path, cache_dir / "maapetitd.exe", licenses_dir / "index.json", meta_path):
+    for required in (exe_path, cache_dir / "maapetitd.exe", cache_dir / "maapetit_inventory.dll", licenses_dir / "index.json", meta_path):
         if not required.is_file():
             raise ValueError(f"Client cache missing {required.name}: {required}")
     meta = read_json(meta_path)
@@ -601,7 +601,8 @@ def save_client_cache(cache_dir: Path, executable: Path, licenses_dir: Path) -> 
         shutil.rmtree(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(executable, cache_dir / "mxu.exe")
-    shutil.copy2(executable.with_name("maapetitd.exe"), cache_dir / "maapetitd.exe")
+    for name in ("maapetitd.exe", "maapetit_inventory.dll"):
+        shutil.copy2(executable.with_name(name), cache_dir / name)
     shutil.copytree(licenses_dir, cache_dir / "licenses/dependencies")
     meta = {
         "client_version": expected_client_version(),
@@ -804,7 +805,8 @@ def package(executable: Path, *, client_cache: Path | None = None, save_cache: P
     try:
         stage = prepare(stage, verify=False)
         shutil.copy2(executable, stage / "MaaPetit.exe")
-        shutil.copy2(executable.with_name("maapetitd.exe"), stage / "maapetitd.exe")
+        for name in ("maapetitd.exe", "maapetit_inventory.dll"):
+            shutil.copy2(executable.with_name(name), stage / name)
         if cached_licenses is not None:
             shutil.copytree(cached_licenses, stage / "licenses/dependencies", dirs_exist_ok=True)
             print(f"Reused verified prebuilt desktop client cache: {client_cache}", flush=True)

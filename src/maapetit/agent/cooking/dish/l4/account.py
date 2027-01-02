@@ -15,6 +15,7 @@ stays there. Until that is so it is owed to the record, and the run reckons with
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from functools import cached_property
 from typing import Any, Self, TypeGuard
@@ -68,8 +69,8 @@ class _Known:
         when it cannot be read."""
         try:
             inventory = record.read_inventory(self.key)
-            self.asked = self.asked or bool(inventory.numbers)
-            self._owed.reckon(inventory)
+            self.asked = self.asked or inventory.has_numbers
+            self.stock.forget(self._owed.reckon(inventory))
         except TaskStopped:
             raise
         except RECORD_ERRORS:
@@ -159,7 +160,9 @@ class Account:
         try:
             if (owner := into or self._owner(look)) is not None:
                 used = self._owed.has_used
-                self._owed.write(owner, log, fresh)
+                invalid = self._owed.write(owner, log, fresh)
+                if invalid and self._now is not None:
+                    self._now.stock.forget(invalid)
                 self._guessed = self._guessed or used and not (self._whose and self._whose.now.shown)
         except TaskStopped:
             raise
@@ -226,9 +229,11 @@ class Account:
 
     def update_stock(self, readings: Mapping[str, Covered[Survey]], log: Log) -> None:
         """Record the raw counts we actually read, before what is kept back and what is cooked."""
-        levels, names = self.stock.read_in_full(_whole(readings))
+        whole = _whole(readings)
+        levels, names = self.stock.read_in_full(whole)
         if levels:
-            self._write(log, StockChange("read", levels, names))
+            observed = {key: window for key, name in names.items() if (window := whole[name].observed) is not None}
+            self._write(log, StockChange("read", levels, names, observed))
 
     # ── what was used ───────────────────────────────────────────────────
     def explored_with(self, units: Sequence[StackKey], log: Log, *, seen: bool = True) -> None:
@@ -238,13 +243,13 @@ class Account:
         with Spending(self, log, "探索") as spending:
             spending.take_units(units)
 
-    def consume(self, used: Sequence[Used], log: Log) -> list[str]:
-        """Take ``used`` off the inventory record. Returns the names of the ingredients taken off (none while that is owed to it)."""
+    def consume(self, used: Sequence[Used], log: Log) -> Counter[str]:
+        """Take ``used`` off the inventory record. Return only the units taken off, by ingredient."""
         levels, names = self.stock.by_material(used)
-        change = StockChange("used", levels, names)
+        change = StockChange("used", levels, names, dict.fromkeys(levels, self.stock.spent_during()))
         if levels:
             self._write(log, change)
-        return list(change.written)
+        return change.written
 
     def may_have_used(self, used: Sequence[Used], log: Log) -> None:
         """A cook was started and nobody saw what came of it: at most ``used`` went into it. The record is no longer sure
@@ -252,7 +257,8 @@ class Account:
         self.stock.doubted(used)
         levels, names = self.stock.by_material(used)
         if levels:
-            self._write(log, StockChange("maybe", levels, names), look=False)
+            observed = dict.fromkeys(levels, self.stock.spent_during())
+            self._write(log, StockChange("maybe", levels, names, observed), look=False)
 
 
 def _whole(readings: Mapping[str, Covered[Survey]]) -> dict[str, Survey]:
@@ -269,13 +275,10 @@ class Spending:
         self._account = account
         self._log = log
         self._what = what  # what used it, for the line: 这道菜 or 探索
-        self._total: dict[str, int] = {}
+        self._total: Counter[str] = Counter()
 
     def take(self, used: Sequence[Used]) -> None:
-        taken = self._account.consume(used, self._log)
-        for use in used:
-            if use.name in taken:
-                self._total[use.name] = self._total.get(use.name, 0) + use.units
+        self._total.update(self._account.consume(used, self._log))
 
     def take_units(self, units: Sequence[StackKey]) -> None:
         """``take`` for a cook of free cooking or 探索, whose units come one by one. The stove tells the ledger itself, round by round,

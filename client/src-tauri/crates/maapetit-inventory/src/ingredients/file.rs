@@ -43,7 +43,7 @@ impl Ingredients {
     /// - `"read_at"` and `"edited"`, `{"<material id>": [time per star level | null]}`, of the numbers that are
     ///   not from the last look at their place or, of the old ones, from `carried_at`;
     /// - what gifts took (`given`).
-    pub(in crate::backpack) fn parse(section: &Value) -> Option<Self> {
+    pub fn parse(section: &Value) -> Option<Self> {
         let said = |name: &str| section.get(name).filter(|said| !said.is_null());
         let rows = |name: &str| match said(name) {
             Some(rows) => rows.as_array().filter(|rows| rows.len() <= MAX_MATERIALS).map(|rows| Some(rows.as_slice())),
@@ -65,6 +65,16 @@ impl Ingredients {
             updated_at,
             numbers: BTreeMap::new(),
             uncounted: BTreeMap::new(),
+            calibrated_us: match said("calibrated_us") {
+                None => BTreeMap::new(),
+                Some(value) => {
+                    let table = value.as_object().filter(|table| table.len() <= MAX_MATERIALS)?;
+                    if !table.keys().all(|id| valid_material_id(id)) {
+                        return None;
+                    }
+                    serde_json::from_value(value.clone()).ok()?
+                }
+            },
         };
         let table = |name: &str| said(name).filter(|_| partial);
         let items = clean_counts(section.get("items")?)?;
@@ -104,7 +114,7 @@ impl Ingredients {
     }
 
     /// What `parse` reads.
-    pub(in crate::backpack) fn section(&self) -> Value {
+    pub fn section(&self) -> Value {
         let partial = !self.complete();
         let old = self.numbers.values().flatten().flatten().filter(|number| number.old);
         let carried_at = old.filter_map(|number| number.at.as_deref()).min();
@@ -138,6 +148,9 @@ impl Ingredients {
             if !table.is_empty() {
                 section[name] = Value::Object(table);
             }
+        }
+        if !self.calibrated_us.is_empty() {
+            section["calibrated_us"] = json!(self.calibrated_us);
         }
         if section.get("carried").is_some() {
             section["carried_at"] = json!(carried_at);

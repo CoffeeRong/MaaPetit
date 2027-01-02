@@ -14,6 +14,7 @@ from typing import Any
 
 from maapetit.agent.file_io import RecordError
 from maapetit.agent.shared.account_files import LockedFiles, account_file, read_account_file
+from maapetit.agent.shared.inventory import stock_time as stock_time
 
 SCHEMA_VERSION = 1
 # Cooking ingredients, with a count per star level (``inventory``). Written through ``cooking.record``.
@@ -33,9 +34,23 @@ def read_file(key: str, root: Path | None = None) -> dict[str, Any]:
     return value
 
 
-def write_section(files: LockedFiles, key: str, name: str, section: object, stamp: str) -> None:
+def write_section(files: LockedFiles, key: str, name: str, section: object, stamp: str,
+                  changed: dict[str, Any] | None = None) -> None:
     """Replace one section and keep the others as they are. ``files`` are those behind the lock of the cooking record."""
     backpack = read_file(key, files.root)
     backpack["sections"][name] = section
+    # A scan already in progress must not restore ingredients that cooking has just used.
+    # This is the host's short-lived scan guard, separate from its balance calibrations.
+    if changed and changed["changed"]:
+        touched = backpack.setdefault("touched", {})
+        balances = backpack["sections"].setdefault("balances", {})
+        if not isinstance(touched, dict) or not isinstance(balances, dict):
+            raise RecordError("背包修改记录格式无效。")
+        for material, levels in changed["changed"].items():
+            row = touched.setdefault(material, {})
+            if not isinstance(row, dict):
+                raise RecordError("背包修改记录格式无效。")
+            row.update({str(level): stamp for level in levels})
+        balances["adjusted_us"] = changed["adjusted_us"]
     backpack["updated_at"] = stamp
     files.save("backpack", key, backpack)

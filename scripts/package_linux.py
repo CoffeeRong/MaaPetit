@@ -332,12 +332,14 @@ def package_linux(
 
         binary_dst = stage / "MaaPetit"
         daemon_dst = stage / "maapetitd"
+        inventory_dst = stage / "libmaapetit_inventory.so"
+        shutil.copy2(executable.with_name(inventory_dst.name), inventory_dst)
         shutil.copy2(executable, binary_dst)
         os.chmod(binary_dst, 0o755)
         shutil.copy2(executable.with_name("maapetitd"), daemon_dst)
         os.chmod(daemon_dst, 0o755)
         # Keep Cargo's debug info for diagnostics. Hash only the final packaged copies.
-        subprocess.run([strip, "--strip-debug", binary_dst, daemon_dst], check=True)
+        subprocess.run([strip, "--strip-debug", binary_dst, daemon_dst, inventory_dst], check=True)
 
         daemon_launcher = stage / "maapetitd.sh"
         daemon_launcher.write_text(LAUNCHER_SCRIPT.replace('"$DIR/MaaPetit"', '"$DIR/maapetitd"'), encoding="utf-8", newline="\n")

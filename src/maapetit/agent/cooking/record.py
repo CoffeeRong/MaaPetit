@@ -26,8 +26,9 @@ from typing import Any
 
 from maapetit.agent.file_io import RecordError
 from maapetit.agent.shared.account_files import LockedFiles, account_file, config_dir, locked_files, now as _now, read_account_file
+from maapetit.agent.shared import backpack_record
 from maapetit.agent.shared.backpack_record import INGREDIENTS, read_file, write_section
-from maapetit.agent.shared.inventory import Inventory, InventoryError
+from maapetit.agent.shared.inventory import Inventory, InventoryError, Observation
 
 from maapetit.agent.cooking.catalog import load_renamed
 
@@ -103,21 +104,27 @@ def _latest(*stamps: object) -> str | None:
     return max((stamp for stamp in stamps if isinstance(stamp, str)), default=None)
 
 
-def read_record(key: str, root: Path | None = None) -> dict[str, Any]:
+def read_record(key: str, root: Path | None = None, *, adjustments: dict[str, Any] | None = None) -> dict[str, Any]:
     """One account's cooking record, with its ingredients from the backpack as ``inventory``.
 
     The own file is read first: a write that moves the ingredients out of it fills the backpack
-    before it drops them there, so a read in between finds them in one of the two."""
+    before it drops them there, so a read in between finds them in one of the two.
+    Inventory readers also get the adjustment times from the same snapshot."""
     record = _read_own(key, root)
     with _refused_as_record_error():
         backpack = read_file(key, root)
+        if adjustments is not None:
+            balances = backpack["sections"].get("balances", {})
+            if not isinstance(balances, dict):
+                raise InventoryError("库存校准记录格式无效。")
+            adjustments.update(balances)
     if INGREDIENTS in backpack["sections"]:
         record["inventory"] = backpack["sections"][INGREDIENTS]
         record["updated_at"] = _latest(record.get("updated_at"), backpack.get("updated_at"))
     return record
 
 
-def _write_record(files: LockedFiles, key: str, record: dict[str, Any], *, inventory: bool = False) -> None:
+def _write_record(files: LockedFiles, key: str, record: dict[str, Any], *, changed: dict[str, Any] | None = None) -> None:
     """Save a changed record: the ingredients to the backpack when they are
     what changed, everything else to the record's own file. Ingredients still in the own file
     move to the backpack with the first write, whatever it changes. Once the backpack has them they are
@@ -125,9 +132,9 @@ def _write_record(files: LockedFiles, key: str, record: dict[str, Any], *, inven
     write, and that is no failure of this one. The host does the same (``backpack/earlier.rs``)."""
     own = {name: value for name, value in record.items() if name != "inventory"}
     moving = _read_own(key, files.root).get("inventory") is not None
-    if inventory or moving:
-        write_section(files, key, INGREDIENTS, record.get("inventory"), record["updated_at"])
-    if not inventory:
+    if changed is not None or moving:
+        write_section(files, key, INGREDIENTS, record.get("inventory"), record["updated_at"], changed)
+    if changed is None:
         files.save("cuisine", key, own)
     elif moving:
         try:
@@ -143,60 +150,44 @@ def _store_lock(root: Path | None) -> Generator[LockedFiles, None, None]:
         yield files
 
 
-def _inventory(record: Mapping[str, Any]) -> Inventory:
-    section = record.get("inventory")
+def _inventory(key: str, root: Path | None, *, track: bool) -> tuple[dict[str, Any], Inventory]:
+    balances: dict[str, Any] = {}
+    record = read_record(key, root, adjustments=balances)
     with _refused_as_record_error():
-        return Inventory() if section is None else Inventory.parse(section)
+        return record, Inventory.load(record.get("inventory"), balances, track=track)
 
 
 def read_inventory(key: str, root: Path | None = None) -> Inventory:
-    """What one account has of each ingredient; empty before anything was recorded."""
-    return _inventory(read_record(key, root))
+    """The inventory for an estimate. Nothing will be saved."""
+    return _inventory(key, root, track=False)[1]
 
 
 @contextmanager
 def changing_inventory(of: str | Inventory, root: Path | None = None) -> Generator[Inventory, None, None]:
-    """What the account ``of`` has, to be changed under the store lock: all that is done to it goes into the record in one write at the end,
-    or none of it. A record that nothing was changed in stays unwritten. An inventory that somebody has in memory is
-    changed there."""
+    """Apply the same operations to an estimate or to a fresh snapshot under the account lock."""
     if isinstance(of, Inventory):
         yield of
         return
     with _store_lock(root) as files:
-        record = read_record(of, root)
-        inventory = _inventory(record)
+        record, inventory = _inventory(of, root, track=True)
         yield inventory
-        if inventory != _inventory(record):
-            record["inventory"], record["updated_at"] = inventory.section(), _now()
-            _write_record(files, of, record, inventory=True)
+        if commit := inventory.commit(backpack_record.stock_time()):
+            record["inventory"], record["updated_at"] = commit["section"], _now()
+            _write_record(files, of, record, changed=commit)
 
 
-def merge_inventory_levels(of: str | Inventory, readings: Mapping[str, Mapping[int, int]], *, root: Path | None = None) -> list[str]:
-    """Refresh just the levels read in a cooking picker, by ingredient. Level 0 means a material without stars. An ingredient that
-    was read with other star levels than it has on record is left out and returned."""
-    left_out = []
+def merge_inventory_levels(of: str | Inventory, readings: Mapping[str, Mapping[int, int]], *,
+                           root: Path | None = None, observation: Observation | None = None) -> list[str]:
+    """Return the ingredients whose readings did not fit."""
     with changing_inventory(of, root) as inventory:
-        stamp = _now()
-        for material, levels in readings.items():
-            try:
-                inventory.enter(material, levels, stamp)
-            except InventoryError:
-                left_out.append(material)
-    return left_out
+        return inventory.apply("read", readings, _now(), observation)
 
 
 def consume_inventory(of: str | Inventory, used: Mapping[str, Mapping[int, int]], *, seen: bool = True,
-                      root: Path | None = None) -> list[str]:
-    """Take what cooking used off an inventory.
-
-    ``used`` maps a material id to units by star level: 1 to 3 for a known level, 0 when the
-    level is not known. Without ``seen`` nobody saw the end of the cook: these are the most it may have used
-    (``Inventory.may_have_used``). A material the inventory has no number for is left out and returned.
-    The inventory keeps its source and its read time: the counts are still the scan's, less what
-    this account cooked since."""
+                      root: Path | None = None, observation: Observation | None = None) -> list[str]:
+    """Apply confirmed or uncertain spending and return the ingredients that had no count."""
     with changing_inventory(of, root) as inventory:
-        take = inventory.take if seen else inventory.may_have_used
-        return [material for material, levels in used.items() if not take(material, levels)]
+        return inventory.apply("used" if seen else "maybe", used, observation=observation)
 
 
 def _with_dishes(collected: Mapping[str, Any], names: Iterable[str], stamp: str) -> dict[str, Any]:

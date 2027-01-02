@@ -157,7 +157,7 @@ def test_the_log_of_a_cook_says_what_was_not_saved_and_the_cook_goes_on(fault, r
     account, log = Account(SimpleNamespace(account_key=lambda: KEY)), []  # type: ignore[arg-type]
     refuse, why = FAULTS[fault]
     refuse(monkeypatch)
-    assert account.consume([Used("草鱼", 0, 1, 2)], log.append) == []
+    assert account.consume([Used("草鱼", 0, 1, 2)], log.append) == {}
     said = "料理记录" if "lock" in fault else "背包记录"
     assert log == [f"用掉的食材没能记进库存记录：无法保存{said}：{why}"]
 
@@ -174,7 +174,7 @@ def test_what_was_saved_counts_although_its_lock_does_not_open(root, monkeypatch
     monkeypatch.setattr(file_io, "_WINDOWS", True)
     monkeypatch.setitem(sys.modules, "msvcrt", Stuck())
     for units, left in ((2, 7), (1, 6)):
-        assert account.consume([Used("草鱼", 0, 1, units)], log.append) == ["草鱼"]
+        assert account.consume([Used("草鱼", 0, 1, units)], log.append) == {"草鱼": units}
         assert record.read_inventory(KEY, root).levels("41002")[0].count == left
     assert log == []
 

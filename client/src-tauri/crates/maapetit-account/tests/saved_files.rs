@@ -153,12 +153,20 @@ fn what_a_release_saved_is_read_and_nothing_of_it_is_lost() {
             };
             let account = name.replace("CN/", "CN:");
             fs::write(home.join("config/account_state.json"), json!({ "current_uid": account }).to_string()).unwrap();
-            let saved = said(&by_names_of_today(content), &OTHERWISE);
+            // Internal timestamps and receipts must survive on disk, including deleted levels.
+            let mut expected = by_names_of_today(content);
+            let metadata = ["/sections/ingredients/calibrated_us", "/sections/balances"]
+                .into_iter().filter_map(|path| Some((path, expected.pointer_mut(path)?.take()))).collect::<Vec<_>>();
+            let saved = said(&expected, &OTHERWISE);
             for again in [false, true] {
                 let place = format!("{whose} {file}, {}", if again { "saved again" } else { "read" });
                 let told = told(folder, &account, again).unwrap_or_else(|error| panic!("{place}: {error}"));
                 let lost: Vec<_> = saved.difference(&said(&told, &[])).cloned().collect();
                 assert_eq!(lost, [], "{place}: this is not told any more");
+                for (path, marks) in &metadata {
+                    let on_disk = json_at(&home.join("config").join(file));
+                    assert_eq!(on_disk.pointer(path), Some(marks), "{place}: {path} changed");
+                }
             }
             seen.insert(folder.to_string());
         }

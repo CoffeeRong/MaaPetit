@@ -143,7 +143,8 @@ class FreeCookMacros:
                 missing = self._tray.fill(portion)
             if missing:
                 raise DetectionFailed(missing)
-            return self._make(FreeCook(vision, self.t, portion, page=self._page, can_fail=TRAY_PAGES[self._page].can_fail, known=known), uncounted)
+            cook = FreeCook(vision, self.t, portion, page=self._page, can_fail=TRAY_PAGES[self._page].can_fail, known=known)
+            return self._make(cook, uncounted, stock)
         except _NoUnits as problem:
             return FreeCookResult("skipped", str(problem), short=problem.short)
         except DetectionFailed as problem:
@@ -189,14 +190,16 @@ class FreeCookMacros:
     def _log_choice(self, how: str, portion: Portion) -> None:
         self._vision.task.log(f"{TRAY_PAGES[self._page].name}「{portion.dish.name}」{how}：" + "、".join(portion.describe()))
 
-    def _make(self, cook: FreeCook, uncounted: Uncounted) -> FreeCookResult:
+    def _make(self, cook: FreeCook, uncounted: Uncounted, stock: Ledger) -> FreeCookResult:
         """Check the tray, click 开始烹饪, once, and follow the cook to its end. A click refused as stale (the picture
         went out of date after the checks) sent nothing: everything is checked again on new frames before
         the next, at most ``STALE_LOOKS`` times."""
         result: FreeCookResult | None = None
         try:
             for _ in range(STALE_LOOKS + 1):
-                if cook.click_start(*self._tray.ready(cook.portion)):
+                ready = self._tray.ready(cook.portion)
+                stock.starting()
+                if cook.click_start(*ready):
                     result = cook.follow()
                     return result
         finally:  # whatever ended it

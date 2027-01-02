@@ -1,0 +1,14 @@
+[package]
+name = "maapetit-inventory"
+version.workspace = true
+edition = "2021"
+publish = false
+description = "Inventory decisions shared by the host and the cooking agent"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true

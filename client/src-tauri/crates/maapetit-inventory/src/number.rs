@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-pub(super) const MAX_COUNT: u64 = 999_999;
+pub const MAX_COUNT: u64 = 999_999;
 
 /// What somebody changed other than by a look: by id the star levels whose number was typed in, or something taken out of it or put
 /// back, or all of them when the thing was taken off the list. The lowest is 0, and a thing without levels has no other.
-pub(super) type Touched = BTreeMap<String, BTreeSet<usize>>;
+pub type Touched = BTreeMap<String, BTreeSet<usize>>;
 
 /// How many there are of one star level, or of a thing without levels. What was used since it was
 /// read is off the count.
@@ -49,13 +49,22 @@ impl Number {
         Self { old: true, ..self }
     }
 
+    /// Subtract without replacing the observation or the undoable gifts: a cook knows what was spent even when the recorded stack was smaller.
+    pub(super) fn take_up_to(&mut self, units: u64) -> u64 {
+        let Some(count) = self.count.as_mut() else { return 0 };
+        let taken = units.min(*count);
+        *count -= taken;
+        taken
+    }
+
     /// Give so many to `who`, as far as there are any. Returns how many went. This is no new number, so it keeps its time.
     pub(super) fn give(&mut self, who: &str, units: u64) -> u64 {
-        let went = self.count.map_or(units, |count| units.min(count));
-        match &mut self.count {
-            Some(count) => *count -= went,
-            None => self.used = self.used.saturating_add(went),
-        }
+        let went = if self.count.is_some() {
+            self.take_up_to(units)
+        } else {
+            self.used = self.used.saturating_add(units);
+            units
+        };
         if went > 0 {
             self.given.insert(who.to_string(), went);
         }

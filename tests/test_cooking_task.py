@@ -187,7 +187,7 @@ def test_the_stove_is_told_what_each_slot_of_the_dish_accepts(kitchen):
 def test_the_stove_is_told_what_the_record_says_of_the_dish(kitchen, monkeypatch, recorded, expected):
     """From 掌握 on, the cooking screen has the batch controls."""
     recipes = {FISH_SOUP: recorded} if recorded else {}
-    monkeypatch.setattr("maapetit.agent.cooking.record.read_record", lambda *args: {"recipes": recipes, "inventory": None})
+    monkeypatch.setattr("maapetit.agent.cooking.record.read_record", lambda *args, adjustments=None: {"recipes": recipes, "inventory": None})
     auto_cook_task(kitchen, {"plan": [dish(FISH_SOUP)]})
     assert kitchen.stove.asked[0]["bar_expected"] is expected
 
@@ -198,7 +198,7 @@ def test_purple_ingredients_are_used_only_when_the_range_has_them(kitchen, monke
     cooking, and a dish made there."""
     kitchen.recipe_list.statuses = ["unlearned"]
     collected = {"collected_recipes": {"items": [], "updated_at": None}, "recipes": {}, "inventory": None}
-    monkeypatch.setattr("maapetit.agent.cooking.record.read_record", lambda *args: collected)
+    monkeypatch.setattr("maapetit.agent.cooking.record.read_record", lambda *args, adjustments=None: collected)
     monkeypatch.setattr("maapetit.agent.cooking.record.mark_unlocked", Mock())
     monkeypatch.setattr("maapetit.agent.cooking.record.mark_collected", Mock(return_value=[HOTPOT]))
     explore = [{**dish(name, 0), "target": "unlock"} for name in (FISH_SOUP, HOTPOT)]

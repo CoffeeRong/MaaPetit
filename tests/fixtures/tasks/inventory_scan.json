@@ -66,6 +66,7 @@
             }
           },
           "some_of": ["unknown"],
+          "some_stored": ["calibrated_us"],
           "stored": [
             "config/backpack/CN/500000001.json",
             {
@@ -73,6 +74,7 @@
               "last_scan": "0123456789abcdef0123456789abcdef",
               "sections": {
                 "ingredients": {
+                  "calibrated_us": { "30220": [1, 0, 0], "41002": [1, 1, 1], "30161": [1, 0, 0] },
                   "items": { "30220": [12], "41001": [4, 0, 0], "41002": [5, 0, 2] },
                   "unresolved": [
                     { "rank": 2, "stars": 0, "count": 3, "material": "41001" },
@@ -131,7 +133,7 @@
               "schema_version": 1,
               "last_scan": "0123456789abcdef0123456789abcdef",
               "sections": {
-                "ingredients": { "items": { "30220": [12] }, "coverage": "partial", "source": "scan", "updated_at": "2026-12-25T00:00:00Z" }
+                "ingredients": { "calibrated_us": { "30220": [1, 0, 0] }, "items": { "30220": [12] }, "coverage": "partial", "source": "scan", "updated_at": "2026-12-25T00:00:00Z" }
               },
               "updated_at": "2026-12-25T00:00:00Z"
             }

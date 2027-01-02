@@ -10,7 +10,7 @@
 //! drops it. What gifts took stands in the section with the number it was taken of (`given`): it says what comes back when a gift is
 //! undone, however much later, and is gone once that number was read or typed in anew.
 //!
-//! The agent (`shared/backpack_record.py`) reads and writes the same file, but only the ingredients: cooking takes them off as it goes.
+//! The agent uses the same inventory crate in-process, persisting the ingredients and their write guards after each round.
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -27,18 +27,11 @@ use super::materials::{lists_all_of, tabs, valid_material_id, Material, MATERIAL
 use super::reading::{Found, Kept, NotKept, Unsaved};
 
 mod earlier;
-mod given;
-mod ingredients;
-mod inventory;
-mod number;
-mod tab;
 pub(crate) use earlier::PLACE as EARLIER_PLACE;
-use ingredients::{Ingredients, Reading};
-use inventory::{Inventory, Seen, INGREDIENTS};
-use number::{Touched, MAX_COUNT};
+use maapetit_inventory::{Ingredients, Inventory, Reading, Seen, Touched, INGREDIENTS, MAX_COUNT};
 
 pub(super) const FORM: Form = Form { version: 1, parts: &[SECTIONS], whole: false, from_earlier: |file| file, told };
-/// `{"<tab>" | "ingredients": section}`. What a section says is for `inventory` to tell: one that makes no sense stays as it is.
+/// Tab counts, ingredients and balance metadata. Inventory alone interprets each section.
 const SECTIONS: Part = Part { name: "sections", depth: 1, read: |_, section| Some(section.clone()) };
 const MAX_CELLS: usize = 4096;
 const BAD_SCAN: &str = "背包扫描结果格式无效。";
@@ -124,7 +117,7 @@ pub(crate) fn bring_in_ingredients(locked: &LockedFiles, key: &str) -> Result<()
     }
     let mut entries = FILES.read(locked.root, key, &FORM)?;
     let mut inventory = inventory_in(locked.root, key, &entries);
-    inventory.ingredients_mut()?;
+    inventory.migrate_ingredients()?;
     save(locked, key, &mut entries, &inventory, &now())
 }
 
@@ -215,7 +208,9 @@ pub(super) fn keep_scan(root: &Path, mut scan: Found) -> Result<Kept, NotKept> {
     let mut record = scan.open(root, &FILES, &FORM)?;
     let things = seen.values().flat_map(|tab| tab.things.keys().cloned()).collect();
     let mut inventory = inventory_in(root, &record.account, &record.entries);
-    record.unsaved = inventory.scan(seen, &touched(&record.entries), &record.at);
+    if !inventory.scan(seen, &touched(&record.entries), &record.at) {
+        record.unsaved.push(Unsaved::Ingredients);
+    }
     record.put(|locked, key, entries, at| save(locked, key, entries, &inventory, at))?;
     match marks::see(root, &scan, things) {
         Ok(new) => record.marked = new,
@@ -1516,6 +1511,99 @@ mod tests {
 
     fn saved() -> Result<Kept, NotKept> {
         Ok(Kept::whole(ACCOUNT, true))
+    }
+
+    #[test]
+    fn replacement_markers_survive_reload_and_do_not_move_with_gifts() {
+        let root = make_temp_root("stock-calibration");
+        let sample: Value = serde_json::from_str(include_str!("../../../../../tests/fixtures/cooking/calibrated_stock.json")).unwrap();
+        put_section(&root, ACCOUNT, INGREDIENTS, &sample, BEFORE);
+        let stock = || stored(&root, INGREDIENTS);
+        assert!(give(&root, "tika", json!({"41002": 1})));
+        assert_eq!(stock()["calibrated_us"], sample["calibrated_us"]);
+        take_back(&root, "tika");
+        assert_eq!(stock(), sample);
+
+        // Even confirming the same number is a new balance. Other levels retain their markers.
+        edit(&root, json!({"41002": [6, null, null]})).unwrap();
+        let markers = stock()["calibrated_us"]["41002"].clone();
+        assert!(markers[0].as_u64().unwrap() > 200);
+        assert_eq!(markers[1], 0);
+        edit(&root, json!({"41002": null})).unwrap();
+        assert!(stock()["items"].get("41002").is_none());
+        assert!(stock()["calibrated_us"]["41002"].as_array().unwrap().iter().all(|v| v.as_u64().unwrap() > 0));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_replaced_levels_supersede_earlier_cooks() {
+        let root = make_temp_root("stock-partial-calibration");
+        let stock = || stored(&root, INGREDIENTS);
+        // A partial scan reads one level. A second, unread level and other ingredients are not new counts.
+        stove(&root, false, json!({"41002": [6,0,0]}),
+              json!([{"material":"41002","rank":0,"stars":2,"count":null}])).unwrap();
+        let marks = stock()["calibrated_us"].clone();
+        assert!(marks["41002"][0].as_u64().unwrap() > 0);
+        assert_eq!(marks["41002"][1], 0);
+        assert_eq!(marks["41002"][2], 0);
+        assert!(marks.get("30161").is_none());
+
+        // A complete tab also settles unseen levels, except those touched after it started.
+        let fields = json!({"results":{"creatures":{"cells":1,"unknown":0,"items":[cell("41002", Some(9), 1)]}}});
+        let mut pending = Found::now(ACCOUNT, true, fields.as_object().unwrap().clone());
+        pending.since = BEFORE.into();
+        edit(&root, json!({"41002": [5,null,null]})).unwrap();
+        let typed = stock()["calibrated_us"]["41002"][0].clone();
+        keep_scan(&root, pending).unwrap();
+        let after = stock();
+        assert_eq!(after["items"]["41002"], json!([5,0,0]));
+        assert_eq!(after["calibrated_us"]["41002"][0], typed);
+        assert!(after["calibrated_us"]["41002"][1].as_u64().unwrap() > 0);
+        assert!(after["calibrated_us"]["41001"][2].as_u64().unwrap() > 0);
+        assert!(after["calibrated_us"].get("30161").is_none());
+        stove(&root, true, json!({}), json!([])).unwrap();
+        assert!(stock()["calibrated_us"]["30161"][0].as_u64().unwrap() > 0);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// What was used between the scan and the start of the host that takes it in still has to come off.
+    #[test]
+    fn a_scan_that_was_left_over_counts_from_when_it_looked() {
+        let root = make_temp_root("stock-left-over");
+        let left = |fields: Value, at: &str| Found { since: at.into(), left_at: Some(at.into()), ..Found::now(ACCOUNT, true, fields.as_object().unwrap().clone()) };
+        let us = |at: &str| chrono::DateTime::parse_from_rfc3339(at).unwrap().timestamp_micros();
+        let tabs = json!({
+            "planting": { "cells": 1, "unknown": 0, "items": [cell("30104", Some(15), 0)] },
+            "creatures": { "cells": 1, "unknown": 0, "items": [cell("41002", Some(9), 1)] },
+        });
+        keep_scan(&root, left(json!({ "results": tabs }), BEFORE)).unwrap();
+        assert_eq!(stored(&root, "balances")["calibrated_us"]["30104"], json!([us(BEFORE), 0, 0]));
+        assert_eq!(stored(&root, INGREDIENTS)["calibrated_us"]["41002"], json!(vec![us(BEFORE); 3]));
+        let later = "2026-12-01T09:00:00Z";
+        keep_ingredients(&root, left(json!({ "whole": false, "items": { "41002": [8, 0, 0] }, "unresolved": [] }), later)).unwrap();
+        assert_eq!(stored(&root, INGREDIENTS)["calibrated_us"]["41002"], json!([us(later), us(BEFORE), us(BEFORE)]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn markers_that_make_no_sense_keep_nobody_from_changing_a_number_and_a_whole_look_begins_them_anew() {
+        let root = make_temp_root("stock-bad-markers");
+        let bad = json!({ "calibrated_us": { "30104": [1] } });
+        let break_them = || put_section(&root, ACCOUNT, "balances", &bad, BEFORE);
+        let wood = |count: u64, unknown: u64| json!({ "planting": { "items": { "30104": count }, "unknown": unknown } });
+        save(&root, wood(20, 0)).unwrap();
+        break_them();
+        let view = edit(&root, json!({ "30104": [12], "41002": [6, 0, 0] })).unwrap();
+        assert_eq!((held(&view, "30104"), &view["inventory"]["unreadable"]), (json!([12]), &json!([])));
+        assert!(give(&root, "tika", json!({ "30104": 1, "41002": 1 })));
+        assert_eq!(held(&save(&root, wood(9, 1)).unwrap(), "30104"), json!([9]));
+        assert_eq!(stored(&root, "balances"), bad, "what nobody can read stays as it is");
+        save(&root, wood(7, 0)).unwrap();
+        assert!(stored(&root, "balances")["calibrated_us"]["30104"][0].as_u64().unwrap() > 1);
+        break_them();
+        stove(&root, true, json!({}), json!([])).unwrap();
+        assert_eq!(stored(&root, "balances"), json!({ "calibrated_us": {} }));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

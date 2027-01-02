@@ -243,6 +243,8 @@ def package(runtime, executable, output, *, identity="-", notary_profile=None, s
     shutil.copytree(runtime, resources/"runtime", symlinks=True, ignore=release.runtime_ignored)
     (app/"Contents/MacOS").mkdir()
     shutil.copy2(executable, app/"Contents/MacOS/MaaPetit")
+    library = executable.with_name("libmaapetit_inventory.dylib")
+    shutil.copy2(library, resources/"runtime"/library.name)
     config = release.read_json(ROOT/"client/src-tauri/tauri.conf.json")
     bundle_version = release.expected_client_version(ROOT).split("-")[0]
     info = {"CFBundleName": "MaaPetit", "CFBundleDisplayName": "MaaPetit",

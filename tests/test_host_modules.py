@@ -38,11 +38,11 @@ def circles(uses: dict[str, set[str]]) -> list[str]:
     return sorted(name for name in uses if name in reached(name))
 
 
-def modules() -> dict[str, str]:
+def modules(folder: Path = SOURCES) -> dict[str, str]:
     """The source of each, without its tests."""
     sources: dict[str, str] = {}
-    for path in SOURCES.rglob("*.rs"):
-        name = path.relative_to(SOURCES).parts[0].removesuffix(".rs")
+    for path in folder.rglob("*.rs"):
+        name = path.relative_to(folder).parts[0].removesuffix(".rs")
         if name != "lib":
             sources[name] = sources.get(name, "") + path.read_text(encoding="utf-8").split("#[cfg(test)]")[0]
     return sources
@@ -66,6 +66,16 @@ def tells_where(source: str) -> list[str]:
 def test_no_two_modules_lean_on_each_other():
     sources = modules()
     assert len(sources) > 20 and circles(leans(sources)) == []
+
+
+def test_inventory_does_not_open_accounts_or_depend_on_the_host():
+    inventory = ROOT / "client/src-tauri/crates/maapetit-inventory"
+    sources = modules(inventory / "src")
+    assert {"balance", "ingredients", "inventory", "snapshot", "ffi"} <= sources.keys()
+    assert circles(leans(sources)) == []
+    assert not re.search(r"^maapetit-[\w-]+\s*[.=]", (inventory / "Cargo.toml").read_text(encoding="utf-8"), re.M)
+    for name, code in sources.items():
+        assert not re.search(r"std::fs|LockedFiles|account_files|tauri::", code), name
 
 
 def test_a_record_is_kept_by_the_module_of_its_name():

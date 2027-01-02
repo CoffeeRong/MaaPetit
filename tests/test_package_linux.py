@@ -37,6 +37,8 @@ class TestPackageLinuxHelpers(unittest.TestCase):
                 input=b"int main(void) { return 0; }\n", check=True,
             )
             shutil.copy2(executable, root / "maapetitd")
+            library = root / "libmaapetit_inventory.so"
+            shutil.copy2(executable, library)
             original = executable.read_bytes()
             self.assertIn(b".debug_info\0", original)
 
@@ -52,7 +54,7 @@ class TestPackageLinuxHelpers(unittest.TestCase):
             with tarfile.open(archive) as tar:
                 tar.extractall(unpacked, filter="data")
             manifest = json.loads((unpacked / "integrity-manifest.json").read_bytes())
-            for source, name in ((executable, "MaaPetit"), (root / "maapetitd", "maapetitd")):
+            for source, name in ((executable, "MaaPetit"), (root / "maapetitd", "maapetitd"), (library, library.name)):
                 with self.subTest(name=name):
                     self.assertEqual(source.read_bytes(), original)
                     binary = unpacked / name

@@ -7,13 +7,13 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 /// No list of materials in a record is longer.
-pub(crate) const MAX_MATERIALS: usize = 4096;
+pub const MAX_MATERIALS: usize = 4096;
 /// The list of all ingredients in free cooking.
-pub(crate) const STOVE: &str = "stove";
+pub const STOVE: &str = "stove";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Material {
+pub struct Material {
     id: u64,
     category: String,
     /// Background rank: 0 white, 1 blue, 2 purple, 3 gold.
@@ -26,28 +26,28 @@ pub(crate) struct Material {
 
 impl Material {
     /// It is cooked with, so it has a number for each star level.
-    pub(crate) fn is_ingredient(&self) -> bool {
+    pub fn is_ingredient(&self) -> bool {
         !self.cooking_tags.is_empty()
     }
 
     /// How many star levels are counted apart: 1 for what has none, and for what is no ingredient.
-    pub(crate) fn levels(&self) -> usize {
+    pub fn levels(&self) -> usize {
         if self.is_ingredient() { self.sell_prices.len() } else { 1 }
     }
 
     /// All there is of it can be seen at the place.
-    pub(crate) fn shown_at(&self, place: &str) -> bool {
+    pub fn shown_at(&self, place: &str) -> bool {
         PLACES.get(place).is_some_and(|categories| categories.contains(&self.category))
     }
 
     /// The tab of the backpack that shows all of it.
-    pub(crate) fn tab(&self) -> Option<&'static str> {
+    pub fn tab(&self) -> Option<&'static str> {
         tabs().find(|tab| self.shown_at(tab))
     }
 }
 
 /// By id.
-pub(crate) static MATERIALS: LazyLock<BTreeMap<String, Material>> = LazyLock::new(|| {
+pub static MATERIALS: LazyLock<BTreeMap<String, Material>> = LazyLock::new(|| {
     #[derive(Deserialize)]
     struct Table {
         items: Vec<Material>,
@@ -67,22 +67,22 @@ fn king_oyster_mushroom() -> Material {
 
 /// Place -> the kinds of things it shows all of: the categories of the materials, or the furniture or the outfits. None where our
 /// lists do not have everything that can be there.
-pub(crate) static PLACES: LazyLock<BTreeMap<String, BTreeSet<String>>> = LazyLock::new(|| {
+pub static PLACES: LazyLock<BTreeMap<String, BTreeSet<String>>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../../resource/data/item_places.json"))
         .expect("invalid table of places")
 });
 
 /// The tabs of the backpack, under their names in its record: all places but the stove.
-pub(crate) fn tabs() -> impl Iterator<Item = &'static str> {
+pub fn tabs() -> impl Iterator<Item = &'static str> {
     PLACES.keys().map(String::as_str).filter(|place| *place != STOVE)
 }
 
 /// Whether our lists have everything that the tab shows.
-pub(crate) fn lists_all_of(tab: &str) -> bool {
+pub fn lists_all_of(tab: &str) -> bool {
     PLACES.get(tab).is_some_and(|kinds| !kinds.is_empty())
 }
 
-pub(crate) fn valid_material_id(id: &str) -> bool {
+pub fn valid_material_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 10 && id.bytes().all(|b| b.is_ascii_digit())
 }
 

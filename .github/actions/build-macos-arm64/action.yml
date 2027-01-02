@@ -67,7 +67,9 @@ runs:
       env:
         CARGO_INCREMENTAL: '0'
         MACOSX_DEPLOYMENT_TARGET: ${{ inputs.deployment-target }}
-      run: pnpm run build:app
+      run: |
+        pnpm run build:app
+        cargo build --manifest-path src-tauri/Cargo.toml --release --locked -p maapetit-inventory
     - name: Package and verify macOS application
       shell: bash
       env:

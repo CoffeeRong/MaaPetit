@@ -18,6 +18,7 @@ from maapetit.agent.cooking.plans.l4.auto_cook import auto_cook_task
 from maapetit.agent.cooking.recipes.l3.recipe_list import RECIPE_TABS, TabReading
 from maapetit.agent.cooking.ingredients.l4.inventory_scan import InventoryReport, scan_inventory
 from maapetit.agent.cooking.recipes.l4.recipe_scan import RecipeReport, scan_recipes
+from maapetit.agent.cooking.stock.ledger import stock_time
 from maapetit.agent.cooking.stock.units import Used
 from maapetit.agent.cooking.stove.l3.cook import CookRun
 from maapetit.agent.layers.l3.coverage import Part, Whole
@@ -148,6 +149,22 @@ def test_what_a_run_does_goes_into_the_record_of_the_one_whose_game_it_is(two_ac
     assert [key for key in (FIRST, OTHER) if MUSHROOM_SOUP in learned(key)] == ([goes_to] if goes_to else [])
     lost = [f"{UNSURE}用掉的食材没有从库存里扣，学会的菜没有记下，可以重新扫描库存和菜谱。"]
     assert [line for line in said if UNSURE in line] == ([] if goes_to else lost)
+
+
+@pytest.mark.parametrize("edited,expected", [(FIRST, [6, 6]), (OTHER, [9, 6])])
+def test_late_uid_checks_the_calibration_of_the_actual_account(two_accounts, edited, expected):
+    said = []
+    with playing(*[None] * 7, OTHER, said=said) as account:
+        assert not account.consume(carp(3), said.append)
+        file = backpack_path(edited)
+        data = json.loads(file.read_text(encoding="utf-8"))
+        stock = data["sections"]["ingredients"]
+        stock["items"][GRASS_CARP][0] = 6
+        stock["calibrated_us"] = {GRASS_CARP: [stock_time(), 0, 0]}
+        file.write_text(json.dumps(data), encoding="utf-8")
+        account.write_owed(said.append, look=True)
+    assert left(FIRST, OTHER) == expected
+    assert any("已扣掉" in line for line in said) == (edited == FIRST)
 
 
 def test_what_had_to_wait_is_written_in_one_go(two_accounts, monkeypatch):

@@ -32,6 +32,7 @@ uv run --frozen python scripts/release.py check
 Sync the locked Python environment with `uv` (automatically provisions CPython `3.12.10` and all pinned runtime + dev/test packages from `uv.lock`) and run `pytest`:
 
 ```powershell
+cargo build --manifest-path client/src-tauri/Cargo.toml --locked -p maapetit-inventory
 uv run --frozen ty check
 uv run --frozen pytest
 ```

@@ -150,6 +150,19 @@ async fn play(home: &Path, on: Page, name: &str, exchanges: &Value) {
         if let Some(stored) = exchange.get("stored") {
             let file = fs::read_to_string(home.join(stored[0].as_str().unwrap())).unwrap();
             let content = serde_json::from_str(&file).unwrap();
+            // A whole tab replaces even absent materials. Check the specified rows of that long table,
+            // and compare the exact set of calibrated levels independently of the host's microsecond clock.
+            let mut content = shortened(content, &stored[1], &exchange["some_stored"]);
+            for section in ["ingredients", "balances"] {
+                let Some(table) = content.pointer_mut(&format!("/sections/{section}/calibrated_us")) else { continue };
+                for levels in table.as_object_mut().unwrap().values_mut() {
+                    for stamp in levels.as_array_mut().unwrap() {
+                        if stamp.as_u64().unwrap() != 0 {
+                            *stamp = json!(1);
+                        }
+                    }
+                }
+            }
             assert_eq!(timeless(&content), timeless(&stored[1]), "{name}");
         }
     }

@@ -4,6 +4,7 @@ members = [
     "crates/maapetit-app",
     "crates/maapetit-assets",
     "crates/maapetit-account",
+    "crates/maapetit-inventory",
     "crates/maapetit-aggregator",
     "crates/maapetit-config",
     "crates/maapetit-core",
@@ -28,6 +29,7 @@ resolver = "2"
 maapetit-app = { path = "crates/maapetit-app" }
 maapetit-assets = { path = "crates/maapetit-assets" }
 maapetit-account = { path = "crates/maapetit-account" }
+maapetit-inventory = { path = "crates/maapetit-inventory" }
 maapetit-aggregator = { path = "crates/maapetit-aggregator" }
 maapetit-config = { path = "crates/maapetit-config" }
 maapetit-core = { path = "crates/maapetit-core" }

@@ -135,8 +135,14 @@ Windows 开启系统 HDR 后，传统 8-bit 截图路径会出现高光裁切、
 | `wgc_capture.rs` | 建立 `R16G16B16A16Float`（scRGB FP16）格式的 Windows Graphics Capture 帧池，计算客户区精确裁剪矩形 `ClientCrop`（容忍 2 像素 DPI/DWM 取整误差），并在 GPU 上调度 D3D11 Compute Shader 完成曝光缩放、Max-RGB 肩部压缩与 sRGB 转换后回读 `BGR8`。 |
 | `shader.rs` | 通过 `libloading` 在运行时动态加载系统自带的 `d3dcompiler_47.dll`，将内嵌的 `hdr_tonemap.hlsl` 编译为 `cs_5_0` DXBC 字节码并存入 `OnceLock` 进程级缓存。构建主机无需安装 `fxc.exe`，`Cargo.lock` 零新增依赖；精简版系统若缺失该 DLL 也不会崩溃，仅返回错误并透明回退 8-bit 截图。 |
 | `controller_proxy.rs` | 负责 HDR 截图与 SDR 回退，使用 `MaaImageBufferSetRawData(..., CV_8UC3=16)` 直写裸像素内存，绕过高层回调封装的强制 PNG 编码与解码往返。内层 `Win32Controller` 强制 `set_screenshot_use_raw_size(true)` 保持 1:1 客户区坐标，仅在外层设置 `display_short_side: 720` 避免二次缩放。内置 `Transient`（连续 5 次重建帧池）、`WindowUnavailable`、`DeviceLost`（冷却 5 秒）与 `Fatal`（30 秒 -> 60 秒 -> 暂停直至模式或显示器句柄变更）四级退避状态机。 |
-| `ffi.rs` | 持有代理控制器和回调上下文，调用 `MaaCustomControllerCreate` 注册 `MaaCustomControllerCallbacks` 的 `extern "C"` 跳板函数，所有跨 FFI 回调入口均包裹 `catch_unwind`，杜绝 panic 跨越 C ABI 造成未定义行为。 |
+| `system/hdr/src/ffi.rs` | 持有代理控制器和回调上下文，调用 `MaaCustomControllerCreate` 注册 `MaaCustomControllerCallbacks` 的 `extern "C"` 跳板函数，所有跨 FFI 回调入口均包裹 `catch_unwind`，杜绝 panic 跨越 C ABI 造成未定义行为。 |
 | `managed.rs` | 定义按字段声明顺序析构的 `ControllerBound<H, ManagedController>` RAII 守卫，导出 `BoundTasker` 与 `BoundAgentClient`。Rust 保证字段 `handle`（C++ `Tasker` 或 `AgentClient`）严格先于 `_controller` 析构，随后 `HdrControllerHandle::drop` 按 `ClearSinks -> 释放回调 -> MaaControllerDestroy -> 释放上下文` 顺序清理，避免悬空指针（UAF）。 |
+
+### 库存计算与存储
+
+`maapetit-inventory` 对数量、星级、可信度、盘点顺序和消耗作判断。库不选账号、不打开存档，也不依赖桌面运行时。Rust 主机直接调用它，智能体通过 `shared/inventory_native.py` 加载同一 crate 的动态库。C ABI 只接收进程内快照和结构化操作。扫描仍由智能体核对同一格的多帧读数，结算时才交给库存库。
+
+`maapetit-account` 持有主机端的账号锁并负责落盘。做菜期间智能体沿用同一把文件锁，每轮在锁内重新读入最新快照，调用库计算后原子写入。估算只改变本进程的临时快照，无需启动主机服务。
 
 ## Axum 局域网 Web 服务（`crates/maapetit-web/src/` / `crates/maapetit-maa/src/events.rs`）
 

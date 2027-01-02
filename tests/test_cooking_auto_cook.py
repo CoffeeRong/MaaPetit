@@ -4222,12 +4222,12 @@ class StockRecordTest(unittest.TestCase):
             taken = account.consume([Used("苹果", 0, None, 5), Used("青鱼", 0, 3, 2), Used("鲑鱼", 0, None, 1)],
                                     logs.append)
             self.assertEqual([account.stock.count(name) for name in ("苹果", "青鱼")], [7, 6])
-            self.assertEqual(taken, ["苹果", "青鱼"])  # what was taken off, for the caller's log
+            self.assertEqual(taken, {"苹果": 5, "青鱼": 2})  # what was taken off, for the caller's log
             # A record that cannot be written takes nothing off, and says so once.
             from maapetit.agent.cooking.record import CookingRecordError
             with patch("maapetit.agent.cooking.record.consume_inventory", side_effect=CookingRecordError("disk full")):
-                self.assertEqual(account.consume([Used("苹果", 0, None, 1)], logs.append), [])
-                self.assertEqual(account.consume([Used("苹果", 0, None, 1)], logs.append), [])
+                self.assertEqual(account.consume([Used("苹果", 0, None, 1)], logs.append), {})
+                self.assertEqual(account.consume([Used("苹果", 0, None, 1)], logs.append), {})
         self.assertEqual(logs, ["库存记录里没有「鲑鱼」的数量，没有扣。", "用掉的食材没能记进库存记录：disk full"])
 
     def test_the_inventory_record_says_whether_a_slot_has_a_unit(self):

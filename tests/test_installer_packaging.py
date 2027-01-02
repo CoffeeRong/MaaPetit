@@ -245,6 +245,7 @@ class InstallerPackagingTests(unittest.TestCase):
                 executable = root / 'mxu.exe'
                 executable.write_bytes(b'MZ-fixture-client')
                 (root / 'maapetitd.exe').write_bytes(b'MZ-fixture-daemon')
+                (root / 'maapetit_inventory.dll').write_bytes(b'MZ-fixture-inventory')
                 (root / "interface.json").write_text('{"version":"0.2.2"}')
                 source = root / "source.py"
                 source.write_text('pass')

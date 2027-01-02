@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+maapetit-inventory.workspace = true
 log.workspace = true
 chrono.workspace = true
 maapetit-storage.workspace = true

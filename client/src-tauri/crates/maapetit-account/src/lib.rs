@@ -17,7 +17,7 @@ mod ingredient_groups;
 mod ledger;
 mod lock;
 mod marks;
-mod materials;
+use maapetit_inventory::materials;
 mod neighbors;
 mod redeem_codes;
 mod report_stats;

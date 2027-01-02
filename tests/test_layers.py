@@ -511,6 +511,8 @@ FISHING = re.compile(r"fish|coastal|inland|pond|cast_aim|star_orders|ui_overlays
 RECORDS = (f"{A}cooking.record", f"{A}shared.account_files", f"{A}shared.backpack_record")
 # What the program keeps for the player: whoever does this asks somebody else's files.
 KEPT = (
+    Owner("the native inventory binding", imports(f"{A}shared.inventory_native"), "shared/inventory.py",
+          "Ask shared.inventory for counts and changes. Only it owns a native snapshot."),
     Owner("where the program keeps its files, and which one is an account's", opens_below("config"), "shared/account_files.py",
           "Ask account_file(), or config_dir() for a file that is no account's."),
     Owner("which account counts", reads("active_game_account"), "shared/current_account.py", "Ask RunAccount."),
