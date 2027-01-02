@@ -464,11 +464,16 @@ def run_coastal_route_test(
     cache_root: Path | str | None = None,
     motion_driver: Any | None = None,
     map_session: MapViewSession | None = None,
-    use_game_cache: bool = False,
+    use_game_cache: bool | str | None = None,
     game_cache_root: Path | str | None = None,
     account_uid: str = "",
 ) -> CoastalRouteTestResult:
     """自动生成环岛巡海路线标注图，并以「贴海走线 + 镜头朝海」模式闭环执行巡海测试（支持零全景缓存地图直启）。"""
+    from maapetit.agent.navigation.game_cache_map import resolve_game_cache_read_policy
+    cache_policy = resolve_game_cache_read_policy(runtime, explicit=use_game_cache)
+    allow_cache = cache_policy.allowed
+    explicit_on = cache_policy.explicit_on
+    explicit_off = cache_policy.explicit_off
     store = IslandCacheStore(cache_root)
     runtime_base = store.root.parent if store.root.name == "islands" else store.root
     loaded = _load_verified_island_cache(
@@ -477,7 +482,10 @@ def run_coastal_route_test(
         island_id=island_id,
         game_cache_root=game_cache_root,
         account_uid=account_uid,
-        use_game_cache=use_game_cache,
+        allow_game_cache=allow_cache,
+        explicit_cache_requested=explicit_on,
+        explicit_cache_disabled=explicit_off,
+        prefer_existing_store=True,
         prefer_navmesh=False,
         task_label="巡海测试",
     )
@@ -493,8 +501,10 @@ def run_coastal_route_test(
     cal = loaded.cal
     is_cache_only = loaded.is_cache_only
 
-    if grid.terrain is None or "coastal_dock_runs" not in (grid.meta or {}):
-        attach_terrain_from_meta(runtime, grid, meta)
+    if allow_cache and (
+        grid.terrain is None or "coastal_dock_runs" not in (grid.meta or {})
+    ):
+        attach_terrain_from_meta(runtime, grid, meta, allow_game_cache=True)
 
     planet_name = str(meta.get("planet_name") or cid)
     ph, pw = pano.shape[:2]
@@ -578,6 +588,7 @@ def run_coastal_route_test(
         anc0 = _locate_player_anchor(
             runtime, pano_cache, h_rect, session=session, self_name=self_name, planet_name=planet_name,
             coord_mapper=coord_mapper, cache_root=store.root, island_id=cid,
+            allow_game_cache=allow_cache,
         )
         if anc0 is None or runtime.stopped:
             runtime.log("巡海测试中止：未能在 M 大地图上定位角色起点。")
@@ -788,6 +799,7 @@ def run_coastal_route_test(
                     runtime, pano_cache, h_rect, session=session, self_name=self_name,
                     planet_name=planet_name, predicted_xy=(pose.x, pose.y),
                     coord_mapper=coord_mapper, cache_root=store.root, island_id=cid,
+                    allow_game_cache=allow_cache,
                 )
                 if anc is not None:
                     # 关键物理补偿：M 图橙箭头显示的是角色身体朝向（cam_yaw + last_body_offset_deg），
@@ -867,8 +879,7 @@ class CoastalRouteTestAction(CustomAction):
         cw = bool(params.get("clockwise", True))
         laps = max(1, int(params.get("laps", 1) or 1))
         export_only = bool(params.get("export_only", False))
-        raw_cache = params.get("use_game_cache")
-        use_cache = False if raw_cache in (None, "") else str(raw_cache).strip().lower() in ("1", "true", "yes", "on")
+        use_cache = params.get("use_game_cache")
         runtime = Runtime(context)
         return run_coastal_route_test(
             runtime,

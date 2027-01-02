@@ -59,7 +59,10 @@ class MapPlayerLocateAction(CustomAction):
 
         from maapetit.agent.runtime_paths import data_directory
 
+        from maapetit.agent.navigation.game_cache_map import resolve_game_cache_read_enabled
+
         resolved_mode = resolve_position_calibration_mode(context, explicit_mode=explicit_mode)
+        allow_cache = resolve_game_cache_read_enabled(context)
         cache_dir = data_directory(app_root()) / "cache" / "islands"
         has_island_cache = cache_dir.is_dir() and bool(IslandCacheStore(cache_dir).list_island_ids())
 
@@ -84,6 +87,7 @@ class MapPlayerLocateAction(CustomAction):
                 target_name=target_name or None,
                 max_steps=max_steps,
                 zoom_max=zoom_max,
+                allow_game_cache=allow_cache,
                 enable_ocr=enable_ocr or bool(target_name),
             )
             if pos3d is not None:

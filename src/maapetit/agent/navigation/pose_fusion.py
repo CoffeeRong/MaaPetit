@@ -765,6 +765,7 @@ def reprobe_player_on_map(
     context: Any = None,
     cache_root: Any = None,
     island_id: str = "",
+    allow_game_cache: bool = False,
 ) -> PlayerMapAnchor | None:
     """安全开图闭环定位：「缩放到最大 → 中心帧 → 离屏小箭头顺向追 → 定向拖拽 → 螺旋兜底」。
 
@@ -808,6 +809,7 @@ def reprobe_player_on_map(
                     predicted_pano_xy=predicted_xy,
                     ensure_map_open=True,
                     close_on_finish=True,
+                    allow_game_cache=allow_game_cache,
                 )
             except (TaskStopped, GameWindowClosed):
                 raise

@@ -2969,7 +2969,7 @@ export default {
     freeNoticeMirrorNote:
       'Lưu ý: MirrorChyan chỉ là máy chủ tải tốc độ cao bên thứ ba tùy chọn. Bản thân MaaPetit hoàn toàn miễn phí và không liên quan đến bất kỳ người bán lại nào.',
     disclaimerBody:
-      'MaaPetit là công cụ mã nguồn mở không chính thức, không liên kết với nhà phát triển game. Công cụ chỉ tương tác với Petit Planet qua ảnh chụp màn hình và mô phỏng thao tác, không sửa tệp game hay đọc/ghi bộ nhớ, tuy nhiên công cụ bên thứ ba vẫn có thể vi phạm điều khoản game. ',
+      'MaaPetit là công cụ mã nguồn mở không chính thức, không liên kết với nhà phát triển game. Ở trạng thái mặc định, công cụ chỉ tương tác với Petit Planet qua ảnh chụp màn hình và mô phỏng thao tác, không sửa tệp game, không đọc/ghi bộ nhớ và không đọc bộ nhớ đệm cục bộ của game (chỉ đọc ở chế độ chỉ đọc bộ nhớ đệm bản đồ cục bộ khi bạn chủ động bật tùy chọn nâng cao trong cài đặt), tuy nhiên công cụ bên thứ ba vẫn có thể vi phạm điều khoản game. ',
     disclaimerRisk: 'Bạn tự chịu rủi ro khi sử dụng.',
     acceptNotice: 'Tôi hiểu MaaPetit hoàn toàn miễn phí, mã nguồn mở và chấp nhận thông báo trên',
     goalsPrompt:

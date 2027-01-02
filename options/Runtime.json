@@ -8,7 +8,8 @@
     "DirectMLAcceleration",
     "NetworkReconnect",
     "PlayerPositionCalibration",
-    "MapCheckpointDensity"
+    "MapCheckpointDensity",
+    "AllowGameCacheRead"
   ],
   "setting": [
     {
@@ -18,7 +19,8 @@
         "GameDisplayProfile",
         "DirectMLAcceleration",
         "PlayerPositionCalibration",
-        "MapCheckpointDensity"
+        "MapCheckpointDensity",
+        "AllowGameCacheRead"
       ],
       "default_expand": true
     },
@@ -404,6 +406,38 @@
             "MaaPetit_MapCheckpointDensity": {
               "custom_action_param": {
                 "density": "high"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AllowGameCacheRead": {
+      "type": "switch",
+      "label": "$option.AllowGameCacheRead.label",
+      "description": "$option.AllowGameCacheRead.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on",
+          "description": "$option.AllowGameCacheRead.case.Yes.description",
+          "caution": true,
+          "pipeline_override": {
+            "MaaPetit_GameCacheRead": {
+              "custom_action_param": {
+                "enabled": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_GameCacheRead": {
+              "custom_action_param": {
+                "enabled": false
               }
             }
           }

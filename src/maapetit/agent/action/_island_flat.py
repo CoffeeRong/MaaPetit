@@ -339,7 +339,13 @@ def attach_terrain(
     return True
 
 
-def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | None) -> bool:
+def attach_terrain_from_meta(
+    runtime: Any,
+    grid: Any,
+    meta: dict[str, Any] | None,
+    *,
+    allow_game_cache: bool = False,
+) -> bool:
     """pano 建图/增量更新：按 meta 里的 `game_cache` + `world_grid` 回挂高程（失败只告警不改图）。"""
     info = (meta or {}).get("game_cache")
     wg = (meta or {}).get("world_grid")
@@ -348,11 +354,10 @@ def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | Non
         return False
     try:
         from maapetit.agent.navigation.game_cache import WorldGrid
-        from maapetit.agent.navigation.game_cache_map import (
-            check_existing_cache_account,
-            resolve_active_cache_uid,
-            select_cache_set,
-        )
+        from maapetit.agent.navigation.game_cache_map import select_cache_set
+        if not allow_game_cache:
+            runtime.log(f"[警告] {DEGRADE_NOTE}（未开启「允许读取游戏本地缓存」）")
+            return False
         # 米制格宽必须行列一致：不校验就会把全岛高度硬拉成残图的行数，高程错位。
         m_per_w = float(wg["meters_per_cell"]) * float(wg["width"])
         m_per_h = float(wg["meters_per_cell"]) * float(wg["height"])
@@ -370,6 +375,7 @@ def attach_terrain_from_meta(runtime: Any, grid: Any, meta: dict[str, Any] | Non
             island_id=str((meta or {}).get("island_id") or ""),
             active_uid=active_uid,
             cache_root=info.get("root"),
+            allow_disk_probe=True,
         )
         if acct_status != "ok":
             runtime.log(f"[警告] 缓存高程归属校验未通过（{acct_status}），已跳过跨账号高程挂接。{DEGRADE_NOTE}")
@@ -411,6 +417,7 @@ def run_flat_map_import[T](
     detect_objects: bool = True,
     nav_world: Any = None,
     nav_path: Path | str | None = None,
+    allow_game_cache: bool = False,
 ) -> T:
     """把 BPP 的 `live_stitched_square.png` 平面图导入为本地底图（A 的离线入口）。
 
@@ -446,6 +453,7 @@ def run_flat_map_import[T](
     id_acct_tag = extract_cache_account_tag(None, island_id=bundle_cache_id)
     acct_tag = reg_acct_tag or id_acct_tag
     active_uid = resolve_active_cache_uid(runtime)
+    allow_cache_probe = bool(allow_game_cache)
     active_tag = account_cache_tag(active_uid)
     use_bundle_id = bool(bundle_cache_id and (not reg_acct_tag or id_acct_tag == reg_acct_tag))
     if use_bundle_id:
@@ -467,7 +475,7 @@ def run_flat_map_import[T](
                 if existing_tag_by_id:
                     if not (active_tag and existing_tag_by_id == active_tag):
                         use_bundle_id = False
-                elif check_existing_cache_account(existing_meta_by_id, island_id=bundle_cache_id, active_uid=active_uid) != "ok":
+                elif check_existing_cache_account(existing_meta_by_id, island_id=bundle_cache_id, active_uid=active_uid, allow_disk_probe=allow_cache_probe) != "ok":
                     use_bundle_id = False
     if use_bundle_id:
         # 纯缓存 bundle 已通过账号归属核验，保留其隔离标识，严禁被基于图像的 dHash 匹配覆盖成他账号目录。
@@ -489,7 +497,7 @@ def run_flat_map_import[T](
                 # 当前导入未携带账号标签且无法识别活跃 UID：严禁覆写已归属特定账号的目录。
                 if matched_tag:
                     matched_id = None
-                elif check_existing_cache_account(matched_meta, island_id=matched_id, active_uid=active_uid) != "ok":
+                elif check_existing_cache_account(matched_meta, island_id=matched_id, active_uid=active_uid, allow_disk_probe=allow_cache_probe) != "ok":
                     matched_id = None
         existing_id = matched_id
         if existing_id:
@@ -551,12 +559,17 @@ def try_flat_map_source[T](
     export_diagnostic: bool, refresh_approach: Callable[[Any, Any], Any],
     save_artifacts: Callable[..., str], result_cls: Callable[..., T],
     game_cache_root: str | Path | None = None,
+    allow_game_cache: bool = False,
 ) -> T | None:
     """`map_source=flat*` 时读取平面图；非平面源返回 None 交给主流程。"""
     source = str(map_source or "pano").strip().lower()
     if source not in ("flat", "flat_scan", "flat_map", "game_cache", "flat_cache"):
         return None
+    allow_cache = bool(allow_game_cache)
     if source == "game_cache":
+        if not allow_cache:
+            runtime.log("游戏缓存 B 读取已禁用：请在设置中开启「允许读取游戏本地缓存」后再使用纯缓存建图。")
+            return result_cls(succeeded=False, reason="game_cache_disabled")
         try:
             from maapetit.agent.navigation.game_cache_map import (
                 AmbiguousGameCacheAccountError,
@@ -585,6 +598,7 @@ def try_flat_map_source[T](
             refresh_approach=refresh_approach, save_artifacts=save_artifacts,
             result_cls=result_cls, detect_objects=False,
             nav_world=world, nav_path=chosen.nav_path,
+            allow_game_cache=allow_cache,
         )
     flat_dir = resolve_flat_map_dir(store, flat_map_dir)
     try:
@@ -598,6 +612,9 @@ def try_flat_map_source[T](
         return None
     nav_world, nav_path = None, None
     if source == "flat_cache":
+        if not allow_cache:
+            runtime.log("游戏缓存 B 读取已禁用：请在设置中开启「允许读取游戏本地缓存」后再使用平面图 + 游戏缓存融合建图。")
+            return result_cls(succeeded=False, reason="game_cache_disabled")
         try:
             from maapetit.agent.navigation.game_cache_map import (
                 AmbiguousGameCacheAccountError,
@@ -629,7 +646,7 @@ def try_flat_map_source[T](
         runtime, store=store, detector=detector, bundle=bundle, planet_name=planet_name,
         resolution_px=resolution_px, export_diagnostic=export_diagnostic,
         refresh_approach=refresh_approach, save_artifacts=save_artifacts, result_cls=result_cls,
-        nav_world=nav_world, nav_path=nav_path,
+        nav_world=nav_world, nav_path=nav_path, allow_game_cache=allow_cache,
     )
 
 

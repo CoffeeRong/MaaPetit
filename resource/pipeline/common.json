@@ -502,7 +502,7 @@
     "custom_action": "maapetit.minimap_goto",
     "custom_action_param": {
       "standby_sec": 25.0,
-      "use_game_cache": true
+      "use_game_cache": "inherit"
     },
     "timeout": 900000
   },

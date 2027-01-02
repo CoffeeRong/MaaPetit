@@ -84,15 +84,8 @@ def _normalize_mode(raw: object) -> str | None:
 
 
 def _extract_mode_from_mxu_config(cfg: dict[str, Any] | None) -> str | None:
-    if not isinstance(cfg, dict):
-        return None
-    gov = cfg.get("globalOptionValues")
-    if not isinstance(gov, dict):
-        settings = cfg.get("settings")
-        gov = settings.get("globalOptionValues") if isinstance(settings, dict) else None
-    if not isinstance(gov, dict):
-        return None
-    entry = gov.get(POSITION_CALIBRATION_OPTION)
+    from maapetit.agent.client_config import mxu_global_option
+    entry = mxu_global_option(cfg, POSITION_CALIBRATION_OPTION)
     if isinstance(entry, str):
         return _normalize_mode(entry)
     if isinstance(entry, dict):
@@ -155,15 +148,8 @@ def _normalize_density(raw: object) -> MapCheckpointDensity | None:
 
 
 def _extract_density_from_mxu_config(cfg: dict[str, Any] | None) -> MapCheckpointDensity | None:
-    if not isinstance(cfg, dict):
-        return None
-    gov = cfg.get("globalOptionValues")
-    if not isinstance(gov, dict):
-        settings = cfg.get("settings")
-        gov = settings.get("globalOptionValues") if isinstance(settings, dict) else None
-    if not isinstance(gov, dict):
-        return None
-    entry = gov.get(MAP_CHECKPOINT_DENSITY_OPTION)
+    from maapetit.agent.client_config import mxu_global_option
+    entry = mxu_global_option(cfg, MAP_CHECKPOINT_DENSITY_OPTION)
     if isinstance(entry, str):
         return _normalize_density(entry)
     if isinstance(entry, dict):
@@ -236,6 +222,7 @@ class ImageRecognitionCalibrator:
         max_steps: int = 16,
         zoom_max: bool = True,
         enable_ocr: bool = False,
+        allow_game_cache: bool = False,
         **kwargs: Any,
     ) -> PlayerPosition3D | None:
         del kwargs
@@ -291,13 +278,14 @@ class ImageRecognitionCalibrator:
             from maapetit.agent.action.minimap_goto import _build_in_memory_pano_cache
             from ._pose_reprobe import locate_player_on_pano_detailed
 
+            allow_cache_probe = bool(allow_game_cache)
             active_uid = resolve_active_cache_uid(runtime)
             for cid in cids:
                 pano_bgr = store.load_pano(cid)
                 meta = store.load_meta(cid)
                 if pano_bgr is None or not meta or is_synthetic_cache_pano(meta):
                     continue
-                if check_existing_cache_account(meta, island_id=cid, active_uid=active_uid) != "ok":
+                if check_existing_cache_account(meta, island_id=cid, active_uid=active_uid, allow_disk_probe=allow_cache_probe) != "ok":
                     continue
                 pc, h_rect = _build_in_memory_pano_cache(pano_bgr, meta, store.island_dir(cid), runtime)
                 det_p = locate_player_on_pano_detailed(
@@ -316,7 +304,7 @@ class ImageRecognitionCalibrator:
                 mapper = (
                     coord_mapper
                     if (coord_mapper is not None and (not coord_mapper.island_id or coord_mapper.island_id == cid))
-                    else IslandCoordinateMapper.from_island_cache(store, cid, runtime=runtime)
+                    else IslandCoordinateMapper.from_island_cache(store, cid, runtime=runtime, allow_game_cache=allow_cache_probe)
                 )
                 eff_yaw = float(det_p.yaw_deg) if det_p.yaw_known else yaw_deg
                 eff_yaw_known = bool(det_p.yaw_known or yaw_deg is not None)
@@ -450,6 +438,7 @@ def query_player_position(
     max_steps: int = 16,
     zoom_max: bool = True,
     root: Path | str | None = None,
+    allow_game_cache: bool | None = None,
     **kwargs: Any,
 ) -> PlayerPosition3D | None:
     """统一实时角色三维位置查询入口。
@@ -482,6 +471,13 @@ def query_player_position(
         if len(ids) == 1:
             eff_island = ids[0]
 
+    from maapetit.agent.navigation.game_cache_map import resolve_game_cache_read_enabled
+
+    eff_allow_cache = resolve_game_cache_read_enabled(
+        context if context is not None else runtime,
+        explicit=allow_game_cache,
+        root=eff_root,
+    )
     return calibrator.calibrate(
         runtime,
         cache_root=eff_cache,
@@ -493,6 +489,7 @@ def query_player_position(
         edge_pair=edge_pair,
         max_steps=max_steps,
         zoom_max=zoom_max,
+        allow_game_cache=eff_allow_cache,
         **kwargs,
     )
 

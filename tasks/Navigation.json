@@ -102,6 +102,47 @@
           }
         }
       ]
+    },
+    "MinimapGoto_UseGameCache": {
+      "type": "select",
+      "label": "$option.MinimapGoto_UseGameCache.label",
+      "description": "$option.MinimapGoto_UseGameCache.description",
+      "default_case": "inherit",
+      "cases": [
+        {
+          "name": "inherit",
+          "label": "$option.MinimapGoto_UseGameCache.case.inherit",
+          "pipeline_override": {
+            "MaaPetit_MinimapGoto": {
+              "custom_action_param": {
+                "use_game_cache": "inherit"
+              }
+            }
+          }
+        },
+        {
+          "name": "off",
+          "label": "$option.MinimapGoto_UseGameCache.case.off",
+          "pipeline_override": {
+            "MaaPetit_MinimapGoto": {
+              "custom_action_param": {
+                "use_game_cache": false
+              }
+            }
+          }
+        },
+        {
+          "name": "on",
+          "label": "$option.MinimapGoto_UseGameCache.case.on",
+          "pipeline_override": {
+            "MaaPetit_MinimapGoto": {
+              "custom_action_param": {
+                "use_game_cache": true
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "task": [
@@ -143,7 +184,8 @@
         "petit_macos"
       ],
       "option": [
-        "MinimapGoto_CheckpointDensity"
+        "MinimapGoto_CheckpointDensity",
+        "MinimapGoto_UseGameCache"
       ]
     },
     {

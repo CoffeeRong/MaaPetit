@@ -428,12 +428,14 @@ def _walk_leg_guarded(
 def _default_probe(
     map_session: MapViewSession, runtime: Any, pano_cache: IslandPanoramaCache, h_rect: Frame,
     self_name: str, planet_name: str | None, predicted_xy: tuple[float, float] | None, grid_rows: int, grid_cols: int,
+    *, allow_game_cache: bool = False,
 ) -> tuple[tuple[float, float], float, bool] | None:
     if callable(getattr(runtime, "swipe", None)):
         eff_r, eff_c = clamp_reprobe_grid(pano_cache.meta, grid_rows, grid_cols)
         anc = reprobe_player_on_map(
             runtime, pano_cache, h_rect, predicted_xy=predicted_xy, self_name=self_name or None,
             planet_name=planet_name, grid_rows=eff_r, grid_cols=eff_c, map_session=map_session,
+            allow_game_cache=allow_game_cache,
         )
         return None if anc is None else ((anc.x, anc.y), anc.yaw_deg, bool(anc.yaw_known))
     with map_session.open(runtime) as mframe:
@@ -476,6 +478,7 @@ def run_multi_speed_calibration(
     stall_detector: StallDetector | None = None, base_calibration: dict[str, Any] | None = None,
     probe_fn: Callable[..., tuple[tuple[float, float], float, bool] | None] | None = None,
     debug_log: Callable[[str], None] | None = None,
+    allow_game_cache: bool = False,
 ) -> dict[str, Any]:
     """执行三档移速（正常走 / 冲刺 / 慢走）+ 大角度位移夹角转镜的完整开图自动标定。"""
     cal = sanitize_calibration_dict(base_calibration)
@@ -493,7 +496,10 @@ def run_multi_speed_calibration(
         if probe_fn is not None:
             raw = probe_fn(predicted_xy=pred_xy)
             return None if raw is None else ((raw[0], float(raw[1]), bool(raw[2])) if len(raw) >= 3 else (raw[0], float(raw[1]), True))
-        return _default_probe(map_session, runtime, pano_cache, h_rect, self_name, planet_name, pred_xy, grid_rows, grid_cols)
+        return _default_probe(
+            map_session, runtime, pano_cache, h_rect, self_name, planet_name, pred_xy, grid_rows, grid_cols,
+            allow_game_cache=allow_game_cache,
+        )
 
     if motion_driver is None or getattr(runtime, "stopped", False):
         return _fallback("no_driver_or_stopped")

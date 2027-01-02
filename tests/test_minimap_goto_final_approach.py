@@ -1350,6 +1350,13 @@ def test_production_combo_navmesh_real_chord_and_precision_final_approach(
 
         class _PhysRt:
             stopped = False
+            context = SimpleNamespace(
+                get_node_data=lambda name: (
+                    {"action": "Custom", "custom_action_param": {"enabled": True}}
+                    if name == "MaaPetit_GameCacheRead"
+                    else {}
+                )
+            )
 
             def log(self, _m: str, **_: object) -> None:
                 pass

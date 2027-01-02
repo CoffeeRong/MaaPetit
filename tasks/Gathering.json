@@ -27,6 +27,7 @@
         "petit_windows"
       ],
       "option": [
+        "IslandMap_UseGameCache",
         "IslandMap_ExportDiagnostic"
       ]
     }

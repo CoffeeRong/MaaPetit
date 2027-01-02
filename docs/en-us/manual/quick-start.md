@@ -38,4 +38,4 @@ For Star Order reminders, the notice applies only to reading orders while fishin
 ![First-run notice dialog](../../images/first-run-notice-en.png)
 
 > [!NOTE]
-> MaaPetit is an unofficial open-source project unaffiliated with the game developer. It operates strictly via window screenshots and simulated keyboard/mouse input without modifying game files or reading/writing process memory. Third-party automation may still conflict with game terms of service; please evaluate the risk before use.
+> MaaPetit is an unofficial open-source project unaffiliated with the game developer. By default, it operates strictly via window screenshots and simulated keyboard/mouse input without modifying game files, reading/writing process memory, or reading local game caches (advanced mapping/navigation features only read local map caches in read-only mode if you explicitly enable the optional "Allow Reading Local Game Cache" setting). Third-party automation may still conflict with game terms of service; please evaluate the risk before use.

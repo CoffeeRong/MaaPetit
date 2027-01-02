@@ -467,14 +467,17 @@ class AxisIntersectionCalibrator:
         coord_mapper: IslandCoordinateMapper | None = None, target_name: str | None = None,
         edge_pair: str = "auto", edge_margins: tuple[float, float] | None = None,
         predicted_pano_xy: tuple[float, float] | None = None,
-        default_chunk_px: float | None = None, period_min: float | None = None, **kwargs: Any,
+        default_chunk_px: float | None = None, period_min: float | None = None,
+        allow_game_cache: bool = False, **kwargs: Any,
     ) -> PlayerPosition3D | None:
         """执行完整两线相交实时位置校准并返回 `PlayerPosition3D(x, y, z)`。"""
         del kwargs
         t0 = time.monotonic()
         mapper = coord_mapper
         if mapper is None and cache_root is not None and island_id:
-            mapper = IslandCoordinateMapper.from_island_cache(IslandCacheStore(Path(cache_root)), island_id, runtime=runtime)
+            mapper = IslandCoordinateMapper.from_island_cache(
+                IslandCacheStore(Path(cache_root)), island_id, runtime=runtime, allow_game_cache=allow_game_cache,
+            )
         if mapper is None:
             mapper = IslandCoordinateMapper(island_id=island_id, planet_name=island_id)
         world_grid = mapper.world_grid

@@ -137,6 +137,9 @@ def run_calibrate_motion(
         f"开始执行岛屿「{planet_name}」（{found_id}）三档移速与转向校准"
         f"（walk={walk_sec:.1f}s / sprint={sprint_sec:.1f}s / slow={slow_sec:.1f}s / turn_dx={int(turn_mouse_dx)}）……"
     )
+    from maapetit.agent.navigation.game_cache_map import resolve_game_cache_read_enabled
+
+    allow_cache = resolve_game_cache_read_enabled(runtime)
     cal = run_multi_speed_calibration(
         runtime, pano_cache, grid, h_rect, map_session=session, motion_driver=driver,
         self_name=self_name, planet_name=planet_name,
@@ -145,6 +148,7 @@ def run_calibrate_motion(
         walk_sec=walk_sec, sprint_sec=sprint_sec, slow_sec=slow_sec,
         turn_mouse_dx=int(turn_mouse_dx), turn_walk_sec=turn_walk_sec,
         base_calibration=old_cal, probe_fn=probe_fn, debug_log=runtime.log,
+        allow_game_cache=allow_cache,
     )
     if self_name:
         cal["self_player_name"] = self_name

@@ -258,12 +258,14 @@ def _probe_pano_pose(
     map_session: MapViewSession, runtime: Any, pano_cache: IslandPanoramaCache,
     h_rect: Frame, self_name: str, *, planet_name: str | None = None,
     predicted_xy: tuple[float, float] | None = None, grid_rows: int = 4, grid_cols: int = 4,
+    allow_game_cache: bool = False,
 ) -> tuple[tuple[float, float], float, bool] | None:
     if callable(getattr(runtime, "swipe", None)):
         eff_r, eff_c = clamp_reprobe_grid(pano_cache.meta, grid_rows, grid_cols)
         anc = reprobe_player_on_map(
             runtime, pano_cache, h_rect, predicted_xy=predicted_xy, self_name=self_name or None,
             planet_name=planet_name, grid_rows=eff_r, grid_cols=eff_c, map_session=map_session,
+            allow_game_cache=allow_game_cache,
         )
         return None if anc is None else ((anc.x, anc.y), anc.yaw_deg, bool(anc.yaw_known))
     with map_session.open(runtime) as mframe:
@@ -292,6 +294,7 @@ def run_safe_auto_calibration(
     grid_rows: int = 4, grid_cols: int = 4, walk_sec: float = 1.2, turn_mouse_dx: int = 360,
     turn_walk_sec: float = 0.40, stall_detector: StallDetector | None = None,
     base_calibration: dict[str, Any] | None = None, avoid_points: Any = (),
+    allow_game_cache: bool = False,
 ) -> dict[str, Any]:
     """两段式安全自动标定：先直行测 `v_walk` 并对齐角色/相机角 `mid_yaw`，再大角度转镜+短步测 `deg_per_mouse_px`。"""
     cal = default_calibration()
@@ -335,6 +338,7 @@ def run_safe_auto_calibration(
     mid_raw = _probe_pano_pose(
         map_session, runtime, pano_cache, h_rect, self_name,
         planet_name=planet_name, predicted_xy=start_xy, grid_rows=grid_rows, grid_cols=grid_cols,
+        allow_game_cache=allow_game_cache,
     )
     if mid_raw is None:
         return _fallback("end_pose_lost")
@@ -360,6 +364,7 @@ def run_safe_auto_calibration(
             end_raw = _probe_pano_pose(
                 map_session, runtime, pano_cache, h_rect, self_name,
                 planet_name=planet_name, predicted_xy=mid_xy, grid_rows=grid_rows, grid_cols=grid_cols,
+                allow_game_cache=allow_game_cache,
             )
             if end_raw is not None:
                 end_xy, end_yaw, end_yk = _unpack_probe_pose(end_raw)
@@ -604,6 +609,7 @@ def _probe_game_cache_world(
             island_id=str(meta.get("island_id") or ""),
             active_uid=active_uid,
             cache_root=eff_root,
+            allow_disk_probe=True,
         )
         if acct_status != "ok":
             runtime.log(f"[警告] 既有岛屿缓存归属校验未通过（{acct_status}），已跳过跨账号游戏缓存高程加载。")
@@ -714,12 +720,47 @@ def _build_homography(sw: int, sh: int, cfg: RectifyConfig) -> Frame:
     )
 
 
+def _preserve_existing_local_terrain(
+    runtime: Any,
+    grid: WeightedTraversableGrid,
+    old_grid: WeightedTraversableGrid | None,
+    *,
+    alignment_ok: bool,
+    shift_xy: tuple[float, float] = (0.0, 0.0),
+) -> bool:
+    """在未开启 LocalLow 读取时，仅在配准成功、网格尺度完全一致且无显著平移时保留本地既有高程并重建跳边。"""
+    if grid.terrain is not None or old_grid is None or old_grid.terrain is None:
+        return False
+    if not alignment_ok:
+        runtime.log("新旧底图未成功配准，放弃复用本地既有地形高程数据。")
+        return False
+    old_terrain = old_grid.terrain
+    if (
+        int(old_grid.resolution_px) != int(grid.resolution_px)
+        or (int(old_grid.pano_w), int(old_grid.pano_h)) != (int(grid.pano_w), int(grid.pano_h))
+        or tuple(old_terrain.height.shape) != tuple(grid.cost.shape)
+    ):
+        runtime.log("新旧底图栅格尺寸或分辨率不一致，放弃复用本地既有地形高程数据。")
+        return False
+    if abs(float(shift_xy[0])) >= float(grid.resolution_px) or abs(float(shift_xy[1])) >= float(grid.resolution_px):
+        runtime.log("新旧底图平移超过单格步长，放弃复用本地既有地形高程数据。")
+        return False
+    from maapetit.agent.navigation.jump_edges import rebuild_terrain_jumps
+
+    grid.terrain = rebuild_terrain_jumps(old_terrain, np.isfinite(grid.cost))
+    if isinstance(old_grid.meta, dict) and "coastal_dock_runs" in old_grid.meta:
+        grid.meta["coastal_dock_runs"] = old_grid.meta["coastal_dock_runs"]
+    runtime.log("未开启游戏本地缓存读取，已保留本地既有地形高程数据（不访问 LocalLow）。")
+    return True
+
+
 def run_island_map_init(
     runtime: Any, *, grid_rows: int = 4, grid_cols: int = 4, run_calibration: bool = False,
     preserve_overrides: bool = True, export_diagnostic: bool = True, auto_estimate_rectify: bool = False,
     rigid_mode: bool = True, scale: float = 1.0, resolution_px: int = 6, cache_root: Path | str | None = None,
     detector: MapObjectDetector | None = None, map_session: MapViewSession | None = None,
     motion_driver: Any | None = None, map_source: str = "pano", flat_map_dir: str | Path | None = None, game_cache_root: str | Path | None = None,
+    use_game_cache: bool | str | None = None,
 ) -> IslandMapTaskResult:
     """执行岛屿地图初始化/重建：开图 → 3-DOF 刚性 2D 蛇形拼接 → 识别 → 建栅格 → 可选标定 → 落盘。"""
     if map_source in PICTURE_SOURCES:
@@ -738,8 +779,10 @@ def run_island_map_init(
         return IslandMapTaskResult(True, diagnostic_path=str(path), reason="stitched")
     # 判据是「M 图能不能打开」，不是「有没有回家按钮」——禾夏等主星球也带暖色按钮，
     # 用按钮分类会把正常星球误杀。开图失败后再用按钮解释原因。
+    from maapetit.agent.navigation.game_cache_map import resolve_game_cache_read_enabled
+    allow_cache = resolve_game_cache_read_enabled(runtime, explicit=use_game_cache)
     store, det = IslandCacheStore(cache_root), detector if detector is not None else ClassicalVoxelObjectDetector()
-    flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=_save_island_artifacts, result_cls=IslandMapTaskResult, game_cache_root=game_cache_root)
+    flat_result = try_flat_map_source(runtime, store=store, detector=det, map_source=map_source, flat_map_dir=flat_map_dir, resolution_px=resolution_px, export_diagnostic=export_diagnostic, refresh_approach=_refresh_approach_points, save_artifacts=_save_island_artifacts, result_cls=IslandMapTaskResult, game_cache_root=game_cache_root, allow_game_cache=allow_cache)
     if flat_result is not None: return flat_result
     session = map_session if map_session is not None else MapViewSession()
     tmp_dir = store.root / "_tmp_stitch"
@@ -819,7 +862,9 @@ def run_island_map_init(
     _m0 = pano_cache.meta or {}
     runtime.log(f"全景拼接完成（{int(_m0.get('tile_count', 0) or 0)}/{int(_m0.get('raw_tile_count', 0) or 0)} 块，{pano_cache.pano_bgr.shape[1]}×{pano_cache.pano_bgr.shape[0]}），正在识别树木/建筑与构建导航栅格…")
     clean_pano = _clean_residual_player(pano_cache.pano_bgr)
-    chosen_cache, cache_world = _probe_game_cache_world(runtime, pano_cache.meta, game_cache_root)
+    chosen_cache, cache_world = (
+        _probe_game_cache_world(runtime, pano_cache.meta, game_cache_root) if allow_cache else (None, None)
+    )
     _wasd_cropped = bool((pano_cache.meta or {}).get('already_cropped_valid') or (pano_cache.meta or {}).get('stitch_mode') == 'flat_wasd_rows')
     clean_pano, chunk_valid, chunk_info = _rectify_pano_by_chunk_grid(
         runtime, clean_pano, RECT_CELL_PX, already_cropped_valid=_wasd_cropped,
@@ -868,6 +913,7 @@ def run_island_map_init(
             island_id=existing_id,
             active_uid=active_uid,
             cache_root=game_cache_root,
+            allow_disk_probe=allow_cache,
         )
         existing_tag = extract_cache_account_tag(existing_meta, island_id=existing_id)
         if existing_acct_status != "ok" or (cur_acct_tag and existing_tag != cur_acct_tag):
@@ -890,13 +936,16 @@ def run_island_map_init(
     if not self_name and cal_name:
         self_name = cal_name
 
+    shift_xy = (0.0, 0.0)
+    alignment_ok = False
+    old_grid = store.load_grid(island_id) if (existing_id and not allow_cache) else None
     if existing_id and preserve_overrides:
         old_pano, old_obj, old_ov = store.load_pano(island_id), store.load_objects(island_id), store.load_overrides(island_id)
-        shift_xy = (0.0, 0.0)
         if old_pano is not None:
             ok_sh, sdx, sdy, _ = _align_panorama_shift(old_pano, clean_pano)
             if ok_sh:
                 shift_xy = (sdx, sdy)
+                alignment_ok = True
         if old_obj is not None:
             obj_result = merge_objects_incremental(old_obj, obj_result, shift_xy=shift_xy)
         overrides = shift_overrides_rects(old_ov, shift_xy)
@@ -907,7 +956,7 @@ def run_island_map_init(
         resolution_px=resolution_px, valid_mask=valid_mask,
         single_tier_px=9.0 * px_mult, max_jump_river_px=26.0 * px_mult,
     )
-    if grid.terrain is None:
+    if grid.terrain is None and allow_cache:
         if cache_world is not None and chosen_cache is not None and exact_cache_cells:
             attach_terrain(
                 runtime, grid, cache_world, float(cache_world.grid.meters_per_cell),
@@ -915,7 +964,13 @@ def run_island_map_init(
             )
         else:
             _inject_game_cache_meta(runtime, pano_cache.meta, game_cache_root)
-            attach_terrain_from_meta(runtime, grid, pano_cache.meta)
+            attach_terrain_from_meta(runtime, grid, pano_cache.meta, allow_game_cache=allow_cache)
+    elif grid.terrain is None and old_grid is not None:
+        if _preserve_existing_local_terrain(runtime, grid, old_grid, alignment_ok=alignment_ok, shift_xy=shift_xy):
+            existing_meta = store.load_meta(island_id) or {}
+            for key in ("account_tag", "game_cache", "world_grid"):
+                if key in existing_meta and key not in pano_cache.meta:
+                    pano_cache.meta[key] = existing_meta[key]
     obj_result = _refresh_approach_points(obj_result, grid)
     if run_calibration and not runtime.stopped:
         eff_r, eff_c = clamp_reprobe_grid(pano_cache.meta, grid_rows, grid_cols)
@@ -924,7 +979,7 @@ def run_island_map_init(
             anc = reprobe_player_on_map(
                 runtime, pano_cache, h_rect, self_name=self_name or None, planet_name=planet_name,
                 grid_rows=eff_r, grid_cols=eff_c, map_session=session,
-                cache_root=store.root, island_id=island_id,
+                cache_root=store.root, island_id=island_id, allow_game_cache=allow_cache,
             )
             if anc is not None:
                 start_pose_pano = ((anc.x, anc.y), anc.yaw_deg, bool(anc.yaw_known))
@@ -934,7 +989,7 @@ def run_island_map_init(
         calibration = run_safe_auto_calibration(
             runtime, pano_cache, grid, start_pose_pano, h_rect, map_session=session, motion_driver=active_driver,
             self_name=self_name, planet_name=planet_name, grid_rows=eff_r, grid_cols=eff_c,
-            base_calibration=calibration, avoid_points=avoid_pts,
+            base_calibration=calibration, avoid_points=avoid_pts, allow_game_cache=allow_cache,
         )
     calibration = preserve_calibration_if_fallback(prev_cal, calibration, runtime.log)
     if self_name:
@@ -994,8 +1049,11 @@ def run_island_map_update(
     rigid_mode: bool = True, scale: float = 1.0, resolution_px: int = 6, match_radius_px: float = 18.0,
     cache_root: Path | str | None = None, detector: MapObjectDetector | None = None,
     map_session: MapViewSession | None = None, game_cache_root: Path | str | None = None,
+    use_game_cache: bool | str | None = None,
 ) -> IslandMapTaskResult:
     """增量更新既有岛屿底图与树点：保留 overrides、calibration 与摇果后 `fruit` 树种。"""
+    from maapetit.agent.navigation.game_cache_map import resolve_game_cache_read_enabled
+    allow_cache = resolve_game_cache_read_enabled(runtime, explicit=use_game_cache)
     store = IslandCacheStore(cache_root)
     det = detector if detector is not None else ClassicalVoxelObjectDetector()
     session = map_session if map_session is not None else MapViewSession()
@@ -1039,6 +1097,7 @@ def run_island_map_update(
                 island_id=island_id,
                 active_uid=upd_active_uid,
                 cache_root=game_cache_root,
+                allow_disk_probe=allow_cache,
             )
             if upd_acct_status != "ok":
                 runtime.log(f"[警告] 既有岛屿缓存 {island_id} 与当前账号归属不符（{upd_acct_status}），已拒绝增量覆写。")
@@ -1068,7 +1127,9 @@ def run_island_map_update(
         if key in existing and key not in pano_cache.meta:
             pano_cache.meta[key] = existing[key]
     pano_cache.meta.setdefault("island_id", island_id)
-    chosen_cache, cache_world = _probe_game_cache_world(runtime, pano_cache.meta, game_cache_root)
+    chosen_cache, cache_world = (
+        _probe_game_cache_world(runtime, pano_cache.meta, game_cache_root) if allow_cache else (None, None)
+    )
     _wasd_cropped = bool((pano_cache.meta or {}).get('already_cropped_valid') or (pano_cache.meta or {}).get('stitch_mode') == 'flat_wasd_rows')
     clean_pano, chunk_valid, chunk_info = _rectify_pano_by_chunk_grid(
         runtime, clean_pano, RECT_CELL_PX, already_cropped_valid=_wasd_cropped,
@@ -1087,14 +1148,16 @@ def run_island_map_update(
         and clean_pano.shape[0] == cache_world.grid.height * int(resolution_px)
     )
     old_pano = store.load_pano(island_id)
+    old_grid = store.load_grid(island_id) if not allow_cache else None
     old_obj = store.load_objects(island_id) or MapObjectResult()
     old_ov, old_cal = store.load_overrides(island_id), store.load_calibration(island_id)
 
-    shift_xy, align_conf = (0.0, 0.0), 0.0
+    shift_xy, align_conf, alignment_ok = (0.0, 0.0), 0.0, False
     if old_pano is not None:
         ok_sh, sdx, sdy, align_conf = _align_panorama_shift(old_pano, clean_pano)
         if ok_sh:
             shift_xy = (sdx, sdy)
+            alignment_ok = True
         else:
             runtime.log("新旧底图特征配准置信度不足，按零偏移执行增量合并（请核对诊断图）。")
 
@@ -1118,7 +1181,7 @@ def run_island_map_update(
         resolution_px=resolution_px, valid_mask=valid_mask,
         single_tier_px=9.0 * px_mult, max_jump_river_px=26.0 * px_mult,
     )
-    if grid.terrain is None:
+    if grid.terrain is None and allow_cache:
         if cache_world is not None and chosen_cache is not None and exact_cache_cells:
             attach_terrain(
                 runtime, grid, cache_world, float(cache_world.grid.meters_per_cell),
@@ -1126,7 +1189,9 @@ def run_island_map_update(
             )
         else:
             _inject_game_cache_meta(runtime, pano_cache.meta, game_cache_root)
-            attach_terrain_from_meta(runtime, grid, pano_cache.meta)
+            attach_terrain_from_meta(runtime, grid, pano_cache.meta, allow_game_cache=allow_cache)
+    elif grid.terrain is None and old_grid is not None:
+        _preserve_existing_local_terrain(runtime, grid, old_grid, alignment_ok=alignment_ok, shift_xy=shift_xy)
     merged = _refresh_approach_points(merged, grid)
 
     ph, pw = clean_pano.shape[:2]
@@ -1197,6 +1262,7 @@ class IslandMapInitAction(CustomAction):
             map_source=source,
             flat_map_dir=params.get("flat_map_dir") or None,
             game_cache_root=params.get("game_cache_root") or None,
+            use_game_cache=params.get("use_game_cache"),
             motion_driver=_try_build_motion_driver(runtime) if run_cal else None,
         ).succeeded
 
@@ -1214,4 +1280,5 @@ class IslandMapUpdateAction(CustomAction):
             grid_cols=_parse_grid_dim(params.get("grid_cols", 4), 4),
             export_diagnostic=_parse_bool(params.get("export_diagnostic"), True),
             game_cache_root=params.get("game_cache_root") or None,
+            use_game_cache=params.get("use_game_cache"),
         ).succeeded

@@ -408,14 +408,15 @@ class IslandCoordinateMapper:
         island_id: str,
         *,
         runtime: Any = None,
+        allow_game_cache: bool = False,
     ) -> "IslandCoordinateMapper":
         """从 `IslandCacheStore` 加载世界栅格、高程场与地形编码并构建统一映射器。"""
         meta = store.load_meta(island_id) or {}
         grid = store.load_grid(island_id)
-        if grid is not None and grid.terrain is None and runtime is not None and isinstance(meta.get("game_cache"), dict):
+        if allow_game_cache and grid is not None and grid.terrain is None and runtime is not None and isinstance(meta.get("game_cache"), dict):
             try:
                 from maapetit.agent.action._island_flat import attach_terrain_from_meta
-                attach_terrain_from_meta(runtime, grid, meta)
+                attach_terrain_from_meta(runtime, grid, meta, allow_game_cache=True)
             except (TaskStopped, GameWindowClosed):
                 raise
             except Exception:

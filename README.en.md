@@ -31,7 +31,7 @@ Powered by [MaaFramework](https://github.com/MaaXYZ/MaaFramework) & [MXU](https:
 
 > [!NOTE]
 >
-> MaaPetit is a third-party open-source utility that simplifies repetitive gameplay in *Petit Planet* solely through visual, OCR, and audio recognition combined with simulated keyboard/mouse input. It does not read or modify game process memory, inject code into the game process, or alter any game files or data.
+> MaaPetit is a third-party open-source utility that simplifies repetitive gameplay in *Petit Planet* solely through visual, OCR, and audio recognition combined with simulated keyboard/mouse input. It does not read or modify game process memory, inject code into the game process, or alter any game files or data; by default, it also does not read any local game files or caches. Only if you explicitly opt in via the optional "Allow Reading Local Game Cache" setting will certain advanced mapping and navigation features read local game map caches (BTID/NVDB) in read-only mode to improve elevation and pathfinding accuracy.
 >
 > This project complies with applicable laws and regulations, is free and open-source, and is intended strictly for personal learning and technical exchange. Do not use it for any commercial or for-profit purpose.
 

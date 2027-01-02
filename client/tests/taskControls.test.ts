@@ -104,6 +104,22 @@ it('offers the UID cover styles under the switch, warning only for the mosaic', 
   expect(style('custom')).toContain('data-color-swatch="#808080"');
 });
 
+it('renders case caution note for switch options when enabled (AllowGameCacheRead)', () => {
+  const renderSwitch = (enabled?: boolean) => {
+    useAppStore.setState({
+      projectInterface: { ...runtime, interface_version: 2, name: 'Test', controller: [], resource: [], task: [] } as ProjectInterface,
+      globalOptionValues: enabled === undefined ? {} : { AllowGameCacheRead: { type: 'switch', value: enabled } },
+    });
+    return renderToStaticMarkup(createElement(OptionEditor, { optionKey: 'AllowGameCacheRead', globalScope: true }));
+  };
+  expect(renderSwitch()).not.toContain('data-option-case-note');
+  expect(renderSwitch(false)).not.toContain('data-option-case-note');
+  const enabledHtml = renderSwitch(true);
+  expect(enabledHtml).toContain('data-option-case-note="Yes"');
+  expect(enabledHtml).toContain('data-caution="yes"');
+  expect(enabledHtml).toContain('text-red-700');
+});
+
 describe('uid display masking', () => {
   it('masks middle digits with the shared format', () => {
     expect(maskUid('101234207')).toBe('101***207');

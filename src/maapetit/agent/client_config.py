@@ -36,6 +36,17 @@ def mxu_config(root: Path) -> dict[str, Any] | None:
     return read_json(path) if path.is_file() else None
 
 
+def mxu_global_option(cfg: dict[str, Any] | None, option_name: str) -> Any:
+    """从 mxu 配置（根级或 settings 嵌套）读取指定 globalOptionValues 条目。"""
+    if not isinstance(cfg, dict):
+        return None
+    gov = cfg.get("globalOptionValues")
+    if not isinstance(gov, dict):
+        settings = cfg.get("settings")
+        gov = settings.get("globalOptionValues") if isinstance(settings, dict) else None
+    return gov.get(option_name) if isinstance(gov, dict) else None
+
+
 def supports_foreground_inputs(controller):
     if not isinstance(controller, dict):
         return False

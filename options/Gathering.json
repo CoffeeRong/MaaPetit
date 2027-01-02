@@ -9,7 +9,7 @@
         {
           "name": "pano",
           "label": "$option.MapSource.case.pano",
-          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_UseGameCache", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
@@ -47,7 +47,7 @@
         {
           "name": "flat",
           "label": "$option.MapSource.case.flat",
-          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_UseGameCache", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
@@ -59,7 +59,7 @@
         {
           "name": "game_cache",
           "label": "$option.MapSource.case.game_cache",
-          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_UseGameCache", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
@@ -71,7 +71,7 @@
         {
           "name": "flat_cache",
           "label": "$option.MapSource.case.flat_cache",
-          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
+          "option": ["FlatMapDir", "GameCacheRoot", "IslandMap_UseGameCache", "IslandMap_PreserveOverrides", "IslandMap_ExportDiagnostic"],
           "pipeline_override": {
             "MaaPetit_IslandMapInit": {
               "custom_action_param": {
@@ -212,6 +212,62 @@
             "MaaPetit_IslandMapUpdate": {
               "custom_action_param": {
                 "export_diagnostic": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "IslandMap_UseGameCache": {
+      "type": "select",
+      "label": "$option.IslandMap_UseGameCache.label",
+      "description": "$option.IslandMap_UseGameCache.description",
+      "default_case": "inherit",
+      "cases": [
+        {
+          "name": "inherit",
+          "label": "$option.IslandMap_UseGameCache.case.inherit",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "use_game_cache": "inherit"
+              }
+            },
+            "MaaPetit_IslandMapUpdate": {
+              "custom_action_param": {
+                "use_game_cache": "inherit"
+              }
+            }
+          }
+        },
+        {
+          "name": "off",
+          "label": "$option.IslandMap_UseGameCache.case.off",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "use_game_cache": false
+              }
+            },
+            "MaaPetit_IslandMapUpdate": {
+              "custom_action_param": {
+                "use_game_cache": false
+              }
+            }
+          }
+        },
+        {
+          "name": "on",
+          "label": "$option.IslandMap_UseGameCache.case.on",
+          "pipeline_override": {
+            "MaaPetit_IslandMapInit": {
+              "custom_action_param": {
+                "use_game_cache": true
+              }
+            },
+            "MaaPetit_IslandMapUpdate": {
+              "custom_action_param": {
+                "use_game_cache": true
               }
             }
           }

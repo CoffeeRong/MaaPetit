@@ -3093,7 +3093,7 @@ export default {
     freeNoticeMirrorNote:
       'Note: MirrorChyan is only an optional third-party high-speed download mirror. MaaPetit itself is completely free and unaffiliated with any reseller.',
     disclaimerBody:
-      'MaaPetit is an unofficial open-source tool unaffiliated with the game developer. It only interacts with Petit Planet via screenshots and simulated input without modifying game files or reading/writing memory, though third-party tools may still violate game terms. ',
+      'MaaPetit is an unofficial open-source tool unaffiliated with the game developer. By default it only interacts with Petit Planet via screenshots and simulated input without modifying game files, reading/writing memory, or reading local game caches (local map caches are read in read-only mode only if you explicitly enable the advanced opt-in setting), though third-party tools may still violate game terms. ',
     disclaimerRisk: 'Use at your own risk.',
     acceptNotice: 'I understand MaaPetit is completely free and open-source and accept the notice above',
     goalsPrompt:

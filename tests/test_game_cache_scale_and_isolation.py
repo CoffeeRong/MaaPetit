@@ -77,6 +77,7 @@ def test_existing_cache_of_account_a_rejected_when_only_account_b_exists_and_uid
         island_id=meta_a["island_id"],
         active_uid="",
         cache_root=game_root,
+        allow_disk_probe=True,
     )
     assert verdict == "account_cache_mismatch"
 
@@ -385,7 +386,7 @@ def test_check_existing_cache_account_falls_back_to_default_root_when_recorded_r
         "maapetit.agent.navigation.game_cache_map.default_game_cache_root",
         return_value=default_root,
     ):
-        assert check_existing_cache_account(meta_a, island_id=meta_a["island_id"], active_uid="") == "account_cache_mismatch"
+        assert check_existing_cache_account(meta_a, island_id=meta_a["island_id"], active_uid="", allow_disk_probe=True) == "account_cache_mismatch"
 
 
 def test_attach_terrain_and_navmesh_reject_tag_mismatch_and_multi_account_unknown_uid(
@@ -410,7 +411,14 @@ def test_attach_terrain_and_navmesh_reject_tag_mismatch_and_multi_account_unknow
         "world_grid": wg_meta,
     }
     logs: list[str] = []
-    rt_b = SimpleNamespace(stopped=False, log=logs.append)
+    opt_in_ctx = SimpleNamespace(
+        get_node_data=lambda name: (
+            {"action": "Custom", "custom_action_param": {"enabled": True}}
+            if name == "MaaPetit_GameCacheRead"
+            else {}
+        )
+    )
+    rt_b = SimpleNamespace(stopped=False, context=opt_in_ctx, log=logs.append)
     grid = WeightedTraversableGrid(
         cost=np.ones((32, 32), dtype=np.float32),
         jump_mask=np.zeros((32, 32), dtype=np.uint8),
@@ -419,7 +427,7 @@ def test_attach_terrain_and_navmesh_reject_tag_mismatch_and_multi_account_unknow
     )
 
     with patch("maapetit.agent.navigation.game_cache_map.resolve_active_cache_uid", return_value="200000002"):
-        assert attach_terrain_from_meta(rt_b, grid, meta_tag_only) is False
+        assert attach_terrain_from_meta(rt_b, grid, meta_tag_only, allow_game_cache=True) is False
         assert _probe_game_cache_world(rt_b, dict(meta_tag_only), game_root) == (None, None)
     assert _try_load_navmesh_graph(meta_tag_only, active_uid="200000002") is None
 
@@ -427,7 +435,7 @@ def test_attach_terrain_and_navmesh_reject_tag_mismatch_and_multi_account_unknow
     meta_with_uid = dict(meta_tag_only)
     meta_with_uid["game_cache"] = {**meta_tag_only["game_cache"], "uid": "100000001"}
     with patch("maapetit.agent.navigation.game_cache_map.resolve_active_cache_uid", return_value=""):
-        assert attach_terrain_from_meta(rt_b, grid, meta_with_uid) is False
+        assert attach_terrain_from_meta(rt_b, grid, meta_with_uid, allow_game_cache=True) is False
         assert _probe_game_cache_world(rt_b, dict(meta_with_uid), game_root) == (None, None)
     assert _try_load_navmesh_graph(meta_with_uid, active_uid="") is None
 
@@ -455,6 +463,7 @@ def test_attach_terrain_and_navmesh_reject_tag_mismatch_and_multi_account_unknow
             save_artifacts=lambda *a, **kw: "",
             result_cls=lambda succeeded=False, reason="": SimpleNamespace(succeeded=succeeded, reason=reason),
             game_cache_root=game_root,
+            allow_game_cache=True,
         )
     assert res is not None and res.succeeded is False and res.reason == "ambiguous_account_cache"
 
@@ -803,7 +812,7 @@ def test_synthetic_game_cache_pano_stays_cache_only_and_uses_cold_phase_lock(tmp
             island_id=cid,
             game_cache_root=None,
             account_uid="300000003",
-            use_game_cache=False,
+            allow_game_cache=False,
             prefer_navmesh=False,
         )
     assert hasattr(loaded, "is_cache_only") and loaded.is_cache_only is True

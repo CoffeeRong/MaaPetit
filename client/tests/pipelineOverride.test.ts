@@ -89,7 +89,7 @@ describe('island map source options', () => {
   it.each(['pano', 'flat', 'game_cache', 'flat_cache'])('preserves existing overrides for %s', (source) => {
     expect(parameters(source, true)).toEqual({
       map_source: source, flat_map_dir: 'D:/flat', game_cache_root: 'D:/cache',
-      export_diagnostic: false, preserve_overrides: false,
+      export_diagnostic: false, preserve_overrides: false, use_game_cache: 'inherit',
     });
   });
 });
