@@ -133,7 +133,8 @@ def test_telemetry_preserves_motion_and_return_value(trip):
     assert drive(False) == drive(True)
 
 
-def test_retarget_then_stop_keeps_last_confirmed_arrival(trip, monkeypatch):
+@pytest.mark.parametrize("signal", ["exception", "flag"])
+def test_retarget_then_stop_keeps_last_confirmed_arrival(trip, monkeypatch, signal):
     x, y = trip.point
     trip.options.update(target_x=x, target_y=y, standby_sec=2.0)
     trip.point = (x + 3.0, y)
@@ -141,18 +142,24 @@ def test_retarget_then_stop_keeps_last_confirmed_arrival(trip, monkeypatch):
 
     def advance(seconds):
         if trip.time > 0.8 and trip.held:
-            raise TaskStopped("second leg")
+            if signal == "exception":
+                raise TaskStopped("second leg")
+            trip.runtime.stopped = True
         trip.time += seconds
 
     trip.runtime.sleep = advance
     monkeypatch.setattr(goto, "read_minimap_nav_target", lambda _: command if trip.time > 0.9 else None)
-    with pytest.raises(TaskStopped, match="second leg"):
-        goto.run_minimap_goto(trip.runtime, **trip.options)
+    if signal == "exception":
+        with pytest.raises(TaskStopped, match="second leg"):
+            goto.run_minimap_goto(trip.runtime, **trip.options)
+    else:
+        assert goto.run_minimap_goto(trip.runtime, **trip.options).reason == "ok"
     root = run_dir(trip)
     summary = read(root / "summary.json")
     assert summary["reachedTargets"] == 1 and summary["planCount"] == 2
     assert read(root / "plan.json")["goalPx"] == list(trip.target)
     assert summary["arrivalErrorCells"] == pytest.approx(3 / 32)
+    assert summary["outcome"] == events(root)[-1]["outcome"] == "Stopped"
 
 
 def test_real_navmesh_chord_and_final_fix(trip, monkeypatch):
@@ -302,12 +309,20 @@ def test_early_exit_and_unwritable_telemetry(trip, tmp_path):
     assert goto.run_minimap_goto(trip.runtime, **trip.options, telemetry_dir=blocked).succeeded
 
 
-def test_continuous_step(trip):
+def test_continuous_step(trip, monkeypatch):
     trip.options.update(fixed_camera=False)
+    write = nav_events.NavRunWriter.event
+    held_during_write = []
+
+    def track(*args):
+        held_during_write.append(trip.held)
+        write(*args)
+
+    monkeypatch.setattr(nav_events.NavRunWriter, "event", track)
 
     def advance(seconds):
         trip.time += seconds
-        if trip.time > 0.8 and trip.held:
+        if trip.time > 1.2 and trip.held:
             trip.runtime.stopped = True
 
     trip.runtime.sleep = advance
@@ -316,12 +331,19 @@ def test_continuous_step(trip):
     segment = next(e for e in log if e["event"] == "GroundSegment")
     assert segment["mode"] == "continuous" and segment["effectiveMoveMs"] > 0
     assert log[-1]["outcome"] == "Stopped"
+    assert not any(held_during_write)
+    distance = sum(e["executedM"] for e in log if e["event"] == "GroundSegment")
+    gps = read(trip.root / "runtime/minimap_state.json")["gps"]
+    assert gps["open_loop_dist_m"] == pytest.approx(distance)
+    assert log[-2]["openLoopDistM"] == pytest.approx(distance)
 
 
-def test_planned_jump(trip, monkeypatch):
+@pytest.mark.parametrize("fixed", [True, False])
+@pytest.mark.parametrize("interrupt", [True, False])
+def test_planned_jump(trip, monkeypatch, fixed, interrupt):
     start = trip.point
     goal = (start[0] + 32, start[1])
-    trip.options.update(target_x=goal[0], target_y=goal[1])
+    trip.options.update(target_x=goal[0], target_y=goal[1], fixed_camera=fixed)
     path = goto.WeightedPath(
         (goto.WeightedWaypoint(*start), goto.WeightedWaypoint(*goal, jump=True)), 1, True
     )
@@ -333,13 +355,59 @@ def test_planned_jump(trip, monkeypatch):
         return True
 
     monkeypatch.setattr(goto.JumpThrottler, "try_jump", tap)
-    goto.run_minimap_goto(trip.runtime, **trip.options)
+
+    def advance(seconds):
+        trip.time += seconds
+        if trip.point == goal:
+            if interrupt:
+                raise TaskStopped("after tap")
+            if not fixed:
+                trip.runtime.stopped = True
+
+    trip.runtime.sleep = advance
+    if interrupt:
+        with pytest.raises(TaskStopped, match="after tap"):
+            goto.run_minimap_goto(trip.runtime, **trip.options)
+    else:
+        goto.run_minimap_goto(trip.runtime, **trip.options)
     log = events(run_dir(trip))
     (jump,) = [e for e in log if e["event"] == "Jump"]
-    assert jump["promptVisible"] and jump["issued"] and jump["succeeded"]
+    assert jump["promptVisible"] and jump["issued"] and not trip.held
+    assert jump["succeeded"] == (not interrupt)
     assert jump["wpIndex"] == 1 and jump["elapsedActiveMs"] > 0
-    assert jump["startPx"] == list(start) and jump["startPx"] != jump["endPx"]
+    assert jump["startPx"] == list(start)
+    if interrupt:
+        assert jump["reason"] == "interrupted" and log[-1]["outcome"] == "Stopped"
+    else:
+        assert jump["startPx"] != jump["endPx"]
     assert read(run_dir(trip) / "summary.json")["jumpCount"] == 1
+
+
+def test_stop_flag_during_first_observation_preserves_legacy_reason(trip, monkeypatch):
+    def stop(*args, **kwargs):
+        trip.runtime.stopped = True
+
+    monkeypatch.setattr(goto, "_locate_player_anchor", stop)
+    result = goto.run_minimap_goto(trip.runtime, **trip.options)
+    assert result.reason == "locate_failed"
+    assert read(run_dir(trip) / "summary.json")["outcome"] == "Stopped"
+
+
+@pytest.mark.parametrize("issued", [True, False])
+def test_prompt_only_jump_counts_input_once_without_claiming_landing(trip, monkeypatch, issued):
+    trip.options.update(fixed_camera=False)
+    monkeypatch.setattr(goto, "has_jump_prompt", lambda *a, **kw: True)
+
+    def tap(*args, **kwargs):
+        trip.runtime.stopped = True
+        return issued
+
+    monkeypatch.setattr(goto.JumpThrottler, "try_jump", tap)
+    goto.run_minimap_goto(trip.runtime, **trip.options)
+    jumps = [event for event in events(run_dir(trip)) if event["event"] == "Jump"]
+    assert len(jumps) == int(issued)
+    if issued:
+        assert jumps[0]["reason"] == "tap_only" and not jumps[0]["succeeded"]
 
 
 def test_failed_observation_preserves_legacy_result(trip, monkeypatch):

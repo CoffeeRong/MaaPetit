@@ -29,6 +29,7 @@ DEFAULT_MAX_TRAIL_POINTS = 600
 DEFAULT_MAX_OBSERVED_FIXES = 40
 DEFAULT_MAX_BARRIERS = 64
 DEFAULT_MAX_KEYFRAMES = 12
+MAX_PENDING_EVENTS = 4096
 LEVEL_HEIGHT_M = 0.60
 type Point = tuple[float, float]
 type Payload = dict[str, Any]
@@ -202,15 +203,24 @@ class GpsTrailTracker:
         )
 
 
+def _completed_run(path: Path) -> bool:
+    # Custom roots can contain unrelated manifests or another live run.
+    if not re.fullmatch(r"[0-9]{8}_[0-9]{6}_goto_[0-9a-f]{6}", path.name):
+        return False
+    if path.is_symlink() or path.is_junction() or not path.is_dir():
+        return False
+    summary = path / "summary.json"
+    if summary.is_symlink():
+        return False
+    data: object = file_io.read_json(summary)
+    if not isinstance(data, dict):
+        return False
+    identity = (data.get("schemaVersion"), data.get("runId"), data.get("runDirName"))
+    return identity == (NAV_TELEMETRY_SCHEMA_VERSION, path.name, path.name)
+
+
 def _prune(root: Path, current: Path) -> None:
-    # An explicitly supplied telemetry directory can also contain unrelated data.
-    # A run owns its event stream even when writing the manifest failed.
-    older = [
-        p
-        for p in root.iterdir()
-        if p != current and not p.is_symlink() and not p.is_junction() and p.is_dir()
-        and ((p / "events.jsonl").is_file() or (p / "manifest.json").is_file() or not any(p.iterdir()))
-    ]
+    older = [p for p in root.iterdir() if p != current and _completed_run(p)]
     older.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
     for path in older[MAX_RETAINED_RUNS - 1 :]:
         shutil.rmtree(path)
@@ -241,6 +251,11 @@ class NavRunWriter:
             self.last_write_error = "SnapshotWriteError"
             if self._summary is not None:
                 self.finish(self._summary)
+
+    def event_dropped(self) -> None:
+        with self._lock:
+            self.diagnostics_incomplete = True
+            self.last_write_error = "EventBufferFull"
 
     def _open(self) -> None:
         if self._dir.parent.is_symlink() or self._dir.parent.is_junction():
@@ -358,6 +373,10 @@ class Jump:
     succeeded: bool = False
     reason: str = "interrupted"
 
+    def record_tap(self, issued: bool) -> bool:
+        self.issued = issued
+        return issued
+
 
 class GotoTelemetry:
     def __init__(self, root: Path, *, clocks: TelemetryClocks = TelemetryClocks()):
@@ -381,6 +400,8 @@ class GotoTelemetry:
         self._cell = 1.0
         self._predicted: Point | None = None
         self._pending_chord: tuple[int, float] | None = None
+        self._pending_jump: tuple[Jump, Point] | None = None
+        self._pending: deque[tuple[str, int, int, Payload]] = deque()
         self._reason = ""
 
     def configure(self, manifest: NavRunManifest) -> None:
@@ -392,6 +413,16 @@ class GotoTelemetry:
     def _emit(self, name: str, *, elapsed: tuple[int, int] | None = None, **fields: Any) -> None:
         self._counts[name] += 1
         wall, active = self._clocks.elapsed(self._start) if elapsed is None else elapsed
+        # Sample at the action, but only perform disk I/O at released boundaries.
+        # A new observation, plan or stop drains motion events in original order.
+        if name in {"GroundSegment", "Jump", "FocusPause"}:
+            if len(self._pending) >= MAX_PENDING_EVENTS:
+                self._writer.event_dropped()
+                return
+            self._pending.append((name, wall, active, fields))
+            return
+        while self._pending:
+            self._writer.event(*self._pending.popleft())
         self._writer.event(name, wall, active, fields)
 
     def sync_focus_pause(self, phase: str) -> None:
@@ -499,10 +530,12 @@ class GotoTelemetry:
             waypoints=[[w.x, w.y, int(w.jump)] for w in path.waypoints[:256]],
         )
 
-    def _predict(self, pose: Any, open_loop: float) -> Point:
+    def _predict(self, pose: Any, distance: float) -> Point:
         self._layer = elevation_to_layer(pose.z)
         self._tracker.record_predicted(pose.x, pose.y, layer=self._layer)
-        self._open_loop = open_loop
+        # The controller's budget excludes continuous steps and resets on retarget.
+        # Replay measures distance since the last applied anchor across all modes.
+        self._open_loop += distance
         return float(pose.x), float(pose.y)
 
     def begin_chord(self, index: int, meters: float) -> None:
@@ -510,9 +543,9 @@ class GotoTelemetry:
         # Leave the partial record in memory until inputs have been released.
         self._pending_chord = index, meters
 
-    def ground(self, segment: GroundSegment, pose: Any, open_loop: float) -> None:
+    def ground(self, segment: GroundSegment, pose: Any) -> None:
         self._pending_chord = None
-        xy = self._predict(pose, open_loop)
+        xy = self._predict(pose, segment.executed_m)
         duration = round(segment.effective_s * 1000)
         self._moving += duration
         self._executed += segment.executed_m
@@ -531,7 +564,7 @@ class GotoTelemetry:
             retargeted=segment.retargeted,
             posePx=xy,
             layer=self._layer,
-            openLoopDistM=open_loop,
+            openLoopDistM=self._open_loop,
         )
 
     def probe(self, result: Any, barriers: Sequence[Any], project: Callable[[Point], Point]) -> None:
@@ -554,7 +587,14 @@ class GotoTelemetry:
             hits=barrier.hits if barrier else assessment.same_wall_hits,
         )
 
-    def jump(self, jump: Jump, pose: Any, open_loop: float, elapsed: float) -> None:
+    def begin_jump(self, jump: Jump) -> None:
+        self._pending_jump = jump, self._clocks.sample()
+
+    def jump(self, jump: Jump, pose: Any, distance: float, elapsed: float) -> None:
+        self._pending_jump = None
+        self._emit_jump(jump, self._predict(pose, distance), round(elapsed * 1000))
+
+    def _emit_jump(self, jump: Jump, end: Point | None, elapsed_ms: int) -> None:
         self._emit(
             "Jump",
             wpIndex=jump.index,
@@ -563,9 +603,9 @@ class GotoTelemetry:
             succeeded=jump.succeeded,
             reason=jump.reason,
             startPx=jump.start,
-            endPx=self._predict(pose, open_loop),
+            endPx=end,
             targetLayer=jump.target_layer,
-            elapsedActiveMs=round(elapsed * 1000),
+            elapsedActiveMs=elapsed_ms,
         )
 
     def arrived(self, goal: Point, position: Point) -> None:
@@ -573,6 +613,10 @@ class GotoTelemetry:
 
     def finish(self, outcome: str, reason: str, reached: int, final: Point | None) -> None:
         self.sync_focus_pause("finish")
+        if self._pending_jump is not None:
+            jump, start = self._pending_jump
+            self._pending_jump = None
+            self._emit_jump(jump, final, self._clocks.elapsed(start)[1])
         if self._pending_chord is not None:
             index, meters = self._pending_chord
             self._emit(

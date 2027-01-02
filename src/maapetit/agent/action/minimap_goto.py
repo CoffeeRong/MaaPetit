@@ -1054,7 +1054,7 @@ def _observe_chord(ctx: _GotoSession, st: _GotoLegState, target: float, out: _Ch
             "chord", st.wp_idx, target, out.executed_m, out.effective_move_s, out.motion_verified,
             out.static_scene_detected, out.stalled, out.wall_hits, out.prompt_seen, out.retarget_cmd is not None,
         )
-        ctx.telemetry.ground(segment, ctx.pose, st.open_loop_dist_m)
+        ctx.telemetry.ground(segment, ctx.pose)
 
 
 def _observe_probe(ctx: _GotoSession, st: _GotoLegState, result: _AirWallProbeResult) -> None:
@@ -2466,13 +2466,20 @@ def _run_precision_final_approach(
     return (_FinalApproachOutcome(status="replanned", dist_goal_px=final_dist_px), None)
 
 
+def _begin_jump(ctx: _GotoSession, st: _GotoLegState, index: int, *, prompt: bool = False) -> Jump:
+    jump = Jump(index, (ctx.pose.x, ctx.pose.y), 0, prompt=prompt)
+    if ctx.telemetry is not None:
+        target = st.cur_path.waypoints[index]
+        jump.target_layer = elevation_to_layer(ctx.coord_mapper.pano_to_position3d(target.x, target.y).z)
+        ctx.telemetry.begin_jump(jump)
+    return jump
+
+
 def _observe_jump(
-    ctx: _GotoSession, st: _GotoLegState, jump: Jump, outcome: StepJumpOutcome, barrier: bool,
+    ctx: _GotoSession, jump: Jump, outcome: StepJumpOutcome, barrier: bool = False, distance: float = 0.0,
 ) -> None:
     if ctx.telemetry is None:
         return
-    target = st.cur_path.waypoints[jump.index]
-    jump.target_layer = elevation_to_layer(ctx.coord_mapper.pano_to_position3d(target.x, target.y).z)
     jump.issued = outcome.jumps_triggered > 0
     jump.succeeded = jump.issued and not outcome.aborted_blocked and not outcome.timed_out
     if jump.succeeded:
@@ -2483,7 +2490,16 @@ def _observe_jump(
         jump.reason = "blocked"
     else:
         jump.reason = "timeout" if outcome.timed_out else "stopped"
-    ctx.telemetry.jump(jump, ctx.pose, st.open_loop_dist_m, outcome.elapsed_s)
+    ctx.telemetry.jump(jump, ctx.pose, distance, outcome.elapsed_s)
+
+
+def _observe_prompt_tap(ctx: _GotoSession, st: _GotoLegState, issued: bool) -> None:
+    if issued and ctx.telemetry is not None:
+        jump = Jump(
+            st.wp_idx, (ctx.pose.x, ctx.pose.y), elevation_to_layer(ctx.pose.z),
+            prompt=True, issued=True, reason="tap_only",
+        )
+        ctx.telemetry.jump(jump, ctx.pose, 0.0, 0.0)
 
 
 def _execute_planned_step_jump_phase(
@@ -2497,7 +2513,7 @@ def _execute_planned_step_jump_phase(
     """固定视角跨阶专属执行器：视觉命中 `[␣]` 才定时起跳，受阻无跳跃键立即早退封边并探查空气墙。"""
     wps = st.cur_path.waypoints
     jump_wp = wps[lookahead_jump_idx]
-    jump = Jump(lookahead_jump_idx, (ctx.pose.x, ctx.pose.y), 0)
+    jump = _begin_jump(ctx, st, lookahead_jump_idx)
     jump_min_len_px = float(st.step_timing.expected_jump_meters) * ctx.px_per_m
     sector_j, u_fwd_j, u_right_j, actual_jump_brg, _ = _compute_step_jump_trajectory(
         (ctx.pose.x, ctx.pose.y),
@@ -2524,7 +2540,9 @@ def _execute_planned_step_jump_phase(
         ctx.driver.move(j_fwd, j_right)
 
     def _tap_jump_key() -> bool:
-        return st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=True)
+        return jump.record_tap(
+            st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=True)
+        )
 
     def _check_jump_prompt() -> bool:
         nonlocal jump_approach_blocked_streak, jump_approach_barrier_aborted
@@ -2607,7 +2625,7 @@ def _execute_planned_step_jump_phase(
         st.anchor_had_jump = True
         st.jump_prompt_latched = True
         st.open_loop_dist_m = float(st.open_loop_dist_m) + dist_land_m
-        _observe_jump(ctx, st, jump, outcome, jump_approach_barrier_aborted)
+        _observe_jump(ctx, jump, outcome, jump_approach_barrier_aborted, dist_land_m)
         st.open_loop_unc_cells = float(st.open_loop_unc_cells) + 0.25
         st.anchor_arc_m = float(st.anchor_arc_m) + dist_land_m
         st.anchor_cmd_fwd_m = float(st.anchor_cmd_fwd_m) + dist_land_m * u_fwd_j
@@ -2620,7 +2638,7 @@ def _execute_planned_step_jump_phase(
             f"落点估计 px=({ctx.pose.x:.0f},{ctx.pose.y:.0f}) [{_cell_desc(ctx.grid, ctx.wg, ctx.pose.x, ctx.pose.y)}]。"
         )
     else:
-        _observe_jump(ctx, st, jump, outcome, jump_approach_barrier_aborted)
+        _observe_jump(ctx, jump, outcome, jump_approach_barrier_aborted)
         if ctx.runtime.stopped:
             return None
         u_j, v_j, _ = _record_blocked_edge(
@@ -2944,6 +2962,7 @@ def _execute_continuous_step_phase(
         jump_hits_barrier = _pano_segment_hits_dynamic_barriers(ctx, st, (ctx.pose.x, ctx.pose.y), jump_traj_end_px)
         if need_jump_here and jump_b is not None and not jump_hits_barrier:
             first_prompt = True
+            jump = _begin_jump(ctx, st, st.wp_idx, prompt=prompt_visible)
 
             def _cont_has_prompt() -> bool:
                 nonlocal first_prompt
@@ -2960,7 +2979,9 @@ def _execute_continuous_step_phase(
             outcome = execute_timed_step_jump(
                 press_dir=lambda: ctx.driver.move(u_fwd_c, u_right_c),
                 release_dir=ctx.driver.release_all,
-                tap_jump=lambda: st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=prompt_visible),
+                tap_jump=lambda: jump.record_tap(
+                    st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=prompt_visible)
+                ),
                 has_prompt=_cont_has_prompt,
                 post_space_hold_s=st.step_timing.post_space_hold_seconds,
                 landing_settle_s=st.step_timing.landing_settle_seconds,
@@ -2974,6 +2995,7 @@ def _execute_continuous_step_phase(
                 st.last_body_yaw_deg = actual_brg_c
                 st.moving_continuously = False
                 st.open_loop_dist_m = float(st.open_loop_dist_m) + st.step_timing.expected_jump_meters
+                _observe_jump(ctx, jump, outcome, distance=st.step_timing.expected_jump_meters)
                 st.open_loop_unc_cells = float(st.open_loop_unc_cells) + 0.15
                 if wp.jump and st.wp_idx < len(wps) - 1:
                     st.wp_idx += 1
@@ -2986,8 +3008,11 @@ def _execute_continuous_step_phase(
                 st.stall_det.reset(frame=fresh_after_fr, now=now_after, reset_ticks=True)
                 st.last_tick_t = now_after
                 return None
+            _observe_jump(ctx, jump, outcome)
         elif not jump_hits_barrier:
-            st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+            _observe_prompt_tap(
+                ctx, st, st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+            )
 
     step_ds_m = 0.0
     previous_hits = st.anchor_wall_hits
@@ -3029,7 +3054,9 @@ def _execute_continuous_step_phase(
                 st.last_lk_stall_fwd_m = max(0.0, float(lk_sample.d_fwd_m))
                 if need_jump_here and prompt_visible and st.lk_blocked_streak == 1 and st.jumper.can_jump(now):
                     jump_b = (getattr(ctx.driver.adapter, "bindings", {}) or {}).get("jump")
-                    st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                    _observe_prompt_tap(
+                        ctx, st, st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                    )
                 if st.lk_blocked_streak >= 2:
                     stalled = True
             elif lk_sample.verdict == MotionVerdict.FREE:
@@ -3063,7 +3090,9 @@ def _execute_continuous_step_phase(
                         st.last_lk_stall_fwd_m = 0.0
                     if need_jump_here and prompt_visible and mot is not None and mot < 1.6 and st.jumper.can_jump(now):
                         jump_b = (getattr(ctx.driver.adapter, "bindings", {}) or {}).get("jump")
-                        st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                        _observe_prompt_tap(
+                            ctx, st, st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                        )
         if step_motion_verified:
             st.last_chord_motion_verified = True
         else:
@@ -3082,7 +3111,7 @@ def _execute_continuous_step_phase(
             "continuous", st.wp_idx, dist_goal / ctx.px_per_m, step_ds_m, dt if moving_now else 0.0,
             step_motion_verified, False, stalled, st.anchor_wall_hits - previous_hits, prompt_visible, False,
         )
-        ctx.telemetry.ground(segment, ctx.pose, st.open_loop_dist_m)
+        ctx.telemetry.ground(segment, ctx.pose)
 
     rem_m = _remaining_meters(ctx.pose.x, ctx.pose.y, wps, st.wp_idx, ctx.px_per_m)
     rem_jumps = sum(1 for w in wps[max(0, st.wp_idx - 1):] if w.jump)
@@ -3218,11 +3247,15 @@ class _GotoRun:
         if self.telemetry is not None:
             self.telemetry.arrived(goal, (pose.x, pose.y))
 
-    def finish(self, result: MinimapGotoResult | None, reason: str) -> None:
+    def finish(self, result: MinimapGotoResult | None, reason: str, runtime: Any) -> None:
         if self.telemetry is None:
             return
         if result is not None:
             reason = result.reason
+            # The legacy result can report a previous arrival or a missed anchor
+            # even when the runtime stopped without raising TaskStopped.
+            if reason in {"ok", "locate_failed", "standby_done"} and runtime.stopped:
+                reason = "stopped"
         outcome = {"arrived": "Arrived", "ok": "StandbyDone", "standby_done": "StandbyDone",
                    "stopped": "Stopped", "window_closed": "Stopped"}.get(reason, "Failed")
         reached = self.leg.reached_count if self.leg is not None else 0
@@ -3268,7 +3301,7 @@ def run_minimap_goto(
     finally:
         # _execute_goto releases all input before either observer can flush.
         try:
-            run.finish(result, reason)
+            run.finish(result, reason, runtime)
         finally:
             run.close()
 

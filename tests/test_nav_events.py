@@ -119,11 +119,32 @@ def test_bounded_gps_and_finite_samples():
     assert [nav.elevation_to_layer(x) for x in (None, 0.61, 1.2, -0.6)] == [0, 1, 2, -1]
 
 
+def test_motion_buffer_is_bounded_and_preserves_sample_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(nav, "MAX_PENDING_EVENTS", 2)
+    now = 0
+    telemetry = nav.GotoTelemetry(tmp_path, clocks=nav.TelemetryClocks.for_run(lambda: now))
+    segment = nav.GroundSegment("continuous", 1, 2, 1, 0.5, True, False, False, 0, False, False)
+    path = tmp_path / telemetry.run_id
+    for now in (1, 2, 3):
+        telemetry.ground(segment, SimpleNamespace(x=now, y=2, z=None))
+    assert not events(path)
+    telemetry.finish("Stopped", "stopped", 0, (3, 2))
+    assert [e["wallMs"] for e in events(path)] == [1000, 2000, 3000]
+    summary = read(path / "summary.json")
+    assert summary["diagnosticsIncomplete"] and summary["lastWriteError"] == "EventBufferFull"
+    assert summary["totalExecutedM"] == 3
+
+
 def test_retention_keeps_current_and_non_directories(tmp_path):
     root = nav.default_nav_runs_root(tmp_path)
+    runs = []
     for i in range(20):
-        path = root / f"old_{i}"
+        path = root / f"20270102_1200{i:02}_goto_a12345"
         path.mkdir(parents=True)
+        runs.append(path.name)
+        nav.file_io.write_json(path / "summary.json", {
+            "schemaVersion": nav.NAV_TELEMETRY_SCHEMA_VERSION, "runId": path.name, "runDirName": path.name,
+        })
         os.utime(path, (1000 + i, 1000 + i))
     (root / "keep").write_text("keep")
     link = root / "link"
@@ -136,11 +157,35 @@ def test_retention_keeps_current_and_non_directories(tmp_path):
     writer.finish({})
     assert {p.name for p in root.iterdir() if p.is_dir() and not p.is_symlink()} == {
         "current",
-        *(f"old_{i}" for i in range(6, 20)),
+        *runs[6:],
     }
     assert (root / "keep").read_text() == "keep"
     if os.name != "nt":
         assert link.is_symlink()
+
+
+def test_retention_skips_unrelated_and_unfinished_directories(tmp_path):
+    names = ["photos", "empty", "20270102_120000_goto_abcdef", "20270102_120001_goto_abcdef"]
+    for name in names:
+        path = tmp_path / name
+        path.mkdir()
+        if name != "empty":
+            (path / "manifest.json").write_text("{}")
+            (path / "events.jsonl").touch()
+            (path / "keep").write_text("keep")
+        os.utime(path, (100, 100))
+    nav.file_io.write_json(
+        tmp_path / names[-1] / "summary.json",
+        {"schemaVersion": nav.NAV_TELEMETRY_SCHEMA_VERSION, "runId": "wrong", "runDirName": names[-1]},
+    )
+    os.utime(tmp_path / names[-1], (100, 100))
+    for i in range(16):
+        name = f"20270102_1300{i:02}_goto_123456"
+        writer = nav.NavRunWriter(tmp_path, name)
+        writer.finish({"schemaVersion": nav.NAV_TELEMETRY_SCHEMA_VERSION, "runId": name})
+    assert len(list(tmp_path.glob("20270102_13*"))) == 15
+    assert (tmp_path / "empty").is_dir()
+    assert all((tmp_path / name / "keep").read_text() == "keep" for name in names if name != "empty")
 
 
 @pytest.mark.parametrize("size", [None, (1920, 1200), (2520, 1080)])
