@@ -39,10 +39,10 @@ export function eachItemOnce(items: readonly ShoppingItem[]): ShoppingItem[] {
   return [...unique.values()];
 }
 
-/** What is on the list: what was put there, and what has a reminder. The reminders are older than the list, and nobody could take one away whose thing is nowhere to be seen */
+/** A reminder alone keeps a row visible. Zero is for display only and is never saved as a purchase. */
 export function listedItems(saved: readonly ShoppingItem[], reminders: readonly ShoppingReminder[]): readonly ShoppingItem[] {
   if (!reminders.length) return saved;
-  return eachItemOnce([...saved, ...reminders.map(({ itemName }) => ({ itemName: keptName(itemName), quantity: 1 }))]);
+  return eachItemOnce([...saved, ...reminders.map(({ itemName }) => ({ itemName: keptName(itemName), quantity: 0 }))]);
 }
 
 /** So many of this thing; none takes it off. A new one comes first, and the list as it was comes back when it is full or the number is none */

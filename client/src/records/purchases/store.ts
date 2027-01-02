@@ -1,1 +1,1 @@
-export { countPurchases, setPurchasesLeft, usePurchasesLeft } from './purchasesStore';
+export { purchaseSnapshot, matchesPurchase, countPurchases, setPurchasesLeft, usePurchasesLeft } from './purchasesStore';

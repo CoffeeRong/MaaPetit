@@ -47,7 +47,7 @@ import { useNeighborRecord, type NeighborRecord } from '@/records/neighbors/neig
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
 import { clothingCatalog } from '@/catalog/clothingCatalog';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
-import { planShopStops, type ShopOffers } from '@/records/wishlist/wishShops';
+import { planShopStops, type ShopOffers } from '@/records/purchases/shopStops';
 
 const offers = (shops: Record<string, string>): ShopOffers => new Map(Object.entries(shops).map(([star, ids]) => [star, new Set(ids)]));
 const wants = (counts: Record<string, number>) => new Map(Object.entries(counts));

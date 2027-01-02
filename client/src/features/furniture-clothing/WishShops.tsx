@@ -1,6 +1,6 @@
 /** 愿望单「格连商店」标题下面的「去哪几家买」：点了才查，列出今天跑得最少的几家店 */
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, Shuffle } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { nextGameDay } from '@/catalog/gameClock';
 import { useStarVisitAvailability } from '@/hooks/useStarVisitAvailability';
@@ -13,9 +13,9 @@ import { setPurchasesLeft, usePurchasesLeft } from '@/records/purchases/store';
 import { useWishlistStore } from '@/records/wishlist/store';
 import { sourceForServer } from '@/catalog/aggregatorSource';
 import { livingItemName } from '@/catalog/livingCatalog';
-import type { ShopStop } from '@/records/wishlist';
+import type { ShopStop } from '@/records/purchases';
 import { StarCode } from '@/components/items/StarCode';
-import { NumberInput } from '@/components/ui/FormControls';
+import { ShopQuota, ShopStopRow } from '@/components/items/ShopStopRow';
 import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
 import { RecordLine } from '@/components/items/RecordLine';
 import { copyTextToClipboard } from '@/utils/clipboard';
@@ -51,11 +51,7 @@ export function WishShops() {
           {progress && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           {t(progress ? 'handbook.living.shops.searching' : today ? 'handbook.living.shops.again' : 'handbook.living.shops.find', progress ?? {})}
         </button>
-        <label className="inline-flex items-center gap-1.5 text-caption text-text-secondary">
-          {t('handbook.living.shops.left')}
-          <NumberInput value={left} min={0} max={DAILY_PURCHASES} onChange={(count) => setPurchasesLeft(shopDay(), count)} disabled={reading}
-            className="!w-12 !px-1 text-center tabular-nums" />
-        </label>
+        <ShopQuota left={left} change={count => setPurchasesLeft(shopDay(), count)} disabled={reading} />
       </div>
       <RecordLine notice={notice} />
       {search && !today && !progress && (
@@ -94,8 +90,9 @@ function useNextDay(day: string): void {
   }, [day]);
 }
 
-function Stop({ stop: { star, items }, search, language }: { stop: ShopStop; search: ShopSearch; language: string }) {
+function Stop({ stop, search, language }: { stop: ShopStop; search: ShopSearch; language: string }) {
   const { t } = useTranslation();
+  const { star, items } = stop;
   const starVisit = useStarVisitStore();
   const availability = useStarVisitAvailability();
   const copy = async () => {
@@ -103,27 +100,13 @@ function Stop({ stop: { star, items }, search, language }: { stop: ShopStop; sea
     else notifyToast('error', t('aggregator.copyFailed'));
   };
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2" data-wish-shop={star}>
-      <StarCode code={star} onCopy={() => void copy()} starVisit={starVisit} availability={availability} />
-      <ul className="flex min-w-[180px] flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-        {items.map(({ id, count }) => {
-          const item = search.items.get(id);
-          return item && (
-            <li key={id} className="inline-flex items-center gap-1 text-sm text-text-primary">
-              <HandbookItemIcon name={item.name} size={24} />
-              {livingItemName(item, language)}{count > 1 && ` ×${count}`}
-            </li>
-          );
-        })}
-      </ul>
-      <button type="button" className="mp-btn mp-btn-sm" onClick={() => markBought(items)} data-wish-shop-bought
-        data-mp-tooltip={t('handbook.living.shops.boughtHint')}>
-        <Check className="h-3.5 w-3.5" />{t('handbook.living.shops.bought')}
-      </button>
-      <button type="button" className="mp-btn mp-btn-sm" onClick={() => skipShop(star)} data-wish-shop-skip
-        data-mp-tooltip={t('handbook.living.shops.skipHint')}>
-        <Shuffle className="h-3.5 w-3.5" />{t('handbook.living.shops.skip')}
-      </button>
-    </li>
+    <ShopStopRow stop={stop}
+      code={<StarCode code={star} onCopy={() => void copy()} starVisit={starVisit} availability={availability} />}
+      renderItem={id => {
+        const item = search.items.get(id);
+        return item && <><HandbookItemIcon name={item.name} size={24} />{livingItemName(item, language)}</>;
+      }}
+      onBuy={() => markBought(items)} onSkip={() => skipShop(star)}
+      boughtHint={t('handbook.living.shops.boughtHint')} />
   );
 }

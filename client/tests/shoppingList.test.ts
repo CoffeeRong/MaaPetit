@@ -62,7 +62,7 @@ describe('the shopping list', () => {
   it('shows what has a reminder as well, also beside a full list, and does not touch the quantities', () => {
     const list = Array.from({ length: MAX_SHOPPING_ITEMS }, (_, i) => ({ itemName: String(i), quantity: 3 }));
     const listed = listedItems(list, [{ id: 'a', itemName: '０', remindAt: 1 }, { id: 'b', itemName: '桌子', remindAt: 2, sentAt: 3 }, { id: 'c', itemName: '椅子', remindAt: 4 }]);
-    expect(listed).toEqual([...list, { itemName: '桌子', quantity: 1 }, { itemName: '椅子', quantity: 1 }]);
+    expect(listed).toEqual([...list, { itemName: '桌子', quantity: 0 }, { itemName: '椅子', quantity: 0 }]);
     expect(eachItemOnce(listed)).toEqual(listed);
   });
 
@@ -92,8 +92,9 @@ describe('its reminders', () => {
     const list = await open({ list: [{ itemName: 'AB', quantity: 1 }], reminders: [pending, sent, other] });
     expect(list.removeShoppingItem('ab')).toBe(true);
     expect(kept(REMINDERS)).toEqual([other]);
-    // The other one is on the list for its reminder
-    expect(kept(LIST)).toEqual([{ itemName: 'abc', quantity: 1 }]);
+    // The other one remains visible, without becoming a purchase.
+    expect(kept(LIST)).toEqual([]);
+    expect(listedItems([], list.readShoppingReminders())).toEqual([{ itemName: 'abc', quantity: 0 }]);
   });
 
   it('keep the thing on the list when they cannot be taken away', async () => {
@@ -117,11 +118,13 @@ describe('its reminders', () => {
     expect(list.readShoppingReminders()).toEqual([reminder]);
   });
 
-  it('leave a thing on the list that was there for its reminder alone', async () => {
+  it('do not turn reminders into purchases when a reminder is removed', async () => {
     const list = await open({ reminders: [pending, other] });
     expect(list.removeShoppingReminder('c')).toBe(true);
     expect(kept(REMINDERS)).toEqual([other]);
-    expect(kept(LIST)).toEqual([{ itemName: 'ab', quantity: 1 }, { itemName: 'abc', quantity: 1 }]);
+    expect(kept(LIST)).toEqual([]);
+    list.setShoppingQuantity({ itemName: '桌子' }, 2);
+    expect(kept(LIST)).toEqual([{ itemName: '桌子', quantity: 2 }]);
     full = true;
     expect(list.removeShoppingReminder('b')).toBe(false);
     expect(kept(REMINDERS)).toEqual([other]);

@@ -46,14 +46,14 @@ export function useAggregatorSubscriptions({ activePanel, isDesktopRuntime, setO
   }, [activePanel, isDesktopRuntime, externalNotification, canReceiveAutomatically]);
 
   const quantities = useMemo(
-    () => new Map(shoppingList.map((item) => [normalizeShoppingName(item.itemName), item.quantity])),
+    () => new Map(shoppingList.filter(item => item.quantity > 0).map((item) => [normalizeShoppingName(item.itemName), item.quantity])),
     [shoppingList],
   );
   const totalQuantity = shoppingList.reduce((sum, item) => sum + item.quantity, 0);
 
   const changeQuantity = (product: Omit<ShoppingItem, 'quantity'>, quantity: number, confirmed = false) => {
     const key = normalizeShoppingName(product.itemName);
-    if (!quantities.has(key) && shoppingList.length >= MAX_SHOPPING_ITEMS) {
+    if (!quantities.has(key) && quantities.size >= MAX_SHOPPING_ITEMS) {
       toast.info(t('aggregator.shoppingLimit', { count: MAX_SHOPPING_ITEMS }));
       return;
     }

@@ -21,6 +21,19 @@ function buyer(day: string): Buyer {
 /** 最多还能买几件：买来送友邻的，知道多少减多少 */
 export const purchasesLeft = (day: string): number => leftOf(usePurchases.getState().quota, buyer(day));
 
+// A purchase or undo is valid only for the same buyer, day and unchanged quota, including gifts.
+export function purchaseSnapshot(day: string) {
+  const who = buyer(day);
+  const { quota } = usePurchases.getState();
+  return { ...who, quota, left: leftOf(quota, who) };
+}
+
+export function matchesPurchase(snapshot: ReturnType<typeof purchaseSnapshot>, day: string): boolean {
+  const now = purchaseSnapshot(day);
+  return now.account !== null && now.account === snapshot.account && day === snapshot.day &&
+    now.quota === snapshot.quota && now.gifts === snapshot.gifts;
+}
+
 /** 玩家说还能买 `left` 件：从这会儿起照它算 */
 export const setPurchasesLeft = (day: string, left: number): void => usePurchases.setState({ quota: quotaOf(left, buyer(day)) });
 

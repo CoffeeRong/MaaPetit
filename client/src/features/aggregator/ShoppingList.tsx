@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { normalizeShoppingName, type ShoppingItem, type ShoppingReminder } from '@/records/shoppingList';
 import { removeShoppingReminder, useShoppingList, useShoppingReminders } from '@/records/shoppingList/store';
 import type { AggregatorSource } from '@/catalog/aggregatorSource';
+import { useShoppingStops } from '@/flows/shoppingStops';
+import { ShoppingRoute, ShoppingStatus } from './ShoppingRoute';
 import { SellerButton, type CodeRenderer } from './SellerCodes';
 import { toast } from 'sonner';
 import { uiLanguage } from '@/i18n';
@@ -66,6 +68,7 @@ export function ShoppingList({
   const reminderList = useRef<HTMLDivElement>(null);
   const items = useShoppingList();
   const reminders = useShoppingReminders();
+  const route = useShoppingStops(items, source, i18n.language);
   const product = items.find(item => normalizeShoppingName(item.itemName) === selected);
   const panelOpen = !!product;
   const groups = new Map<string, ShoppingReminder[]>();
@@ -93,31 +96,39 @@ export function ShoppingList({
   return <div className="mp-page-panes flex min-h-0 flex-1">
     <FloatingScroll frameClassName={panelOpen ? 'flex-1 @max-[860px]:hidden!' : 'flex-1'}
       className="mp-pane-scroll px-[var(--mp-page-gutter)] py-4 @container">
+      <ShoppingRoute route={route} nameOf={nameOf} renderCode={renderCode} />
       {!items.length ? <p className="min-h-56 grid place-items-center text-center text-text-secondary">
         {t('aggregator.shoppingEmpty')}
       </p> : <section aria-label={t('aggregator.shoppingList')} className="mp-card divide-y divide-border">
+        <div className="mp-pane-heading flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <h2 className="font-semibold">{t('aggregator.shoppingList')}</h2>
+          <span className="text-caption text-text-secondary">{t('aggregator.route.kinds', {
+            wanted: route.wants.size, reminders: items.length - route.wants.size,
+          })}</span>
+        </div>
         {items.map(item => {
           const name = item.itemName;
           const key = normalizeShoppingName(name);
           const alerts = groups.get(key);
           const count = alerts?.filter(alert => !alert.sentAt).length ?? 0;
-          return <article key={key} className={`flex items-center gap-3 px-3 py-1.5 overflow-x-auto [scrollbar-width:none] ${selected === key ? 'bg-[var(--mp-accent-soft)]' : ''}`}>
-            <div className="flex items-center gap-3 min-w-32 flex-1">
+          return <article key={key} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 ${selected === key ? 'bg-[var(--mp-accent-soft)]' : ''}`}>
+            <div className="flex min-w-0 flex-[1_1_226px] items-center gap-3">
               <AggregatorItemVisual language={i18n.language} variant="compact" icons={listingIcons('shop', { item_name: name })} />
               <div className="min-w-0">
-                <div data-tab-wheel-scroll="true" tabIndex={0}
-                  className="flex items-center gap-2 whitespace-nowrap overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&>*]:shrink-0">
-                  <h3 className="font-semibold">{nameOf(name)}</h3>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <h3 className="min-w-0 font-semibold [overflow-wrap:anywhere]">{nameOf(name)}</h3>
                   {[item.catalogCategory, item.catalogQuality].map((tag, i) =>
                     tag && <span key={i} className="mp-badge mp-badge-neutral">{catalogTagLabel(tag, i18n.language)}</span>)}
                 </div>
+                <ShoppingStatus reminderOnly={!item.quantity} allocation={route.expanded ? route.plan?.rows.get(key) : undefined} />
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1 ms-auto">
+            <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
               <SellerButton key={`${source}:${shopWindow}`} itemName={name} source={source}
                 renderCode={renderCode} />
-              <div className="flex w-[94px] justify-center">
-                <QuantityControl item={item} onChange={value => onQuantity(item, value)} />
+              <div className="flex min-w-[94px] justify-center">
+                {item.quantity ? <QuantityControl item={item} onChange={value => onQuantity(item, value)} />
+                  : <Button size="sm" onClick={() => onQuantity(item, 1)}>{t('aggregator.route.include')}</Button>}
               </div>
               {onReminder && (alerts ? <Button iconOnly icon={<Bell size={16} className={count ? 'text-accent -translate-x-0.5 translate-y-0.5' : 'text-accent'} />}
                 trailing={<ReminderBadge count={count} />} aria-expanded={panelOpen && selected === key}

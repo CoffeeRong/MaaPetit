@@ -29,7 +29,22 @@ export function useShoppingList(): readonly ShoppingItem[] {
 
 /** So many of this thing are wanted. A new one is put first, or nowhere when the list is full */
 export const setShoppingQuantity = (product: Omit<ShoppingItem, 'quantity'>, quantity: number): void =>
-  saved.change((now) => withQuantity(listedItems(now, reminders.read()), product, quantity));
+  saved.change((now) => withQuantity(now, product, quantity));
+
+/**
+ * Buying or undoing a whole stop changes only explicit quantities, never reminders. Compare the
+ * saved list with the one on which the user clicked, so a newer edit in another window wins.
+ */
+export function replaceShoppingBatch(expected: readonly ShoppingItem[], next: readonly ShoppingItem[]): boolean {
+  if (!saved.save()) return false;
+  let matched = false;
+  const written = list.change(now => {
+    matched = JSON.stringify(now) === JSON.stringify(expected);
+    return matched ? next : now;
+  });
+  if (written) useSavedList.setState({ items: list.read() });
+  return written && matched;
+}
 
 /** Takes a thing off the list, and its reminders with it. Without effect, and false, when the reminders could not be taken away */
 export function removeShoppingItem(itemName: string): boolean {
@@ -49,12 +64,8 @@ export function addShoppingReminder(itemName: string, remindAt: number): 'added'
   return reminders.change((now) => [{ id: randomUUID(), itemName: keptName(itemName), remindAt }, ...now]) ? 'added' : 'unsaved';
 }
 
-/** Takes one reminder away; false when it is still there. A thing that was on the list for its reminder alone stays there */
+// A reminder is never a request to buy. Keep explicitly queued quantities as they are.
 export function removeShoppingReminder(id: string): boolean {
-  saved.change((now) => {
-    const listed = listedItems(now, reminders.read());
-    return listed.length === now.length ? now : listed;
-  });
   return reminders.change((now) => now.filter((reminder) => reminder.id !== id));
 }
 

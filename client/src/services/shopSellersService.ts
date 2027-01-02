@@ -35,7 +35,7 @@ export function previewSellers(item: AggregatorItem | undefined): Sellers {
 
 export async function fetchSellers(
   item: AggregatorItem | undefined, name: string, source: AggregatorSource,
-  language: string, offset: number, cancelled: () => boolean,
+  language: string, offset: number, cancelled: () => boolean, requireFresh = false,
 ): Promise<Sellers> {
   if (item?.codes) {
     const response = await aggregatorFetch<ShopSellerPage>({
@@ -55,6 +55,7 @@ export async function fetchSellers(
       { endpoint: 'shop_items', source, search }, false, cancelled, LOCAL_SEARCH_MAX_PAGES, true,
     );
     if (cancelled()) return [];
+    if (requireFresh && response?.stale) throw new Error('Stale seller list');
     if (!response || (windowKey !== undefined && response.windowKey !== windowKey)) {
       throw Object.assign(new Error('Shop window changed'), { code: 'WINDOW_RESET' });
     }

@@ -1,1 +1,1 @@
-export { addShoppingReminder, markRemindersSent, readShoppingReminders, removeShoppingItem, removeShoppingReminder, setShoppingQuantity, useShoppingList, useShoppingReminders } from './shoppingListStore';
+export { addShoppingReminder, markRemindersSent, readShoppingReminders, removeShoppingItem, removeShoppingReminder, setShoppingQuantity, replaceShoppingBatch, useShoppingList, useShoppingReminders } from './shoppingListStore';

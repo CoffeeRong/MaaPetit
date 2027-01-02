@@ -2,7 +2,8 @@
 import { create } from 'zustand';
 import type { LivingItem } from '@/catalog/livingCatalog';
 import { countPurchases } from '@/records/purchases/store';
-import { groupWishes, MAX_SHOP_WISHES, planShopStops, wishSection, type ShopStop, type Wishes } from '@/records/wishlist';
+import { chooseShops, MAX_SHOP_ITEMS, type ShopStop } from '@/records/purchases';
+import { groupWishes, wishSection, type Wishes } from '@/records/wishlist';
 import { useWishlistStore } from '@/records/wishlist/store';
 import { offersToday, shopDay, type OffersToday } from '@/services/shopOffersService';
 
@@ -43,13 +44,8 @@ export function shopsToday({ items, offers, failed }: ShopSearch, skipped: Reado
     const wish = wishes[id];
     return wish && wishSection(item, wish) === 'glenn' ? [[id, wish.count] as const] : [];
   }));
-  const sold = new Set([...offers.values()].flatMap((ids) => [...ids]));
-  const unknown = failed.filter((id) => wants.has(id));
-  return {
-    stops: planShopStops(wants, new Map([...offers].filter(([star]) => !skipped.has(star))), left),
-    unsold: [...wants.keys()].filter((id) => !sold.has(id) && !unknown.includes(id)),
-    failed: unknown,
-  };
+  const selected = chooseShops(wants, { offers, failed }, skipped, left);
+  return { stops: selected.stops, unsold: selected.unsold, failed: selected.failed };
 }
 
 /** 在一家买好了：从愿望单里减掉，今天还能买的也减掉。再叫一次，再减一次；愿望单没存下时，今天买过的照样算 */
@@ -80,7 +76,7 @@ export async function findShops(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    const items = new Map([...await shopWishes()].slice(0, MAX_SHOP_WISHES));
+    const items = new Map([...await shopWishes()].slice(0, MAX_SHOP_ITEMS));
     const total = items.size;
     useWishShops.setState({ progress: { done: 0, total }, skipped: new Set() });
     const names = new Map([...items].map(([id, { name }]) => [id, name]));

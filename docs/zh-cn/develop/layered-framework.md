@@ -43,7 +43,7 @@
 
 `records/` 里一个文件夹是一个模块，文件都放在说的是它的那个模块里，不直接放在 `records/` 下；哪个模块的事都不是，就自成一个。`flows/` 在 `records/` 和 `runs/` 前面问，因为接起来的一件事，只看其中一半都像是那一半的：扫描背包既要跑任务，又要动背包的记录。
 
-筛选和计算也照这几问放，哪怕只有一个页面在用。条件只说东西是什么样的，在 `catalog/`，例如 `catalog/recipes.ts` 的 `searchRecipes`；要看玩家学会没有、食材够不够的，在 `records/`，例如 `records/recipeFilters/recipeFilters.ts`。还要用到任务扫到的、网上查到的也一样：查在 `services/`，算在 `records/`，例如 `records/wishlist/wishShops.ts`。拿不准是 `components/items/` 还是页面自己的，先放页面，第二个页面要用时再搬下来。
+筛选和计算也照这几问放，哪怕只有一个页面在用。条件只说东西是什么样的，在 `catalog/`，例如 `catalog/recipes.ts` 的 `searchRecipes`；要看玩家学会没有、食材够不够的，在 `records/`，例如 `records/recipeFilters/recipeFilters.ts`。还要用到任务扫到的、网上查到的也一样：查在 `services/`，算在 `records/`，例如 `records/purchases/shopStops.ts`。拿不准是 `components/items/` 还是页面自己的，先放页面，第二个页面要用时再搬下来。
 
 `records/` 的一个模块，别处只走它的两个口子：`index` 是给它值、它给答案的，和类型；`store` 是读和存的，引用了它，一眼看得出会动存档。`tasks/`、`runs/` 和 `catalog/flowerLayout/` 各是一个模块，只有 `index` 一个口子。这个 `tasks/` 在 `client/src/` 里，不是仓库根目录写任务清单的那个。模块之间只往一个方向用，绕过第三个也不行。会写的口子自己说清三样：改成什么，再叫一次会怎样，没存下时留下什么；看名字就知道的不用写。改的都从现在存着的改起，只说怎么改，不把页面上拿着的整份存回去：别的页面刚改的，这一页可能还没看到，一存就盖掉了。
 
@@ -208,7 +208,7 @@
 | 食材够不够做一份菜，够做哪些菜 | 客户端 `records/recipeStatus/recipeStatus.ts` 的 `ingredientsFor`，`records/recipeStatus/dishesFromStock.ts` | 评审人 |
 | 材料够做几件家具，还差什么 | 客户端 `records/crafts/craftsFromStock.ts` 的 `checkCrafts`，制作队列、礼物推荐都问它，愿望单要写也问它。前面的说不准做得了几件时，后面的也按最少、最多说。灶台有一叠没认出来时，和做菜一样答说不准，不说不够（`heldFor`） | 客户端 `craftsFromStock.test.ts`：不管没数清的到底有几个，真做得了几件都在它说的范围里。另算一遍，`layers.test.ts` 的 `OWNERS` 会提醒 |
 | 做完家具，用掉的材料和多出来的成品怎么记进背包（还没有做） | 加的时候走这一条：智能体的报告写明每种做成几件；主机端在 `scan_reports.rs` 给 `CraftQueue` 一个收下它的函数；存在 `backpack.rs`，材料减掉和成品加上写在同一次，用报告的编号认出收过的。不能只减材料：礼物推荐里「自己做」的，现在是标「已送」时才扣材料（`records/giftPlan/giftPlan.ts` 的 `takenBy`），那样会扣两遍。成品记进了背包，推荐就从背包里拿，送出去只扣成品，撤销也只还成品 | 评审人 |
-| 今天在别人的格连商店里还能买几件 | 客户端 `records/purchases/purchasesStore.ts`：愿望单里买的和买来送友邻的一起算，愿望单和礼物推荐都问它；友邻记录还没读到时不知道，是 null | 客户端 `wishShops.test.ts`、`giftPlanPanel.test.ts`。另算一遍，评审人才看得出 |
+| 今天在别人的格连商店里还能买几件 | 客户端 `records/purchases/purchasesStore.ts`：只有家具和服饰共用购物清单、愿望单与送礼的每日额度。购物清单选店和购买共用 `catalog/shopCatalog.ts` 的 `usesVisitAllowance`，撤销按原扣额返还；友邻记录还没读到时不知道，是 null | 客户端 `wishShops.test.ts`、`giftPlanPanel.test.ts`。另算一遍，评审人才看得出 |
 
 ### 图鉴和收集
 
@@ -314,7 +314,7 @@
 | 停在哪个频道，搜什么、筛什么；换频道、换区服、从别的页面带着一个名字跳来时，哪些从头来 | 客户端 `features/aggregator/useAggregatorChannel.ts`。换区服当场就清，第一次提问不会带着上一个区服的词。商店的标签在 `useAggregatorShopFilters.ts`，它们同样跟着区服清 | 客户端 `aggregatorModule.test.ts` |
 | 问聚合站什么，告诉它什么，用哪些词 | 客户端 `services/aggregatorService.ts`，用的词在 `services/aggregatorContract.ts`，和主机端的 `maapetit-aggregator` 一样。在它上面的：一份列表的每一页（`aggregatorPages.ts`），谁在卖一样东西（`shopSellersService.ts`），商店里有没有叫这个名字的（`shopCatalogCheck.ts`），玩家自己发的（`aggregatorPosts.ts`） | 类型检查；客户端 `aggregatorService.test.ts` 和主机端的测试。只改了一种语言，评审人看 |
 | 发一条、下架、点赞、说要帮忙 | 页面自己，`features/aggregator/`：填好的表单发成什么在 `publishRequests.ts`，对别人的一条做什么在 `useAggregatorActions.ts`。用 `aggregatorMutate` 发出去，结果记在 `records/aggregator/`。下一次再加一件「发出去又要记下来」的事，就该在 `flows/` 里做成一个文件，把这几件一起带过去 | 评审人 |
-| 想从别人那里买什么，各买几件，什么时候提醒 | 客户端 `records/shoppingList/`。一样东西按名字认，不管谁在卖。设了提醒的也算在清单里 | 客户端 `layers.test.ts` 的 `OWNERS` 看存的地方；`twoPages.test.ts`、`shoppingList.test.ts` |
+| 想从别人那里买什么，各买几件，什么时候提醒 | 客户端 `records/shoppingList/`。一样东西按名字认，不管谁在卖。仅设提醒的显示在清单里，不参与选店。购物清单和愿望单都用 `records/purchases/shopStops.ts` 的 `chooseShops`。查卖家归 `services/shopOffersService.ts`，购物清单的缺额归 `records/purchases/shoppingPlan.ts`，购买和撤销由 `flows/shoppingStops.ts` 协调 | 客户端 `layers.test.ts` 的 `OWNERS` 看存的地方；`twoPages.test.ts`、`shoppingList.test.ts`、`shoppingStops.test.ts` |
 | 哪种作物到什么价告诉玩家，哪一段菜价已经说过 | 客户端 `records/priceAlerts/`：一种作物一条，两次换价之间只说一次，各区服分开算 | 同上，和 `priceAlerts.test.ts` |
 | 多久去聚合站看一次有没有玩家在等的，查到的什么时候不算数了，一条消息只发一次 | 客户端 `flows/subscriptionChecks.ts`，几种提醒都一样。各自查什么、说什么，各有一个文件：`flows/shoppingReminders.ts`、`flows/priceAlerts.ts`。再加一种就照这两个写，从 `hooks/app/useRuntimeMonitors.ts` 开始 | 客户端 `subscriptionChecks.test.ts`，两种都走一遍 |
 | 玩家用哪个身份发，写了一半的是什么，点过谁的赞，说过要帮谁，要看卡片还是列表，读商店用哪个键 | 客户端 `records/aggregator/`，一样一个文件，它们互不相干。浏览器什么都不让存时不提示：页面照手上的接着用 | 和购物清单一样，另外各有一个测试 |
