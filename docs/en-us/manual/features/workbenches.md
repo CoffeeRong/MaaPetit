@@ -67,3 +67,13 @@ The marks in the handbooks are kept for each game account in `config/marks/CN/<U
 When a record that is kept for each account is still being read, cannot be read or could not be saved, a line under the page header says which one. As long as it is not known what is collected, the number is **?**, and the icons are pale and cannot be clicked.
 
 If saving fails, the page says so. A mark that could not be saved is taken back. What is stored locally remains visible but may not survive closing or refreshing: check that local storage is allowed in the client or browser, and do not take what you still see for saved.
+
+## Footprints
+
+Open Footprints under Handbooks. Browse all entries and stage rewards before scanning. Hidden entries that have not appeared are collapsed by default. The game names in this catalog are in Simplified Chinese. Search by pinyin or pick a path. Toggle the hidden achievement filter after the divider to narrow the results. All paths only clears the path filter. Pick one status in the second row, such as Locked. Collapsed entries still count toward filter totals. Open more filters for groups. Switch between grid, list and group views. Cards and list rows show next-stage rewards for entries in progress and “No next stage” for stamped entries. Select In progress to filter by the next stage and select it again to clear the filter. Select the header progress to see the breakdown.
+
+With the game set to Simplified Chinese, start in the world, phone or journal. Choose Scan footprints and start. Keep the window visible and do not touch the controls. The scanner opens the permanent tab, returns to the top and reads the list. It does not claim rewards or change pins. Wait for other tasks to finish first.
+
+Use Ready to claim for pending rewards. Rank entries in progress by progress, amount left or Luca in the next stage. Gold stars indicate Footprints and blue bottles indicate Luca. Open a card to see each stage and the total rewards in the last row. Rescan after claiming. Records belong to each account and survive the daily reset. Removing furniture can lower the current counter without losing earlier stages.
+
+Visible totals exclude unseen entries. A partial scan leaves earlier readings out of recommendations. Stopping discards this run. If the account cannot be verified, retry from the world.

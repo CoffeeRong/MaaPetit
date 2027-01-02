@@ -5,6 +5,7 @@ export default {
     ingredient_groups: '食材グループ',
     marks: '収集済みの印',
     neighbors: 'ご近所さんの記録',
+    footprints: '常設トレイル',
     wishlist: 'ウィッシュリスト',
   },
   reading: '{{record}}を読み込み中…',

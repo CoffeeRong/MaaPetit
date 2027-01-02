@@ -137,6 +137,15 @@ files! {
         taken_over: true,
         makes_known: true,
     },
+    FOOTPRINTS: AccountFiles {
+        folder: "footprints",
+        for_all: None,
+        lock: "footprints",
+        label: "常驻足迹记录",
+        invalid: "常驻足迹记录文件格式无效。",
+        taken_over: true,
+        makes_known: true,
+    },
     WISHLIST: AccountFiles {
         folder: "wishlist",
         for_all: None,

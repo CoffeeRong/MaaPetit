@@ -5,6 +5,7 @@ export default {
     ingredient_groups: '재료 그룹',
     marks: '수집 표시',
     neighbors: '이웃 기록',
+    footprints: '상시 발자취',
     wishlist: '찜 목록',
   },
   reading: '{{record}} 불러오는 중…',

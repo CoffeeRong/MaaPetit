@@ -48,6 +48,7 @@ records! {
     ingredient_groups,
     marks,
     neighbors,
+    footprints,
     wishlist,
 }
 

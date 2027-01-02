@@ -59,6 +59,7 @@ def _register_other_actions() -> None:
     import maapetit.agent.action.tree_chopping_pickup
     import maapetit.agent.album.wiring.album_scan  # refactored edition (maapetit.agent.layers)
     import maapetit.agent.backpack.wiring.backpack_scan  # refactored edition (maapetit.agent.layers)
+    import maapetit.agent.footprints.wiring.footprint_scan
     import maapetit.agent.neighbors.wiring.neighbor_scan  # refactored edition (maapetit.agent.layers)
     import maapetit.agent.cooking.wiring.inventory_scan  # refactored edition (maapetit.agent.layers)
     import maapetit.agent.cooking.wiring.recipe_scan  # refactored edition (maapetit.agent.layers)

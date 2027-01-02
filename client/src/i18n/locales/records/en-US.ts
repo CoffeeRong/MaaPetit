@@ -5,6 +5,7 @@ export default {
     ingredient_groups: 'Ingredient groups',
     marks: 'Collection marks',
     neighbors: 'Neighbor record',
+    footprints: 'Permanent Footprints',
     wishlist: 'Wishlist',
   },
   reading: '{{record}}: loading…',

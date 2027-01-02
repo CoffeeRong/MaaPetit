@@ -33,6 +33,12 @@ L2 reads the MAX badge and name from the same cell. L3 keeps each cell at the or
 
 There are two kinds of lists. Creatures, plants, and dishes come in groups, where something not collected shows only question marks or a grey icon, and its name is not read. Furniture and clothing are one grid, where something not collected has its name as well and a question mark at the lower right of its icon. A tab counts as read in full only when as many were read as the title says. When the numbers differ, the report says so, and the client does not conclude that the rest is not collected. Pictures of furniture and clothing are kept on this computer: the cells of the backpack show no names, and the backpack scan recognizes them by these pictures.
 
+## Permanent footprints scan
+
+`agent/footprints/` reads the permanent tab. L2 binds titles, counters, stamps, claim buttons and rewards on one frame. Clipped rows anchor the join. L3 uses `ListReader` and `Coverage` for both ends and adjacent pages. L4 uses `KeptReport`. Keys in `resource/data/footprints.json` are stable regardless of display order. Never reuse a key.
+
+`maapetit-account/src/footprints.rs` merges stages independently of counters. A claim button does not imply an exact counter. Partial scans preserve earlier cards. `records/footprints/` ranks current readings only and lists claimable rewards separately.
+
 ## Auto-Craft
 
 Furniture **Auto-Craft** uses the same layers, too:

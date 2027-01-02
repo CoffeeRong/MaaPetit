@@ -19,7 +19,9 @@ export interface Field {
   label?: (value: string) => string;
   order?: readonly string[];
   multiple?: boolean;
-  flag?: boolean;
+  /** 独立开关可以跟在分类后，仍按自己的字段筛选。 */
+  flag?: boolean | 'category';
+  allLabel?: string;
   quickTags?: boolean;
   presets?: readonly { id: string; label: string; include: readonly string[]; count: number }[];
   single?: boolean;
@@ -50,12 +52,14 @@ function visibleIds({ field, result, value }: Props) {
 export function arrangeFields(fields: readonly Field[], result: Breakdown, value: Selection) {
   const visible = fields.filter(f => !f.hidden && (result.counts[f.key] || value.tags[f.key]));
   const status: Field[] = [];
+  const categoryFlags: Field[] = [];
   const dropdowns: Field[][] = [];
   const more: Field[] = [];
   for (const field of visible) {
     if (field.parent) continue;
     if (field.flag || field.quickTags) {
-      status.push(field);
+      if (field.flag === 'category') categoryFlags.push(field);
+      else status.push(field);
       continue;
     }
     const group = [field, ...visible.filter(item => item.parent === field.key)];
@@ -64,7 +68,7 @@ export function arrangeFields(fields: readonly Field[], result: Breakdown, value
     if (options.length + (field.presets?.length ?? 0) > 5) more.push(...group);
     else dropdowns.push(group);
   }
-  return { status, dropdowns, more };
+  return { status, categoryFlags, dropdowns, more };
 }
 
 export function Rule({ field, value, onChange }: Props) {
@@ -80,6 +84,7 @@ export function Tag({ value, result, onChange, field, id, compact }: Props & { i
   const selected = row.include.includes(id);
   const excluded = row.exclude.includes(id);
   const label = field.flag ? field.title : field.label?.(id) ?? id;
+  const count = result.counts[key]?.get(id) ?? 0;
   const Mark = excluded ? Minus : selected ? Check : null;
   const apply = (negative: boolean) => onChange(toggleTag(value, key, id, negative, field.single), key);
   const { t } = useTranslation();
@@ -94,7 +99,7 @@ export function Tag({ value, result, onChange, field, id, compact }: Props & { i
     }}>
     {Mark && !compact && <Mark size={12} />}
     <span className={clsx('truncate', compact && excluded && 'line-through')}>{label}</span>
-    <span className={countStyle}>{result.waiting?.length ? '—' : result.counts[key]?.get(id) ?? 0}</span>
+    <span className={countStyle}>{result.waiting?.length ? '—' : count}</span>
   </button>;
 }
 
@@ -114,15 +119,16 @@ function All({ field, value, result, onChange }: Props) {
   return <button type="button" data-clear-filter={field.key} aria-pressed={!value.tags[field.key]}
     className={clsx(handbookFilterChip, !value.tags[field.key] && 'active')}
     onClick={() => onChange(replaceRow(value, field.key), field.key, true)}>
-    {t(category ? 'handbook.labels.all' : 'handbook.labels.any')}
+    {field.allLabel ?? t(category ? 'handbook.labels.all' : 'handbook.labels.any')}
     {category && <span className={countStyle}>{result.waiting?.length ? '—' : result.totals.category ?? 0}</span>}
   </button>;
 }
 
-export function Categories(props: Props) {
+export function Categories({ flags, ...props }: Props & { flags: Field[] }) {
   return <div className="flex flex-wrap gap-2" data-handbook-categories>
     <All {...props} />
     {visibleIds(props).map(id => <Tag {...props} key={id} id={id} />)}
+    {flags.map((field, index) => <StatusTags key={field.key} {...props} field={field} divided={index === 0} />)}
   </div>;
 }
 

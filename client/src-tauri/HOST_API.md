@@ -72,7 +72,9 @@
 
 扫描背包、扫描喜好、扫描料理库存和扫描料理菜谱读到的没有接口可存：任务一结束，主机端就从报告里存进扫描时登录的账号，再通知各个页面（`maapetit-account` 的 `scan_reports.rs`）。主机端上次没来得及存的，启动时看一次：记录在那以后没有改过才补存。同一次扫描只存一遍，记录里的 `last_scan` 是最近存进去的那一次的编号；扫描开始以后手动改的不会被盖掉。每份记录一次写入，写不了时保持原样。
 
-`GET /scan-report` 返回一次扫描的进度和结果。`report` 是 `album-sync`、`bag-scan`、`craft-queue`、`inventory-scan`、`neighbor-scan` 或 `recipe-scan`，`session` 是发起扫描时给的编号，还没有这一次的报告时返回 `null`；不写时是最近一次的，可能是更早的那一次。没有发起扫描的页面要接着显示，就用 `GET /maa/state` 里这个实例的 `session`：它是正在跑的这一次的编号，还在找游戏窗口、还在连接时是 `null`。由主机端存的报告里有 `kept`：存好以前是 `null`，之后的 `outcome` 是 `saved`（另有存给谁的 `account`，和页面现在显示的是不是它 `in_use`；`unsaved` 是没存下的部分，例如 `ingredients`）、`mismatch`（是别人的游戏）、`unsure`（没读到 UID，说不准是谁的）、`outdated`（主机端没赶上，记录在那以后改过）、`nothing`（什么都没读到，或者没有成功，而这种扫描只有成功才存）、`stopped`，或 `failed`（另有原因 `reason`）。`GET /album-sync` 和 `GET /bag-scan` 是早先发布的名字，读的是同一份报告；新的报告不再另起。
+`GET /scan-report` 返回一次扫描的进度和结果。`report` 是 `album-sync`、`bag-scan`、`craft-queue`、`footprint-scan`、`inventory-scan`、`neighbor-scan` 或 `recipe-scan`，`session` 是发起扫描时给的编号，还没有这一次的报告时返回 `null`；不写时是最近一次的，可能是更早的那一次。没有发起扫描的页面要接着显示，就用 `GET /maa/state` 里这个实例的 `session`：它是正在跑的这一次的编号，还在找游戏窗口、还在连接时是 `null`。由主机端存的报告里有 `kept`：存好以前是 `null`，之后的 `outcome` 是 `saved`（另有存给谁的 `account`，和页面现在显示的是不是它 `in_use`；`unsaved` 是没存下的部分，例如 `ingredients`）、`mismatch`（是别人的游戏）、`unsure`（没读到 UID，说不准是谁的）、`outdated`（主机端没赶上，记录在那以后改过）、`nothing`（什么都没读到，或者没有成功，而这种扫描只有成功才存）、`stopped`，或 `failed`（另有原因 `reason`）。`GET /album-sync` 和 `GET /bag-scan` 是早先发布的名字，读的是同一份报告；新的报告不再另起。
+
+`footprint-scan` 只读常驻页。主机按会话保存到 `footprints` 账号记录，`cards` 按固定编号保存已过档位、当前量和待领或盖章状态，`scan` 给出分组、覆盖范围和最近一次完整扫描时间。未知值为 null。页面仅可修改 `sort`，不能提交成就进度。主动停止不保存，异常中断只保存明确账号已读的部分。
 
 ### 项目与媒体
 

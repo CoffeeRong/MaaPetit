@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { useBackpack } from '@/records/inventory/backpackStore';
 import { useMarksStore } from '@/records/marks/handbookMarksStore';
+import { useFootprints } from '@/records/footprints/store';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 import type { WorkbenchTask } from '@/runs';
 import type { TaskPage } from './cases/pages';
@@ -60,6 +61,7 @@ beforeEach(() => {
   forget(useBackpack);
   forget(useCookingRecordStore);
   forget(useMarksStore);
+  forget(useFootprints);
   forget(useNeighborRecord);
 });
 afterEach(() => vi.unstubAllGlobals());

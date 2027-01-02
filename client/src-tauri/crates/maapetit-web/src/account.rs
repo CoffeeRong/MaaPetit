@@ -330,7 +330,7 @@ mod tests {
             let uri = format!("/scan-report?{query}").parse().unwrap();
             Query::<ScanReportQuery>::try_from_uri(&uri)
         };
-        for report in ["album-sync", "bag-scan", "craft-queue", "inventory-scan", "neighbor-scan", "recipe-scan"] {
+        for report in ["album-sync", "bag-scan", "craft-queue", "footprint-scan", "inventory-scan", "neighbor-scan", "recipe-scan"] {
             // No scan has this session, so it is refused before a file is read.
             let query = asked(&format!("report={report}&session=none")).unwrap();
             let refused = (StatusCode::BAD_REQUEST, "扫描会话无效".to_string());

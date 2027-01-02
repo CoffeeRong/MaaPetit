@@ -5,6 +5,7 @@ export default {
     ingredient_groups: 'Nhóm nguyên liệu',
     marks: 'Đánh dấu thu thập',
     neighbors: 'Dữ liệu hàng xóm',
+    footprints: 'Dấu chân thường trực',
     wishlist: 'Danh sách ước',
   },
   reading: '{{record}}: đang tải…',

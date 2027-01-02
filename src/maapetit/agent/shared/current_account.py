@@ -22,7 +22,7 @@ from maapetit.agent.shared.account_files import REGION, config_dir, is_recorded,
 # The records that make an account known when there is one of it: those the cooking record and the
 # backpack are opened for, and all. And with those that only say that the account is there as well.
 COOKING = ("accounts", "cuisine", "backpack")
-RECORDS = (*COOKING, "marks", "neighbors")
+RECORDS = (*COOKING, "marks", "neighbors", "footprints")
 ANY_RECORD = (*RECORDS, "wishlist")
 UID_LOOKS = 5
 

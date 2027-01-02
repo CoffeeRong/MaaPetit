@@ -1,0 +1,106 @@
+{
+  "entry": "MaaPetit_FootprintScan",
+  "params": {
+    "scan_overlay": true,
+    "session": "0123456789abcdef0123456789abcdef"
+  },
+  "file": "footprint-scan.json",
+  "read": [
+    "GET /scan-report?report=footprint-scan&session=0123456789abcdef0123456789abcdef"
+  ],
+  "runs": [
+    {
+      "report": {
+        "session": "0123456789abcdef0123456789abcdef",
+        "status": "succeeded",
+        "lines": [
+          "常驻足迹扫描结束"
+        ],
+        "account": "CN:500000001",
+        "account_certain": true,
+        "started_at": "2026-12-25T00:00:00Z",
+        "kept": null,
+        "cards": [
+          {
+            "key": "FP075",
+            "current": 3,
+            "target": 20,
+            "stamp": null,
+            "ready": false,
+            "points": 200,
+            "luca": 2,
+            "lit": 1
+          },
+          {
+            "key": "FP001",
+            "current": null,
+            "target": null,
+            "stamp": null,
+            "ready": true,
+            "points": 300,
+            "luca": 2,
+            "lit": 1
+          }
+        ],
+        "groups": {},
+        "whole": false,
+        "unclear": []
+      },
+      "kept": {
+        "outcome": "saved",
+        "account": "CN:500000001",
+        "in_use": true,
+        "unsaved": []
+      },
+      "host": [
+        {
+          "asked": [
+            [
+              "GET /account-record?record=footprints"
+            ]
+          ],
+          "answers": {
+            "account_key": "CN:500000001",
+            "accounts": [
+              {
+                "key": "CN:500000001",
+                "uid": "500000001",
+                "is_active": true
+              }
+            ],
+            "cards": {
+              "FP075": {
+                "state": "progress",
+                "cleared": 1,
+                "stage": 2,
+                "current": 3,
+                "stamp": null,
+                "at": "2026-12-25T00:00:00Z"
+              },
+              "FP001": {
+                "state": "ready",
+                "cleared": 1,
+                "stage": 2,
+                "current": null,
+                "stamp": null,
+                "at": "2026-12-25T00:00:00Z"
+              }
+            },
+            "scan": {
+              "at": "2026-12-25T00:00:00Z",
+              "last_full": null,
+              "whole": false,
+              "groups": {},
+              "seen": [
+                "FP001",
+                "FP075"
+              ],
+              "unclear": []
+            },
+            "sort": null
+          }
+        }
+      ]
+    }
+  ]
+}

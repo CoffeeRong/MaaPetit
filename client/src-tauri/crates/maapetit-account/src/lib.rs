@@ -11,6 +11,7 @@ mod cooking;
 mod entries;
 mod fishing_report;
 mod fishing_stats;
+mod footprints;
 mod harvest_stats;
 mod ingredient_groups;
 mod ledger;

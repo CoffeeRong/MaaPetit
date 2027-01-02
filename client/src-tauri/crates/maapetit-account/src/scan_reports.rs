@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 
 use super::reading::{Found, Kept, NotKept, BAD_REPORT};
 use super::account_files::stamp;
-use super::{backpack, cooking, neighbors};
+use super::{backpack, cooking, footprints, neighbors};
 
 const MAX_SCAN_REPORT_BYTES: u64 = 4 * 1024 * 1024;
 /// How often a report is read, and its receipt written, when somebody else has the file open just then, like a virus scanner.
@@ -57,6 +57,7 @@ scan_reports! {
     BagScan => ("bag-scan.json", "背包扫描", Some((backpack::keep_scan, Counts::InPart))),
     CraftQueue => ("craft-queue.json", "家具制作", None),
     InventoryScan => ("inventory-scan.json", "库存扫描", Some((backpack::keep_ingredients, Counts::InPart))),
+    FootprintScan => ("footprint-scan.json", "常驻足迹扫描", Some((footprints::keep_scan, Counts::InPart))),
     NeighborScan => ("neighbor-scan.json", "友邻喜好扫描", Some((neighbors::keep_scan, Counts::Whole))),
     RecipeScan => ("recipe-scan.json", "菜谱扫描", Some((cooking::keep_recipes, Counts::InPart))),
 }
@@ -489,6 +490,7 @@ mod tests {
         for (report, file, label) in [
             (ScanReport::AlbumSync, "album-sync.json", "图鉴同步"),
             (ScanReport::BagScan, "bag-scan.json", "背包扫描"),
+            (ScanReport::FootprintScan, "footprint-scan.json", "常驻足迹扫描"),
             (ScanReport::NeighborScan, "neighbor-scan.json", "友邻喜好扫描"),
             (ScanReport::CraftQueue, "craft-queue.json", "家具制作"),
             (ScanReport::InventoryScan, "inventory-scan.json", "库存扫描"),
@@ -563,6 +565,11 @@ mod tests {
             let (record, finds, undone) = match report {
                 ScanReport::BagScan => (AccountRecord::backpack, json!({ "results": backpack_scan(FIRST, 5, 6)["results"] }), json!({ "1128": [0], "41001": null })),
                 ScanReport::InventoryScan => (AccountRecord::backpack, json!({ "whole": true, "items": { "30161": [7] }, "unresolved": [] }), json!({ "30161": [1] })),
+                ScanReport::FootprintScan => (
+                    AccountRecord::footprints,
+                    json!({"cards":[{"key":"FP075","current":3,"target":20,"lit":1}],"groups":{},"whole":false,"unclear":[]}),
+                    json!({"sort":"gap"}), // observations are read-only
+                ),
                 ScanReport::NeighborScan => (
                     AccountRecord::neighbors, json!({ "results": found(json!({ "2010075": true })), "settled": {} }), json!({ "found": found(json!({ "2010075": null })) }),
                 ),

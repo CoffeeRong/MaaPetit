@@ -18,6 +18,17 @@ const winter = (selection: Selection) =>
 const field = (key: string, parent?: string): Field => ({ key, title: key, parent });
 
 describe('shared handbook filter controls', () => {
+  it('keeps independent category switches apart from progress tags and ordinary flags', () => {
+    const category = { ...field('secret'), flag: 'category' as const };
+    const status = { ...field('progress'), quickTags: true };
+    const flag = { ...field('bag'), flag: true };
+    const value = emptySelection();
+    const result = browse([{ item: 1, gifts: {}, tags: { secret: ['yes'], progress: ['owned'], bag: ['yes'] } }], value, () => true);
+    const layout = arrangeFields([category, status, flag], result, value);
+    expect(layout.categoryFlags).toEqual([category]);
+    expect(layout.status).toEqual([status, flag]);
+  });
+
   it('places short and long details with their parent, independently of search hits', () => {
     for (const [k, size] of [['cabinets', 5], ['entertainment', 6]] as const) {
       const value = replaceRow(emptySelection(), 'kind', [k]);

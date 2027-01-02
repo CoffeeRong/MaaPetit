@@ -6,6 +6,7 @@ export default {
     ingredient_groups: '食材组',
     marks: '收集标记',
     neighbors: '友邻记录',
+    footprints: '常驻足迹',
     wishlist: '愿望单',
   },
   reading: '正在读取{{record}}…',

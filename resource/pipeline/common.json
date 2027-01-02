@@ -362,6 +362,13 @@
     "custom_action_param": { "session": "" },
     "timeout": 600000
   },
+  "MaaPetit_FootprintScan": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.footprint_scan",
+    "custom_action_param": { "session": "" },
+    "timeout": 600000
+  },
   "MaaPetit_CraftQueue": {
     "recognition": "DirectHit",
     "action": "Custom",

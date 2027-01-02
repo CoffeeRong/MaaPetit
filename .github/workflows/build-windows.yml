@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .build/client-cache
-          key: client-prebuilt-v3-${{ runner.os }}-${{ hashFiles('client/**', '.node-version', 'rust-toolchain.toml', 'build/update-mirrors.json', 'build/resource-packs/living-icons.json', 'resource/data/bag_items.json', 'resource/data/cuisine_proficiency.json', 'resource/data/cuisine_recipes.json', 'resource/data/cuisine_renamed.json', 'resource/data/diagnostic_images.json', 'resource/data/ingredient_kinds.json', 'resource/data/item_places.json', 'resource/data/living_items.json', 'resource/data/material_prices.json', 'src/maapetit/agent/no_catch_minutes.json') }}
+          key: client-prebuilt-v3-${{ runner.os }}-${{ hashFiles('client/**', '.node-version', 'rust-toolchain.toml', 'build/update-mirrors.json', 'build/resource-packs/living-icons.json', 'resource/data/bag_items.json', 'resource/data/cuisine_proficiency.json', 'resource/data/cuisine_recipes.json', 'resource/data/cuisine_renamed.json', 'resource/data/diagnostic_images.json', 'resource/data/footprints.json', 'resource/data/ingredient_kinds.json', 'resource/data/item_places.json', 'resource/data/living_items.json', 'resource/data/material_prices.json', 'src/maapetit/agent/no_catch_minutes.json') }}
       - name: Restore runtime download cache
         uses: actions/cache@v5
         with:

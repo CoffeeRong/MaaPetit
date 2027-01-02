@@ -34,14 +34,15 @@ import { useIngredientGroupStore } from '@/records/ingredientGroups/ingredientGr
 import { useBackpack } from '@/records/inventory/backpackStore';
 import { useMarksStore } from '@/records/marks/handbookMarksStore';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
+import { useFootprints } from '@/records/footprints/store';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
 
 const ROWS: Record<string, object> = {
   backpack: { inventory: {} }, cooking: { cooking_level: null, recipes: {}, collected_recipes: null }, ingredient_groups: { groups: [] },
-  marks: { marks: {}, whole: {}, old_lists: {} }, neighbors: { found: {}, settled: {}, sent: {} }, wishlist: { wishes: {} },
+  marks: { marks: {}, whole: {}, old_lists: {} }, neighbors: { found: {}, settled: {}, sent: {} }, footprints: { cards: {}, scan: null, sort: null }, wishlist: { wishes: {} },
 };
 type Store = StoreApi<AccountRecordState<object, never>>;
-const STORES = { backpack: useBackpack, cooking: useCookingRecordStore, ingredient_groups: useIngredientGroupStore, marks: useMarksStore, neighbors: useNeighborRecord, wishlist: useWishlistStore } as unknown as Record<string, Store>;
+const STORES = { backpack: useBackpack, cooking: useCookingRecordStore, ingredient_groups: useIngredientGroupStore, marks: useMarksStore, neighbors: useNeighborRecord, footprints: useFootprints, wishlist: useWishlistStore } as unknown as Record<string, Store>;
 /** Whose the record is that each store has */
 const whose = () => Object.fromEntries(Object.entries(STORES).map(([name, store]) => [name, store.getState().record?.accountKey ?? null]));
 const everybody = (account: string | null) => Object.fromEntries(Object.keys(STORES).map((name) => [name, account]));

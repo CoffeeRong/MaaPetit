@@ -1,4 +1,7 @@
 [
+  {"about": "permanent footprints also identify an account", "files": ["footprints/CN/100000001"], "opened": "CN:100000001", "certain": "CN:100000001"},
+  {"about": "beside the footprints of another account", "files": ["footprints/CN/100000001"], "current_uid": "100000002", "opened":"CN:100000002", "certain":"CN:100000002", "several":true},
+  {"about": "another account has footprints", "files": ["footprints/CN/100000002", "backpack/CN/100000001"], "opened": "CN:100000001", "certain": null, "several": true},
   {"about": "nothing is known yet", "files": [], "opened": "default", "certain": "default"},
   {"about": "only a cooking record made without an account", "files": ["cuisine/default"], "opened": "default", "certain": "default"},
   {"about": "a recipe scan makes the account known", "files": ["cuisine/default", "cuisine/CN/100000001"], "opened": "CN:100000001", "certain": "CN:100000001"},

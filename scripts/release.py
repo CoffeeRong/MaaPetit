@@ -527,6 +527,7 @@ CLIENT_EMBEDDED_INPUTS = (
     "resource/data/cuisine_recipes.json",
     "resource/data/cuisine_renamed.json",
     "resource/data/diagnostic_images.json",
+    "resource/data/footprints.json",
     "resource/data/ingredient_kinds.json",
     "resource/data/item_places.json",
     "resource/data/living_items.json",

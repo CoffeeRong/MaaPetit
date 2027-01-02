@@ -31,6 +31,8 @@ interface FilterProps extends Controls {
   tools: ReactNode;
   leading?: ReactNode;
   extra?: string;
+  /** 足迹等非物品图鉴没有送礼条件。 */
+  showGifts?: boolean;
   giftHint?: ReactNode;
   toggleProps?: Record<`data-${string}`, boolean>;
   onRestore: (snapshot: Snapshot) => void;
@@ -138,7 +140,7 @@ export function HandbookFilters(props: FilterProps) {
   const { value, result, onChange, fields, category } = props;
   const controls = { value, result, onChange };
   const [panel, setPanel] = useState<'more' | 'gifts' | null>(null);
-  const { status, dropdowns, more } = arrangeFields(fields, result, value);
+  const { status, categoryFlags, dropdowns, more } = arrangeFields(fields, result, value);
   const moreCount = more.filter(field => value.tags[field.key]).length;
   const giftCount = Object.keys(value.gifts).length;
   const gifts = panel === 'gifts';
@@ -147,13 +149,13 @@ export function HandbookFilters(props: FilterProps) {
       {props.search}
       {!!more.length && <HandbookFilterToggle {...props.toggleProps} open={panel === 'more'} label={t('filters.moreFilters')}
         count={moreCount} onToggle={() => setPanel(panel === 'more' ? null : 'more')} />}
-      <button type="button" data-handbook-gifts-toggle aria-expanded={gifts}
+      {props.showGifts !== false && <button type="button" data-handbook-gifts-toggle aria-expanded={gifts}
         className={clsx('mp-btn mp-btn-sm', gifts && 'mp-btn-selected')} onClick={() => setPanel(gifts ? null : 'gifts')}>
         <Gift size={14} />{t('filters.gifts')}{giftCount > 0 && <span className="text-accent">{giftCount}</span>}
-      </button>
+      </button>}
       {props.tools}
     </div>
-    <Categories {...controls} field={{ ...category, hideEmpty: true, single: true }} />
+    <Categories {...controls} flags={categoryFlags} field={{ hideEmpty: true, ...category, single: true }} />
     <div className="flex flex-wrap items-center gap-2 empty:hidden" data-handbook-status>
       {props.leading}
       {status.map((field, i) => <StatusTags key={field.key} {...controls} field={field}

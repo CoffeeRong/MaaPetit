@@ -41,13 +41,14 @@ from maapetit.agent.game_view import (
 )
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1.runtime_adapter import RuntimeOps
+from maapetit.agent.shared import footprint_ui
 from maapetit.agent.shared.reward_page import shows_reward
 from maapetit.agent.shared.world_hud import shows_world
 
 # Calibrated 1280x720 ROIs for 足迹手册 (Loomix Footprints).
 FOOTPRINTS_HEADER_ROI = (30, 15, 260, 75)
 FOOTPRINTS_HEADER_KEYWORDS = ("足迹手册", "络米足迹", "常驻", "常設", "ルミートレイル", "トレイル手帳")
-FOOTPRINTS_TOP_TABS_ROI = (25, 10, 425, 68)
+FOOTPRINTS_TOP_TABS_ROI = footprint_ui.TOP_TABS
 FOOTPRINTS_DAILY_TAB_BADGE_ROI = (260, 0, 220, 68)
 FOOTPRINTS_DAILY_HINT_ROI = (20, 175, 920, 115)
 FOOTPRINTS_DAILY_ANIM_ROI = (40, 180, 1180, 460)
@@ -1107,7 +1108,7 @@ def _claim_footprints_daily_orbit(
     frame = driver.capture()
     if frame is None:
         return 0
-    daily_tab = driver.find_text(("每日", "デイリー", "毎日"), roi=FOOTPRINTS_TOP_TABS_ROI, frame=frame, exact=True)
+    daily_tab = driver.find_text(footprint_ui.DAILY, roi=FOOTPRINTS_TOP_TABS_ROI, frame=frame, exact=True)
     if daily_tab is None:
         return 0
 
@@ -1205,7 +1206,7 @@ def _claim_footprints_current_page(
         if resident_mode:
             claimed_daily += _claim_footprints_daily_orbit(driver, badge_tpl, only_if_badged=False)
             return (claimed_perm, claimed_daily)
-        perm_tab = driver.find_text(("常驻", "常設", "恒常"), roi=FOOTPRINTS_TOP_TABS_ROI, frame=frame, exact=True)
+        perm_tab = driver.find_text(footprint_ui.PERMANENT, roi=FOOTPRINTS_TOP_TABS_ROI, frame=frame, exact=True)
         if perm_tab is not None:
             driver.click_box(perm_tab.box, 0.7)
 
@@ -1235,7 +1236,7 @@ def _claim_footprints_current_page(
             break
 
         # 1. Claim all visible golden 领取 cards first.
-        hit = driver.find_text(("领取", "受け取る", "受取"), roi=FOOTPRINTS_CARDS_ROI, frame=frame, exact=True)
+        hit = driver.find_text(footprint_ui.CLAIM, roi=FOOTPRINTS_CARDS_ROI, frame=frame, exact=True)
         if hit is not None:
             driver.click_box(hit.box, 0.75)
             _dismiss_reward_popup(driver, FOOTPRINTS_HEADER_KEYWORDS, FOOTPRINTS_HEADER_ROI)

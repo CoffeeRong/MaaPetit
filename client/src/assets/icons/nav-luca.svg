@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="glass" x2=".15" y2="1">
+      <stop stop-color="#f3fdff"/>
+      <stop offset=".52" stop-color="#90dfff"/>
+      <stop offset="1" stop-color="#63b9fb"/>
+    </linearGradient>
+    <linearGradient id="luca" x1=".38" y1="0" x2=".52" y2="1">
+      <stop stop-color="#3579e9"/>
+      <stop offset=".45" stop-color="#2065cd"/>
+      <stop offset="1" stop-color="#53caff"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".3" y2="1">
+      <stop stop-color="#fff6b3"/>
+      <stop offset=".5" stop-color="#ffcf58"/>
+      <stop offset="1" stop-color="#eda039"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="url(#glass)" stroke="#427db9" stroke-width="1.4" d="M23 18h18v7c10 1 15 6 15 15v11c0 8-8 10-24 10S8 59 8 51V40c0-9 5-14 15-15Z"/>
+    <path fill="url(#luca)" d="M10 37c13-6 24 7 44-1v15c0 6-7 8-22 8s-22-2-22-8Z"/>
+    <path fill="none" stroke="#bdf6ff" stroke-width="1.7" d="M11 37c13-5 24 7 42-1"/>
+    <path fill="none" stroke="#fff" stroke-width="2.6" opacity=".9" d="M13 36q2-6 9-7m-9 13v6m4 6 4 1"/>
+    <path fill="#ffcb57" stroke="#bf802e" stroke-width="1.4" d="M21 16h22l-2 8q-9 2-18 0Z"/>
+    <path fill="url(#gold)" stroke="#c7842e" stroke-width="1.4" d="m32 2 5 6.7 9 1.9-5.8 6.5.7 5.5L32 20l-8.9 2.6.7-5.5-5.8-6.5 9-1.9Z"/>
+    <path fill="#fff7c0" d="m32 6 2.9 5 6.1 1-6.1 1.8-2.9 4-2.9-4L23 12l6.1-1Z"/>
+    <path fill="none" stroke="#f9cf66" stroke-width="2.5" d="M21 25q11 2 22 0"/>
+    <path fill="#ffdc6b" d="m26 36 3.1 7.7L37 47l-7.9 2.7L26 57l-2.8-7.3L16 47l7.2-3.3Z"/>
+    <path fill="#fff6c0" d="m26 40 1.7 5 5.3 2-5.3 1.6L26 53l-1.5-4.4L20 47l4.5-2Z"/>
+    <path fill="#fff9d3" d="m43 30 2 5.4 5 2.1-5 2-2 5-2-5-5-2 5-2.1Z"/>
+    <circle cx="42" cy="51" r="2.2" fill="#eafaff"/>
+  </g>
+</svg>

@@ -9,6 +9,7 @@ import { useCookingRecordStore } from '@/records/cooking/cookingRecordStore';
 import { useIngredientGroupStore } from '@/records/ingredientGroups/ingredientGroupStore';
 import { useBackpack } from '@/records/inventory/backpackStore';
 import { useMarksStore } from '@/records/marks/handbookMarksStore';
+import { useFootprints } from '@/records/footprints/store';
 import { useNeighborRecord } from '@/records/neighbors/neighborRecordStore';
 import { useWishlistStore } from '@/records/wishlist/wishlistStore';
 import type { RecordPages } from './cases/pages';
@@ -28,6 +29,7 @@ beforeEach(() => {
   forget(useCookingRecordStore);
   forget(useIngredientGroupStore);
   forget(useMarksStore);
+  forget(useFootprints);
   forget(useNeighborRecord);
   forget(useWishlistStore);
 });

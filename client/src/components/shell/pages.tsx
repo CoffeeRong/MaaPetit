@@ -71,6 +71,13 @@ const MENU = {
     worksIn: 'everywhere',
     component: lazy(() => import('@/features/cooking/CookingPage')),
   },
+  footprints: {
+    title: 'footprints.title',
+    icon: GAME_ICONS.luca,
+    group: 'handbooks',
+    worksIn: 'everywhere',
+    component: lazy(() => import('@/features/footprints/FootprintsPage')),
+  },
   neighbor: {
     title: 'handbook.neighbors',
     shortTitle: 'redesign.nav.neighbor',

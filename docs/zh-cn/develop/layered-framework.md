@@ -175,6 +175,7 @@
 | 自动做菜和自动探索的清单收哪些菜，一道菜算不算还没学会 | 客户端 `records/cookingPlan/autoCookDishes.ts` | 评审人 |
 | 自动做菜按现在的设置会不会做一道菜，做得了几份 | 客户端 `records/cookingPlan/autoCookServings.ts` | 客户端 `layers.test.ts` 的 `OWNERS` |
 | 往制作队列、自动做菜的清单里加东西 | 客户端两个 store 的 `atLeast`：`records/craftQueue/craftQueueStore.ts`、`records/cookingPlan/cookingAutoCookPlanStore.ts`。只说至少要多少，不到才补，够了不动 | 客户端 `craftQueue.test.ts`、`cookingAutoCookPlan.test.ts`。先看了有几件再自己加，评审人才看得出 |
+| 常驻足迹的档位、进度与推荐 | `resource/data/footprints.json` 定义目标与奖励，`agent/footprints/` 仅报告观察结果，`maapetit-account/src/footprints.rs` 核对阶段与账号记录，`records/footprints/` 算缺口及排序 | `tests/fixtures/tasks/footprint_scan.json`、`footprints.test.ts` |
 | 从愿望单或预设导入制作队列 | `features/furniture-clothing/CraftImport.tsx` 只保留弹窗草稿。`flows/craftImport.ts` 核对账号并衔接背包、愿望单与队列。`records/craftQueue/` 检查容量并在写入前核对队列 | 客户端 `wishlist.test.ts`、`craftQueue.test.ts`，两处入口都要先预览，确认只改队列 |
 | 家具和服饰的来源、清单和成品库存 | 客户端 `catalog/livingCatalog.ts` 定来源分组，`records/wishlist/` 按玩家选择算购买费用。`records/living/` 筛选可添加的物品，`livingShortfall` 问库存的 `heldCount` 和 `certainCount`，愿望单提示和导入抵扣都照它算 | 客户端 `wishlist.test.ts`、`craftQueue.test.ts`。件数不确定不抵扣 |
 | 制作预设 | 客户端 `records/craftQueue/craftPresetStore.ts` 存本机预设，按名字核对再更新或删除。本次制作只减队列 | 客户端 `savedFiles.test.ts`、`twoPages.test.ts`、`craftQueue.test.ts` |

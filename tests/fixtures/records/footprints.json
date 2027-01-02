@@ -1,0 +1,45 @@
+[
+  {
+    "asked": [
+      [
+        "POST /account-record",
+        {
+          "record": "footprints",
+          "accountKey": "CN:500000001",
+          "changes": {
+            "sort": "gap"
+          }
+        }
+      ],
+      [
+        "GET /account-record?record=footprints"
+      ]
+    ],
+    "answers": {
+      "account_key": "CN:500000001",
+      "accounts": [
+        {
+          "key": "CN:500000001",
+          "uid": "500000001",
+          "is_active": true
+        }
+      ],
+      "cards": {},
+      "scan": null,
+      "sort": "gap"
+    },
+    "tells": [
+      "account-record-changed"
+    ],
+    "stored": [
+      "config/footprints/CN/500000001.json",
+      {
+        "schema_version": 1,
+        "sort": "gap",
+        "updated_at": "2026-12-25T00:00:00Z",
+        "cards": {},
+        "scan": null
+      }
+    ]
+  }
+]
