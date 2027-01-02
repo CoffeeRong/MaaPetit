@@ -32,7 +32,7 @@ def trip(tmp_path, monkeypatch):
 
     def move(forward, right):
         state.held = True
-        state.calls.append("move")
+        state.calls.append(("move", state.time, forward, right))
 
     def release():
         state.held = False
@@ -42,8 +42,8 @@ def trip(tmp_path, monkeypatch):
         state.time += seconds
 
     driver = _make_driver()
-    driver.move = move
-    driver.release_all = release
+    monkeypatch.setattr(driver, "move", move)
+    monkeypatch.setattr(driver, "release_all", release)
     state.runtime = SimpleNamespace(
         stopped=False,
         sleep=advance,
@@ -69,23 +69,90 @@ def trip(tmp_path, monkeypatch):
     monkeypatch.setattr(goto, "has_jump_prompt", lambda *args, **kwargs: False)
     monkeypatch.setattr(game_cache_map, "mxu_config", lambda _: {})
     monkeypatch.setattr(goto, "load_player_name", lambda _: "敏感昵称")
-    clocks = nav_events.TelemetryClocks
-    monkeypatch.setattr(
-        goto,
-        "TelemetryClocks",
-        lambda **kw: clocks(
-            wall_mono_fn=lambda: state.time,
-            active_mono_fn=lambda: state.time,
-            wall_ms_fn=lambda: round(state.time * 1000),
-            **kw,
-        ),
-    )
     return state
 
 
 def run_dir(trip):
     (path,) = (trip.root / "navigation/runs").iterdir()
     return path
+
+
+@pytest.mark.parametrize("key", ["telemetry_root", "cache_dir", "target_X"])
+def test_unknown_keyword_never_starts_navigation(trip, key):
+    with pytest.raises(TypeError, match=key):
+        goto.run_minimap_goto(trip.runtime, **trip.options, **{key: "typo"})
+    assert not trip.calls and not (trip.root / "navigation").exists()
+
+
+def test_first_snapshot_has_gps_before_any_fix(trip, monkeypatch):
+    def fail_location(*args, **kwargs):
+        first = read(trip.root / "runtime/minimap_state.json")
+        assert first["phase"] == first["gps"]["phase"] == "locating"
+        assert first["gps"]["run_id"] == run_dir(trip).name
+        assert first["gps"]["map_opens"] == 0 and first["gps"]["observed_fixes"] == []
+
+    monkeypatch.setattr(goto, "_locate_player_anchor", fail_location)
+    assert goto.run_minimap_goto(trip.runtime, **trip.options).reason == "locate_failed"
+
+
+@pytest.mark.parametrize("stop", [TaskStopped, GameWindowClosed])
+def test_stop_during_initial_manifest_closes_run_before_input(trip, monkeypatch, stop):
+    write = file_io.write_json
+    error = stop("cancelled")
+
+    def interrupt(path, data, **kwargs):
+        if path.name == "manifest.json":
+            raise error
+        write(path, data, **kwargs)
+
+    monkeypatch.setattr(file_io, "write_json", interrupt)
+    with pytest.raises(stop) as caught:
+        goto.run_minimap_goto(trip.runtime, **trip.options)
+    assert caught.value is error and not trip.calls
+    (last,) = events(run_dir(trip))
+    assert last["event"] == "Stopped"
+    assert read(run_dir(trip) / "summary.json")["outcome"] == "Stopped"
+
+
+def test_telemetry_preserves_motion_and_return_value(trip):
+    start = trip.point
+
+    def advance(seconds):
+        trip.time += seconds
+        if trip.time > 0.8 and trip.held:
+            trip.point = trip.target
+
+    def drive(enabled):
+        trip.time, trip.point = 0.0, start
+        trip.calls.clear()
+        result = goto.run_minimap_goto(trip.runtime, **trip.options, telemetry_enabled=enabled)
+        assert result.succeeded and not trip.held
+        return result, trip.time, trip.calls.copy()
+
+    trip.runtime.sleep = advance
+    assert drive(False) == drive(True)
+
+
+def test_retarget_then_stop_keeps_last_confirmed_arrival(trip, monkeypatch):
+    x, y = trip.point
+    trip.options.update(target_x=x, target_y=y, standby_sec=2.0)
+    trip.point = (x + 3.0, y)
+    command = dict(seq=1, island_id="", x=trip.target[0], y=trip.target[1])
+
+    def advance(seconds):
+        if trip.time > 0.8 and trip.held:
+            raise TaskStopped("second leg")
+        trip.time += seconds
+
+    trip.runtime.sleep = advance
+    monkeypatch.setattr(goto, "read_minimap_nav_target", lambda _: command if trip.time > 0.9 else None)
+    with pytest.raises(TaskStopped, match="second leg"):
+        goto.run_minimap_goto(trip.runtime, **trip.options)
+    root = run_dir(trip)
+    summary = read(root / "summary.json")
+    assert summary["reachedTargets"] == 1 and summary["planCount"] == 2
+    assert read(root / "plan.json")["goalPx"] == list(trip.target)
+    assert summary["arrivalErrorCells"] == pytest.approx(3 / 32)
 
 
 def test_real_navmesh_chord_and_final_fix(trip, monkeypatch):
@@ -123,6 +190,9 @@ def test_real_navmesh_chord_and_final_fix(trip, monkeypatch):
     assert summary["totalExecutedM"] == sum(e["executedM"] for e in segments)
     assert summary["fixCount"] == summary["mapOpens"] == 2
     assert summary["mapObservationActiveMs"] == summary["mapObservationWallMs"] == 500
+    assert summary["wallElapsedMs"] == summary["activeElapsedMs"] == round(trip.time * 1000)
+    assert log[-1]["wallMs"] == log[-1]["activeMs"] == summary["activeElapsedMs"]
+    assert manifest["islandId"] == summary["islandId"] == nav_events.hash_island_id(trip.options["island_id"])
     assert summary["arrivalErrorCells"] == 0 and not summary["diagnosticsIncomplete"]
     gps = read(trip.root / "runtime/minimap_state.json")["gps"]
     assert gps["phase"] == "idle" and gps["observed_fixes"][-1]["reason"] == "final"

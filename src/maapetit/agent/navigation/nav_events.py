@@ -47,6 +47,11 @@ def elevation_to_layer(elevation_m: float | None, *, level_m: float = LEVEL_HEIG
     return round(elevation_m / level_m)
 
 
+def hash_island_id(island_id: str) -> str:
+    """Stable replay key. Never persist a player-supplied island name."""
+    return "island_" + sha256(island_id.encode()).hexdigest()[:16] if island_id else ""
+
+
 def default_utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -75,6 +80,12 @@ class TelemetryClocks:
     wall_ms_fn: Callable[[], int] = default_wall_ms
     utc_now_fn: Callable[[], datetime] = default_utc_now
 
+    @classmethod
+    def for_run(cls, clock: Callable[[], float] | None) -> TelemetryClocks:
+        if clock is None:
+            return cls()
+        return cls(wall_mono_fn=clock, active_mono_fn=clock)
+
     def timestamp(self) -> int:
         return self.wall_ms_fn()
 
@@ -82,7 +93,8 @@ class TelemetryClocks:
         return self.utc_now_fn()
 
     def sample(self) -> Point:
-        return self.wall_mono_fn(), self.active_mono_fn()
+        wall = self.wall_mono_fn()
+        return wall, wall if self.active_mono_fn is self.wall_mono_fn else self.active_mono_fn()
 
     def elapsed(self, start: Point) -> tuple[int, int]:
         wall, active = self.sample()
@@ -112,8 +124,7 @@ class NavRunManifest:
     def payload(self) -> Payload:
         # Island IDs may be derived from player-supplied names.
         data = asdict(self)
-        if self.island_id:
-            data["island_id"] = "island_" + sha256(self.island_id.encode()).hexdigest()[:16]
+        data["island_id"] = hash_island_id(self.island_id)
         return {re.sub(r"_([a-z])", lambda m: m[1].upper(), k): v for k, v in data.items()}
 
 
@@ -289,7 +300,9 @@ class NavRunWriter:
             # Keep JPEG block boundaries and chroma subsampling outside both masked boxes.
             image = frame.copy()
             height, width = image.shape[:2]
-            for x, y, w, h in diagnostics.uid_boxes(width, height):
+            session = active_session()
+            capture_size = session.capture_size if session is not None else None
+            for x, y, w, h in diagnostics.uid_boxes(width, height, capture_size):
                 image[max(0, y - 16) : y + h + 16, max(0, x - 16) : x + w + 16] = 0
             diagnostics.save_image(self._dir / "frames" / name, image, full_frame=True)
             self._frames.append(name)
@@ -313,6 +326,9 @@ class NavRunWriter:
 
 
 def _focus() -> tuple[int, float]:
+    # Only count settled pauses. active_seconds() already excludes an in-flight
+    # wait, so elapsed wall minus active can exceed this ledger until end_pause().
+    # Never wait for focus or commit a pause on behalf of the controller.
     session = active_session()
     return (session.generation, session.paused_seconds) if session is not None else (0, 0.0)
 
@@ -361,7 +377,7 @@ class GotoTelemetry:
         self._map_wall = self._map_active = self._moving = 0
         self._open_loop = 0.0
         self._layer = 0
-        self._goal: Point | None = None
+        self._arrival_error: float | None = None
         self._cell = 1.0
         self._predicted: Point | None = None
         self._pending_chord: tuple[int, float] | None = None
@@ -373,9 +389,10 @@ class GotoTelemetry:
         self._tracker = GpsTrailTracker(self.run_id, self._cell, self._clocks)
         self._writer.manifest(manifest.payload())
 
-    def _emit(self, name: str, **fields: Any) -> None:
+    def _emit(self, name: str, *, elapsed: tuple[int, int] | None = None, **fields: Any) -> None:
         self._counts[name] += 1
-        self._writer.event(name, self._clocks.timestamp(), self._clocks.elapsed(self._start)[1], fields)
+        wall, active = self._clocks.elapsed(self._start) if elapsed is None else elapsed
+        self._writer.event(name, wall, active, fields)
 
     def sync_focus_pause(self, phase: str) -> None:
         generation, total = _focus()
@@ -469,7 +486,6 @@ class GotoTelemetry:
 
     def plan(self, path: Any, route: tuple[Point, Point], *, tag: str, planner: str, meters: float) -> None:
         start, goal = route
-        self._goal = goal
         self._emit(
             "Plan",
             tag=tag,
@@ -552,6 +568,9 @@ class GotoTelemetry:
             elapsedActiveMs=round(elapsed * 1000),
         )
 
+    def arrived(self, goal: Point, position: Point) -> None:
+        self._arrival_error = math.dist(goal, position) / self._cell
+
     def finish(self, outcome: str, reason: str, reached: int, final: Point | None) -> None:
         self.sync_focus_pause("finish")
         if self._pending_chord is not None:
@@ -571,17 +590,14 @@ class GotoTelemetry:
             activeElapsedMs=active,
             pausedMs=self._paused,
         )
-        self._emit("Stopped", **totals, finalPx=final, finalLayer=self._layer)
+        self._emit("Stopped", elapsed=(wall, active), **totals, finalPx=final, finalLayer=self._layer)
         errors = sorted(self._errors)
-        arrival = None
-        if reached and self._goal is not None and final is not None:
-            arrival = math.dist(self._goal, final) / self._cell
         self._writer.finish(
             dict(
                 **totals,
                 schemaVersion=NAV_TELEMETRY_SCHEMA_VERSION,
                 runId=self.run_id,
-                islandId=self._manifest.payload()["islandId"] if self._manifest else "",
+                islandId=hash_island_id(self._manifest.island_id) if self._manifest is not None else "",
                 focusPauseCount=self._counts["FocusPause"],
                 mapObservationWallMs=self._map_wall,
                 mapObservationActiveMs=self._map_active,
@@ -592,7 +608,7 @@ class GotoTelemetry:
                 jumpCount=self._counts["Jump"],
                 airWallProbeCount=self._counts["AirWallProbe"],
                 totalExecutedM=self._executed,
-                arrivalErrorCells=arrival,
+                arrivalErrorCells=self._arrival_error,
                 maxErrorCells=errors[-1] if errors else None,
                 p95ErrorCells=errors[math.ceil(len(errors) * 0.95) - 1] if errors else None,
             )

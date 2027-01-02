@@ -1033,7 +1033,7 @@ class _GotoSession:
     telemetry: GotoTelemetry | None = None
 
 
-def _gps(ctx: _GotoSession, phase: str) -> dict[str, Any] | None:
+def _gps(ctx: _GotoSession | _GotoRun, phase: str) -> dict[str, Any] | None:
     return ctx.telemetry.gps(phase) if ctx.telemetry is not None else None
 
 
@@ -3192,6 +3192,19 @@ class _GotoRun:
     pose: PoseEstimator2D | None = None
     leg: _GotoLegState | None = None
 
+    def start(self, options: _GotoOptions) -> None:
+        if self.telemetry is not None:
+            self.telemetry.configure(NavRunManifest(
+                self.telemetry.run_id, "minimap_goto", options.get("island_id", ""), "unknown",
+                self.policy.allowed, _policy_source(self.policy), "unknown", "unknown",
+                options.get("fixed_camera", True), options.get("prefer_navmesh", True),
+                options.get("precision_final_approach", True), (0, 0), 0, 0, 0, self.telemetry.started_utc,
+            ))
+
+    def map_ready(self, prep: _PreparedMapArtifacts, geometry: MapGeometry, density: str, mode: str) -> None:
+        if self.telemetry is not None:
+            self.telemetry.map_ready(prep.cid, _map_source(prep), geometry, density=density, mode=mode)
+
     def tick(self, st: _GotoLegState) -> None:
         if self.telemetry is not None:
             self.telemetry.sync_focus_pause("standby" if st.standby_until is not None else "navigating")
@@ -3200,6 +3213,10 @@ class _GotoRun:
         self.pose = pose
         if self.telemetry is not None:
             self.telemetry.fix(pose, pose.config.v_walk_px_s / px_per_m)
+
+    def arrived(self, goal: tuple[float, float], pose: PoseEstimator2D) -> None:
+        if self.telemetry is not None:
+            self.telemetry.arrived(goal, (pose.x, pose.y))
 
     def finish(self, result: MinimapGotoResult | None, reason: str) -> None:
         if self.telemetry is None:
@@ -3216,8 +3233,7 @@ class _GotoRun:
 
     def close(self) -> None:
         if self.publisher is not None:
-            gps = self.telemetry.gps("idle") if self.telemetry is not None else None
-            closed = self.publisher.close(phase="idle", status_text=self.status, gps=gps)
+            closed = self.publisher.close(phase="idle", status_text=self.status, gps=_gps(self, "idle"))
             if not closed and self.publisher.write_failed and self.telemetry is not None:
                 self.telemetry.snapshot_failed()
 
@@ -3230,23 +3246,20 @@ def run_minimap_goto(
     **options: Unpack[_GotoOptions],
 ) -> MinimapGotoResult:
     """读取小地图定点目标并执行实时闭环寻路与路线日志输出。"""
+    if unknown := options.keys() - _GotoOptions.__annotations__.keys():
+        raise TypeError(f"run_minimap_goto() got an unexpected keyword argument {min(unknown)!r}")
     policy = resolve_game_cache_read_policy(runtime, explicit=options.get("use_game_cache"))
     store = IslandCacheStore(options.get("cache_root"))
     runtime_base = store.root.parent if store.root.name == "islands" else store.root
     telemetry = None
     if telemetry_enabled:
         root = Path(telemetry_dir) if telemetry_dir is not None else default_nav_runs_root(runtime_base)
-        telemetry = GotoTelemetry(root, clocks=TelemetryClocks())
-        telemetry.configure(NavRunManifest(
-            telemetry.run_id, "minimap_goto", options.get("island_id", ""), "unknown",
-            policy.allowed, _policy_source(policy), "unknown", "unknown",
-            options.get("fixed_camera", True), options.get("prefer_navmesh", True),
-            options.get("precision_final_approach", True), (0, 0), 0, 0, 0, telemetry.started_utc,
-        ))
+        telemetry = GotoTelemetry(root, clocks=TelemetryClocks.for_run(options.get("clock_fn")))
     run = _GotoRun(store, runtime_base, policy, telemetry)
     result = None
     reason = "exception"
     try:
+        run.start(options)
         result = _execute_goto(runtime, run, options)
         return result
     except (TaskStopped, GameWindowClosed) as error:
@@ -3340,7 +3353,7 @@ def _execute_goto(runtime: Any, run: _GotoRun, options: _GotoOptions) -> Minimap
 
     try:
         pub.publish(
-            active=True, task_name="minimap_goto", phase="locating",
+            active=True, task_name="minimap_goto", phase="locating", gps=_gps(run, "locating"),
             status_text=f"正在打开 M 图定位起点 → ({prep.tx:.0f}, {prep.ty:.0f})",
             island_id=prep.cid, planet_name=prep.planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
             target_xy=(prep.tx, prep.ty), trees=prep.active_trees, overrides_revision=prep.ov_rev, force=True,
@@ -3360,11 +3373,10 @@ def _execute_goto(runtime: Any, run: _GotoRun, options: _GotoOptions) -> Minimap
         rt_ctx = getattr(runtime, "context", None) or getattr(runtime, "_context", None)
         resolved_density = resolve_map_checkpoint_density(rt_ctx, explicit_density=checkpoint_density)
         resolved_cal_mode = resolve_position_calibration_mode(rt_ctx)
-        if telemetry is not None:
-            telemetry.map_ready(
-                prep.cid, _map_source(prep), MapGeometry((pw, ph), res_px, prep.grid.resolution_px, cell_m),
-                density=resolved_density.value, mode=resolved_cal_mode,
-            )
+        run.map_ready(
+            prep, MapGeometry((pw, ph), res_px, prep.grid.resolution_px, cell_m),
+            resolved_density.value, resolved_cal_mode,
+        )
         anc0 = _observed_anchor(
             telemetry, "start", None,
             runtime, pano_cache, h_rect, session=session, self_name=self_name,
@@ -3555,6 +3567,7 @@ def _execute_goto(runtime: Any, run: _GotoRun, options: _GotoOptions) -> Minimap
                         continue
 
                 st.reached_count += 1
+                run.arrived(st.goal_xy, pose)
                 elapsed_leg = ctx.clock_fn() - st.leg_start_t
                 runtime.log(
                     f"[定点到达] 已抵达目标 px=({st.goal_xy[0]:.0f},{st.goal_xy[1]:.0f}) [{_cell_desc(ctx.grid, ctx.wg, st.goal_xy[0], st.goal_xy[1])}]，"

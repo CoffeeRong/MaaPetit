@@ -29,7 +29,7 @@ def test_pause_inside_observation_and_generation_change(tmp_path, monkeypatch):
     clocks = nav.TelemetryClocks(
         lambda: now.wall,
         lambda: now.active,
-        lambda: now.wall * 1000,
+        lambda: 1_700_000_000_000,
         lambda: datetime(2027, 1, 2, 12, tzinfo=UTC),
     )
     t = nav.GotoTelemetry(tmp_path, clocks=clocks)
@@ -73,6 +73,10 @@ def test_pause_inside_observation_and_generation_change(tmp_path, monkeypatch):
     assert attempt["event"] == "MapObservation" and not attempt["located"]
     assert stop["event"] == "Stopped"
     summary = read(path / "summary.json")
+    assert [e["wallMs"] for e in events(path)] == [133000, 133000, 135000, 135000]
+    assert [e["activeMs"] for e in events(path)] == [0, 0, 2000, 2000]
+    assert stop["wallMs"] == summary["wallElapsedMs"] == 135000
+    assert stop["activeMs"] == summary["activeElapsedMs"] == 2000
     assert summary["wallElapsedMs"] - summary["activeElapsedMs"] == summary["pausedMs"] == 133000
     assert summary["mapObservationWallMs"] == 133000 and summary["mapObservationActiveMs"] == 0
     assert summary["focusPauseCount"] == 2
@@ -80,6 +84,16 @@ def test_pause_inside_observation_and_generation_change(tmp_path, monkeypatch):
     for file in path.iterdir():
         data = file.read_text(encoding="utf-8")
         assert "昵称" not in data and "123456789" not in data and tmp_path.name not in data
+
+
+def test_stop_header_and_summary_share_a_single_sample(tmp_path):
+    ticks = iter(range(30, 40))
+    t = nav.GotoTelemetry(tmp_path, clocks=nav.TelemetryClocks.for_run(lambda: next(ticks)))
+    t.finish("Stopped", "stopped", 0, None)
+    (stop,) = events(tmp_path / t.run_id)
+    summary = read(tmp_path / t.run_id / "summary.json")
+    assert stop["wallMs"] == stop["activeMs"] == 1000
+    assert stop["wallMs"] == summary["wallElapsedMs"] == summary["activeElapsedMs"]
 
 
 def test_bounded_gps_and_finite_samples():
@@ -129,7 +143,11 @@ def test_retention_keeps_current_and_non_directories(tmp_path):
         assert link.is_symlink()
 
 
-def test_bounded_full_frame_jpegs(tmp_path):
+@pytest.mark.parametrize("size", [None, (1920, 1200), (2520, 1080)])
+def test_bounded_full_frame_jpegs(tmp_path, monkeypatch, size):
+    session = SimpleNamespace(capture_size=size)
+    monkeypatch.setattr(nav, "active_session", lambda: session)
+    monkeypatch.setattr("maapetit.agent.task_control.active_session", lambda: session)
     frame = np.full((720, 1280, 3), 255, dtype=np.uint8)
     writer = nav.NavRunWriter(tmp_path, "run")
     for _ in range(14):
@@ -141,7 +159,7 @@ def test_bounded_full_frame_jpegs(tmp_path):
     assert len(files) == read(root / "summary.json")["keyframeCount"] == 12
     decoded = cv2.imdecode(np.frombuffer(files[0].read_bytes(), np.uint8), cv2.IMREAD_COLOR)
     assert decoded[360, 640].min() == 255 and frame.min() == 255
-    for x, y, w, h in diagnostics.uid_boxes(1280, 720):
+    for x, y, w, h in diagnostics.uid_boxes(1280, 720, size):
         assert decoded[y : y + h, x : x + w].max() == 0
 
 

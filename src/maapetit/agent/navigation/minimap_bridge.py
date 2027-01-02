@@ -240,14 +240,16 @@ class MinimapStatePublisher:
         enabled: bool = True,
         **clocks: Unpack[_Clocks],
     ) -> None:
+        if unknown := clocks.keys() - _Clocks.__annotations__.keys():
+            raise TypeError(f"MinimapStatePublisher() got an unexpected keyword argument {min(unknown)!r}")
         self.state_path = (
             Path(state_path) if state_path is not None else default_minimap_state_path(cache_root)
         )
         self.enabled = bool(enabled)
         self.max_hz = float(max(0.5, min(60.0, max_hz)))
         self._min_interval = 1.0 / self.max_hz
-        self._clock = clocks.get('clock_fn', time.monotonic)
-        wall_ms_fn = clocks.get('wall_ms_fn')
+        self._clock = clocks.get("clock_fn", time.monotonic)
+        wall_ms_fn = clocks.get("wall_ms_fn")
         self._wall_ms = wall_ms_fn if callable(wall_ms_fn) else (lambda: int(time.time() * 1000))
         self._last_write_t: float | None = None
         self._last_phase: str | None = None
@@ -273,6 +275,8 @@ class MinimapStatePublisher:
         **state: Unpack[_Snapshot],
     ) -> bool:
         """按 `max_hz` 限频写入快照；`force=True`、阶段变化或启停切换时立即落盘。"""
+        if unknown := state.keys() - _Snapshot.__annotations__.keys():
+            raise TypeError(f"publish() got an unexpected keyword argument {min(unknown)!r}")
         if not self.enabled:
             return False
         now = float(self._clock())
@@ -307,7 +311,7 @@ class MinimapStatePublisher:
             "pose": _serialize_pose(state.get("pose", None)),
             "current_path": _serialize_path(state.get("current_path", ())),
             "remaining_route_ids": [str(rid) for rid in state.get("remaining_route_ids", ())],
-            "current_target_id": str(current_target_id) if current_target_id else None,
+            "current_target_id": str(current_target_id) if current_target_id not in (None, "") else None,
             "target_xy": ser_target,
             "progress": _serialize_progress(state.get("progress", None)),
             "trees": _serialize_trees(state.get("trees", ())),
