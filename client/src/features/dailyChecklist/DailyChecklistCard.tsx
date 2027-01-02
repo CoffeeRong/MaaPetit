@@ -36,10 +36,10 @@ export function DailyChecklistCard({
       data-checklist-item={item.id}
       data-checklist-completed={completed ? 'true' : 'false'}
       className={clsx(
-        'group flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors',
+        'group flex flex-wrap items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors',
         completed
-          ? 'border-success/40 bg-success/10'
-          : 'border-border bg-bg-elevated hover:border-border-strong',
+          ? 'border-success/40 bg-[color-mix(in_srgb,var(--color-success)_12%,var(--color-bg-elevated))]'
+          : 'border-border bg-bg-elevated hover:border-[var(--mp-selected-border)]',
       )}
     >
       {/* Main clickable icon + title area */}
@@ -47,14 +47,14 @@ export function DailyChecklistCard({
         type="button"
         onClick={onToggle}
         aria-pressed={completed}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-accent rounded-md"
+        className="flex min-w-0 flex-[1_1_10rem] items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-accent rounded-md"
       >
         <span
           className={clsx(
             'grid h-10 w-10 shrink-0 place-items-center rounded-lg border overflow-hidden',
             completed
               ? 'border-success/35 bg-bg-elevated/80'
-              : 'border-border/70 bg-bg-panel',
+              : 'border-[var(--mp-selected-border)] bg-bg-active',
           )}
         >
           {item.neighborIconName ? (
@@ -101,7 +101,7 @@ export function DailyChecklistCard({
       </button>
 
       {/* Secondary quick-action link (external URL or in-app workbench jump) */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {item.externalUrl && (
           <button
             type="button"
@@ -147,7 +147,7 @@ export function DailyChecklistCard({
                     'flex h-7 w-7 items-center justify-center rounded-md border text-xs font-bold tabular-nums transition-colors',
                     filled
                       ? 'border-success bg-success text-on-success'
-                      : 'border-border bg-bg-panel text-text-secondary hover:border-accent hover:text-text-primary',
+                      : 'border-border bg-[var(--color-bg-panel)] text-text-secondary hover:border-accent hover:bg-bg-active hover:text-text-primary',
                   )}
                 >
                   {step}
@@ -169,7 +169,7 @@ export function DailyChecklistCard({
               'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
               completed
                 ? 'border-success bg-success text-on-success'
-                : 'border-border-strong bg-bg-canvas text-transparent hover:border-accent',
+                : 'border-[var(--mp-selected-border)] bg-bg-panel text-transparent hover:border-accent hover:bg-bg-active',
             )}
           >
             <Check className="h-4 w-4" strokeWidth={2.6} aria-hidden="true" />

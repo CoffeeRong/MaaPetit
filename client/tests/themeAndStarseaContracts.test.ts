@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  applyTheme,
+  getAccentInfoList,
+  registerCustomAccent,
+  unregisterCustomAccent,
   isValidHexColor,
   onAccentColor,
   readableText,
@@ -36,6 +40,49 @@ function contrastRatio(a: string, b: string): number {
 describe('Light 3-tier and Dark Preset D theme token contracts', () => {
   const light = readJson<ModeTheme>('light.json');
   const dark = readJson<ModeTheme>('dark.json');
+
+  it('recomputes root surfaces and readable text for presets, custom accents and return trips', () => {
+    const tokens: Record<string, string> = {};
+    const classes = new Set<string>();
+    vi.stubGlobal('document', {
+      documentElement: {
+        style: { setProperty: (key: string, value: string) => { tokens[key] = value; } },
+        classList: { toggle: (key: string, on: boolean) => on ? classes.add(key) : classes.delete(key) },
+      },
+    });
+    const custom = 'custom-surface';
+    try {
+      registerCustomAccent({
+        id: custom, name: custom, label: { 'zh-CN': '测试', 'en-US': 'Test' },
+        colors: { default: '#ffffdf', hover: '#ffffff', light: '#fffafa', lightDark: '#222222' },
+      });
+      const accents = [...getAccentInfoList('en-US').map(a => a.name), custom];
+      applyTheme('light', 'quece');
+      const initial = { ...tokens };
+      for (const mode of ['dark', 'light'] as const) {
+        const surfaces = ['bg-canvas', 'bg-panel', 'bg-elevated', 'bg-chrome', 'log-bg', 'bg-active'];
+        const palettes = new Set<string>();
+        for (const accent of accents) {
+          applyTheme(mode, accent);
+          expect(classes.has('mp-luka')).toBe(accent.startsWith('luka'));
+          const colors = surfaces.map(key => tokens['--color-' + key]);
+          palettes.add(colors.join());
+          for (const bg of colors) {
+            for (const text of ['text-primary', 'text-secondary', 'text-muted', 'accent-text']) {
+              expect(contrastRatio(tokens['--color-' + text], bg), [mode, accent, text, bg].join(' ')).toBeGreaterThanOrEqual(4.5);
+            }
+          }
+        }
+        expect(palettes.size).toBe(accents.length);
+      }
+      applyTheme('light', 'quece');
+      expect(tokens).toEqual(initial);
+      expect(classes.size).toBe(0);
+    } finally {
+      unregisterCustomAccent(custom);
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('locks exact 3-tier surfaces for Cozy Tactile Islands Light and Dark', () => {
     expect(light.bg.primary).toBe('#f1f2f5');

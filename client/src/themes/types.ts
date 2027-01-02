@@ -59,7 +59,7 @@ export interface AccentTheme {
   secondary?: string;
   /**
    * 预览球的表面质感。缺省为纯渐变；`luka` 会在球面叠加露卡果实的闪点纹理。
-   * 只影响设置页的预览球，不影响主题应用后的界面配色。
+   * 页头沿用预览球的闪点纹理。
    */
   texture?: 'luka';
 }

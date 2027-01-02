@@ -12,8 +12,8 @@ export function SwitchTrack({ checked }: { checked: boolean; compact?: boolean }
     >
       <span
         className={clsx(
-          'mp-switch-thumb absolute left-[3px] top-[3px] h-4 w-4 rounded-full bg-white shadow-sm transition-transform',
-          checked ? 'translate-x-4' : 'translate-x-0',
+          'mp-switch-thumb absolute left-[3px] top-[3px] h-4 w-4 rounded-full shadow-sm transition-transform',
+          checked ? 'translate-x-4 bg-cta-text' : 'translate-x-0 bg-white',
         )}
       />
     </span>

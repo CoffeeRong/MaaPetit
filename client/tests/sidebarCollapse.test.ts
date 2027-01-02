@@ -201,6 +201,12 @@ describe('desktop navigation collapse', () => {
     expect(sidebar).toContain("currentPage === 'settings' && 'mp-row-selected'");
   });
 
+  it('leaves room at the end of the menu and never fades a focused row', () => {
+    expect(indexCss).toContain('.mp-nav-rail nav[data-scroll-more]:not(:has(:focus-visible))');
+    expect(indexCss).toMatch(/\.mp-nav-rail nav\s*\{[^}]*padding-bottom: 8px;[^}]*overscroll-behavior: contain;/);
+    expect(css).toMatch(/\.mp-floating-scroll > nav > div\s*\{[^}]*flex-shrink: 0;/);
+  });
+
   it('asks the navigation indicator to visit entries in their rendered order', () => {
     expect(sidebar).toMatch(
       /<SelectionIndicator\s+containerRef={navRef}\s+activeKey={currentPage}\s+variant="nav"\s+traverseOrdered\s+\/>/s,

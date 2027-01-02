@@ -811,7 +811,7 @@ body {
 
 /* 背景图片模式下让UI元素背景半透明 */
 .has-background-image {
-  --mp-log-bg: transparent;
+  --mp-log-bg: color-mix(in srgb, var(--color-log-bg) 78%, transparent);
   --mp-dimmed-task-opacity: 0.94;
   --color-text-muted: color-mix(in srgb, var(--color-text-primary) 85%, var(--color-bg-canvas));
   --color-text-secondary: color-mix(in srgb, var(--color-text-primary) 93%, var(--color-bg-canvas));
@@ -830,7 +830,7 @@ body {
   --mxu-bg-secondary: color-mix(in srgb, var(--color-bg-secondary) 50%, transparent);
   --mxu-bg-tertiary: color-mix(in srgb, var(--color-bg-tertiary) 50%, transparent);
   --mxu-bg-panel: color-mix(in srgb, var(--color-bg-panel) 72%, transparent);
-  --mxu-bg-elevated: color-mix(in srgb, var(--color-bg-elevated) 78%, transparent);
+  --mxu-bg-elevated: color-mix(in srgb, var(--color-bg-elevated) 92%, transparent);
   backdrop-filter: blur(12px);
 }
 
@@ -839,7 +839,7 @@ body {
   --mp-surface-hover: var(--color-bg-hover);
 }
 .has-background-image {
-  --mp-wallpaper-selection: var(--color-bg-active);
+  --mp-wallpaper-selection: color-mix(in srgb, var(--color-accent-text) 16%, transparent);
   --mp-choice-text: var(--color-text-primary);
 }
 html:not(.dark) .has-background-image:has([data-lift-selection]) {
@@ -931,6 +931,38 @@ html.debug-overlay-page body,
 html.debug-overlay-page #root {
   background: transparent !important;
   overflow: hidden !important;
+}
+
+/* Keep category controls readable over the wallpaper. */
+.mp-checklist-filters {
+  background: var(--mp-wash), var(--mxu-bg-elevated, var(--color-bg-elevated));
+  box-shadow: var(--mp-shadow-island);
+}
+.mp-checklist-filters .mp-dex-chip:not(.active, :hover) {
+  background-color: var(--color-bg-panel);
+}
+.mp-checklist-filters .mp-dex-chip.active {
+  background-color: var(--color-cta-bg);
+  color: var(--color-cta-text);
+}
+.mp-checklist-filters .mp-dex-chip.active:hover {
+  background-color: var(--color-cta-hover);
+  color: var(--color-cta-hover-text);
+}
+.mp-checklist-filters .mp-dex-chip.active .tabular-nums {
+  background: transparent;
+}
+.mp-checklist-heading {
+  background: linear-gradient(100deg, var(--color-bg-active),
+    var(--mxu-bg-panel, var(--color-bg-panel)) 54%, transparent);
+}
+.mp-page [data-checklist-item] {
+  box-shadow: var(--mp-card-shadow);
+  background-image: var(--mp-wash);
+}
+.mp-page [data-checklist-item]:is(:hover, :focus-within) {
+  box-shadow: var(--mp-shadow-island);
+  background-image: linear-gradient(110deg, var(--mp-accent-soft), transparent);
 }
 
 /* Soft glacial winter sky with feathered snowdrifts and a lightweight CSS titlebar skin. */
@@ -1041,9 +1073,6 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
     --mp-workspace-wash: linear-gradient(116deg, var(--mp-workspace-tint), var(--mp-workspace-card) 62%,
       color-mix(in srgb, var(--color-accent-secondary) 7%, var(--mp-workspace-card)));
   }
-  .mp-page .mp-page-header {
-    background-image: var(--mp-workspace-wash);
-  }
   .mp-flow-layout .mp-island-pane {
     background-image: var(--mp-workspace-wash);
     border-color: var(--mp-workspace-edge);
@@ -1057,10 +1086,8 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
   .mp-flow-layout .mp-island-logs {
     --mxu-bg-elevated: var(--mp-workspace-card);
   }
-  .mp-page [data-checklist-completed="false"] {
+  .mp-page [data-checklist-completed="false"]:where(:not(:hover, :focus-within)) {
     background-image: var(--mp-workspace-wash);
-  }
-  .mp-page [data-checklist-completed="false"]:not(:hover) {
     border-color: var(--mp-workspace-edge);
   }
 }
@@ -1070,10 +1097,11 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
   --mp-glass-color: rgb(224 241 253 / 72%);
   --mp-snow-bank: rgb(249 253 255 / 62%);
   --mp-snow-ridge: rgb(142 192 228 / 30%);
+  --mp-crystal: repeating-conic-gradient(from -3deg, rgb(98 182 236 / 38%) 0deg 6deg, transparent 6deg 60deg);
   --mp-workspace-tint: color-mix(in srgb, var(--color-accent) 9%, var(--mp-glass-color));
   --mp-workspace-card: color-mix(in srgb, var(--color-bg-elevated) 55%, var(--mp-workspace-tint));
   --mp-workspace-wash: linear-gradient(114deg, var(--mp-workspace-tint), var(--mp-workspace-card));
-  --mp-log-bg: var(--mp-glass-color);
+  --mp-log-bg: color-mix(in srgb, var(--color-log-bg) 45%, var(--mp-glass-color));
 }
 .dark [data-winter-sky] .mp-page {
   --mp-glass-color: rgb(13 39 68 / 68%);
@@ -1084,13 +1112,18 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
 [data-winter-sky].has-background-image .mp-flow-layout .mp-island-pane {
   background-color: transparent;
   background-image:
+    var(--mp-crystal), var(--mp-crystal),
     radial-gradient(ellipse 76% 72% at 16% 142%, var(--mp-snow-bank) 99%, transparent 100%),
     radial-gradient(ellipse 86% 78% at 94% 134%, var(--mp-snow-bank) 99%, transparent 100%),
     radial-gradient(ellipse 98% 96% at 32% 140%, var(--mp-snow-ridge) 99%, transparent 100%),
     var(--mp-workspace-wash);
-  background-size: 100% min(34%, 190px), 100% min(34%, 190px), 100% min(34%, 190px), cover;
-  background-position: center bottom;
+  background-size: 36px 36px, 18px 18px, 100% min(34%, 190px), 100% min(34%, 190px), 100% min(34%, 190px), cover;
+  background-position: right 7% bottom 44px, right 18% bottom 26px, bottom, bottom, bottom, center;
   background-repeat: no-repeat;
+}
+[data-winter-sky].has-background-image .mp-checklist-heading {
+  background: var(--mp-crystal) right 12px center / 22px 22px no-repeat,
+    linear-gradient(110deg, var(--color-bg-active), var(--mxu-bg-elevated) 65%, var(--mp-snow-ridge));
 }
 [data-winter-sky] .mp-page :is(.mp-card, .mp-surface, .mp-rail, .mp-segmented) {
   --color-bg-panel: var(--mp-workspace-tint);
@@ -1117,11 +1150,15 @@ html.dark .has-background-image[data-winter-sky] .mp-window-controls {
 }
 
 /* Fade clipped rows only while the menu can still scroll down. */
-[data-winter-sky] .mp-nav-rail nav[data-scroll-more]:not(:has(:focus-visible)) {
-  mask-image: linear-gradient(to bottom, black calc(100% - 22px), transparent);
+@media (forced-colors: none) {
+  .mp-nav-rail nav[data-scroll-more]:not(:has(:focus-visible)) {
+    mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent);
+  }
 }
-[data-winter-sky] .mp-nav-rail nav {
-  scroll-padding-bottom: 22px;
+.mp-nav-rail nav {
+  padding-bottom: 8px;
+  scroll-padding-block: 10px 22px;
+  overscroll-behavior: contain;
 }
 
 /* Consume only spare rail height. Cancel the nav gap even if no room remains. */

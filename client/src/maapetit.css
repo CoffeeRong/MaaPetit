@@ -15,6 +15,9 @@
 
   /* Derived accent interaction surfaces (full 8-accent & custom accent compatibility) */
   --mp-selected-bg: var(--color-bg-active);
+  --mp-wash: linear-gradient(112deg,
+    color-mix(in srgb, var(--color-accent) 9%, transparent), transparent 56%,
+    color-mix(in srgb, var(--color-accent-secondary) 8%, transparent));
   --mp-tint-text: color-mix(in srgb, var(--color-accent-text) 78%, var(--color-text-primary));
   --mp-choice-text: var(--mp-tint-text);
   --mp-accent-soft: color-mix(in srgb, var(--color-accent) 11%, transparent);
@@ -88,7 +91,6 @@ html.dark {
   --mp-shadow-danger-cta: 0 1px 2px rgb(0 0 0 / 0.35);
   --mp-shadow-inset: none;
   --mp-shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.32);
-  --mp-thumb-bg: var(--color-bg-active);
   --mp-shadow-popover: 0 12px 32px rgb(0 0 0 / 0.48), 0 1px 0 rgb(255 255 255 / 0.05) inset;
   --mp-shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.48), 0 1px 0 rgb(255 255 255 / 0.05) inset;
   --mp-medallion-ring: none;
@@ -168,7 +170,7 @@ textarea.mp-input {
   height: auto;
   padding-block: 0.5rem;
 }
-.mp-input:disabled {
+.mp-input:disabled, .mp-select-trigger:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -191,7 +193,7 @@ textarea.mp-input {
   box-shadow: var(--mp-shadow-ctrl);
   transition: background-color var(--mp-motion-press) var(--mp-ease), border-color var(--mp-motion-press) var(--mp-ease), box-shadow var(--mp-motion-press) var(--mp-ease), opacity var(--mp-motion-press) var(--mp-ease), transform var(--mp-motion-press) var(--mp-ease);
 }
-/* Layer neutral hover over the control's fill, including selected and translucent controls. */
+/* Layer hover over the control's fill, including selected and translucent controls. */
 :is(
   .mp-btn:not(.mp-btn-primary, .mp-btn-ghost, .mp-btn-danger, .mp-btn-warn),
   .mp-icon-btn, .mp-select-trigger, button.mp-btn-selected, .mp-hover-overlay
@@ -410,7 +412,10 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   z-index: 10;
   height: 2.75rem;
   border-bottom: 1px solid var(--color-border);
-  background: var(--mxu-bg-elevated, var(--color-bg-elevated));
+  background: var(--mp-wash), var(--mxu-bg-panel, var(--color-bg-panel));
+}
+.mp-flow-layout .mp-island-pane, .mp-flow-logs-head {
+  background-image: var(--mp-wash);
 }
 .mp-page-header {
   container: mp-header / inline-size;
@@ -424,8 +429,15 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   z-index: 30;
   flex-shrink: 0;
   /* Scrolled content passes behind this header even in wallpaper mode. */
-  background: var(--color-bg-elevated);
+  background: var(--mp-workspace-wash, var(--mp-wash)), var(--color-bg-elevated);
   border-bottom: 1px solid var(--color-border);
+}
+.mp-luka .mp-page-header {
+  background-image:
+    radial-gradient(circle at 10px 7px, var(--mp-selected-border) 1px, transparent 1.5px),
+    radial-gradient(circle at 35px 32px, var(--mp-accent-soft) 2px, transparent 2.5px),
+    var(--mp-workspace-wash, var(--mp-wash));
+  background-size: 54px 44px, 54px 44px, cover;
 }
 .mp-page-header-nav {
   display: flex;
@@ -873,7 +885,7 @@ html.dark .mp-btn-warn:hover:not(:disabled) {
   color: var(--color-text-primary);
 }
 :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
-  background: var(--color-bg-elevated, var(--color-bg-secondary));
+  background: var(--mp-thumb-bg, var(--color-bg-active));
   color: var(--mp-choice-text);
   font-weight: 600;
   box-shadow: var(--mp-shadow-thumb);
@@ -886,7 +898,6 @@ html.dark :is(.mp-seg-item, .mp-segmented-item) {
   color: var(--color-text-muted);
 }
 html.dark :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
-  background: var(--mp-thumb-bg);
   color: var(--mp-choice-text);
 }
 
@@ -904,16 +915,13 @@ html.dark :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active) {
   border-radius: var(--radius-md);
 }
 .mp-row-selected {
-  background: var(--mp-accent-soft);
+  background: var(--mp-selected-bg);
   box-shadow: inset 0 0 0 1px var(--mp-selected-border);
 }
 .mp-selection-indicator-segmented {
   border-radius: var(--radius-sm);
-  background: var(--color-bg-elevated, var(--color-bg-secondary));
+  background: var(--mp-thumb-bg, var(--color-bg-active));
   box-shadow: var(--mp-shadow-thumb);
-}
-html.dark .mp-selection-indicator-segmented {
-  background: var(--mp-thumb-bg);
 }
 .mp-segmented.mp-has-selection-indicator :is(.mp-seg-item, .mp-segmented-item):is(.active, .is-active),
 .mp-rail-scroll.mp-has-selection-indicator > .mp-rail-tab:is(.active, .is-active) {
@@ -1169,6 +1177,11 @@ html.dark .mp-chip-miracle {
 }
 
 /* Chapter 8 (.s1-rail / .s1-seg-tab) 36px segmented navigation rail */
+/* The thumb travels over a tinted track. Keep its text readable during the sweep. */
+.mp-rail, .mp-segmented {
+  --mp-thumb-bg: color-mix(in srgb, var(--color-accent-text) 18%, var(--color-bg-active));
+  --mp-choice-text: var(--color-text-primary);
+}
 .mp-rail {
   display: inline-flex;
   align-items: center;
@@ -1284,14 +1297,10 @@ html.dark .mp-chip-miracle {
   }
 }
 .mp-rail-tab:is(.active, .is-active) {
-  background: var(--color-bg-elevated, #ffffff);
+  background: var(--mp-thumb-bg, var(--color-bg-active));
   color: var(--mp-choice-text);
   font-weight: 600;
   box-shadow: var(--mp-shadow-thumb);
-}
-html.dark .mp-rail-tab:is(.active, .is-active) {
-  background: var(--mp-thumb-bg);
-  color: var(--mp-choice-text);
 }
 
 /* Chapter 8 (.p-card) Tier-3 elevated card + hairline settings rows */
@@ -1450,7 +1459,7 @@ html.dark .mp-rail-tab:is(.active, .is-active) {
   transition: transform var(--mp-motion-press) var(--mp-ease);
 }
 .mp-accent-orb:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-text);
   outline-offset: 2px;
 }
 /* 悬停只是轻微放大，和 t3 的 hover:scale-105 一致——动态感来自这里，不来自旋转。 */
@@ -1579,7 +1588,7 @@ html.dark .mp-accent-orb.is-selected .mp-accent-orb-orb {
   transition: transform var(--mp-motion-press) var(--mp-ease);
 }
 .mp-theme-mode:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-text);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1884,6 +1893,7 @@ html.dark .mp-conn-pill-connecting {
   z-index: -1;
 }
 .mp-sidebar-content > .mp-floating-scroll > nav > div {
+  flex-shrink: 0;
   width: calc(100cqw - 1.5rem);
 }
 
@@ -2344,7 +2354,7 @@ html.dark select:not([multiple]):not([size]) {
   transition: color var(--mp-motion-press) var(--mp-ease), background-color var(--mp-motion-press) var(--mp-ease);
 }
 .mp-detail-link:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-text);
   outline-offset: 2px;
 }
 @media (hover: hover) {
@@ -2435,7 +2445,7 @@ html.dark #logs-panel .focus-content [color] {
 
 .task-item-running { border-radius: var(--radius-lg); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-text);
   outline-offset: 2px;
 }
 
@@ -2525,7 +2535,7 @@ html.dark .mp-scale-rail[popover]::before {
   border-color: color-mix(in srgb, var(--color-border-strong) 72%, var(--color-text-primary));
 }
 :is(.mp-input, .mp-select-trigger, .mp-field):focus {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-text);
   outline-offset: -2px;
 }
 :is(.mp-input, .mp-select-trigger, .mp-field)[aria-invalid="true"]:focus {
@@ -3149,13 +3159,15 @@ html.dark .mp-fish-empty {
   }
 }
 
+/* A tiny nonzero duration starts a new color transition at every inheritance level
+   during mode changes. Disable transitions outright when motion is off. */
 html[data-mp-motion='off'] *:not(.animate-spin):not([class*='spin-']),
 html[data-mp-motion='off'] *:not(.animate-spin):not([class*='spin-'])::before,
 html[data-mp-motion='off'] *:not(.animate-spin):not([class*='spin-'])::after {
   scroll-behavior: auto !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -3164,7 +3176,7 @@ html[data-mp-motion='off'] *:not(.animate-spin):not([class*='spin-'])::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 }
 
@@ -3263,7 +3275,7 @@ html[data-system-backdrop="blur"] {
   cursor: crosshair;
   background: var(--color-bg-canvas);
 }
-.mp-wallpaper-pad:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+.mp-wallpaper-pad:focus-visible { outline: 2px solid var(--color-accent-text); outline-offset: 4px; }
 .mp-wallpaper-sample, .mp-wallpaper-sample img {
   position: absolute;
   inset: 0;

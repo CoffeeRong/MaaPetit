@@ -600,7 +600,7 @@ export function LogsPanel({
             'min-h-0 overflow-y-auto pr-4 py-3 font-mono text-body leading-5',
             drawerMode ? 'mp-flow-logs-body pl-[var(--mp-page-gutter)]' : 'pl-4',
             drawerMode
-              ? clsx(!drawerHeight && 'h-[var(--mp-log-height)]', 'bg-bg-elevated')
+              ? !drawerHeight && 'h-[var(--mp-log-height)]'
               : 'flex-1 bg-bg-tertiary dark:bg-bg-secondary',
           )}
           onScroll={handleLogsScroll}
