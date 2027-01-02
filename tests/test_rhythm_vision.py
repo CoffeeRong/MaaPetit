@@ -189,6 +189,54 @@ class TestRhythmDisplayProfiles(unittest.TestCase):
                 self.assertEqual(observed, pose, (pose, dx, dy))
                 self.assertGreater(confidence, 0.90)
 
+    def test_hdr_tonemapped_banner_entry_without_fast_color_gate(self) -> None:
+        """HDR Max-RGB shoulder tonemapping dims LISTEN white below 220; entry still matches via NCC."""
+        vision = rv.RhythmVision()
+        for phase, template, roi in (
+            ("LISTEN", vision._listen_tpl, rv.LISTEN_BANNER_ROI),
+            ("PLAY", vision._play_tpl, rv.PLAY_BANNER_ROI),
+        ):
+            assert template is not None
+            bgr, mask = template
+            x, y = roi[:2]
+            h, w = bgr.shape[:2]
+            reference = np.full((720, 1280, 3), 110, dtype=np.uint8)
+            patch = reference[y + 6:y + 6 + h, x + 5:x + 5 + w]
+            np.copyto(patch, bgr, where=(mask > 0))
+            for gain in (1.0, 0.85, 0.7):
+                with self.subTest(phase=phase, gain=gain):
+                    hdr_frame = self._hdr_tonemap_bgr(reference, gain=gain)
+                    if phase == "LISTEN":
+                        self.assertIsNone(vision.detect_banner_fast(hdr_frame))
+                    hit = vision.detect_banner(hdr_frame)
+                    self.assertIsNotNone(hit)
+                    assert hit is not None
+                    self.assertEqual(hit.phase, phase)
+            # Also verify scaled HDR profiles (16:10 fullscreen & 21:9 ultrawide).
+            hdr_100 = self._hdr_tonemap_bgr(reference, gain=1.0)
+            fs_frame, fs_scale = self._normalize_fullscreen(hdr_100, anchor_y=180)
+            fs_hit = rv.RhythmVision(vertical_scale_fn=lambda: fs_scale).detect_banner(fs_frame)
+            self.assertIsNotNone(fs_hit)
+            assert fs_hit is not None
+            self.assertEqual(fs_hit.phase, phase)
+
+            uw_frame, uw_v, uw_h = self._normalize_ultrawide(hdr_100)
+            uw_hit = rv.RhythmVision(
+                vertical_scale_fn=lambda: uw_v, horizontal_scale_fn=lambda: uw_h,
+            ).detect_banner(uw_frame)
+            self.assertIsNotNone(uw_hit)
+            assert uw_hit is not None
+            self.assertEqual(uw_hit.phase, phase)
+
+        # Negative frames (solid colors and undersized input) must never match.
+        for negative in (
+            np.full((720, 1280, 3), 110, dtype=np.uint8),
+            np.full((720, 1280, 3), 240, dtype=np.uint8),
+            np.full((720, 1280, 3), (0, 200, 250), dtype=np.uint8),
+            np.zeros((360, 640, 3), dtype=np.uint8),
+        ):
+            self.assertIsNone(vision.detect_banner(negative))
+
     def test_scale_callback_stop_propagates(self) -> None:
         def stop() -> float:
             raise TaskStopped("stopped")
@@ -201,6 +249,21 @@ class TestRhythmDisplayProfiles(unittest.TestCase):
                 vision = rv.RhythmVision(**kwargs)
                 with self.assertRaises(TaskStopped):
                     vision.detect_banner_fast(np.zeros((720, 1280, 3), dtype=np.uint8))
+                with self.assertRaises(TaskStopped):
+                    vision.detect_banner(np.zeros((720, 1280, 3), dtype=np.uint8))
+
+    @staticmethod
+    def _hdr_tonemap_bgr(frame: np.ndarray, *, gain: float = 1.0) -> np.ndarray:
+        """Mirror `hdr_tonemap.hlsl` Max-RGB shoulder compression (knee = 0.6)."""
+        x = frame.astype(np.float64) / 255.0
+        lin = np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4) * gain
+        peak = lin.max(axis=-1, keepdims=True)
+        knee, head = 0.6, 0.4
+        mapped = np.where(peak > knee, knee + head * (1.0 - np.exp(-(peak - knee) / head)), peak)
+        scale = np.where(peak > 1e-6, mapped / peak, 1.0)
+        out = np.clip(lin * scale, 0.0, 1.0)
+        srgb = np.where(out <= 0.0031308, out * 12.92, 1.055 * (out ** (1.0 / 2.4)) - 0.055)
+        return np.clip(np.round(srgb * 255.0), 0, 255).astype(np.uint8)
 
     @staticmethod
     def _normalize_ultrawide(reference: np.ndarray) -> tuple[np.ndarray, float, float]:

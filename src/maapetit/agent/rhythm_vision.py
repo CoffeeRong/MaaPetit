@@ -429,7 +429,7 @@ class RhythmVision:
         )
 
     def detect_banner_fast(self, frame: Frame) -> str | None:
-        """Read the phase color after session entry or before strict template matching."""
+        """Read the phase color for frame-0 banner transitions once a session is active."""
         if frame.ndim != 3 or frame.shape[0] < 720 or frame.shape[1] < 1280:
             return None
         scale, hscale = self._scales()
@@ -448,9 +448,8 @@ class RhythmVision:
         return None
 
     def detect_banner(self, frame: Frame) -> BannerHit | None:
-        """Confirm a rhythm-challenge banner with the phase's masked template."""
-        fast = self.detect_banner_fast(frame)
-        if fast is None:
+        """Confirm a rhythm-challenge banner directly with each phase's masked NCC template."""
+        if frame.ndim != 3 or frame.shape[0] < 720 or frame.shape[1] < 1280:
             return None
         scale, hscale = self._scales()
         if (scale, hscale) != self._banner_scale:
@@ -460,10 +459,7 @@ class RhythmVision:
             )
             self._banner_scale = (scale, hscale)
         listen, play = self._scaled_banners
-        candidates = (("LISTEN", LISTEN_BANNER_ROI, listen), ("PLAY", PLAY_BANNER_ROI, play))
-        if fast == "PLAY":
-            candidates = candidates[::-1]
-        for phase, roi, template in candidates:
+        for phase, roi, template in (("LISTEN", LISTEN_BANNER_ROI, listen), ("PLAY", PLAY_BANNER_ROI, play)):
             if template is None:
                 continue
             banner = self._banner_roi(roi, scale, hscale)
