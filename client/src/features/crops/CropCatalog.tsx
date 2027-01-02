@@ -142,7 +142,7 @@ export function CropCatalog({ filters, progress, onDetail }: {
               <span className="text-right">{t('cropWorkbench.listColBasePrice')}</span>
               <span className="text-right">{t('cropWorkbench.listColKingPrice')}</span>
             </div>
-            <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
+            <div className="flex flex-col gap-3.5 @[940px]:gap-2">
               {visibleCrops.map(({ crop, fruitId, planted, name, cycleText, formsOwned }) => (
                 <article
                   key={crop.seedId}
@@ -206,7 +206,7 @@ export function CropCatalog({ filters, progress, onDetail }: {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,285px),1fr))] gap-4 pr-2 items-stretch" data-crop-grid="true">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,285px),1fr))] gap-4 items-stretch" data-crop-grid="true">
             {visibleCrops.map(({ crop, fruitId, planted, name, cycleText, formsOwned }) => (
               <article
                 key={crop.seedId}

@@ -2844,7 +2844,6 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     display: none;
   }
   .mp-cook-list-rows {
-    padding: 8px 8px 0 0;
     gap: 14px;
   }
   .mp-cook-list-row {
@@ -2909,7 +2908,6 @@ html.dark .mp-cook-ing-chip:not(.is-purple, .is-gold) {
     display: none;
   }
   .mp-cook-list-rows {
-    padding: 8px 8px 0 0;
     gap: 14px;
   }
   .mp-cook-list-row {
