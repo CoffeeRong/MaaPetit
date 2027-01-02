@@ -99,7 +99,8 @@ def test_map_rejection_is_terminal_and_reports_a_failed_scan(monkeypatch, tmp_pa
             runtime.capture()
         assert session.stopped() and runtime.frame_viewport is None
         assert controller.requests == 1
-        ctx.tasker.post_stop.assert_called_once()
+        # A task-wide stop races the failed action and reports success to Maa.
+        ctx.tasker.post_stop.assert_not_called()
         keys.release.assert_called_once()
         assert "16:9" in str(ctx.run_task.call_args)
     final = json.loads((tmp_path / "runtime/minimap_state.json").read_text("utf-8"))
@@ -175,7 +176,7 @@ def test_resize_during_diagnostic_capture_propagates_the_safety_stop(monkeypatch
         with pytest.raises(task_control.MapFrameRejected, match="1601×900"):
             bus.checkpoint("arrived")
         assert controller.requests == 2
-        ctx.tasker.post_stop.assert_called_once()
+        ctx.tasker.post_stop.assert_not_called()
 
 
 def test_unrelated_runtime_keeps_its_display_support():
@@ -230,7 +231,8 @@ def test_live_actions_stop_before_ocr_or_input(tmp_path, monkeypatch, mode):
         with pytest.raises(task_control.MapFrameRejected, match="1680×1050.*1152×720"):
             action.run.__wrapped__(action, ctx, argv)
         assert controller.requests == 1
-        ctx.tasker.post_stop.assert_called_once()
+        assert session.stopped()
+        ctx.tasker.post_stop.assert_not_called()
     if mode in ("pano", "flat", "flat_cache", "update"):
         state = json.loads((tmp_path / "runtime/minimap_state.json").read_text("utf-8"))
         assert state["phase"] == "failed" and state["scan"]["reason"] == "MapResolutionUnsupported"

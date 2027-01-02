@@ -5,6 +5,7 @@ import pytest
 
 from maapetit.agent.action._flat_wasd import capture_wasd
 from maapetit.agent.navigation.flat_step import probe_steps
+from maapetit.agent.navigation.stitch import correlation
 from tests.test_bundle_stitcher_bpp import _FakeScrollMapRuntime, _make_textured_island
 
 
@@ -53,6 +54,31 @@ def test_an_unmeasured_prefix_cannot_create_a_step_from_grid_period_or_hud(mode)
         if mode == "reverse":
             frames.reverse()
         assert probe_steps(frames, valid, (.16, .14)) is None
+
+
+@pytest.mark.parametrize("width", [620, 924, 1248])
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_clipped_overlap_needs_a_unique_reciprocal_peak_and_independent_support(width, direction):
+    limit = int(.42*width)
+    for mode in ("coast", "isolated", "disagree", "cover", "periodic", "reverse"):
+        frames, mask, dx = _sweep(width, .445, mode)
+        west, east = (correlation.contrast(im) for im in frames[:2])
+        if mode == "reverse":
+            west, east = east, west
+        pair = (west, east) if direction > 0 else (east, west)
+        result = correlation.clipped_shift(*pair, mask, direction)
+        if mode != "coast":
+            assert result is None
+        else:
+            assert result and abs(result[0] - direction*dx) <= 2
+            assert limit < abs(result[0]) < width/2
+
+
+@pytest.mark.parametrize("fraction", [.28, .515, .62])
+def test_outside_window_recovery_never_crosses_half_width_or_explains_a_normal_stroke(fraction):
+    frames, valid, _ = _sweep(920, fraction, "normal")
+    west, east = (correlation.contrast(im) for im in frames[:2])
+    assert correlation.clipped_shift(west, east, valid, 1) is None
 
 
 @pytest.mark.parametrize("width", [620, 1008])

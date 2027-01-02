@@ -29,6 +29,24 @@ def _fix(grid, x, y):
     return nav.PositionFix(point, layer, h, 90., .25, .91, 100)
 
 
+@pytest.mark.parametrize("vertical,reverse,level", list(product([False, True], [False, True], [-2, 0, 7])))
+def test_preview_warns_on_cliff_starts_but_preserves_reciprocal_stairs(vertical, reverse, level):
+    from maapetit.agent.next.l3.nav_heading import preview_can_face
+
+    for slope, permitted in (([0., 0., 0., .6, .6, .6], False), ([0., 0., .16, .44, .6, .6], True)):
+        z = np.array(slope) + .6*level
+        grid = _grid(z[::-1] if reverse else z, vertical=vertical)
+        for i in (1, 2, 3, 4):
+            x, y = (3, i) if vertical else (i, 3)
+            origin = grid.find_cell_at(x, y).id
+            peer = grid.find_cell_at(x + int(vertical), y + int(not vertical)).id
+            fix = _fix(grid, x, y)
+            assert preview_can_face(grid, origin, frozenset()) == (permitted or i in (1, 4))
+            for blocked in (frozenset(), frozenset({peer})):
+                assert preview_can_face(grid, origin, blocked) == _can_face(grid, fix, blocked)
+                assert not preview_can_face(grid, origin, frozenset({origin}))
+
+
 @pytest.mark.parametrize("vertical,reverse,level", list(product([False, True], [False, True], [-3, 0, 6, 12])))
 def test_a_short_turn_can_touch_a_reciprocal_stair_but_cannot_confirm_a_floor_across_it(vertical, reverse, level):
     z = np.array([0., 0., .16, .44, .60, .60]) + level * .6

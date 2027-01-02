@@ -18,6 +18,7 @@ let unsupportedScreen: number[] | null;
 let binding: string;
 let refuseSave: boolean;
 let updatedLayer: number | undefined;
+let rewritten: number | undefined;
 const snapshots = [11, 22].map((key, index) => ({ id: String(key).repeat(12), account: index + 1, time: 123, map: 7, layers: 3 }));
 const preview = {
   preset: 'dense', native: [1600, 900], capture: null, squeeze: 1,
@@ -42,6 +43,7 @@ beforeEach(async () => {
   binding = '';
   refuseSave = false;
   updatedLayer = undefined;
+  rewritten = undefined;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('document', document);
   vi.stubGlobal('window', document.defaultView);
@@ -56,11 +58,13 @@ beforeEach(async () => {
     requests.push(request);
     if (request.action === 'cacheAccess') return { cacheAccess: access = request.decision };
     if (request.action === 'terrain') return { island: 'terrain_' + request.id, taskBound: request.id === binding };
+    if (request.action === 'register') return { island: 'copy_' + request.id, trees: 3 };
     if (request.action === 'save' && request.snapshot !== undefined && !refuseSave) binding = request.snapshot;
     return {
       settings: { preset: 'standard', horizontal: 440, vertical: 215, settle: 280, snapshot: binding, adaptive: true },
       snapshots: access === 'allowed' ? snapshots.map((item, i) => ({
         ...item, addedCostLayer: updatedLayer === i && binding !== item.id,
+        sameSource: rewritten === i && binding !== item.id,
       })) : [], cacheAccess: access,
       preview: unsupportedScreen ? null : preview, unsupportedScreen, events: [],
       scans: readings.map(({ native, capture }, index) => ({
@@ -129,6 +133,24 @@ it.each([0, 1])('explains changed cost data only for the proven candidate %i and
   expect(requests.at(-1)).toEqual({ action: 'save', snapshot: snapshots[i].id, expectedSnapshot: 'f'.repeat(24) });
   expect(box.textContent).not.toContain('islandMap.addedCostLayer');
   expect(binding).toBe(snapshots[i].id);
+});
+
+it.each([0, 1])('requires an explicit choice for a rewritten source %i and opens the new copy only', async i => {
+  binding = 'd'.repeat(24);
+  rewritten = i;
+  await click('cacheAllow');
+  expect(box.textContent.split('islandMap.sameSource')).toHaveLength(2);
+  await click('scanHistory');
+  expect(buttons('realign').every(b => b.matches(':disabled'))).toBe(true);
+  expect(openMap).not.toHaveBeenCalled();
+  await click('snapshotList');
+  await click('useForTasks', i);
+  expect(binding).toBe(snapshots[i].id);
+  expect(box.textContent).not.toContain('islandMap.sameSource');
+  await click('scanHistory');
+  await click('realign');
+  expect(openMap).toHaveBeenCalledWith('copy_0');
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it('does not acknowledge a stale or uncommitted selection as saved', async () => {

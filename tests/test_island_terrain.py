@@ -709,6 +709,61 @@ def test_file_revision_is_not_an_island_and_terrain_is_scoped_to_an_account(cach
     assert read.call_count == 2
 
 
+@pytest.mark.parametrize("editor", ["bind", "save"])
+@pytest.mark.parametrize("changed", ["layer", "nav", "owner", "world"])
+def test_snapshot_rewrite_can_hint_at_origin_but_never_select_or_publish(cache, editor, changed):
+    from dataclasses import replace
+    import json
+
+    root, source, discover, read = cache
+    access = CacheAccess(root)
+    access.decide("allowed")
+    history = ScanHistory(root)
+    original = fingerprint(source)
+    if editor == "bind":
+        history.choose_snapshot(original, "")
+    else:
+        history.save(replace(history.settings(), snapshot=original))
+    if changed == "layer":
+        source.btid_paths["OpenArea"].write_bytes(b"changed")
+    if changed == "nav":
+        source.nav_path.write_bytes(b"changed")
+    if changed == "owner":
+        source = replace(source, uid="different-account")
+    if changed == "world":
+        source = replace(source, map_id=source.map_id + 1)
+    replacement = fingerprint(source)
+    outsider = replace(source, uid="unrelated-owner")
+    for order in ([source, outsider], [outsider, source]):
+        discover.return_value = order
+        catalog = ScanHistory(root).catalog()
+        assert "unrelated-owner" not in json.dumps(catalog)
+        assert "source_version" not in json.dumps(catalog)
+        assert [c["id"] for c in catalog["snapshots"] if c.get("sameSource")] == (
+            [replacement] if changed in ("layer", "nav") else []
+        )
+        assert catalog["settings"]["snapshot"] == original
+        with pytest.raises(ValueError, match="SnapshotChanged"):
+            history.settings_for_scan(None)
+    assert not any(c.get("sameSource") for c in history.choose_snapshot(replacement, original)["snapshots"])
+    assert history.settings_for_scan(None)[1].stamp == replacement
+    history.choose_snapshot("", replacement)
+    assert not any(c.get("sameSource") for c in history.catalog()["snapshots"])
+    read.assert_not_called()
+
+
+def test_realignment_rejects_a_dialog_whose_selection_was_replaced(cache):
+    root, source, discover, read = cache
+    CacheAccess(root).decide("allowed")
+    first = fingerprint(source)
+    history = ScanHistory(root)
+    history.choose_snapshot(first, "")
+    history.choose_snapshot("", first)
+    with pytest.raises(ValueError, match="SnapshotChanged"):
+        handle(root, {"action": "register", "id": "missing", "settings": {"snapshot": first}})
+    read.assert_not_called()
+
+
 def test_candidate_labels_distinguish_accounts_without_exposing_player_ids(cache):
     from dataclasses import replace
     import json

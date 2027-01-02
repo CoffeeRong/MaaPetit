@@ -300,18 +300,32 @@ def test_explicit_photo_ignores_a_saved_cache_from_another_account(visit, mode, 
     spy.assert_not_called()
 
 
-@pytest.mark.parametrize("permission", ["allowed", "denied"])
-def test_stale_selection_never_blocks_a_fresh_photo_or_falls_back_to_another_cache(visit, monkeypatch, permission):
+@pytest.mark.parametrize("mode", ["pano", "flat_cache", "game_cache"])
+def test_known_expired_binding_stops_before_capture_and_explicit_photo_still_works(visit, monkeypatch, mode):
     from maapetit.agent.navigation.scan_history import ScanSettings
 
     store, _, capture = visit
-    CacheAccess(store.root).decide(permission)
+    CacheAccess(store.root).decide("allowed")
+    monkeypatch.setattr(ScanHistory, "settings", lambda self: ScanSettings(snapshot="a"*24))
+    spy = Mock(return_value=[])
+    monkeypatch.setattr("maapetit.agent.navigation.cache_access.discover_game_cache", spy)
+    with monkeypatch.context() as guard:
+        guard.setattr(action, "_scan_views", Mock(side_effect=AssertionError("stale scan started")))
+        result = capture(mode)
+        assert not result.succeeded and result.reason == "SnapshotChanged"
+    assert capture("visual").reason == "visual_ready"
+    spy.assert_called_once()
+
+
+def test_revoking_access_never_blocks_a_photo_or_falls_back_to_another_cache(visit, monkeypatch):
+    from maapetit.agent.navigation.scan_history import ScanSettings
+
+    store, _, capture = visit
+    CacheAccess(store.root).decide("denied")
     monkeypatch.setattr(ScanHistory, "settings", lambda self: ScanSettings(snapshot="a"*24))
     spy = Mock(return_value=[])
     monkeypatch.setattr("maapetit.agent.navigation.cache_access.discover_game_cache", spy)
     result = capture()
     assert result.succeeded and result.reason == "visual_ready"
-    assert spy.call_count == int(permission == "allowed")
-    assert store.load_meta(result.island_id)["terrain_reason"] == (
-        "SnapshotChanged" if permission == "allowed" else "CacheAccessRequired"
-    )
+    spy.assert_not_called()
+    assert store.load_meta(result.island_id)["terrain_reason"] == "CacheAccessRequired"
