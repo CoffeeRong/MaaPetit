@@ -26,6 +26,38 @@ from maapetit.agent.navigation.weighted_grid import WeightedPath, WeightedWaypoi
 
 
 class MinimapBridgeTests(unittest.TestCase):
+    def test_unknown_keywords_fail_before_writing_or_rate_limiting(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            path = default_minimap_state_path(td)
+            with self.assertRaisesRegex(TypeError, "cache_dir"):
+                MinimapStatePublisher(path, **json.loads('{"cache_dir": "typo"}'))
+            pub = MinimapStatePublisher(path, enabled=False, clock_fn=lambda: 1, wall_ms_fn=lambda: 42)
+            with self.assertRaisesRegex(TypeError, "phas"):
+                pub.publish(**json.loads('{"phas": "navigate"}'))
+            self.assertFalse(path.exists())
+
+    def test_optional_gps_and_idle_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            path = default_minimap_state_path(td)
+            pub = MinimapStatePublisher(path, clock_fn=lambda: 1, wall_ms_fn=lambda: 42)
+            pub.publish(phase="navigate")
+            legacy = json.loads(path.read_text(encoding="utf-8"))
+            pub.publish(phase="navigate", gps=None, force=True)
+            self.assertEqual(legacy, json.loads(path.read_text(encoding="utf-8")))
+            self.assertNotIn("gps", legacy)
+            gps = dict(run_id="goto", phase="navigate", map_opens=1, paused_ms=133000,
+                       predicted_trail=[[1, 2, 0]], observed_fixes=[{"seq": 1}], dynamic_barriers=[])
+            pub.publish(phase="navigate", gps=gps, current_path=[(1, 2)], force=True,
+                        target_xy=(3, 4), current_target_id="goal")
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["gps"], gps)
+            pub.close()
+            end = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(end["gps"], {**gps, "phase": "idle"})
+            self.assertEqual(gps["phase"], "navigate")
+            self.assertEqual(end["current_path"], [])
+            self.assertIsNone(end["current_target_id"])
+            self.assertIsNone(end["target_xy"])
+
     def test_publisher_rate_limit_force_and_context_exit(self) -> None:
         now = [10.0]
         wall_ms = [1_700_000_000_000]
@@ -43,9 +75,13 @@ class MinimapBridgeTests(unittest.TestCase):
                 reachable=True,
             )
             pose = PoseEstimate(12.5, 22.5, 90.0, 3.2, 4.0, 0.91, "fused_orb")
-            self.assertTrue(_serialize_pose(pose)["yaw_known"])
+            known_data = _serialize_pose(pose)
+            assert known_data is not None
+            self.assertTrue(known_data["yaw_known"])
             unknown = PoseEstimate(12.5, 22.5, 0.0, 3.2, 35.0, 0.2, "kinematics", yaw_known=False)
-            self.assertFalse(_serialize_pose(unknown)["yaw_known"])
+            unknown_data = _serialize_pose(unknown)
+            assert unknown_data is not None
+            self.assertFalse(unknown_data["yaw_known"])
 
             with MinimapStatePublisher(cache_root=td, max_hz=10.0, clock_fn=lambda: now[0], wall_ms_fn=lambda: wall_ms[0]) as pub:
                 # 首帧立即落盘。

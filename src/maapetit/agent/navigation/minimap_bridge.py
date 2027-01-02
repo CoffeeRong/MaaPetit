@@ -9,10 +9,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 import time
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 from maapetit.agent.file_io import read_json, write_json
 
+from maapetit.agent.task_control import TaskStopped
+from .models import GameWindowClosed
 from .island_cache import IslandCacheStore
 
 MINIMAP_SCHEMA_VERSION: int = 1
@@ -52,6 +54,8 @@ def read_minimap_nav_target(cache_root: Path | str | None = None) -> dict[str, A
         x = float(raw["x"])
         y = float(raw["y"])
         seq = int(raw.get("seq", 0) or 0)
+    except (TaskStopped, GameWindowClosed):
+        raise
     except (KeyError, TypeError, ValueError):
         return None
     return {
@@ -144,7 +148,7 @@ def _serialize_path(current_path: Any) -> list[dict[str, Any]]:
                 "y": round(float(wp["y"]), 2),
                 "jump": bool(wp.get("jump", False)),
             })
-        elif hasattr(wp, "x") and hasattr(wp, "y"):
+        elif getattr(wp, "x", None) is not None and getattr(wp, "y", None) is not None:
             out.append({
                 "x": round(float(wp.x), 2),
                 "y": round(float(wp.y), 2),
@@ -201,6 +205,29 @@ def _serialize_progress(progress: dict[str, Any] | None) -> dict[str, int]:
     }
 
 
+class _Clocks(TypedDict, total=False):
+    clock_fn: Any
+    wall_ms_fn: Any
+
+
+class _Snapshot(TypedDict, total=False):
+    task_name: str
+    status_text: str
+    island_id: str
+    planet_name: str
+    pano_w: int
+    pano_h: int
+    tile_px: float
+    pose: Any | None
+    current_path: Any
+    remaining_route_ids: Sequence[str]
+    current_target_id: str | None
+    target_xy: Sequence[float] | None
+    progress: dict[str, Any] | None
+    trees: Sequence[Any]
+    overrides_revision: int
+
+
 class MinimapStatePublisher:
     """限频原子发布悬浮小地图状态快照；退出上下文自动写出 `active: false`。"""
 
@@ -211,22 +238,25 @@ class MinimapStatePublisher:
         cache_root: Path | str | None = None,
         max_hz: float = 12.0,
         enabled: bool = True,
-        clock_fn: Any = time.monotonic,
-        wall_ms_fn: Any = None,
+        **clocks: Unpack[_Clocks],
     ) -> None:
+        if unknown := clocks.keys() - _Clocks.__annotations__.keys():
+            raise TypeError(f"MinimapStatePublisher() got an unexpected keyword argument {min(unknown)!r}")
         self.state_path = (
             Path(state_path) if state_path is not None else default_minimap_state_path(cache_root)
         )
         self.enabled = bool(enabled)
         self.max_hz = float(max(0.5, min(60.0, max_hz)))
         self._min_interval = 1.0 / self.max_hz
-        self._clock = clock_fn
+        self._clock = clocks.get("clock_fn", time.monotonic)
+        wall_ms_fn = clocks.get("wall_ms_fn")
         self._wall_ms = wall_ms_fn if callable(wall_ms_fn) else (lambda: int(time.time() * 1000))
         self._last_write_t: float | None = None
         self._last_phase: str | None = None
         self._last_active: bool | None = None
         self._last_payload: dict[str, Any] | None = None
         self._closed: bool = False
+        self.write_failed = False
 
     def __enter__(self) -> MinimapStatePublisher:
         return self
@@ -239,25 +269,14 @@ class MinimapStatePublisher:
         self,
         *,
         active: bool = True,
-        task_name: str = "",
         phase: str = "",
-        status_text: str = "",
-        island_id: str = "",
-        planet_name: str = "",
-        pano_w: int = 0,
-        pano_h: int = 0,
-        tile_px: float = 10.0,
-        pose: Any | None = None,
-        current_path: Any = (),
-        remaining_route_ids: Sequence[str] = (),
-        current_target_id: str | None = None,
-        target_xy: Sequence[float] | None = None,
-        progress: dict[str, Any] | None = None,
-        trees: Sequence[Any] = (),
-        overrides_revision: int = 0,
+        gps: dict[str, Any] | None = None,
         force: bool = False,
+        **state: Unpack[_Snapshot],
     ) -> bool:
         """按 `max_hz` 限频写入快照；`force=True`、阶段变化或启停切换时立即落盘。"""
+        if unknown := state.keys() - _Snapshot.__annotations__.keys():
+            raise TypeError(f"publish() got an unexpected keyword argument {min(unknown)!r}")
         if not self.enabled:
             return False
         now = float(self._clock())
@@ -270,6 +289,8 @@ class MinimapStatePublisher:
         ):
             return False
 
+        target_xy = state.get("target_xy")
+        current_target_id = state.get("current_target_id")
         ser_target = (
             [round(float(target_xy[0]), 2), round(float(target_xy[1]), 2)]
             if (target_xy is not None and len(target_xy) >= 2)
@@ -279,24 +300,27 @@ class MinimapStatePublisher:
             "schema_version": MINIMAP_SCHEMA_VERSION,
             "updated_at_ms": int(self._wall_ms()),
             "active": bool(active),
-            "task_name": str(task_name),
+            "task_name": str(state.get("task_name", "")),
             "phase": str(phase),
-            "status_text": str(status_text),
-            "island_id": str(island_id),
-            "planet_name": str(planet_name),
-            "pano_w": max(0, int(pano_w)),
-            "pano_h": max(0, int(pano_h)),
-            "tile_px": round(float(tile_px), 2),
-            "pose": _serialize_pose(pose),
-            "current_path": _serialize_path(current_path),
-            "remaining_route_ids": [str(rid) for rid in remaining_route_ids],
-            "current_target_id": str(current_target_id) if current_target_id else None,
+            "status_text": str(state.get("status_text", "")),
+            "island_id": str(state.get("island_id", "")),
+            "planet_name": str(state.get("planet_name", "")),
+            "pano_w": max(0, int(state.get("pano_w", 0))),
+            "pano_h": max(0, int(state.get("pano_h", 0))),
+            "tile_px": round(float(state.get("tile_px", 10.0)), 2),
+            "pose": _serialize_pose(state.get("pose", None)),
+            "current_path": _serialize_path(state.get("current_path", ())),
+            "remaining_route_ids": [str(rid) for rid in state.get("remaining_route_ids", ())],
+            "current_target_id": str(current_target_id) if current_target_id not in (None, "") else None,
             "target_xy": ser_target,
-            "progress": _serialize_progress(progress),
-            "trees": _serialize_trees(trees),
-            "overrides_revision": max(0, int(overrides_revision)),
+            "progress": _serialize_progress(state.get("progress", None)),
+            "trees": _serialize_trees(state.get("trees", ())),
+            "overrides_revision": max(0, int(state.get("overrides_revision", 0))),
         }
-        write_json(self.state_path, payload)
+        if gps is not None:
+            payload["gps"] = gps
+        if not self._write(payload):
+            return False
         self._last_write_t = now
         self._last_phase = str(phase)
         self._last_active = bool(active)
@@ -304,7 +328,17 @@ class MinimapStatePublisher:
         self._closed = not bool(active)
         return True
 
-    def close(self, *, phase: str = "idle", status_text: str = "") -> bool:
+    def _write(self, payload: dict[str, Any]) -> bool:
+        try:
+            write_json(self.state_path, payload)
+        except (TaskStopped, GameWindowClosed):
+            raise
+        except (OSError, ValueError, TypeError):
+            self.write_failed = True
+            return False
+        return True
+
+    def close(self, *, phase: str = "idle", status_text: str = "", gps: dict[str, Any] | None = None) -> bool:
         """任务结束或异常退出时原子写出 `active: false`，保留岛屿摘要便于编辑态预览。"""
         if not self.enabled:
             return False
@@ -334,7 +368,12 @@ class MinimapStatePublisher:
         base["current_path"] = []
         base["current_target_id"] = None
         base["target_xy"] = None
-        write_json(self.state_path, base)
+        if gps is None:
+            gps = base.get("gps")
+        if gps is not None:
+            base["gps"] = {**gps, "phase": str(phase)}
+        if not self._write(base):
+            return False
         self._last_write_t = float(self._clock())
         self._last_phase = str(phase)
         self._last_active = False

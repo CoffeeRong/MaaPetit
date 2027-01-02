@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import math
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict, Unpack
 
 import cv2
 import numpy as np
@@ -35,6 +35,7 @@ from maapetit.agent.navigation.coordinates import (
 from maapetit.agent.navigation.game_cache import WorldGrid
 from maapetit.agent.navigation.game_cache_map import (
     AmbiguousGameCacheAccountError,
+    CacheReadPolicy,
     account_cache_tag,
     build_cache_bundle,
     check_existing_cache_account,
@@ -51,8 +52,12 @@ from maapetit.agent.navigation.map_panorama import ISLAND_2D_CONFIG, IslandPanor
 from maapetit.agent.navigation.map_session import MapViewSession, close_map_safe
 from maapetit.agent.navigation.metric_field import MetricField
 from maapetit.agent.navigation.minimap_bridge import MinimapStatePublisher, read_minimap_nav_target
+from maapetit.agent.navigation.nav_events import (
+    GotoTelemetry, GroundSegment, Jump, MapGeometry, NavRunManifest, TelemetryClocks,
+    default_nav_runs_root, elevation_to_layer,
+)
 from maapetit.agent.navigation.models import GameWindowClosed, MapCheckpointDensity
-from maapetit.agent.navigation.motion import JumpThrottler, execute_timed_step_jump, pitch_to_top_down
+from maapetit.agent.navigation.motion import JumpThrottler, StepJumpOutcome, execute_timed_step_jump, pitch_to_top_down
 from maapetit.agent.navigation.navmesh_planner import (
     NavMeshGraph,
     plan_navmesh_path,
@@ -662,6 +667,8 @@ def _build_in_memory_pano_cache(
         try:
             arr = np.asarray(raw_h, dtype=np.float64)
             h_rect = arr if arr.shape == (3, 3) else np.eye(3, dtype=np.float64)
+        except (TaskStopped, GameWindowClosed):
+            raise
         except (TypeError, ValueError):
             h_rect = np.eye(3, dtype=np.float64)
     return pc, h_rect
@@ -911,6 +918,24 @@ def _build_grid_from_game_cache(
     return bundle.image, wgrid, meta, nav_graph
 
 
+def _observe_frame(telemetry: GotoTelemetry | None, frame: Frame | None, *, stalled: bool, failed: bool) -> None:
+    if telemetry is not None:
+        telemetry.keyframe(frame, stalled=stalled, failed=failed)
+
+
+def _observed_anchor(
+    telemetry: GotoTelemetry | None, reason: str, prediction: tuple[float, float] | None,
+    *args: Any, **kwargs: Any,
+) -> Any | None:
+    if telemetry is None:
+        return _locate_player_anchor(*args, **kwargs)
+    mapper = kwargs["coord_mapper"]
+    return telemetry.locate(
+        reason, prediction, lambda: _locate_player_anchor(*args, **kwargs),
+        lambda x, y: elevation_to_layer(mapper.pano_to_position3d(x, y).z),
+    )
+
+
 def _locate_player_anchor(
     runtime: Any,
     pano_cache: IslandPanoramaCache | None,
@@ -1005,6 +1030,38 @@ class _GotoSession:
     anc0_yaw_known: bool
     clock_fn: Callable[[], float] = task_time.monotonic
     allow_game_cache: bool = False
+    telemetry: GotoTelemetry | None = None
+
+
+def _gps(ctx: _GotoSession | _GotoRun, phase: str) -> dict[str, Any] | None:
+    return ctx.telemetry.gps(phase) if ctx.telemetry is not None else None
+
+
+def _observe_fix(ctx: _GotoSession, *, yaw: bool = False, speed: bool = False) -> None:
+    if ctx.telemetry is not None:
+        ctx.telemetry.fix(ctx.pose, ctx.pose.config.v_walk_px_s / ctx.px_per_m,
+                           yaw_calibrated=yaw, speed_updated=speed)
+
+
+def _begin_chord(ctx: _GotoSession, st: _GotoLegState, target: float) -> None:
+    if ctx.telemetry is not None:
+        ctx.telemetry.begin_chord(st.wp_idx, target)
+
+
+def _observe_chord(ctx: _GotoSession, st: _GotoLegState, target: float, out: _ChordExecOutcome) -> None:
+    if ctx.telemetry is not None:
+        segment = GroundSegment(
+            "chord", st.wp_idx, target, out.executed_m, out.effective_move_s, out.motion_verified,
+            out.static_scene_detected, out.stalled, out.wall_hits, out.prompt_seen, out.retarget_cmd is not None,
+        )
+        ctx.telemetry.ground(segment, ctx.pose)
+
+
+def _observe_probe(ctx: _GotoSession, st: _GotoLegState, result: _AirWallProbeResult) -> None:
+    if ctx.telemetry is not None:
+        mapper = ctx.coord_mapper
+        ctx.telemetry.probe(result, st.air_wall_tracker.barriers,
+                             lambda center: mapper.cell_to_pano(*mapper.world_to_cell(*center)))
 
 
 @dataclass
@@ -1461,13 +1518,19 @@ def _plan_goto_route(
         )
         path = _normalize_grid_path_jump_semantics(path, effective_grid)
     snapped = (path.waypoints[-1].x, path.waypoints[-1].y) if path.waypoints else (gx_clamped, gy_clamped)
+    if ctx.telemetry is not None:
+        ctx.telemetry.plan(
+            path, ((ctx.pose.x, ctx.pose.y), snapped), tag=tag,
+            planner="navmesh_ssfa" if planner_tag == "3D多边形SSFA" else "weighted_astar",
+            meters=_path_length_meters(path, ctx.px_per_m),
+        )
     if not path.reachable or not path.waypoints:
         ctx.runtime.log(
             f"[{tag}] 无法规划路径：起点 ({ctx.pose.x:.0f},{ctx.pose.y:.0f}) [{_cell_desc(ctx.grid, ctx.wg, ctx.pose.x, ctx.pose.y)}] "
             f"→ 目标 ({gx_clamped:.0f},{gy_clamped:.0f}) [{_cell_desc(ctx.grid, ctx.wg, gx_clamped, gy_clamped)}] 不可达（目标在深海/障碍内或高差超限）。"
         )
         ctx.pub.publish(
-            active=True, task_name="minimap_goto", phase="unreachable",
+            active=True, task_name="minimap_goto", phase="unreachable", gps=_gps(ctx, "unreachable"),
             status_text=f"目标不可达 ({gx_clamped:.0f}, {gy_clamped:.0f})",
             island_id=ctx.cid, planet_name=ctx.planet_name, pano_w=ctx.pw, pano_h=ctx.ph, tile_px=float(ctx.res_px),
             pose=ctx.pose.snapshot(), current_path=(), target_xy=(gx_clamped, gy_clamped),
@@ -1485,7 +1548,7 @@ def _plan_goto_route(
     )
     ctx.runtime.log(f"[路线明细] {_format_waypoints_detail(path.waypoints, ctx.grid, ctx.wg)}")
     ctx.pub.publish(
-        active=True, task_name="minimap_goto", phase="navigating",
+        active=True, task_name="minimap_goto", phase="navigating", gps=_gps(ctx, "navigating"),
         status_text=f"前往 ({snapped[0]:.0f},{snapped[1]:.0f}) · 剩余 {dist_m:.1f}m ({jump_n}跳)",
         island_id=ctx.cid, planet_name=ctx.planet_name, pano_w=ctx.pw, pano_h=ctx.ph, tile_px=float(ctx.res_px),
         pose=ctx.pose.snapshot(), current_path=path.waypoints, target_xy=snapped,
@@ -1816,7 +1879,7 @@ def _abort_on_air_wall(
         f"{log_prefix} 确证目标位于空气墙/未开放边界后方不可达（原因={aw_eval.reason}），立即停止撞墙。"
     )
     ctx.pub.publish(
-        active=True, task_name="minimap_goto", phase="unreachable",
+        active=True, task_name="minimap_goto", phase="unreachable", gps=_gps(ctx, "unreachable"),
         status_text="目标位于空气墙/未开放边界后方不可达",
         island_id=ctx.cid, planet_name=ctx.planet_name, pano_w=ctx.pw, pano_h=ctx.ph, tile_px=float(ctx.res_px),
         pose=ctx.pose.snapshot(), current_path=(), target_xy=st.goal_xy,
@@ -1844,12 +1907,14 @@ def _finalize_air_wall_probe_result(
     preserve_camera_yaw: bool,
 ) -> tuple[bool, bool, MinimapGotoResult | None]:
     """统一收口侧向探墙结果：存在未验证位移时先重定位确认有效位姿，再应用实时改点或继续重规划。"""
+    _observe_probe(ctx, st, probe_res)
     if probe_res.stopped or ctx.runtime.stopped:
         return (True, False, None)
     pending_retarget = probe_res.retarget_cmd
     effective_probe_moved = bool(probe_res.probe_moved)
     if probe_res.needs_relocate:
-        anc_post = _locate_player_anchor(
+        anc_post = _observed_anchor(
+            ctx.telemetry, "probe", (ctx.pose.x, ctx.pose.y),
             ctx.runtime, ctx.pano_cache, ctx.h_rect, session=ctx.session, self_name=ctx.self_name,
             planet_name=ctx.planet_name, predicted_xy=(ctx.pose.x, ctx.pose.y),
             coord_mapper=ctx.coord_mapper, cache_root=ctx.store.root, island_id=ctx.cid,
@@ -1890,6 +1955,7 @@ def _finalize_air_wall_probe_result(
             allow_online_cal=False, now_sec=ctx.clock_fn(),
             yaw_known=bool(anc_post.yaw_known), preserve_camera_yaw=preserve_camera_yaw,
         )
+        _observe_fix(ctx)
     if pending_retarget is not None:
         _apply_retarget(ctx, st, pending_retarget, ctx.clock_fn())
         return (True, effective_probe_moved, None)
@@ -1914,7 +1980,8 @@ def _reprobe_and_update_anchor(
     st.moving_continuously = False
     ctx.pose.mark_reprobe_attempt(now_sec=ctx.clock_fn())
 
-    anc = _locate_player_anchor(
+    anc = _observed_anchor(
+        ctx.telemetry, reason, (ctx.pose.x, ctx.pose.y),
         ctx.runtime, ctx.pano_cache, ctx.h_rect, session=ctx.session, self_name=ctx.self_name,
         planet_name=ctx.planet_name,
         predicted_xy=(None if stalled else (ctx.pose.x, ctx.pose.y)),
@@ -1922,7 +1989,9 @@ def _reprobe_and_update_anchor(
         cache_root=ctx.store.root, island_id=ctx.cid,
         allow_game_cache=ctx.allow_game_cache,
     )
+    _observe_frame(ctx.telemetry, last_fr, stalled=stalled, failed=anc is None)
     if anc is not None:
+        speed_updated = yaw_calibrated = False
         actual_m = math.hypot(anc.x - st.anchor_ref_xy[0], anc.y - st.anchor_ref_xy[1]) / max(1.0, ctx.px_per_m)
         cmd_disp_m = math.hypot(st.anchor_cmd_fwd_m, st.anchor_cmd_right_m)
         straight_seg = (
@@ -1934,6 +2003,7 @@ def _reprobe_and_update_anchor(
         )
         if straight_seg and st.anchor_walk_sec >= 0.45 and st.speed_est.update(actual_m, st.anchor_walk_sec):
             ctx.pose.config.v_walk_px_s = round(st.speed_est.speed_mps * ctx.px_per_m, 3)
+            speed_updated = True
         if (
             ctx.fixed_camera
             and not stalled
@@ -1951,6 +2021,7 @@ def _reprobe_and_update_anchor(
                 old_yaw = ctx.pose.yaw_deg
                 ctx.pose.yaw_deg = (old_yaw + dyaw * blend) % 360.0
                 st.yaw_vector_calibrated = True
+                yaw_calibrated = True
                 ctx.runtime.log(
                     f"[视角自标定] 双点实测位移={actual_m:.2f}m（真方位={brg_true:.1f}°, 指令角={rel_cmd:.1f}°），"
                     f"修正锁定视角 {old_yaw:.1f}° → {ctx.pose.yaw_deg:.1f}°（Δ={dyaw:+.1f}°）"
@@ -1966,6 +2037,7 @@ def _reprobe_and_update_anchor(
             yaw_known=bool(anc.yaw_known),
             preserve_camera_yaw=ctx.fixed_camera,
         )
+        _observe_fix(ctx, yaw=yaw_calibrated, speed=speed_updated)
         if save_cal_on_update and ctx.pose.last_online_cal_updated:
             ctx.cal.update(ctx.pose.calibration_dict())
             try:
@@ -2111,7 +2183,8 @@ def _run_precision_final_approach(
     for refine_iter in range(2):
         if ctx.runtime.stopped:
             return (_FinalApproachOutcome(status="stopped"), None)
-        anc_fin = _locate_player_anchor(
+        anc_fin = _observed_anchor(
+            ctx.telemetry, "final", (ctx.pose.x, ctx.pose.y),
             ctx.runtime, ctx.pano_cache, ctx.h_rect, session=ctx.session, self_name=ctx.self_name,
             planet_name=ctx.planet_name, predicted_xy=(ctx.pose.x, ctx.pose.y),
             coord_mapper=ctx.coord_mapper, cache_root=ctx.store.root, island_id=ctx.cid,
@@ -2145,6 +2218,7 @@ def _run_precision_final_approach(
             )
             return (_FinalApproachOutcome(status="unconfirmed", dist_goal_px=dist_now), None)
         had_valid_anchor = True
+        speed_updated = yaw_calibrated = False
 
         if refine_iter == 0 and st.anchor_walk_sec >= 0.45:
             actual_m = math.hypot(anc_fin.x - st.anchor_ref_xy[0], anc_fin.y - st.anchor_ref_xy[1]) / max(1.0, ctx.px_per_m)
@@ -2157,6 +2231,7 @@ def _run_precision_final_approach(
             )
             if straight_walk and st.speed_est.update(actual_m, st.anchor_walk_sec):
                 ctx.pose.config.v_walk_px_s = round(st.speed_est.speed_mps * ctx.px_per_m, 3)
+                speed_updated = True
                 v_mps_fin = max(2.45, float(st.speed_est.speed_mps))
             if (
                 ctx.fixed_camera
@@ -2174,6 +2249,7 @@ def _run_precision_final_approach(
                     old_yaw_f = ctx.pose.yaw_deg
                     ctx.pose.yaw_deg = (old_yaw_f + dyaw_f * blend_f) % 360.0
                     st.yaw_vector_calibrated = True
+                    yaw_calibrated = True
                     ctx.runtime.log(
                         f"[视角自标定] 末段双点实测位移={actual_m:.2f}m，修正锁定视角 "
                         f"{old_yaw_f:.1f}° → {ctx.pose.yaw_deg:.1f}°（Δ={dyaw_f:+.1f}°）"
@@ -2189,6 +2265,7 @@ def _run_precision_final_approach(
             allow_online_cal=False, now_sec=ctx.clock_fn(),
             yaw_known=bool(anc_fin.yaw_known), preserve_camera_yaw=ctx.fixed_camera,
         )
+        _observe_fix(ctx, yaw=yaw_calibrated, speed=speed_updated)
         cur_wx, cur_wz = ctx.coord_mapper.cell_to_world_xy(*ctx.coord_mapper.pano_to_cell(ctx.pose.x, ctx.pose.y))
         gol_wx, gol_wz = ctx.coord_mapper.cell_to_world_xy(*ctx.coord_mapper.pano_to_cell(st.goal_xy[0], st.goal_xy[1]))
         rem_m_fin = math.hypot(gol_wx - cur_wx, gol_wz - cur_wz)
@@ -2265,6 +2342,7 @@ def _run_precision_final_approach(
         prev_rem_m = rem_m_fin
         prev_step_hold = hold_fin_s
         pre_fin_frame = ctx.runtime.capture() if callable(getattr(ctx.runtime, "capture", None)) else None
+        _begin_chord(ctx, st, rem_m_fin)
         fin_out = _execute_modulated_chord(
             ctx.runtime,
             ctx.driver,
@@ -2286,8 +2364,10 @@ def _run_precision_final_approach(
         if fin_out.last_frame is not None:
             st.prev_frame = fin_out.last_frame
         if fin_out.stopped or ctx.runtime.stopped:
+            _observe_chord(ctx, st, rem_m_fin, fin_out)
             return (_FinalApproachOutcome(status="stopped"), None)
         if fin_out.retarget_cmd is not None:
+            _observe_chord(ctx, st, rem_m_fin, fin_out)
             return (_FinalApproachOutcome(status="retarget", retarget_cmd=fin_out.retarget_cmd), None)
 
         motion_confirmed = (
@@ -2309,6 +2389,7 @@ def _run_precision_final_approach(
             if ctx.fixed_camera:
                 ctx.pose.lock_camera(True)
             st.last_body_yaw_deg = brg_rem
+        _observe_chord(ctx, st, rem_m_fin, fin_out)
         ctx.runtime.sleep(0.10)
 
         if fin_out.stalled:
@@ -2341,7 +2422,8 @@ def _run_precision_final_approach(
                 return (_FinalApproachOutcome(status="arrived", dist_goal_px=post_rem_px), None)
             # 缺乏真实运动证据时严禁仅凭计时推算宣告抵达：必须再做一次 M 图实测坐标核验。
             if not motion_confirmed:
-                anc_verify = _locate_player_anchor(
+                anc_verify = _observed_anchor(
+                    ctx.telemetry, "verify", (ctx.pose.x, ctx.pose.y),
                     ctx.runtime, ctx.pano_cache, ctx.h_rect, session=ctx.session, self_name=ctx.self_name,
                     planet_name=ctx.planet_name, predicted_xy=(ctx.pose.x, ctx.pose.y),
                     coord_mapper=ctx.coord_mapper, cache_root=ctx.store.root, island_id=ctx.cid,
@@ -2357,6 +2439,7 @@ def _run_precision_final_approach(
                     allow_online_cal=False, now_sec=ctx.clock_fn(),
                     yaw_known=bool(anc_verify.yaw_known), preserve_camera_yaw=ctx.fixed_camera,
                 )
+                _observe_fix(ctx)
                 v_wx, v_wz = ctx.coord_mapper.cell_to_world_xy(*ctx.coord_mapper.pano_to_cell(ctx.pose.x, ctx.pose.y))
                 verify_rem_m = math.hypot(gol_wx - v_wx, gol_wz - v_wz)
                 if verify_rem_m <= arrival_accept_m:
@@ -2383,6 +2466,42 @@ def _run_precision_final_approach(
     return (_FinalApproachOutcome(status="replanned", dist_goal_px=final_dist_px), None)
 
 
+def _begin_jump(ctx: _GotoSession, st: _GotoLegState, index: int, *, prompt: bool = False) -> Jump:
+    jump = Jump(index, (ctx.pose.x, ctx.pose.y), 0, prompt=prompt)
+    if ctx.telemetry is not None:
+        target = st.cur_path.waypoints[index]
+        jump.target_layer = elevation_to_layer(ctx.coord_mapper.pano_to_position3d(target.x, target.y).z)
+        ctx.telemetry.begin_jump(jump)
+    return jump
+
+
+def _observe_jump(
+    ctx: _GotoSession, jump: Jump, outcome: StepJumpOutcome, barrier: bool = False, distance: float = 0.0,
+) -> None:
+    if ctx.telemetry is None:
+        return
+    jump.issued = outcome.jumps_triggered > 0
+    jump.succeeded = jump.issued and not outcome.aborted_blocked and not outcome.timed_out
+    if jump.succeeded:
+        jump.reason = "triggered"
+    elif barrier:
+        jump.reason = "barrier"
+    elif outcome.aborted_blocked:
+        jump.reason = "blocked"
+    else:
+        jump.reason = "timeout" if outcome.timed_out else "stopped"
+    ctx.telemetry.jump(jump, ctx.pose, distance, outcome.elapsed_s)
+
+
+def _observe_prompt_tap(ctx: _GotoSession, st: _GotoLegState, issued: bool) -> None:
+    if issued and ctx.telemetry is not None:
+        jump = Jump(
+            st.wp_idx, (ctx.pose.x, ctx.pose.y), elevation_to_layer(ctx.pose.z),
+            prompt=True, issued=True, reason="tap_only",
+        )
+        ctx.telemetry.jump(jump, ctx.pose, 0.0, 0.0)
+
+
 def _execute_planned_step_jump_phase(
     ctx: _GotoSession,
     st: _GotoLegState,
@@ -2394,6 +2513,7 @@ def _execute_planned_step_jump_phase(
     """固定视角跨阶专属执行器：视觉命中 `[␣]` 才定时起跳，受阻无跳跃键立即早退封边并探查空气墙。"""
     wps = st.cur_path.waypoints
     jump_wp = wps[lookahead_jump_idx]
+    jump = _begin_jump(ctx, st, lookahead_jump_idx)
     jump_min_len_px = float(st.step_timing.expected_jump_meters) * ctx.px_per_m
     sector_j, u_fwd_j, u_right_j, actual_jump_brg, _ = _compute_step_jump_trajectory(
         (ctx.pose.x, ctx.pose.y),
@@ -2420,7 +2540,9 @@ def _execute_planned_step_jump_phase(
         ctx.driver.move(j_fwd, j_right)
 
     def _tap_jump_key() -> bool:
-        return st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=True)
+        return jump.record_tap(
+            st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=True)
+        )
 
     def _check_jump_prompt() -> bool:
         nonlocal jump_approach_blocked_streak, jump_approach_barrier_aborted
@@ -2435,6 +2557,7 @@ def _execute_planned_step_jump_phase(
             horizontal_scale=getattr(ctx.runtime, "capture_horizontal_scale", 1.0),
         ):
             # 助跑至 `[␣]` 亮起时，用真实助跑位移推算当前起跳位置并复核完整跳距是否穿越动态空气墙。
+            jump.prompt = True
             if st.air_wall_tracker.barriers:
                 elapsed_app_s = max(0.0, ctx.clock_fn() - approach_start_t)
                 est_walk_px = min(
@@ -2502,6 +2625,7 @@ def _execute_planned_step_jump_phase(
         st.anchor_had_jump = True
         st.jump_prompt_latched = True
         st.open_loop_dist_m = float(st.open_loop_dist_m) + dist_land_m
+        _observe_jump(ctx, jump, outcome, jump_approach_barrier_aborted, dist_land_m)
         st.open_loop_unc_cells = float(st.open_loop_unc_cells) + 0.25
         st.anchor_arc_m = float(st.anchor_arc_m) + dist_land_m
         st.anchor_cmd_fwd_m = float(st.anchor_cmd_fwd_m) + dist_land_m * u_fwd_j
@@ -2514,6 +2638,7 @@ def _execute_planned_step_jump_phase(
             f"落点估计 px=({ctx.pose.x:.0f},{ctx.pose.y:.0f}) [{_cell_desc(ctx.grid, ctx.wg, ctx.pose.x, ctx.pose.y)}]。"
         )
     else:
+        _observe_jump(ctx, jump, outcome, jump_approach_barrier_aborted)
         if ctx.runtime.stopped:
             return None
         u_j, v_j, _ = _record_blocked_edge(
@@ -2530,7 +2655,8 @@ def _execute_planned_step_jump_phase(
             else ("受阻早退且无跳跃键" if outcome.aborted_blocked else "超时未检出跳跃键")
         )
         ctx.runtime.log(f"[跨阶失败] 逼近台阶{fail_tag}，已封禁不可跳边 {u_j}→{v_j} 并触发 M 图重定位重规划。")
-        anc_jf = _locate_player_anchor(
+        anc_jf = _observed_anchor(
+            ctx.telemetry, "jump_failed", (ctx.pose.x, ctx.pose.y),
             ctx.runtime, ctx.pano_cache, ctx.h_rect, session=ctx.session, self_name=ctx.self_name,
             planet_name=ctx.planet_name,
             predicted_xy=((ctx.pose.x, ctx.pose.y) if st.open_loop_dist_m < 4.0 else None),
@@ -2547,6 +2673,7 @@ def _execute_planned_step_jump_phase(
                 allow_online_cal=False, now_sec=ctx.clock_fn(),
                 yaw_known=bool(anc_jf.yaw_known), preserve_camera_yaw=True,
             )
+            _observe_fix(ctx)
             if outcome.aborted_blocked and not jump_approach_barrier_aborted:
                 probe_jf = _assess_and_probe_air_wall(
                     ctx,
@@ -2656,6 +2783,7 @@ def _execute_fixed_camera_chord_phase(
     turn_from_body = _angle_diff_deg(st.last_body_yaw_deg, target_yaw)
     release_after = is_final_chord or will_hit_budget or (not next_is_ground and not is_jump_approach)
 
+    _begin_chord(ctx, st, cap_m)
     chord_out = _execute_modulated_chord(
         ctx.runtime,
         ctx.driver,
@@ -2715,6 +2843,7 @@ def _execute_fixed_camera_chord_phase(
     if ctx.pose.z is not None:
         st.prev_elev_m = float(ctx.pose.z)
 
+    _observe_chord(ctx, st, cap_m, chord_out)
     if chord_out.retarget_cmd is not None:
         _apply_retarget(ctx, st, chord_out.retarget_cmd, now_after)
         return None
@@ -2725,7 +2854,7 @@ def _execute_fixed_camera_chord_phase(
     rem_m_c = _remaining_meters(ctx.pose.x, ctx.pose.y, wps, st.wp_idx, ctx.px_per_m)
     rem_jumps_c = sum(1 for w in wps[max(0, st.wp_idx - 1):] if w.jump)
     ctx.pub.publish(
-        active=True, task_name="minimap_goto", phase="navigating",
+        active=True, task_name="minimap_goto", phase="navigating", gps=_gps(ctx, "navigating"),
         status_text=f"路点 {st.wp_idx + 1}/{len(wps)} · 剩余 {rem_m_c:.1f}m ({rem_jumps_c}跳)",
         island_id=ctx.cid, planet_name=ctx.planet_name, pano_w=ctx.pw, pano_h=ctx.ph, tile_px=float(ctx.res_px),
         pose=ctx.pose.snapshot(), current_path=wps[max(0, st.wp_idx - 1):], target_xy=st.goal_xy,
@@ -2833,6 +2962,7 @@ def _execute_continuous_step_phase(
         jump_hits_barrier = _pano_segment_hits_dynamic_barriers(ctx, st, (ctx.pose.x, ctx.pose.y), jump_traj_end_px)
         if need_jump_here and jump_b is not None and not jump_hits_barrier:
             first_prompt = True
+            jump = _begin_jump(ctx, st, st.wp_idx, prompt=prompt_visible)
 
             def _cont_has_prompt() -> bool:
                 nonlocal first_prompt
@@ -2849,7 +2979,9 @@ def _execute_continuous_step_phase(
             outcome = execute_timed_step_jump(
                 press_dir=lambda: ctx.driver.move(u_fwd_c, u_right_c),
                 release_dir=ctx.driver.release_all,
-                tap_jump=lambda: st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=prompt_visible),
+                tap_jump=lambda: jump.record_tap(
+                    st.jumper.try_jump(ctx.driver.adapter, jump_b, now=ctx.clock_fn(), prompt_visible=prompt_visible)
+                ),
                 has_prompt=_cont_has_prompt,
                 post_space_hold_s=st.step_timing.post_space_hold_seconds,
                 landing_settle_s=st.step_timing.landing_settle_seconds,
@@ -2863,6 +2995,7 @@ def _execute_continuous_step_phase(
                 st.last_body_yaw_deg = actual_brg_c
                 st.moving_continuously = False
                 st.open_loop_dist_m = float(st.open_loop_dist_m) + st.step_timing.expected_jump_meters
+                _observe_jump(ctx, jump, outcome, distance=st.step_timing.expected_jump_meters)
                 st.open_loop_unc_cells = float(st.open_loop_unc_cells) + 0.15
                 if wp.jump and st.wp_idx < len(wps) - 1:
                     st.wp_idx += 1
@@ -2875,9 +3008,14 @@ def _execute_continuous_step_phase(
                 st.stall_det.reset(frame=fresh_after_fr, now=now_after, reset_ticks=True)
                 st.last_tick_t = now_after
                 return None
+            _observe_jump(ctx, jump, outcome)
         elif not jump_hits_barrier:
-            st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+            _observe_prompt_tap(
+                ctx, st, st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+            )
 
+    step_ds_m = 0.0
+    previous_hits = st.anchor_wall_hits
     if moving_now:
         step_v_mps = float(ctx.pose.config.v_sprint_px_s if sprinting_now else ctx.pose.config.v_walk_px_s) / max(1.0, ctx.px_per_m)
         step_ds_m = math.hypot(float(fwd_cmd), float(right_cmd)) * step_v_mps * float(dt)
@@ -2916,7 +3054,9 @@ def _execute_continuous_step_phase(
                 st.last_lk_stall_fwd_m = max(0.0, float(lk_sample.d_fwd_m))
                 if need_jump_here and prompt_visible and st.lk_blocked_streak == 1 and st.jumper.can_jump(now):
                     jump_b = (getattr(ctx.driver.adapter, "bindings", {}) or {}).get("jump")
-                    st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                    _observe_prompt_tap(
+                        ctx, st, st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                    )
                 if st.lk_blocked_streak >= 2:
                     stalled = True
             elif lk_sample.verdict == MotionVerdict.FREE:
@@ -2950,7 +3090,9 @@ def _execute_continuous_step_phase(
                         st.last_lk_stall_fwd_m = 0.0
                     if need_jump_here and prompt_visible and mot is not None and mot < 1.6 and st.jumper.can_jump(now):
                         jump_b = (getattr(ctx.driver.adapter, "bindings", {}) or {}).get("jump")
-                        st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                        _observe_prompt_tap(
+                            ctx, st, st.jumper.try_jump(ctx.driver.adapter, jump_b, now=now, prompt_visible=prompt_visible)
+                        )
         if step_motion_verified:
             st.last_chord_motion_verified = True
         else:
@@ -2964,11 +3106,17 @@ def _execute_continuous_step_phase(
         st.lk_monitor.reset(now_s=now, turn_loss_s=0.12)
         st.lk_blocked_streak = 0
     st.prev_frame = cur_frame
+    if ctx.telemetry is not None:
+        segment = GroundSegment(
+            "continuous", st.wp_idx, dist_goal / ctx.px_per_m, step_ds_m, dt if moving_now else 0.0,
+            step_motion_verified, False, stalled, st.anchor_wall_hits - previous_hits, prompt_visible, False,
+        )
+        ctx.telemetry.ground(segment, ctx.pose)
 
     rem_m = _remaining_meters(ctx.pose.x, ctx.pose.y, wps, st.wp_idx, ctx.px_per_m)
     rem_jumps = sum(1 for w in wps[max(0, st.wp_idx - 1):] if w.jump)
     ctx.pub.publish(
-        active=True, task_name="minimap_goto", phase="navigating",
+        active=True, task_name="minimap_goto", phase="navigating", gps=_gps(ctx, "navigating"),
         status_text=f"路点 {st.wp_idx + 1}/{len(wps)} · 剩余 {rem_m:.1f}m ({rem_jumps}跳)",
         island_id=ctx.cid, planet_name=ctx.planet_name, pano_w=ctx.pw, pano_h=ctx.ph, tile_px=float(ctx.res_px),
         pose=ctx.pose.snapshot(), current_path=wps[max(0, st.wp_idx - 1):], target_xy=st.goal_xy,
@@ -3025,35 +3173,160 @@ def _execute_continuous_step_phase(
     return None
 
 
+class _GotoOptions(TypedDict, total=False):
+    island_id: str
+    target_x: float | None
+    target_y: float | None
+    target_world_xz: tuple[float, float] | None
+    target_cell: tuple[float, float] | None
+    standby_sec: float
+    max_leg_sec: float
+    cache_root: Path | str | None
+    game_cache_root: Path | str | None
+    account_uid: str
+    motion_driver: Any | None
+    map_session: MapViewSession | None
+    checkpoint_density: str | None
+    fixed_camera: bool
+    use_game_cache: bool | str | None
+    prefer_navmesh: bool
+    precision_final_approach: bool
+    clock_fn: Callable[[], float] | None
+
+
+def _map_source(prep: _PreparedMapArtifacts) -> str:
+    if prep.is_cache_only:
+        return "game_cache"
+    if prep.meta.get("map_source") == "flat_cache":
+        return "flat_cache"
+    return "flat" if prep.meta.get("flat_rectified") else "pano"
+
+
+def _policy_source(policy: CacheReadPolicy) -> str:
+    if policy.explicit_off:
+        return "task_off"
+    if not policy.allowed:
+        return "global_off"
+    return "task_on" if policy.explicit_on else "inherit"
+
+
+@dataclass
+class _GotoRun:
+    store: IslandCacheStore
+    runtime_base: Path
+    policy: CacheReadPolicy
+    telemetry: GotoTelemetry | None
+    publisher: MinimapStatePublisher | None = None
+    status: str = ""
+    pose: PoseEstimator2D | None = None
+    leg: _GotoLegState | None = None
+
+    def start(self, options: _GotoOptions) -> None:
+        if self.telemetry is not None:
+            self.telemetry.configure(NavRunManifest(
+                self.telemetry.run_id, "minimap_goto", options.get("island_id", ""), "unknown",
+                self.policy.allowed, _policy_source(self.policy), "unknown", "unknown",
+                options.get("fixed_camera", True), options.get("prefer_navmesh", True),
+                options.get("precision_final_approach", True), (0, 0), 0, 0, 0, self.telemetry.started_utc,
+            ))
+
+    def map_ready(self, prep: _PreparedMapArtifacts, geometry: MapGeometry, density: str, mode: str) -> None:
+        if self.telemetry is not None:
+            self.telemetry.map_ready(prep.cid, _map_source(prep), geometry, density=density, mode=mode)
+
+    def tick(self, st: _GotoLegState) -> None:
+        if self.telemetry is not None:
+            self.telemetry.sync_focus_pause("standby" if st.standby_until is not None else "navigating")
+
+    def start_pose(self, pose: PoseEstimator2D, px_per_m: float) -> None:
+        self.pose = pose
+        if self.telemetry is not None:
+            self.telemetry.fix(pose, pose.config.v_walk_px_s / px_per_m)
+
+    def arrived(self, goal: tuple[float, float], pose: PoseEstimator2D) -> None:
+        if self.telemetry is not None:
+            self.telemetry.arrived(goal, (pose.x, pose.y))
+
+    def finish(self, result: MinimapGotoResult | None, reason: str, runtime: Any) -> None:
+        if self.telemetry is None:
+            return
+        if result is not None:
+            reason = result.reason
+            # The legacy result can report a previous arrival or a missed anchor
+            # even when the runtime stopped without raising TaskStopped.
+            if reason in {"ok", "locate_failed", "standby_done"} and runtime.stopped:
+                reason = "stopped"
+        outcome = {"arrived": "Arrived", "ok": "StandbyDone", "standby_done": "StandbyDone",
+                   "stopped": "Stopped", "window_closed": "Stopped"}.get(reason, "Failed")
+        reached = self.leg.reached_count if self.leg is not None else 0
+        final = (self.pose.x, self.pose.y) if self.pose is not None else None
+        if self.publisher is not None and self.publisher.write_failed:
+            self.telemetry.snapshot_failed()
+        self.telemetry.finish(outcome, reason, reached, final)
+
+    def close(self) -> None:
+        if self.publisher is not None:
+            closed = self.publisher.close(phase="idle", status_text=self.status, gps=_gps(self, "idle"))
+            if not closed and self.publisher.write_failed and self.telemetry is not None:
+                self.telemetry.snapshot_failed()
+
+
 def run_minimap_goto(
     runtime: Any,
     *,
-    island_id: str = "",
-    target_x: float | None = None,
-    target_y: float | None = None,
-    target_world_xz: tuple[float, float] | None = None,
-    target_cell: tuple[float, float] | None = None,
-    standby_sec: float = 25.0,
-    max_leg_sec: float = 150.0,
-    cache_root: Path | str | None = None,
-    game_cache_root: Path | str | None = None,
-    account_uid: str = "",
-    motion_driver: Any | None = None,
-    map_session: MapViewSession | None = None,
-    checkpoint_density: str | None = None,
-    fixed_camera: bool = True,
-    use_game_cache: bool | str | None = None,
-    prefer_navmesh: bool = True,
-    precision_final_approach: bool = True,
-    clock_fn: Callable[[], float] | None = None,
+    telemetry_enabled: bool = True,
+    telemetry_dir: Path | str | None = None,
+    **options: Unpack[_GotoOptions],
 ) -> MinimapGotoResult:
     """读取小地图定点目标并执行实时闭环寻路与路线日志输出。"""
-    cache_policy = resolve_game_cache_read_policy(runtime, explicit=use_game_cache)
-    allow_cache = cache_policy.allowed
-    explicit_on = cache_policy.explicit_on
-    explicit_off = cache_policy.explicit_off
-    store = IslandCacheStore(cache_root)
+    if unknown := options.keys() - _GotoOptions.__annotations__.keys():
+        raise TypeError(f"run_minimap_goto() got an unexpected keyword argument {min(unknown)!r}")
+    policy = resolve_game_cache_read_policy(runtime, explicit=options.get("use_game_cache"))
+    store = IslandCacheStore(options.get("cache_root"))
     runtime_base = store.root.parent if store.root.name == "islands" else store.root
+    telemetry = None
+    if telemetry_enabled:
+        root = Path(telemetry_dir) if telemetry_dir is not None else default_nav_runs_root(runtime_base)
+        telemetry = GotoTelemetry(root, clocks=TelemetryClocks.for_run(options.get("clock_fn")))
+    run = _GotoRun(store, runtime_base, policy, telemetry)
+    result = None
+    reason = "exception"
+    try:
+        run.start(options)
+        result = _execute_goto(runtime, run, options)
+        return result
+    except (TaskStopped, GameWindowClosed) as error:
+        reason = "window_closed" if isinstance(error, GameWindowClosed) else "stopped"
+        raise
+    finally:
+        # _execute_goto releases all input before either observer can flush.
+        try:
+            run.finish(result, reason, runtime)
+        finally:
+            run.close()
+
+
+def _execute_goto(runtime: Any, run: _GotoRun, options: _GotoOptions) -> MinimapGotoResult:
+    store, runtime_base, telemetry = run.store, run.runtime_base, run.telemetry
+    allow_cache = run.policy.allowed
+    explicit_on = run.policy.explicit_on
+    explicit_off = run.policy.explicit_off
+    island_id = options.get("island_id", "")
+    target_x = options.get("target_x", None)
+    target_y = options.get("target_y", None)
+    target_world_xz = options.get("target_world_xz", None)
+    target_cell = options.get("target_cell", None)
+    standby_sec = options.get("standby_sec", 25.0)
+    max_leg_sec = options.get("max_leg_sec", 150.0)
+    game_cache_root = options.get("game_cache_root", None)
+    account_uid = options.get("account_uid", "")
+    motion_driver = options.get("motion_driver", None)
+    map_session = options.get("map_session", None)
+    checkpoint_density = options.get("checkpoint_density", None)
+    fixed_camera = options.get("fixed_camera", True)
+    prefer_navmesh = options.get("prefer_navmesh", True)
+    precision_final_approach = options.get("precision_final_approach", True)
+    clock_fn = options.get("clock_fn", None)
     prep = _resolve_target_and_map(
         runtime,
         store,
@@ -3108,10 +3381,12 @@ def run_minimap_goto(
         pano_size=(pw, ph),
     )
     pub = MinimapStatePublisher(cache_root=runtime_base)
+    run.publisher = pub
+    run.status = f"{prep.planet_name} (定点完成)"
 
     try:
         pub.publish(
-            active=True, task_name="minimap_goto", phase="locating",
+            active=True, task_name="minimap_goto", phase="locating", gps=_gps(run, "locating"),
             status_text=f"正在打开 M 图定位起点 → ({prep.tx:.0f}, {prep.ty:.0f})",
             island_id=prep.cid, planet_name=prep.planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
             target_xy=(prep.tx, prep.ty), trees=prep.active_trees, overrides_revision=prep.ov_rev, force=True,
@@ -3131,13 +3406,19 @@ def run_minimap_goto(
         rt_ctx = getattr(runtime, "context", None) or getattr(runtime, "_context", None)
         resolved_density = resolve_map_checkpoint_density(rt_ctx, explicit_density=checkpoint_density)
         resolved_cal_mode = resolve_position_calibration_mode(rt_ctx)
-        anc0 = _locate_player_anchor(
+        run.map_ready(
+            prep, MapGeometry((pw, ph), res_px, prep.grid.resolution_px, cell_m),
+            resolved_density.value, resolved_cal_mode,
+        )
+        anc0 = _observed_anchor(
+            telemetry, "start", None,
             runtime, pano_cache, h_rect, session=session, self_name=self_name,
             planet_name=prep.planet_name, coord_mapper=coord_mapper,
             cache_root=store.root, island_id=prep.cid,
             allow_game_cache=allow_cache,
         )
         if anc0 is None or runtime.stopped:
+            _observe_frame(telemetry, entry_fr, stalled=False, failed=anc0 is None)
             runtime.log("定点寻路中止：未能在 M 大地图上定位角色起点。")
             return MinimapGotoResult(False, island_id=prep.cid, reason="locate_failed")
 
@@ -3152,6 +3433,7 @@ def run_minimap_goto(
             anc0.x, anc0.y, anc0.yaw_deg,
             allow_online_cal=False, now_sec=eff_clock(), yaw_known=bool(anc0.yaw_known),
         )
+        run.start_pose(pose, px_per_m)
         runtime.log(
             f"[起点定位] 角色位于 px=({anc0.x:.1f},{anc0.y:.1f}) [{_cell_desc(prep.grid, prep.wg, anc0.x, anc0.y)}]，"
             f"朝向={anc0.yaw_deg:.1f}°（yaw_known={anc0.yaw_known}，置信度={anc0.confidence:.2f}，"
@@ -3164,7 +3446,7 @@ def run_minimap_goto(
             grid=prep.grid, nav_graph=prep.nav_graph, wg=prep.wg, eff_wg=prep.eff_wg,
             res_px=res_px, cell_m=cell_m, px_per_m=px_per_m, pw=pw, ph=ph,
             active_trees=prep.active_trees, ov_rev=prep.ov_rev, self_name=self_name,
-            session=session, driver=driver, coord_mapper=coord_mapper, pub=pub, pose=pose,
+            session=session, driver=driver, coord_mapper=coord_mapper, pub=pub, pose=pose, telemetry=telemetry,
             clearance_map=_build_clearance_map_cells(prep.grid),
             resolved_density=resolved_density, fixed_camera=fixed_camera,
             prefer_navmesh=prefer_navmesh, precision_final_approach=precision_final_approach,
@@ -3192,6 +3474,7 @@ def run_minimap_goto(
             prev_frame=runtime.capture(),
             standby_until=None,
         )
+        run.leg = st
         st.cur_path, st.goal_xy = _plan_goto_route(ctx, st, st.tx, st.ty, "路线规划")
         st.wp_idx = 1 if len(st.cur_path.waypoints) >= 2 else 0
         st.stall_det.reset(frame=st.prev_frame, now=leg_start_t, reset_ticks=True)
@@ -3199,6 +3482,7 @@ def run_minimap_goto(
         st.standby_until = (eff_clock() + max(2.0, float(standby_sec))) if not st.cur_path.reachable else None
 
         while not runtime.stopped:
+            run.tick(st)
             now = eff_clock()
             dt = max(0.01, min(1.20, now - st.last_tick_t))
             st.last_tick_t = now
@@ -3218,7 +3502,7 @@ def run_minimap_goto(
                 if rem_wait <= 0.0:
                     break
                 pub.publish(
-                    active=True, task_name="minimap_goto", phase="standby",
+                    active=True, task_name="minimap_goto", phase="standby", gps=_gps(ctx, "standby"),
                     status_text=f"已就绪（{rem_wait:.0f}s 内继续点击小地图可立即前往新目标）",
                     island_id=ctx.cid, planet_name=ctx.planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
                     pose=pose.snapshot(), current_path=(), target_xy=st.goal_xy,
@@ -3316,6 +3600,7 @@ def run_minimap_goto(
                         continue
 
                 st.reached_count += 1
+                run.arrived(st.goal_xy, pose)
                 elapsed_leg = ctx.clock_fn() - st.leg_start_t
                 runtime.log(
                     f"[定点到达] 已抵达目标 px=({st.goal_xy[0]:.0f},{st.goal_xy[1]:.0f}) [{_cell_desc(ctx.grid, ctx.wg, st.goal_xy[0], st.goal_xy[1])}]，"
@@ -3325,7 +3610,7 @@ def run_minimap_goto(
                     return MinimapGotoResult(True, island_id=ctx.cid, reached_targets=st.reached_count, final_xy=(pose.x, pose.y), reason="arrived")
                 st.standby_until = ctx.clock_fn() + float(standby_sec)
                 pub.publish(
-                    active=True, task_name="minimap_goto", phase="arrived",
+                    active=True, task_name="minimap_goto", phase="arrived", gps=_gps(ctx, "arrived"),
                     status_text=f"已到达 ({st.goal_xy[0]:.0f},{st.goal_xy[1]:.0f}) · 点击小地图可继续导航",
                     island_id=ctx.cid, planet_name=ctx.planet_name, pano_w=pw, pano_h=ph, tile_px=float(res_px),
                     pose=pose.snapshot(), current_path=(), target_xy=st.goal_xy,
@@ -3455,7 +3740,6 @@ def run_minimap_goto(
         )
     finally:
         driver.release_all()
-        pub.close(phase="idle", status_text=f"{prep.planet_name} (定点完成)")
 
 
 @agent_action("maapetit.minimap_goto")
