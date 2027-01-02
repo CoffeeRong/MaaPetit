@@ -18,13 +18,13 @@ from maapetit.agent.cooking.screen.l3.cooking_page import STALE_FAILURE, NotOpen
 from maapetit.agent.cooking.vision.ingredient_grid import COLUMN_X
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+from maapetit.agent.layers.l3.cards import MAX_UNREAD, UnreadCards
 from maapetit.agent.layers.l3.coverage import Coverage, Covered
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.task_control import TaskStopped
 
 ALL_CATEGORY = "全部"
 LIST_COLUMNS = len(COLUMN_X)
-MAX_UNREAD = 4  # cards in a row without a known name: the card is not where it is expected
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class ListWalk:
         self._names = names
         self._reader: StackReader | None = None
         self._cards: dict[tuple[int, int], str | None] = {}  # slot → what its card said
-        self._unread = 0  # cards in a row without a known name
+        self._unread = UnreadCards()
 
     def of[T](self, read: T) -> Covered[T]:
         """What was made of the pages, as all of the list or as a part of it."""
@@ -103,15 +103,14 @@ class ListWalk:
             self._names = None
             return self._vision.observe()
         self._cards[slot] = name
-        self._unread = 0 if name is not None else self._unread + 1
         if name is not None:
             self._vision.task.log(f"{where}的图标没认出，点开读到「{name}」。")
         elif text:
             self._vision.task.log(f"{where}的图标没认出，点开读到「{text}」，不是这种品质里已知的食材。")
         else:
             self._vision.task.log(f"{where}的图标没认出，点开后也没读到名字。")
-        if self._unread == MAX_UNREAD:
-            self._vision.task.log(f"连续 {MAX_UNREAD} 格点开后没读到名字，后面认不出的格子不再点开。")
+        if self._unread.enough(name, text, slot):
+            self._vision.task.log(f"连续 {MAX_UNREAD} 个不同的条目没读到已知名称，后面认不出的格子不再点开。")
             self._names = None
         return observation
 

@@ -43,6 +43,7 @@ const SETTINGS: &[&str] = &[
     "autoStartRemovedInstanceName",
     "releaseWindowWhenIdle",
     "win32CaptureCompatibility",
+    "scanMultiFrame",
     "tcpCompatMode",
     "hotkeys",
     "hdrCaptureMode",

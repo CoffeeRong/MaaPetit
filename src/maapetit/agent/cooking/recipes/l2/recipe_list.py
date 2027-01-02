@@ -129,7 +129,7 @@ class RecipeListVision:
         return self._ops.observe()
 
     def _read(self, observation: Observation, roi: tuple[int, int, int, int], *, zoom: float = 2.0) -> list[str]:
-        return [hit.text for hit in self._ops.read(observation.frame, roi, zoom=zoom)]
+        return [hit.text for hit in observation.ocr(self._ops).read(roi, zoom=zoom)]
 
     def cooking_level(self, observation: Observation) -> int | None:
         sx, sy = observation.scales

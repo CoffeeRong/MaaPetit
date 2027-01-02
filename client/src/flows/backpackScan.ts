@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import i18n from '@/i18n';
 import { BACKPACK_SECTIONS, type BackpackSectionId } from '@/catalog/backpackTabs';
-import { createScanRun, type RunProgress } from '@/runs';
+import { createScanRun, scanChecks, type RunProgress } from '@/runs';
 
 /** What the player chooses for it. The case of this task has to choose something for each (`client/tests/cases/tasks`) */
 export interface BackpackChoices {
@@ -39,4 +39,7 @@ const scan = createScanRun({
 export const stopBackpackScan = scan.stop;
 /** 页面打开时：扫描还没完，就接着显示 */
 export const resumeBackpackScan = scan.resume;
-export const startBackpackScan = (): Promise<void> => scan.start({ tabs: useBackpackScan.getState().sections });
+export const startBackpackScan = (): Promise<void> => scan.start({
+  tabs: useBackpackScan.getState().sections,
+  ...scanChecks(),
+});

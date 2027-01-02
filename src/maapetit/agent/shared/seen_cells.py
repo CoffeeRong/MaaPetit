@@ -74,14 +74,39 @@ class SeenCells:
     def add(self, name: str, cell: Frame) -> None:
         self._keep(name, cell_picture(cell))
 
-    def name(self, cell: Frame) -> str | None:
-        """The item ``cell`` shows; None when no kept cell looks the same, or those of two items do."""
+    def _near(self, cell: Frame) -> tuple[Frame, list[tuple[str, Frame]]] | None:
         quality = cell_disc(cell)[0]
         kept = self._seen.get(quality, [])
         if not kept:
             return None
         soft = softened(cell_picture(cell).on(DISC_COLOURS[quality - 1]), SOFTEN)
         rough = (np.abs(np.array([laid for _, laid in kept]) - soft).max(axis=3) * _SHOWN).sum(axis=(1, 2)) / _SHOWN.sum()
-        near = [kept[i] for i in np.argsort(rough)[:CLOSER] if rough[i] < FAR_APART]
-        names: list[str] = sorted({name for name, laid in near if _apart(soft, laid) < SAME_LOOK})
-        return names[0] if len(names) == 1 else None
+        # Keep all close rivals for the ambiguity check. Strict matching only needs the closest few.
+        near = [kept[i] for i in np.argsort(rough) if rough[i] < FAR_APART]
+        return soft, near
+
+    def name(self, cell: Frame) -> str | None:
+        """The item this cell shows, only when all strict matches have the same name."""
+        match = self._near(cell)
+        if match is None:
+            return None
+        soft, near = match
+        names = {name for name, laid in near[:CLOSER] if _apart(soft, laid) < SAME_LOOK}
+        return next(iter(names)) if len(names) == 1 else None
+
+    def corroborates(self, first: Frame, other: Frame, name: str) -> bool:
+        """Check a varying highlight against previous card-confirmed pictures of the same item.
+
+        Require two distinct views and two different saved appearances. Neither view may be
+        close to another cached item. The averaged pair must pass the unchanged local check.
+        """
+        a, b = self._near(first), self._near(other)
+        if a is None or b is None or np.array_equal(a[0], b[0]):
+            return False
+        if any(label != name for _, near in (a, b) for label, _ in near):
+            return False
+        both = {id(image) for _, image in b[1]}
+        pictures = [image for _, image in a[1] if id(image) in both]
+        if len(pictures) < 2 or all(np.array_equal(pictures[0], image) for image in pictures[1:]):
+            return False
+        return _apart((a[0] + b[0]) * .5, np.mean(pictures, axis=0)) < SAME_LOOK

@@ -61,11 +61,12 @@ class AlbumPlan:
     speed: int = 1  # 0 slowest to 3 fastest
     # Collected and total per tab in the client: a tab whose title says the same is not read.
     known: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    multi_frame: bool = True
 
     @classmethod
     def parse(cls, params: Mapping[str, Any]) -> "AlbumPlan":
         session = read_session(params, LABEL)
-        refuse_unknown(params, ("session", "tabs", "speed", "known_counts"))
+        refuse_unknown(params, ("session", "tabs", "speed", "known_counts", "multi_frame"))
         tabs = params.get("tabs")
         chosen = frozenset(tabs if isinstance(tabs, list) else ()) & frozenset(ALL_TABS)
         if not chosen:
@@ -77,7 +78,7 @@ class AlbumPlan:
             owned, total = (value.get("owned"), value.get("total")) if isinstance(value, dict) else (None, None)
             if type(owned) is int and type(total) is int and 0 <= owned <= total and total > 0:
                 known[tab] = owned, total
-        return cls(session, chosen, max(0, min(3, speed)) if type(speed) is int else 1, known)
+        return cls(session, chosen, max(0, min(3, speed)) if type(speed) is int else 1, known, params.get("multi_frame", True) is True)
 
     def sections(self) -> list[tuple[AlbumSection, list[AlbumTab]]]:
         picked = ((section, [tab for tab in section.tabs if tab.key in self.tabs]) for section in ALBUM_SECTIONS)
@@ -205,7 +206,7 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
         report.read(tab, Whole(AlbumReading(0, title.total)), f"{tab.title} · 当前未收集，已跳过滚动。")
         return True
     report.note(f"开始扫描 {tab.title} · 已收集 {title.collected}")
-    covered = macros.read_tab(plan.speed, report.note)
+    covered = macros.read_tab(plan.speed, report.note, multi_frame=plan.multi_frame)
     reading = covered.seen if isinstance(covered, Part) else covered.all
     if reading.overcounted:
         report.note(f"{tab.title} · 认出 {len(reading.names)} 件已收集，标题写着 {reading.count} 件，这一栏没有采用，请重新同步")

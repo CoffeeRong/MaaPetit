@@ -1510,3 +1510,48 @@ class LearnedDishRecordTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_free_tray_keeps_distinct_equal_stacks_and_does_not_sum_conflicting_views():
+    from maapetit.agent.cooking.free.l3.free_tray import FreeTray
+    from maapetit.agent.layers.l3.coverage import Part, Whole
+
+    class Tray(FreeTray):
+        def _pages(self, tab):
+            yield from self.views
+
+    tray = Tray(SimpleNamespace(cells=lambda view, *_: view, task=None), FAST)
+    dish = SimpleNamespace(candidates={"草鱼"}, list_tabs=[0], tab=lambda name: 0, takes=lambda _: True)
+    places = SimpleNamespace(place_in_frame=lambda center: center)
+    a = ListCell("草鱼", 0, (136, 171), 2, 6)
+    b = replace(a, center=(204, 171))
+    tray.views = [(places, [a, b]), (places, [a])]
+    known = tray.stock(dish)
+    assert isinstance(known, Whole)
+    assert [s.count for s in known.all["草鱼"].stacks] == [6, 6]
+    tray.views = [(places, [a]), (places, [replace(a, count=8)])]
+    unsure = tray.stock(dish)
+    assert isinstance(unsure, Part)
+    assert [s.count for s in unsure.seen["草鱼"].stacks] == [None]
+
+
+def test_free_tray_keeps_one_unplaced_stack_and_never_adds_it_to_a_located_copy():
+    from maapetit.agent.cooking.free.l3.free_tray import FreeTray
+    from maapetit.agent.layers.l3.coverage import Part, Whole
+
+    class Tray(FreeTray):
+        def _pages(self, tab):
+            for place, count in self.views:
+                yield SimpleNamespace(place_in_frame=lambda _, place=place: place), count
+
+    tray = Tray(SimpleNamespace(cells=lambda count, *_: [ListCell("草鱼", 0, (136, 200), 2, count)], task=None), FAST)
+    dish = SimpleNamespace(candidates={"草鱼"}, list_tabs=[0], tab=lambda name: 0, takes=lambda _: True)
+    for places in [(None, None), (None, (0, 0)), ((0, 0), None)]:
+        tray.views = list(zip(places, (6, 6)))
+        result = tray.stock(dish)
+        assert isinstance(result, Whole)
+        assert [stack.count for stack in result.all["草鱼"].stacks] == [6]
+    tray.views = [(None, 6), (None, 8), (None, 6)]
+    result = tray.stock(dish)
+    assert isinstance(result, Part)
+    assert [stack.count for stack in result.seen["草鱼"].stacks] == [None]

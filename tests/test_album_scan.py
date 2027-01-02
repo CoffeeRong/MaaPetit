@@ -891,3 +891,45 @@ def test_a_section_is_clicked_where_its_label_is_read():
     for hits, place in (([SimpleNamespace(text="家 具", box=(200, 440, 60, 30))], (230, 455)), ([], section.label)):
         ops = SimpleNamespace(read=lambda *_, hits=hits, **__: hits)
         assert AlbumVision(ops)._label(observation, section) == place
+
+
+@pytest.mark.parametrize("enabled,expected", [(False, False), (True, True)])
+def test_only_a_complete_view_of_the_same_creature_can_restore_max(enabled, expected):
+    image = grouped_list(items(40, set(range(40))), "fish", 1280)
+    first, second = image[:720].copy(), image[140:860].copy()
+    x, y = 167 + 2 * 184, 313 + 194
+    draw_badge(second, x, y - 140)
+
+    def rescued():
+        strip = AlbumStrip(first, recheck=enabled)
+        strip.add(second)
+        found = album.album_items(strip.image(), "fish", strip)
+        return [index for index, item in enumerate(found) if item.other and item.other.radiant]
+
+    assert rescued() == ([8] if expected else [])
+    second[y - 140 - 125:y - 140 - 50, x - 55:x + 55] = 0
+    assert rescued() == []
+
+
+@pytest.mark.parametrize("first,second,accepted", [("草鱼", "赤魟", False), ("赤魟", "赤魟", True), ("", "赤魟", True), ("赤魟", "", False)])
+def test_another_view_supplies_its_own_name_badge_and_preview_together(first, second, accepted, tmp_path):
+    from maapetit.agent import performance
+    from unittest.mock import Mock
+    from maapetit.agent.album.l3.album import AlbumMacros
+
+    vision = Mock()
+    vision.read_name.side_effect = [first, second]
+    cell = album.AlbumItem(blank(35, 170, PAPER), True, radiant=True)
+    primary = album.AlbumItem(blank(35, 170, PAPER), True, other=cell)
+    profile = performance.Performance("test", tmp_path)
+    token = performance._ACTIVE.set(profile)
+    try:
+        name, chosen = AlbumMacros(vision)._read_cell("fish", primary, (1., 1.))
+    finally:
+        performance._ACTIVE.reset(token)
+    outcome = "conflict" if first and second and first != second else "direct" if first else "recovered"
+    assert profile.counters["scan.album.name." + outcome] == 1
+    assert profile.counters["scan.album.name.rechecked"] == 1
+    assert profile.counters.get("scan.album.max.recovered", 0) == int(accepted)
+    assert chosen is (cell if accepted else primary)
+    assert name == (second if accepted else first)

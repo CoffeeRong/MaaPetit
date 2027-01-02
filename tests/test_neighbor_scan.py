@@ -724,3 +724,25 @@ def test_every_thing_has_a_picture_like_no_other():
         cover = small[:, :, 3:] / 255
         image[33:67, 33:67] = small[:, :, :3] * cover + image[33:67, 33:67] * (1 - cover)
         assert vision._thing(image, 49.5, 49.5) == name
+
+
+def test_two_matches_separated_by_a_blank_frame_are_not_a_stable_profile(monkeypatch):
+    from types import SimpleNamespace
+    vision = NeighborVision(SimpleNamespace(stopped=False, observe=lambda: None, wait=lambda _: None), {})
+    profile = page.Profile("甲", {"like": (Mark(False, "白色"),)}, 20)
+    seen = iter([profile, None, profile])
+    monkeypatch.setattr(vision, "look", lambda _: next(seen))
+    monkeypatch.setattr(vision, "_header", lambda _: None)
+    read = vision.read(looks=3)
+    assert read and not read.marks
+
+
+def test_a_missing_header_is_not_read_twice_from_the_same_frame():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from maapetit.agent.layers.l1 import Observation
+
+    ops = SimpleNamespace(stopped=False, observe=lambda: Observation(np.zeros((720, 1280, 3), np.uint8)),
+                          wait=lambda _: None, read=Mock(return_value=[]))
+    assert NeighborVision(ops, {}).read(looks=2) is None
+    assert ops.read.call_count == 2

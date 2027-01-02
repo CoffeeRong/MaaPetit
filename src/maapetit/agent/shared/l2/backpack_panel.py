@@ -35,6 +35,8 @@ from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget
 from maapetit.agent.layers.l2.paging import Move, RowList, Settled, Way, push, until_still
 from maapetit.agent.layers.task import Task
 from maapetit.agent.shared import item_cell
+from maapetit.agent.shared.readings import agreed, read_views
+from maapetit.agent.shared.scan_views import record
 from maapetit.agent.shared.backpack_grid import (
     REST_FOOT,
     REST_TOP,
@@ -114,31 +116,34 @@ class BackpackPanel(RowList[BackpackRow]):
 
     def _refuse_other_page(self, observation: Observation) -> None:
         """Raise when the panel is not the backpack's. Asked when it is open, before every click and move on it."""
-        if (page := other_page(observation.frame, observation.scales, self._ops.read)) is not None:
+        if (page := other_page(observation.frame, observation.scales, observation.ocr(self._ops))) is not None:
             raise DetectionFailed(f"现在打开的是{page}，不能在这里{self._does}。请关掉它，回到能走动的主界面，再重试。")
 
     def is_open(self, observation: Observation) -> bool:
-        if panel_tab(observation.frame, observation.scales, self._ops.read) is None:
+        if panel_tab(observation.frame, observation.scales, observation.ocr(self._ops)) is None:
             return False
         self._refuse_other_page(observation)
         return True
 
     def on_main_screen(self, observation: Observation) -> bool:
-        return shows_world(observation.frame, observation.scales, self._ops.read)
+        return shows_world(observation.frame, observation.scales, observation.ocr(self._ops))
 
     def shows(self, observation: Observation, tab: BackpackTab) -> bool:
-        return panel_tab(observation.frame, observation.scales, self._ops.read) is tab
+        return panel_tab(observation.frame, observation.scales, observation.ocr(self._ops)) is tab
 
     def count(self, cell: Frame, views: Sequence[Frame] = ()) -> int | None:
         """How many the cell says there are, or None when that is not certain. ``views``, all pictures
         taken of the cell, have to agree. One that shows a number counts more than one that shows
         none, where the cursor may cover it; two must show none for a single item, or ``cell`` itself."""
         own = self._number(cell)
-        said = [own] if not views else [number for number in map(self._number, views) if number is not None]
-        numbers = {number for number in said if number is not None and number > 1}
-        if numbers:
-            return numbers.pop() if len(numbers) == 1 else None
-        return 1 if own == 1 or len(said) > 1 else None
+        # BackpackCells picks the representative from views, not necessarily the first one.
+        readings = read_views(views, lambda view: own if view is cell else self._number(view))
+        said = [own] if not views else [number for number in readings if number is not None]
+        numbers = [number for number in said if number is not None and number > 1]
+        result = agreed(numbers) if numbers else (1 if own == 1 or len(said) > 1 else None)
+        record("bag.count", initial=own == result, resolved=result is not None, conflict=bool(numbers) and result is None,
+               rechecked=any(view is not cell for view in views))
+        return result
 
     def _number(self, cell: Frame) -> int | None:
         def read(picture: Frame, part: tuple[int, int, int, int]) -> tuple[str, float]:
@@ -163,7 +168,7 @@ class BackpackPanel(RowList[BackpackRow]):
         x, y, w, h = CARD_ROI
         (left, top), (right, bottom) = self._aim(observation, x, y), self._aim(observation, x + w, y + h)
         # The picture is squeezed: L1 undoes the width of ultrawide screens itself, not the height of 16:10.
-        hits = self._ops.read(observation.frame, (left, top, right - left, bottom - top), zoom=zoom,
+        hits = observation.ocr(self._ops).read((left, top, right - left, bottom - top), zoom=zoom,
                               width_scale=observation.scales[1], min_score=0.3)
         placed = sorted((hit.box[1], text) for hit in hits
                         if hit.box is not None and (text := normalize_zh_ocr(hit.text).strip()))
@@ -231,7 +236,7 @@ class BackpackPanel(RowList[BackpackRow]):
 
     def _press_entry(self, observation: Observation, *, by_key: bool) -> None:
         """The backpack key, or its button on the main screen when the key did nothing."""
-        if not by_key and (place := world_buttons(observation.frame, observation.scales, self._ops.read).get(ENTRY)) is not None:
+        if not by_key and (place := world_buttons(observation.frame, observation.scales, observation.ocr(self._ops)).get(ENTRY)) is not None:
             self._ops.click(*place, post_delay=0.8, basis=observation)
             return  # sent, uncertain or stale: the next look decides
         self._ops.press("backpack", post_delay=0.8)

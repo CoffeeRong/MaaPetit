@@ -1003,6 +1003,21 @@ def test_creatures_are_reported_with_their_stars(kept):
     assert found == [(name(seed), count, stars) for seed, count, _, stars in cells] and game.opened == [name(7)]
 
 
+def test_story_grass_carp_cannot_name_an_ordinary_carp_from_its_icon_or_a_saved_cell(kept):
+    ordinary, story = "草鱼", "吃护身符的草鱼"
+    rows = {number: (label, shared) for number, label, _, shared in item_lists.listed_items(item_lists.BAG_LIST)}
+    assert rows[41002] == (ordinary, 0) and rows[48001] == (story, 1)
+    # Only the story icon is installed. Even a perfect match and a matching old cache must yield to the card.
+    goods_list = replace(goods((0, 5), without=(0,))["creatures"], names=(ordinary, story),
+                         shared=frozenset({story}), ids=(41002, 48001))
+    save_pictures(kept_pictures.cards_file("creatures"), [(story, cell_picture(draw_cell(5)))], 1)
+    game = Bag({"生物": [(5, 2, 0, 3)]})
+    game.card_says = lambda _: (ordinary, "生物")
+    assert scan(game, ["creatures"], {"creatures": goods_list}) is True
+    assert game.opened and kept.report()["results"]["creatures"]["items"] == [
+        {"name": ordinary, "id": 41002, "stars": 3, "count": 2}]
+
+
 def test_items_that_share_a_picture_are_opened_every_time_and_never_kept(kept):
     """Seedlings: 花苗 of every flower look the same, so only the card tells which one it is."""
     items = goods(GOODS, without=(2, 7), shared=(2, 7))
@@ -1336,6 +1351,31 @@ def test_artwork_beside_a_number_does_not_join_it():
     ghost = np.roll(draw_cell(3, 13), -4, axis=0)
     cell[30:50, 41:49] = ghost[30:50, 41:49]
     assert count(cell) == 3
+
+
+def test_each_view_is_read_only_once_even_when_the_chosen_cell_is_in_the_middle(monkeypatch):
+    a, b, c = (draw_cell(3, n) for n in (36, 36, 8))
+    calls = []
+    vision = BackpackVision(Reader())  # type: ignore[arg-type]
+
+    def read(frame):
+        calls.append(id(frame))
+        return 8 if frame is c else 36
+
+    monkeypatch.setattr(vision, "_number", read)
+    assert vision.count(b, [a, b, c]) is None
+    assert sorted(calls) == sorted(map(id, [a, b, c]))
+
+
+def test_creature_stars_ignore_unreadable_frames_but_never_vote_away_disagreement():
+    selected = draw_cell(7, 5, 0, 1)
+    selected[(FAR >= 29) & (FAR < 34)] = backpack.RING_COLOUR
+    clear = draw_cell(7, 5, 0, 3)
+    hidden = draw_cell(7, 5)
+    assert item_cell.stars_across([selected, hidden]) == 0
+    assert item_cell.stars_across([selected, clear, hidden]) == 3
+    assert item_cell.stars_across([clear, draw_cell(7, 5, 0, 2), clear.copy()]) == 0
+    assert item_cell.stars_across([clear]) == 3
 
 
 def test_other_pictures_of_a_cell_settle_a_number_one_does_not_show():
@@ -1799,3 +1839,41 @@ def test_dark_artwork_is_not_a_number():
     dark = icon(1)
     cv2.rectangle(dark, (110, 100), (150, 150), (30, 35, 40, 255), -1)
     assert count(icon_picture(dark).on(DISC_COLOURS[0]).astype(np.uint8), ("7", 0.6), ("7", 0.6)) == 1
+
+
+def test_recheck_only_uses_unambiguous_creature_views_and_respects_opt_out():
+    plan = {"session": SESSION, "tabs": ["creatures"]}
+    assert BackpackPlan.parse(plan).multi_frame
+    assert not BackpackPlan.parse({**plan, "multi_frame": False}).multi_frame
+    from maapetit.agent.shared.item_matching import Match
+    from unittest.mock import Mock
+
+    items = goods(GOODS)["creatures"]
+    known = BackpackNames(items, {}, [], stacks=True)
+    first, second = draw_cell(0, 5, 0, 2), draw_cell(0, 5, 0, 2)
+    match = Match(name(0), .8, .2, False)
+    known._matcher = Mock()
+    known._matcher.name.return_value = [replace(match, sure=True)]
+    assert known._confirmed(first, match, [first, second], lambda: None)
+    known._matcher.name.return_value = [replace(match, name=name(5), sure=True)]
+    assert not known._confirmed(first, match, [first, second], lambda: None)
+    assert not known._confirmed(first, match, [first], lambda: None)
+
+
+def test_repeated_reference_to_an_alternate_does_not_repeat_a_digit_read(monkeypatch):
+    first, other = draw_cell(0, 5), draw_cell(0, 5)
+    calls = []
+    panel = BackpackVision(Reader())  # type: ignore[arg-type]
+    monkeypatch.setattr(panel, "_number", lambda image: calls.append(id(image)) or 5)
+    assert panel.count(first, [other, first, other]) == 5
+    assert calls == [id(first), id(other)]
+
+
+def test_corroboration_needs_distinct_views_and_no_close_rival():
+    first = draw_cell(0, 5, 0, 2)
+    second = np.roll(first, 1, axis=0)
+    pictures = [(name(0), cell_picture(cell)) for cell in [first, second]]
+    assert SeenCells(pictures).corroborates(first, second, name(0))
+    assert not SeenCells(pictures).corroborates(first, first.copy(), name(0))
+    assert not SeenCells(pictures[:1] * 2).corroborates(first, second, name(0))
+    assert not SeenCells([*pictures, (name(5), cell_picture(second))]).corroborates(first, second, name(0))

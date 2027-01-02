@@ -32,6 +32,11 @@ class StackReader(ListReader[StackRow]):
         for _ in self.pages(from_top=self._from_top):
             yield self.seen
 
+    def place_in_frame(self, center: tuple[int, int]) -> tuple[int, int] | None:
+        """The picker and the free tray report frame coordinates, not panel coordinates."""
+        sx, sy = self.seen.scales
+        return self.place(center[0] / sx, 360 + (center[1] - 360) / sy)
+
     def place(self, x: float, y: float) -> tuple[int, int] | None:
         """Row and column of the list that the stack at a point of the panel stands in, on the page in view. A stack that two
         pages show has one place. None for one in a row that the edge of the list cuts, be it by a few pixels: it shows whole

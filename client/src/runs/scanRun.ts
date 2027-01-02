@@ -3,11 +3,17 @@
  * game it was, before anybody hears that the task has ended, whichever page is open or none
  * (`maapetit-account/src/scan_reports.rs`). A page only shows the log, and in the end what the host says of it.
  */
+import { useAppStore } from '@/stores/appStore';
 import type { Reading, Saved } from '@/records/reading';
 import { createReportRun, inOneLine, reportReader, type ReportPage, type TaskReport } from './reportRun';
 import { notifyToast } from '@/utils/notifyToast';
 
 type ScanReport = TaskReport & Reading;
+
+/** Only tasks that accept extra checks opt in. Read the setting at launch, including on older profiles. */
+export function scanChecks() {
+  return { multi_frame: useAppStore.getState().scanMultiFrame !== false };
+}
 
 /** The section of the texts also has `saved`, `otherAccount`, `saveFailed`, `unsure` and, where the host can tell, `mismatch`
  *  and `unsaved`, with a text for each part that can be missing. */

@@ -422,7 +422,7 @@ class IngredientListVision:
         """The name on the card of the stack just selected, as ``text_key`` gives it; "" without one."""
         (left, top), (right, bottom) = (observation.panel_point(*DETAIL_NAME_AREA[i:i + 2]) for i in (0, 2))
         sx, sy = observation.scales
-        hits = self._ops.read(observation.frame, (left, top, right - left, bottom - top), zoom=2.0,
+        hits = observation.ocr(self._ops).read((left, top, right - left, bottom - top), zoom=2.0,
                               width_scale=sy / sx, min_score=0.3)
         return next((key for hit in hits if (key := text_key(hit.text))), "")
 

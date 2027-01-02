@@ -1243,6 +1243,8 @@ export default {
     minimizeToTrayHint: '閉じるボタンをクリックすると、終了せずにシステムトレイに隠れます',
     win32CaptureCompatibility: '互換キャプチャモード',
     win32CaptureCompatibilityHint: 'アシスト開始後にカーソルの残像が出る場合にお試しください。変更後はゲームに再接続し、ゲーム画面がほかのウィンドウに隠れないようにしてください。',
+    scanMultiFrame: '複数フレームで再確認',
+    scanMultiFrameHint: 'バッグの生き物や図鑑の同期で、スクロール中に重なったマスを再確認します。処理に時間がかかる場合があります。オフでも在庫の保護は有効です。',
     releaseWindowWhenIdle: 'アイドル時にゲームウィンドウを切断',
     releaseWindowWhenIdleHint:
       'タスク実行中だけゲームウィンドウに接続し、タスク終了後に自動で切断します。ツールホイールや惑星建設などの画面でのフレーム落ちを減らします。',

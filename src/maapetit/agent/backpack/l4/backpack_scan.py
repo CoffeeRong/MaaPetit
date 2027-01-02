@@ -44,16 +44,17 @@ class BackpackPlan:
 
     session: str
     tabs: tuple[BackpackTab, ...]
+    multi_frame: bool = True
 
     @classmethod
     def parse(cls, params: Mapping[str, Any]) -> "BackpackPlan":
         session = read_session(params, LABEL)
-        refuse_unknown(params, ("session", "tabs"))
+        refuse_unknown(params, ("session", "tabs", "multi_frame"))
         wanted = params.get("tabs")
         tabs = tuple(tab for tab in BACKPACK_TABS if isinstance(wanted, list) and tab.key in wanted)
         if not tabs:
             raise ValueError("请至少选择一个背包分类。")
-        return cls(session, tabs)
+        return cls(session, tabs, params.get("multi_frame", True) is True)
 
 
 class BackpackReport(KeptReport):
@@ -93,7 +94,7 @@ def scan_backpack(macros: BackpackMacros, plan: BackpackPlan, report: BackpackRe
     for tab in plan.tabs:
         report.note(f"开始扫描背包的「{tab.title}」")
         opened = load_pictures(cards_file(tab.key))
-        covered = macros.read_tab(tab, album_pictures(tab.key), opened, report.note)
+        covered = macros.read_tab(tab, album_pictures(tab.key), opened, report.note, multi_frame=plan.multi_frame)
         reading = covered.seen if isinstance(covered, Part) else covered.all
         if reading.opened:
             opened = newest([*opened, *reading.opened], KEPT_PICTURES)

@@ -262,3 +262,28 @@ def test_a_thumb_is_no_part_of_the_track():
     table.game.at = table.game.end
     assert list_thumb(table.draw()) == (560, 615)  # as recorded
     assert list_thumb(StackTable(8).draw()) is None
+
+
+@pytest.mark.parametrize("first, last", [(6, 8), (8, 6), (0, 8)])
+def test_a_clearer_star_reading_cannot_hide_conflicting_counts(first, last):
+    from types import SimpleNamespace
+
+    from maapetit.agent.cooking.slots.l2.picker import ListCell
+    from maapetit.agent.cooking.slots.l3.slot_survey import _Rings
+    from maapetit.agent.layers.l2.closed_loop import DetectionFailed
+
+    rings = _Rings(SimpleNamespace(thumb=lambda _: None, layout=SimpleNamespace(view=(100, 650))))
+    pages = SimpleNamespace(seen=SimpleNamespace(scales=(1., 1.)), place_in_frame=lambda _: (0, 0))
+
+    def show(y, stars, count):
+        rings.add(pages, [ListCell("草鱼", 0, (136, y), stars, count)])
+
+    show(490, 0, first)
+    show(370, 3, None)
+    with pytest.raises(DetectionFailed, match="读数不一致"):
+        show(245, 3, last)
+    rings.clear()
+    show(490, 3, last)
+    show(370, 3, None)
+    show(245, 3, last)
+    assert rings.readings[0].cell.count == last

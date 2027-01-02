@@ -25,7 +25,7 @@ import re
 import cv2
 import numpy as np
 
-from maapetit.agent.album.pictures import PAPER, album_crop
+from maapetit.agent.album.pictures import ALBUM_ABOVE, ALBUM_BELOW, ALBUM_HALF, PAPER, album_crop
 from maapetit.agent.creature_catalog import lookup_creature
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.l1 import BasicOps, Command, Observation
@@ -33,6 +33,7 @@ from maapetit.agent.layers.l2.closed_loop import DetectionFailed, StaleBudget, t
 from maapetit.agent.layers.l2.paging import Fit, Move, PagedList, Settled, Sign, Way, picture_change, push
 from maapetit.agent.layers.task import Task
 from maapetit.agent.shared.reward_page import shows_reward
+from maapetit.agent.shared.scan_views import Alternate
 from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr, normalize_zh_recipe_name, to_simplified
 
@@ -173,6 +174,7 @@ class AlbumItem:
     collected: bool
     icon: Frame | None = None  # the collected cell, including its name
     radiant: bool = False  # positive evidence only, never a request to clear a mark
+    other: AlbumItem | None = None  # a complete view of the same creature on an overlapping page
 
 
 # ── pictures ────────────────────────────────────────────────────────────
@@ -248,10 +250,12 @@ def ends_above(page: Frame) -> bool:
 class AlbumStrip:
     """The pages of one list joined into one tall picture, top to bottom. A page that is no further down adds nothing."""
 
-    def __init__(self, first: Frame):
+    def __init__(self, first: Frame, *, recheck: bool = False):
         self._previous = first
         self._bottom = first.shape[0] - LIST_FOOT
         self._parts = [first[:self._bottom]]
+        # _parts already retains the underlying frames. Index them by their proven scroll offset.
+        self._pages: list[tuple[int, Frame]] = [(0, first)] if recheck else []
 
     def add(self, page: Frame) -> None:
         went = 0 if same_page(self._previous, page) else went_down(self._previous, page)
@@ -260,6 +264,44 @@ class AlbumStrip:
         if went:
             self._parts.append(page[self._bottom - went:self._bottom])
             self._previous = page
+            if self._pages:
+                self._pages.append((self._pages[-1][0] + went, page))
+
+    def alternate(self, x: int, y: int, first: AlbumItem) -> AlbumItem | None:
+        """Only use a later page on which the entire cell is visible at the same column.
+
+        Compare the icon above the badge before reusing an overlap. Never mix the name of
+        one row with a badge or a review picture from a neighboring one.
+        """
+        if not self._pages or first.icon is None:
+            return None
+        views = Alternate(first)
+        for index in range(1, len(self._pages)):
+            offset, page = self._pages[index]
+            local = y - offset
+            if local < LIST_HEAD + ALBUM_ABOVE:
+                break
+            if local + ALBUM_BELOW > self._bottom or y >= self._bottom + self._pages[index - 1][0]:
+                continue
+            name = page[local - 17:local + 18, x - 85:x + 85]
+            # Skip repeated pixels before doing a second template match. The original image
+            # already contains the part of this page below the seam.
+            badge = page[local - 44:local - 9, x - 46:x + 46]
+            original_badge = first.icon[ALBUM_ABOVE - 44:ALBUM_ABOVE - 9, ALBUM_HALF - 46:ALBUM_HALF + 46]
+            changed = not np.array_equal(badge, original_badge)
+            if not changed and np.array_equal(name, first.name):
+                continue
+            original = first.icon[ALBUM_ABOVE - 125:ALBUM_ABOVE - 50, ALBUM_HALF - 55:ALBUM_HALF + 55]
+            icon = page[local - 125:local - 50, x - 55:x + 55]
+            if cv2.norm(original, icon, cv2.NORM_L1) > original.size * 8:
+                continue
+            radiant = has_max_badge(page, x, local) if changed else first.radiant
+            better_badge = radiant and not first.radiant
+            if better_badge or (views.other is None and not np.array_equal(name, first.name)):
+                views.offer(AlbumItem(name.copy(), True, album_crop(page, x, local), radiant), int(better_badge))
+            if better_badge:
+                break
+        return views.other
 
     def image(self) -> Frame:
         """The whole list, with the covered foot of the last page below it."""
@@ -324,7 +366,7 @@ def has_max_badge(image: Frame, x: int, y: int) -> bool:
     return False
 
 
-def grouped_items(image: Frame, tab: str) -> list[AlbumItem]:
+def grouped_items(image: Frame, tab: str, strip: AlbumStrip | None = None) -> list[AlbumItem]:
     """The collected items of a grouped list. Rows are placed from each group's round marker."""
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     height, width = gray.shape
@@ -351,7 +393,10 @@ def grouped_items(image: Frame, tab: str) -> list[AlbumItem]:
                 if creature:
                     if np.count_nonzero(gray[y - 13:y + 14, x - 70:x + 70] < 140) > 45:
                         name = image[max(0, y - 17):y + 18, x - 85:x + 85].copy()
-                        items.append(AlbumItem(name, True, album_crop(image, x, y), has_max_badge(image, x, y)))
+                        item = AlbumItem(name, True, album_crop(image, x, y), has_max_badge(image, x, y))
+                        if strip is not None and (other := strip.alternate(x, y, item)) is not None:
+                            item = replace(item, other=other)
+                        items.append(item)
                     continue
                 icon = image[max(0, y - 128):max(0, y - 42), x - 60:x + 60]
                 if not icon.size:
@@ -431,8 +476,8 @@ def is_unknown(image: Frame, x: int, y: int) -> bool:
     return unknown_score(image, x, y) >= MIN_MARK_SCORE
 
 
-def album_items(image: Frame, tab: str) -> list[AlbumItem]:
-    return grouped_items(image, tab) if section_of(tab).grouped else plain_items(image)
+def album_items(image: Frame, tab: str, strip: AlbumStrip | None = None) -> list[AlbumItem]:
+    return grouped_items(image, tab, strip) if section_of(tab).grouped else plain_items(image)
 
 
 def canonical_name(tab: str, text: str) -> str:
@@ -504,7 +549,7 @@ class AlbumVision:
     def _heading(self, observation: Observation, roi: tuple[int, int, int, int]) -> str:
         x, y, w, h = roi
         roi = (x, y, w, max(1, round(h * observation.scales[1])))
-        hits = self._ops.read(observation.frame, roi, min_score=0.0, anchor="hud")
+        hits = observation.ocr(self._ops).read(roi, min_score=0.0, anchor="hud")
         return normalize_zh_ocr(" ".join(hit.text.strip() for hit in hits if hit.text.strip()))
 
     def is_home(self, observation: Observation) -> bool:
@@ -538,7 +583,7 @@ class AlbumVision:
         observation = self._ops.observe()
         for _ in range(4):
             self.check()
-            if not shows_reward(observation.frame, observation.scales, self._ops.read):
+            if not shows_reward(observation.frame, observation.scales, observation.ocr(self._ops)):
                 break
             x, y = observation.uniform_point(*self._centred(observation, *POPUP_CLOSE))
             self._ops.click(x, y, post_delay=0.65, basis=observation)

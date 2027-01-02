@@ -15,7 +15,7 @@ from maapetit.agent.layers.l3.coverage import Covered, ListReader
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.shared.backpack_grid import BackpackCells, BackpackRow, for_neighbor
 from maapetit.agent.shared.backpack_tabs import BackpackTab
-from maapetit.agent.shared.item_cell import stars
+from maapetit.agent.shared.item_cell import stars_across
 from maapetit.agent.shared.item_lists import NEIGHBOR_VERSION, ListedItems
 from maapetit.agent.shared.item_pictures import cell_disc
 from maapetit.agent.shared.kept_pictures import ItemPicture
@@ -50,7 +50,7 @@ class BackpackMacros:
         self._items = items
 
     def read_tab(self, tab: BackpackTab, album: Mapping[str, ItemPicture], opened: Sequence[tuple[str, ItemPicture]],
-                 note: Callable[[str], None]) -> Covered[BackpackReading]:
+                 note: Callable[[str], None], *, multi_frame: bool = True) -> Covered[BackpackReading]:
         """Open ``tab``, go through its list, then name and count every cell. The ones no
         picture settles are selected, and their names read on their cards.
 
@@ -71,7 +71,12 @@ class BackpackMacros:
         listed = BackpackCells(reader.rows.views)
         cells = listed.cells()
         known = BackpackNames(items, album, opened, stacks=tab.stacks, versions=tab.versions)
-        names, guesses = known.name(cells, bag.check)
+        loose = reader.rows.loose
+
+        def other_views(place: Place) -> Sequence[Frame]:
+            return () if place[0] in loose else listed.views(place)
+
+        names, guesses = known.name(cells, bag.check, other_views=other_views if multi_frame and tab.stars else None)
         reading = BackpackReading(len(cells))
         unsure = {place: cell for place, cell in cells.items() if place not in names}
         if len(unsure) > READ_STEP and not items.ordered:
@@ -80,7 +85,7 @@ class BackpackMacros:
             note(f"{tab.title} · 有 {len(unsure)} 格要点开读名字，先下载图标资源包会快很多")
         if unsure:
             names |= self._read_cards(tab, reader, unsure, known, reading.opened, note)
-        uncounted, loose = {}, reader.rows.loose  # rows of which there may be more or fewer
+        uncounted = {}
         for index, (place, cell) in enumerate(cells.items(), start=1):
             bag.check()
             if index % READ_STEP == 0:
@@ -88,7 +93,8 @@ class BackpackMacros:
             if place not in names:
                 continue
             # Without stacks every piece has a cell of its own, and no number.
-            count = bag.count(cell, listed.views(place)) if tab.stacks else 1
+            views = listed.views(place) if tab.stacks or tab.stars else []
+            count = bag.count(cell, views) if tab.stacks else 1
             if place[0] in loose:
                 count = None
             if count is None:
@@ -97,7 +103,8 @@ class BackpackMacros:
             number = items.number(names[place], quality)
             if number is not None and tab.versions and for_neighbor(cell):
                 number += NEIGHBOR_VERSION
-            reading.items.append(BackpackItem(names[place], count, stars(cell) if tab.stars else 0, number))
+            stars = stars_across(views if multi_frame and place[0] not in loose else [cell]) if tab.stars else 0
+            reading.items.append(BackpackItem(names[place], count, stars, number))
         bag.check()
         unnamed = {place: guesses[place] for place in cells if place not in names}
         reading.unknown = len(unnamed)

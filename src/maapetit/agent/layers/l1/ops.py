@@ -37,6 +37,7 @@ import numpy as np
 
 from maapetit.agent.img_types import Frame
 from maapetit.agent.layers.task import Task
+from maapetit.agent.performance import count as record_count
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 _SEQUENCE = count(1)
@@ -108,6 +109,34 @@ STALE = Command(Sent.NOT_SENT, stale=True)
 REPEAT_INTERVAL = 0.12
 
 
+class _FrameOCR:
+    """One observation, one reader. No coordinates or words outlive the observation in a global cache."""
+
+    def __init__(self, frame: Frame, ops: BasicOps):
+        self.frame, self.ops = frame, ops
+        self._hits: dict[tuple[tuple[int, int, int, int], float, float, float, str], tuple[TextHit, ...]] = {}
+
+    def read(self, roi: tuple[int, int, int, int], *, zoom: float = 1.0, width_scale: float = 1.0,
+             min_score: float = 0.75, anchor: str = "world") -> list[TextHit]:
+        key = roi, zoom, width_scale, min_score, anchor
+        if key in self._hits:
+            record_count("scan.ocr.hit")
+            return list(self._hits[key])
+        record_count("scan.ocr.miss")
+        hits = self.ops.read(self.frame, roi, zoom=zoom, width_scale=width_scale, min_score=min_score, anchor=anchor)
+        if len(self._hits) >= 32:
+            del self._hits[next(iter(self._hits))]
+        self._hits[key] = tuple(hits)
+        return hits
+
+    def __call__(self, image: Frame, roi: tuple[int, int, int, int], /, *, zoom: float = 1.0,
+                 width_scale: float = 1.0, min_score: float = 0.75) -> list[TextHit]:
+        """Screen detectors may also pass a crop or a transformed picture. Never reuse those coordinates."""
+        if image is self.frame:
+            return self.read(roi, zoom=zoom, width_scale=width_scale, min_score=min_score)
+        return self.ops.read(image, roi, zoom=zoom, width_scale=width_scale, min_score=min_score)
+
+
 @dataclass(eq=False)
 class Observation:
     """One 1280x720 capture plus the residual squeeze of edge HUD elements.
@@ -121,6 +150,13 @@ class Observation:
     _panel: Frame | None = field(default=None, repr=False)
     validity: Any = field(default=None, repr=False)
     _uniform: Frame | None = field(default=None, repr=False)
+    _ocr: _FrameOCR | None = field(default=None, init=False, repr=False)
+
+    def ocr(self, ops: BasicOps) -> _FrameOCR:
+        """Read on this capture only. This does not make it current for a subsequent input."""
+        if self._ocr is None or self._ocr.ops is not ops or self._ocr.frame is not self.frame:
+            self._ocr = _FrameOCR(self.frame, ops)
+        return self._ocr
 
     def uniform(self) -> Frame:
         """The capture without its squeeze: one unit is the same length both ways, whatever the window's shape."""

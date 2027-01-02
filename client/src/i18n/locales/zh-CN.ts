@@ -1242,6 +1242,8 @@ export default {
     minimizeToTrayHint: '点击关闭按钮时隐藏到系统托盘而非退出程序',
     win32CaptureCompatibility: '兼容截图模式',
     win32CaptureCompatibilityHint: '开启辅助后出现鼠标残影时可尝试此模式。更改后请重新连接游戏窗口，并保持窗口可见、无遮挡。',
+    scanMultiFrame: '多帧识别复核',
+    scanMultiFrameHint: '扫描背包生物和同步万象收藏时，利用翻页中重复出现的格子复核识别结果。可能增加处理时间，关闭后仍保留库存保护。',
     releaseWindowWhenIdle: '空闲时断开游戏窗口',
     releaseWindowWhenIdleHint:
       '仅在运行任务时连接游戏窗口，任务结束后自动断开，减少工具轮盘、星球建设等界面掉帧。',

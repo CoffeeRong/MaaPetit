@@ -77,6 +77,7 @@ class Profile:
     name: str
     marks: Mapping[str, tuple[Mark, ...]]  # by ``REACTIONS``; empty when the page is not clear
     left: float = field(default=0.0, compare=False)  # where its headings are: it slides in
+    observation: Observation | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -169,7 +170,7 @@ class NeighborVision:
         if x < 0:
             x += round(observation.frame.shape[1] / sx)
         # The picture is squeezed: L1 undoes the width of ultrawide screens itself, not the height of 16:10.
-        hits = self._ops.read(observation.frame, (round(x * sx), round(y * sy), round(w * sx), round(h * sy)),
+        hits = observation.ocr(self._ops).read((round(x * sx), round(y * sy), round(w * sx), round(h * sy)),
                               zoom=2.0, width_scale=sy, min_score=0.3)
         return [self._placed(hit, sx, sy) for hit in hits if hit.box is not None]
 
@@ -202,7 +203,7 @@ class NeighborVision:
         if not name or not says(header, name):  # the page may still show the neighbor before
             return Profile(header or name, {}) if header or name else None
         marks = self._marks(observation.uniform(), texts, headings) if len(shown) == len(HEADINGS) else {}
-        return Profile(name, marks, shown[0].left)
+        return Profile(name, marks, shown[0].left, observation)
 
     def _marks(self, picture: Frame, texts: list[_Text],
                headings: Mapping[str, _Text]) -> dict[str, tuple[Mark, ...]]:
@@ -282,7 +283,7 @@ class NeighborVision:
             self.check()
             if self._header(observation) is not None:
                 return observation, tries > 0
-            world = world_buttons(observation.frame, observation.scales, self._ops.read)
+            world = world_buttons(observation.frame, observation.scales, observation.ocr(self._ops))
             if world and (tries == 0 or left <= ENTER_LOOKS - STAY_LOOKS):
                 if tries == OPEN_TRIES:
                     raise DetectionFailed("星湾没有打开，请先在游戏里打开星湾，选一位友邻的「资料」，再重试。")
@@ -320,20 +321,21 @@ class NeighborVision:
             seen = self.look(observation)
             if seen is None and (name := self._header(observation)):
                 seen = Profile(name, {})
-            if seen is not None:
-                if same_name(seen.name, before):
-                    last = None
-                elif seen.marks and seen == last and abs(seen.left - last.left) <= 2:
-                    return seen
-                else:
-                    last = seen
+            if seen is None or same_name(seen.name, before):
+                last = None
+            elif seen.marks and seen == last and abs(seen.left - last.left) <= 2:
+                return seen
+            else:
+                last = seen
             self._ops.wait(LOOK_AGAIN)
         return replace(last, marks={}) if last else None
 
-    def settled(self) -> bool | None:
-        """Whether the neighbor on the page moved in: only then they take gifts. None when neither shows."""
+    def settled(self, profile: Profile) -> bool | None:
+        """Read the status on the same confirmed page, never on a fresh frame of another neighbor."""
         self.check()
-        observation = self._ops.observe()
+        observation = profile.observation
+        if observation is None:
+            return None
         if any(DIARY in text.text for text in self._read(observation, MENU)):
             return True
         x, *rest = STATUS

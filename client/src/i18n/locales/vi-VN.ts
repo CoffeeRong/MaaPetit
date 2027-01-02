@@ -1120,6 +1120,8 @@ export default {
     minimizeToTrayHint: 'Ẩn xuống khay hệ thống thay vì thoát khi bấm nút đóng',
     win32CaptureCompatibility: 'Chế độ chụp tương thích',
     win32CaptureCompatibilityHint: 'Hãy thử nếu con trỏ chuột để lại bóng mờ khi bật hỗ trợ. Sau khi thay đổi, hãy kết nối lại và giữ cửa sổ trò chơi hiển thị, không bị che khuất.',
+    scanMultiFrame: 'Kiểm tra lại qua nhiều khung hình',
+    scanMultiFrameHint: 'Kiểm tra lại các ô trùng khi cuộn lúc quét sinh vật trong túi hoặc đồng bộ bộ sưu tập. Có thể mất thêm thời gian. Tắt tùy chọn này vẫn giữ bảo vệ tồn kho.',
     releaseWindowWhenIdle: 'Ngắt kết nối cửa sổ game khi rảnh',
     releaseWindowWhenIdleHint:
       'Chỉ kết nối với cửa sổ game khi tác vụ đang chạy và ngắt kết nối khi hoàn tất, giúp giảm tụt khung hình ở các màn hình như vòng công cụ hoặc xây dựng hành tinh.',

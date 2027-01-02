@@ -11,6 +11,7 @@ from maapetit.agent.layers.l3.coverage import Covered, Walk
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.neighbors.gifts import Gifts, NeighborGifts
 from maapetit.agent.neighbors.l2.neighbors import Mark, NeighborVision, Profile, same_name
+from maapetit.agent.shared.scan_views import record
 
 FIRST_TRIES = 3  # to choose the first neighbor, when somebody meanwhile comes back to the game
 NEXT_STEPS = 5   # to get to the next one: moving the faces, and aiming anew after a refused click
@@ -67,6 +68,8 @@ class NeighborMacros:
             profile = self._first(walk, shown)
             while True:
                 readings.append(self._reading(profile))
+                clear = readings[-1].clear
+                record("neighbor.profile", initial=clear, resolved=clear)
                 each(readings[-1])
                 further = self._choose_next(walk, profile.name)
                 if not further:
@@ -146,7 +149,7 @@ class NeighborMacros:
             self._vision.keep(f"{profile.name}的资料里有没认准的喜好")
         found = {kind: known for kind, (known, _) in told.items() if known}
         listed = sum(len(gifts.items) + len(gifts.tags) for gifts in neighbor.gifts.values())
-        return NeighborReading(profile.name, neighbor.id, found, self._vision.settled(), odd,
+        return NeighborReading(profile.name, neighbor.id, found, self._vision.settled(profile), odd,
                                listed - sum(map(len, found.values())))
 
 

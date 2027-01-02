@@ -117,6 +117,8 @@ Free cooking reuses local records for each account. The initial scan records bot
 
 ## Scan Cooking Inventory
 
+A stack visible on overlapping pages counts once. A known quantity with unreadable stars remains unresolved and is not assigned to a level. Recipe scans can recover missing proficiency from the same card on another page. Conflicting readings do not replace a known proficiency.
+
 **Scan Cooking Inventory** in the **Experimental Tasks** group reads your ingredient inventory from the game into the current account's cooking record. The Inventory tab and the **In stock** filter of the Cooking Recipe Workbench use this record.
 
 1. Open the recipe list or Free Cook at the stove and keep the game in the foreground.

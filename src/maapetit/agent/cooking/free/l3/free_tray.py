@@ -22,6 +22,7 @@ from maapetit.agent.cooking.vision import CookStartButton, QuestionKind
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l3.coverage import SEEN, Coverage, Covered
+from maapetit.agent.shared.readings import agreed
 from maapetit.agent.task_control import TaskStopped
 
 from maapetit.agent.cooking.free.l3.free_cook import FreeTimings
@@ -51,35 +52,61 @@ class FreeTray:
     # ── the list ────────────────────────────────────────────────────────
     def stock(self, dish: FreeDish) -> Covered[dict[str, Survey]]:
         """Every stack of the ingredients the dish may take, read once with nothing in the tray.
-        A stack seen on two overlapping pages counts once; two stacks alike in name, quality,
-        stars and count count once too (an undercount is safe). These are not all the units when one that the
-        dish takes did not read."""
+        Keep equal stacks at different places, and only one count for an overlapping row."""
         wanted = dish.candidates
         names = tuple(sorted(wanted))
-        seen: dict[str, set[Stack]] = {name: set() for name in names}
+        seen: dict[str, list[Stack]] = {name: [] for name in names}
         unread: list[str] = []
         for tab in dish.list_tabs:
-            for observation in self._pages(tab):
+            placed: dict[tuple[int, int], list[Stack]] = {}
+            unplaced: dict[StackKey, list[Stack]] = {}
+            single_page: list[Stack] = []
+            screens = 0
+            for pages, observation in self._pages(tab):
+                screens += 1
                 for cell in self._vision.cells(observation, wanted, names):
-                    if cell.name is None or cell.count == 0:
+                    if cell.name is None or (tab and dish.tab(cell.name) != tab):
                         continue
-                    stack = StackKey(cell.rank, cell.stars, cell.name)
-                    if cell.count is None and dish.takes(stack):
-                        unread.append(cell.name)
-                    seen[cell.name].add(Stack(stack, cell.count))
+                    stack = Stack(StackKey(cell.rank, cell.stars, cell.name), cell.count)
+                    if screens == 1:
+                        single_page.append(stack)
+                    if (place := pages.place_in_frame(cell.center)) is not None:
+                        placed.setdefault(place, []).append(stack)
+                    else:
+                        unplaced.setdefault(stack.key, []).append(stack)
+            # One screen has no overlaps. The picker also sees whole stacks between the grid's rows.
+            if screens == 1:
+                groups = [[stack] for stack in single_page]
+            else:
+                # The picker can read a complete ring between grid rows. Without a position,
+                # it proves at most one stack of this kind, never an extra copy of a placed one.
+                known = {view.key for views in placed.values() for view in views}
+                groups = list(placed.values())
+                groups.extend(views for key, views in unplaced.items() if key not in known)
+            for views in groups:
+                key = agreed(view.key for view in views)
+                if key is None:
+                    raise DetectionFailed("同一格食材在相邻两屏的种类或星级不一致，未按此数量选料。")
+                count = agreed(view.count for view in views)
+                if count == 0:
+                    continue
+                if count is None and dish.takes(key):
+                    unread.append(key.name)
+                seen[key.name].append(Stack(key, count))
         surveys = {name: Survey(dish.tab(name), tuple(sorted(stacks, key=lambda stack: (stack.key, stack.count or 0))))
                    for name, stacks in seen.items()}
         missing = f"有 {len(unread)} 格数量没读清，没算进去：{'、'.join(dict.fromkeys(unread))}" if unread else None
         return Coverage(SEEN, SEEN).of(surveys, unread=missing)
 
-    def _pages(self, tab: int) -> Iterator[Observation]:
+    def _pages(self, tab: int) -> Iterator[tuple[StackReader, Observation]]:
         """The pages of list tab ``tab``, from its top to its end. Raises ``DetectionFailed`` when it was not seen to
         come to one of them: nobody may take what is missing for not there."""
         self._check_stop()
         if not self._vision.show_tab(tab):
             raise DetectionFailed(f"食材列表没能切换到「{INVENTORY_TABS[tab][0]}」")
         pages = StackReader(self._vision.stack_list)
-        yield from pages
+        for observation in pages:
+            yield pages, observation
         if pages.walked.missing is not None:
             raise DetectionFailed(f"食材列表没有看全：{pages.walked.missing}")
 
@@ -109,7 +136,7 @@ class FreeTray:
             return min(cells, key=lambda cell: any(_near(cell.center, stack) for stack in badged)).center
 
         for tab in dict.fromkeys((dish.tab(unit.name), 0)):
-            for observation in self._pages(tab):
+            for _, observation in self._pages(tab):
                 if locate(observation) is None:
                     continue
                 self._check_stop()

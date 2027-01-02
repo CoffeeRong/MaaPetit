@@ -273,6 +273,17 @@ class ReadTabTest(unittest.TestCase):
         [((80, 170), "丙", 4), ((190, 170), "丁", 2)],
     ]
 
+    def test_overlap_rechecks_the_level_without_selecting_a_named_card_again(self):
+        for first, second, expected in [(None, 4, 4), (4, None, 4), (1, 4, None), (4, 1, None), (4, 4, 4)]:
+            pages = [list(page) for page in self.PAGES]
+            pages[0][-1] = ((80, 324), "丙", first)
+            pages[1][0] = ((80, 170), "丙", second)
+            screen = FakeRecipeList(pages, (3, 44))
+            covered = RecipeListMacros(screen, None).read_tab(0, {"甲", "乙", "丙", "丁"}, lambda _: None)
+            self.assertEqual(reading_of(covered).proficiencies["丙"], expected)
+            self.assertEqual(len(screen.clicked), 4)
+            self.assertIsInstance(covered, Part if expected is None else Whole)
+
     def test_a_tab_that_does_not_show_where_it_ends_is_a_part(self):
         # It springs back when it is pulled, and nothing tells that from a game that does not answer.
         recipe_list = FakeRecipeList(self.PAGES[:1], (2, 44))
@@ -746,3 +757,22 @@ def test_a_scan_does_not_start_without_a_session(run):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_tab_header_is_read_once_per_observation_and_tab():
+    from types import SimpleNamespace
+    from maapetit.agent.cooking.recipes.l2.recipe_list import LIST_TABS
+
+    seen = Observation(np.zeros((720, 1280, 3), np.uint8))
+    reads = []
+
+    def read(frame, roi, **kwargs):
+        reads.append(roi)
+        return [SimpleNamespace(text=LIST_TABS[0][0] if len(reads) % 2 else "2/4")]
+
+    vision = RecipeListVision(SimpleNamespace(observe=lambda: seen, read=read, stopped=False))
+    assert vision.tab_header(vision.open_tab(0), 0) == (True, (2, 4))
+    assert len(reads) == 2
+    vision.tab_header(seen, 1)
+    vision.tab_header(Observation(seen.frame), 1)
+    assert len(reads) == 6

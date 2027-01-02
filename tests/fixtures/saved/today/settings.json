@@ -43,6 +43,7 @@
   "releaseWindowWhenIdle": false,
   "rightPanelCollapsed": true,
   "rightPanelWidth": 400,
+  "scanMultiFrame": false,
   "setupVersion": 1,
   "showOptionPreview": false,
   "sidePanelExpanded": false,

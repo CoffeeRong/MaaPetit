@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
       task: [],
       agent: [],
     },
+    scanMultiFrame: true,
     hdrCaptureMode: 'auto',
     hdrBrightness: 100,
     maaInitialized: true,
@@ -208,6 +209,20 @@ describe('album sync lifecycle', () => {
     return overrides[overrides.length - 1].MaaPetit_AlbumScanNext.custom_action_param;
   }
 
+  it('can turn off extra frame checks without enabling the skip-unchanged shortcut', async () => {
+    mocks.appState.scanMultiFrame = false;
+    try {
+      useAlbum.setState({ sections: ['creature'], skipUnchanged: false });
+      mocks.waitForTaskResult.mockResolvedValueOnce('succeeded');
+      mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], results: {}, skipped: {} });
+      await startAlbum();
+      expect(sentParams().multi_frame).toBe(false);
+      expect(sentParams().known_counts).toBeUndefined();
+    } finally {
+      mocks.appState.scanMultiFrame = true;
+    }
+  });
+
   it('counts what is marked by tab and handles a fully skipped scan without writing', async () => {
     const insect = creatures.find((item) => item.kind === 'insect')!;
     await readMarked(['creature', [insect.id, 'unknown']]);
@@ -220,6 +235,7 @@ describe('album sync lifecycle', () => {
     await startAlbum();
     expect(sentParams().tabs).toEqual(['land']);
     expect(sentParams().known_counts).toEqual(readCreatureCounts());
+    expect(sentParams().multi_frame).toBe(true);
     expect(readCreatureCounts()).toMatchObject({ fish: { owned: 0 }, land: { owned: 1 }, star: { owned: 0 } });
     expect(marksHost.asked).toEqual([]);
     expect(useAlbum.getState().lastPlan).toBeNull();

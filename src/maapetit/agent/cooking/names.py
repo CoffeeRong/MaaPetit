@@ -10,6 +10,7 @@ import unicodedata
 
 from maapetit.agent.cooking.catalog import CookingCatalog, load_catalog
 from maapetit.agent.zh_text import normalize_zh_recipe_name
+from maapetit.agent.shared.materials import load_materials
 
 # How well the game has a dish by now, in its words (``record.PROFICIENCY_LEVELS``)
 PROFICIENCY_NAMES = {0: "待掌握", 1: "入门", 2: "掌握", 3: "熟练", 4: "完美"}
@@ -49,6 +50,12 @@ class MaterialIndex:
     def materials(self, name: str) -> list[tuple[int, int]]:
         """Every material with this name, as (id, background rank)."""
         return [*self._by_name.get(name, [])]
+
+    @staticmethod
+    def has_stars(material: int) -> bool:
+        """Whether a missing star reading is unknown rather than an unstarred ingredient."""
+        known = load_materials().get(material)
+        return known is not None and len(known.sell_prices) > 1
 
     def material_id(self, name: str, rank: int) -> int | None:
         """The material with this name; a duplicate name (竹子) is told apart by its background rank."""

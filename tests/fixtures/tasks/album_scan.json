@@ -3,6 +3,7 @@
   "params": {
     "session": "0123456789abcdef0123456789abcdef",
     "speed": 1,
+    "multi_frame": true,
     "tabs": [
       "fish", "land", "star", "crop", "flower", "dishes",
       "furniture-living", "furniture-functional", "furniture-interior", "furniture-decor", "furniture-plants", "furniture-outdoor", "furniture-other",

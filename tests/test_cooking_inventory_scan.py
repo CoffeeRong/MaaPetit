@@ -193,6 +193,36 @@ class TallyTest(unittest.TestCase):
         self.assertEqual(tally.uncounted, 0)
         self.assertEqual(len(tally.open_pictures()), 1)
 
+    def test_an_ingredient_with_no_legible_stars_cannot_become_unstarred(self):
+        scan = scan_list(FakeList([[(0, "草鱼", 0, 6), (1, "小麦", 0, 7)]]))
+        self.assertIsInstance(scan, Whole)
+        self.assertEqual(scan.all.items, {"30001": [7]})
+        self.assertEqual(scan.all.unresolved, [{"material": "41002", "rank": 0, "stars": 0, "count": 6}])
+        self.assertTrue(any("星级" in warning for warning in scan.all.warnings))
+
+    def test_second_view_can_fill_an_unread_count_but_not_overrule_a_conflict(self):
+        for first, last, expected in ((None, 6, 6), (6, 8, None), (6, 6, 6)):
+            tally = InventoryTally()
+            for index in range(2):
+                image = np.full((80, 80, 3), index, np.uint8)
+                tally.add(page(index + 1, ((0, 0), cell("草鱼", None, stars=2, image=image))))
+            tally.recount(lambda image: (first, last)[int(image[0, 0, 0])])
+            self.assertEqual(tally.stacks[(0, 0)].count, expected)
+
+    def test_only_the_best_complete_alternate_reaches_the_digit_reader(self):
+        tally = InventoryTally()
+        for index, (y, edge) in enumerate(((135, None), (355, None), (360, "top"), (530, None))):
+            image = np.full((80, 80, 3), index, np.uint8)
+            tally.add(page(index + 1, ((0, 0), cell("草鱼", None, y=y, clipped=edge, stars=2, image=image))))
+        calls = []
+
+        def digits(image):
+            calls.append(int(image[0, 0, 0]))
+            return 7 if calls[-1] == 1 else None
+
+        self.assertEqual(tally.recount(digits), [("草鱼", 2, 7)])
+        self.assertEqual(calls, [0, 1])
+
     def test_a_slot_no_page_showed_is_unknown(self):
         tally = InventoryTally()
         tally.add(page(1, ((0, 0), cell("草鱼", 1, stars=1)), ((0, 2), cell("草鱼", 1, stars=2)),
@@ -516,8 +546,6 @@ class WhatTheBackpackHadToLearnTest(unittest.TestCase):
             self.assertIn("没有反应", pages.missing)
             self.assertEqual(len(readings), 1 + answers)  # what was seen is still given
 
-    @pytest.mark.xfail(strict=True, reason="four cards in a row without a known name end the opening, though all of them "
-                                           "can be one ingredient, at each of its star levels")
     def test_stacks_of_one_ingredient_with_a_name_read_wrong_do_not_end_the_opening(self):
         rows = distinct_rows(9)
         names = {rank: {stack[1] for row in rows for stack in row if stack[0] == rank} for rank in range(4)}

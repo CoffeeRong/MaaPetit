@@ -12,9 +12,11 @@ from maapetit.agent.cooking.ingredients.l2.stack_list import StackList
 from maapetit.agent.cooking.ingredients.l3.stack_reader import StackReader
 from maapetit.agent.cooking.slots.l2.picker import ListCell
 from maapetit.agent.cooking.vision.batch import MAX_BATCH
+from maapetit.agent.cooking.vision.ingredient_grid import RING_RADIUS
 from maapetit.agent.layers.l2 import Observation
 from maapetit.agent.layers.l2.closed_loop import DetectionFailed
 from maapetit.agent.layers.l3.coverage import Coverage, Covered
+from maapetit.agent.shared.readings import Agreement
 
 from maapetit.agent.cooking.slots.l3.chosen_slot import SlotChoice
 from maapetit.agent.cooking.slots.l3.picker_list import ALL_TAB, OpenSlot, PageVisitor, PickerList, Point
@@ -33,8 +35,8 @@ class _StackReading:
     margin: float  # px of the panel to the nearer edge of what the list shows
     thumb: tuple[int, int] | None
 
-    def clarity(self) -> tuple[bool, bool, float]:
-        return bool(self.cell.stars), self.cell.count is not None, self.margin
+    def clarity(self) -> tuple[bool, bool, bool, float]:
+        return self.margin >= RING_RADIUS, bool(self.cell.stars), self.cell.count is not None, self.margin
 
 
 class _Rings:
@@ -43,6 +45,7 @@ class _Rings:
     def __init__(self, stacks: StackList):
         self._stacks = stacks
         self._placed: dict[tuple[int, int], _StackReading] = {}
+        self._counts: dict[tuple[int, int], Agreement[int]] = {}
 
     @property
     def readings(self) -> list[_StackReading]:
@@ -51,15 +54,30 @@ class _Rings:
 
     def clear(self) -> None:
         self._placed.clear()
+        self._counts.clear()
 
     def add(self, pages: StackReader, cells: Sequence[ListCell]) -> None:
         """Match by the place in the list, never by quantity. Keep the reading away from the list edge."""
-        thumb, (top, bottom), (sx, sy) = self._stacks.thumb(pages.seen), self._stacks.layout.view, pages.seen.scales
+        thumb, (top, bottom) = self._stacks.thumb(pages.seen), self._stacks.layout.view
         for cell in cells:
-            x, y = cell.center[0] / sx, 360 + (cell.center[1] - 360) / sy
-            if (place := pages.place(x, y)) is None:
+            if (place := pages.place_in_frame(cell.center)) is None:
                 continue
+            y = 360 + (cell.center[1] - 360) / pages.seen.scales[1]
             new, old = _StackReading(cell, min(y - top, bottom - y), thumb), self._placed.get(place)
+            # A clipped rim can turn three stars into two. Prefer the complete view.
+            if new.margin >= RING_RADIUS:
+                # A better view of the stars may hide the number. Compare all complete
+                # readings, but never copy a number onto a different picture.
+                if place not in self._counts:
+                    self._counts[place] = Agreement(cell.count)
+                else:
+                    self._counts[place].add(cell.count)
+                if old is not None and old.margin >= RING_RADIUS:
+                    prior = old.cell
+                    if ((prior.name, prior.rank) != (cell.name, cell.rank)
+                            or (prior.stars and cell.stars and prior.stars != cell.stars)
+                            or self._counts[place].conflict):
+                        raise DetectionFailed("同一格食材在相邻两屏的读数不一致，未按此数量选料。")
             if old is None or new.clarity() > old.clarity():
                 self._placed[place] = new
 
