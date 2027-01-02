@@ -240,13 +240,14 @@ class ListReader[Row: RowAt](Walk[Sequence[Row]]):
         self.rows = JoinedRows(self.page, self._paged, self._name)
         self._go(False, each)
 
-    def pages(self, *, from_top: bool = True) -> Iterator[int]:
+    def pages(self, *, from_top: bool = True, fail_on_gap: bool = False) -> Iterator[int]:
         """Every page down to the end: the row that it begins with. ``from_top`` is False for a list to go on in from the page
         in view, whose first row is number 0 then.
 
         Something may be done on a page before the next one is asked for (``look_again``). Which row of the list something on it
         stands in says ``rows.at``. A page that does not fit to the ones before ends the way: they stay as they are, and what
-        comes after them is not known."""
+        comes after them is not known. With ``fail_on_gap``, propagate the same error as ``read`` when
+        the caller cannot use a partial list after a failed join."""
         if from_top:
             self._go(True, lambda upward, pages: None)
             self.rows = JoinedRows(self.page, self._paged, self._name)
@@ -255,6 +256,8 @@ class ListReader[Row: RowAt](Walk[Sequence[Row]]):
             try:
                 self.rows.add(self.page, move)
             except Gap:
+                if fail_on_gap:
+                    raise
                 self.coverage.end = End(f"{self._name}两屏之间接不上，后面的没有计入")
                 return
             yield self.rows.top

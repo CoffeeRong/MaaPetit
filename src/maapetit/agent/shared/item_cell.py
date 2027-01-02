@@ -194,6 +194,19 @@ def _fits(text: str, line: list[Digit]) -> bool:
     return len(text) == len(line) and all(seen.digit == read or seen.score < CLEAR for seen, read in zip(line, text))
 
 
+def count_conflicts(before: Frame, now: Frame) -> bool:
+    """Two copies of the same icon may differ only in count. A selection ring can
+    obscure one digit, but a clear disagreement on the other still rules out the stack."""
+    expected = plain_number(before)
+    if expected is None or expected == 1:
+        return False
+    seen = digits(now)
+    if (known := _placed(seen)) is not None:
+        return known != expected
+    text = str(expected)
+    return len(seen) == len(text) and any(d.plain and d.digit != char for d, char in zip(seen, text))
+
+
 def read_number(cell: Frame, read: Callable[[Frame, tuple[int, int, int, int]], tuple[str, float]]) -> int | None:
     """How many the cell says there are; None when that is not certain. ``read`` is OCR on a part of a
     picture: the text there and its score."""

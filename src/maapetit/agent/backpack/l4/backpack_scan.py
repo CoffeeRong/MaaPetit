@@ -104,7 +104,9 @@ def scan_backpack(macros: BackpackMacros, plan: BackpackPlan, report: BackpackRe
             first = current is None
             current = state
             if show:
-                if state.counted:
+                if state.total is None:
+                    detail = f"已检查 {state.counted or state.examined} 格"
+                elif state.counted:
                     detail = f"已检查 {state.counted}/{state.total} 格"
                 elif state.examined < state.total:
                     detail = f"正在识别 {state.examined}/{state.total} 格"
