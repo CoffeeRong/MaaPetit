@@ -247,9 +247,9 @@ export function useAggregatorChannel({ target, isDesktopRuntime, language, t }: 
 
   const searchSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const preserved =
-      activeExactShopTarget && activeSearch.trim() === activeExactShopTarget.display ? activeExactShopTarget.canonical : undefined;
-    applySearchImmediate(activeSearch, preserved);
+    // 回车只提前结束输入等待，保留玩家选择的服务端搜索和图鉴带来的精确名称。
+    cancelSearchDebounce();
+    setDebounced(activeSearch.trim());
   };
 
   const openMatchInChannel = (item: AggregatorItem) => {

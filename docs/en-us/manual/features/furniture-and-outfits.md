@@ -13,6 +13,8 @@ On the outfit page, **Neighbor outfits** shows only clothes with a version for N
 
 To fill the gaps in your collection, click **Uncollected only** in the filter bar of the aggregator's Glenn's Goods channel. Only furniture and outfits on sale that are not yet marked as collected in the handbooks stay listed. Like the other filters, it covers only the most recent listings, and you can add a keyword to narrow them down. Seeds, groceries, and items that are in neither handbook are hidden.
 
+If the Chinese interface treats a nickname or star code as pinyin, choose **Search nicknames/star codes on the server**. Pressing Enter keeps that choice for the same query. Editing the query lets the community market detect pinyin again.
+
 The background of an icon is the quality: grey for Common, blue for Uncommon, purple for Rare, gold for Stellar, and a color gradient for Miracle. Point at the icon to see its name. The type and the set are in the details; a card names only the few types whose place the picture does not tell, such as ceiling decor and back accessories.
 
 Cards have their own buttons. **Want** adds the item to the wishlist; click it again to remove the item. **Community market**, on items Glenn's Goods sells, searches for whose shop has the item. Furniture you can craft also has **+ Auto-Craft**, which adds it to the crafting queue described below; click it again to take it out. It adds as many as the wishlist asks for, or one.
