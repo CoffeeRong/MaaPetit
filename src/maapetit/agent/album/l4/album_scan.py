@@ -4,25 +4,29 @@ Plan: see whose album it is → home page → for each section asked for → for
 (skip what needs no reading) → top to bottom → names. The game is only looked at, scrolled and paged.
 
 The result goes to ``cache/album-sync.json`` (``task_report``), and the client matches it against
-its own handbook. Only the pictures of 家具 and 服饰 are kept here, in ``cache/album-pictures``: the
+its own handbook. Unlisted names may carry a small cell preview in the report.
+Only the backpack pictures of 家具 and 服饰 are kept separately, in ``cache/album-pictures``: the
 backpack scan (``backpack_scan``) names items by them.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+import base64
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from maapetit.agent.album.l3.album import (
     ALBUM_SECTIONS,
+    CREATURE_TABS,
     AlbumMacros,
     AlbumReading,
     AlbumSection,
     AlbumTab,
     AlbumTitle,
 )
+from maapetit.agent.album.pictures import review_jpeg
 from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
@@ -32,7 +36,12 @@ from maapetit.agent.runtime_paths import cache_path
 from maapetit.agent.shared.current_account import RunAccount
 from maapetit.agent.shared.kept_pictures import album_file, pictures_for, save_pictures
 from maapetit.agent.shared.l4.reading import AccountReport
+from maapetit.agent.task_control import TaskStopped
 
+MAX_PREVIEWS = 32  # per tab, even when nothing was recognized
+MAX_PREVIEW_BYTES = 24 * 1024
+MAX_ENCODED_PREVIEWS = 3 * 1024 * 1024  # reserve 1 MiB for names and logs in the host’s 4 MiB report
+NameList = Callable[[str], frozenset[str]]
 LABEL = "图鉴同步"
 TITLE_READS = 5  # readings of a tab's title before its count is given up as unclear
 ALL_TABS = tuple(tab.key for section in ALBUM_SECTIONS for tab in section.tabs)
@@ -82,7 +91,9 @@ class AlbumReport(AccountReport):
     """What the album scan reports: whose album it is, as far as could be told; names per tab, with the counts of its
     title; and the tabs it skipped."""
 
-    def __init__(self, plan: AlbumPlan, path: Path | None = None):
+    def __init__(self, plan: AlbumPlan, path: Path | None = None, *, listed: NameList | None = None):
+        self._listed = listed
+        self._preview_budget = MAX_ENCODED_PREVIEWS
         super().__init__(LABEL, plan.session, path or report_path())
         self._results: dict[str, dict[str, Any]] = {}
         self._skipped: dict[str, int] = {}
@@ -108,7 +119,37 @@ class AlbumReport(AccountReport):
         """``whole`` goes with the names: whether all that is collected was read the client could only guess from how many there are."""
         reading, whole = (covered.seen, False) if isinstance(covered, Part) else (covered.all, True)
         self._results[tab.key] = {"count": reading.count, "total": reading.total, "names": reading.names, "whole": whole}
+        if tab.key in CREATURE_TABS:
+            self._results[tab.key]["radiant_indices"] = reading.radiant_indices
+        images = self._previews(tab, reading)
+        if images:
+            self._results[tab.key]["review_images"] = images
         self.publish(text, required=True)
+
+    def _previews(self, tab: AlbumTab, reading: AlbumReading) -> dict[str, str]:
+        if not self._listed or not reading.cells:
+            return {}
+        try:
+            known = self._listed(tab.key)
+        except TaskStopped:
+            raise
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}  # an optional catalog must not prevent the scan from completing
+        images: dict[str, str] = {}
+        for index, cell in reading.cells.items():
+            name = reading.names[index]
+            if not name or name in known:
+                continue
+            jpeg = review_jpeg(cell)
+            if jpeg and len(jpeg) <= MAX_PREVIEW_BYTES:
+                encoded = base64.b64encode(jpeg).decode("ascii")
+                if len(encoded) > self._preview_budget:
+                    break
+                self._preview_budget -= len(encoded)
+                images[str(index)] = encoded
+                if len(images) == MAX_PREVIEWS:
+                    break
+        return images
 
     def skip(self, tab: AlbumTab, count: int, text: str) -> None:
         self._skipped[tab.key] = count
@@ -183,14 +224,14 @@ def _summary(tab: AlbumTab, covered: Covered[AlbumReading]) -> str:
     return f"{tab.title} · 已缓存识别结果（读出 {read} / 已收集 {len(reading.names)} / 图鉴 {reading.count}）{missing}"
 
 
-def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any]) -> bool:
+def album_scan_task(macros: AlbumMacros, params: Mapping[str, Any], *, listed: NameList | None = None) -> bool:
     """The task ``maapetit.next.album_scan`` (registered in ``album.wiring``)."""
     try:
         plan = AlbumPlan.parse(params)
     except ValueError as error:
         macros.task.log(f"{LABEL}未开始：{error}")
         return False
-    report = AlbumReport(plan)
+    report = AlbumReport(plan, listed=listed)
 
     def scan() -> str:
         scan_album(macros, plan, report)

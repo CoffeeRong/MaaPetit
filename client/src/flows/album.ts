@@ -8,10 +8,10 @@
 import { create } from 'zustand';
 import { accountName } from '@/records/account';
 import {
-  ALBUM_SECTIONS, albumRights, CREATURE_TABS, formatAlbumSyncMessage, livingSectionOf, loadLivingNames, readNothing, resolveAlbumItemId, suggestionsIn,
-  type AlbumOwner, type AlbumResults, type AlbumSectionKey, type AlbumStale, type AlbumSuggestion, type AlbumSyncPlan, type AlbumTab, type CreatureTab,
+  ALBUM_SECTIONS, albumRights, CREATURE_TABS, formatAlbumSyncMessage, livingSectionOf, loadLivingNames, readNothing, albumReviewChecker, correctAlbum, reviewRows, suggestionsIn,
+  type AlbumOwner, type AlbumResults, type AlbumRights, type AlbumSectionKey, type AlbumStale, type AlbumSuggestion, type AlbumSyncPlan, type AlbumTab, type CreatureTab,
 } from '@/records/album';
-import { keepMarks, recallChoices, rememberChoices } from '@/records/album/store';
+import { keepMarks, rememberChoices } from '@/records/album/store';
 import { createReportRun, linesOf, reportReader, type TaskReport } from '@/runs';
 import i18n from '@/i18n';
 import { loggers } from '@/utils/logger';
@@ -29,7 +29,7 @@ async function commitAndSay(account: string, plan: AlbumSyncPlan, answer: string
 /** The same if it may be saved at once (`albumRights`). Else the player is asked first, when there is something to mark at all */
 async function commitOrAsk(account: string, plan: AlbumSyncPlan, report: AlbumSyncReport, answer: string | null): Promise<{ message: string; notices: string[]; pendingAccount: PendingAccount | null }> {
   if (albumRights(report, answer).savesTo !== null) return { ...await commitAndSay(account, plan, answer), pendingAccount: null };
-  if (plan.changes.length) return { message: i18n.t('album.accountToast'), notices: [], pendingAccount: { account, report } };
+  if (plan.changes.length || plan.radiant?.length) return { message: i18n.t('album.accountToast'), notices: [], pendingAccount: { account, report } };
   return { message: formatAlbumSyncMessage(plan), notices: [], pendingAccount: null };
 }
 
@@ -77,7 +77,7 @@ type AlbumState = AlbumChoices & {
   lastPlan: AlbumSyncPlan | null;
   pendingAccount: PendingAccount | null;
   /** 游戏里没有收集、等着确认取消的标记，都属于 `account` */
-  pendingStale: { stale: AlbumStale[]; account: string } | null;
+  pendingStale: { stale: AlbumStale[]; account: string; rights: AlbumRights } | null;
   review: AlbumReview | null;
   /** 正在取消标记，保存纠错框里的选择，或者存进玩家说的那个账号 */
   saving: boolean;
@@ -170,24 +170,13 @@ async function applyReport(report: AlbumSyncReport, { sourceResults, answer = nu
     notifyToast('success', message);
     return;
   }
-  let { account, plan } = await planAlbumSync(report.results, report, answer);
-  if (report.status === 'succeeded' && plan.totalUnmatched) {
-    const hits = recallChoices(report.results, plan.summaries.flatMap((s) => s.suggestions));
-    if (hits.length) {
-      const results = { ...report.results };
-      for (const { tab, index, label } of hits) {
-        const source = results[tab]!;
-        const names = [...source.names];
-        names[index] = label;
-        results[tab] = { ...source, names };
-      }
-      ({ account, plan } = await planAlbumSync(results, report, answer));
-      const message = i18n.t('album.recalled', { count: hits.length });
-      report = { ...report, results, lines: [...reportLines, message] };
-    }
+  const { account, plan, updated, applied, pending } = await planAlbumSync(report.results, report, answer, report.status === 'succeeded');
+  if (applied) {
+    const message = i18n.t('album.recalled', { count: applied });
+    report = { ...report, results: updated, lines: [...reportLines, message] };
   }
   await applyAlbumPlan(account, plan, report, answer);
-  const rows = plan.summaries.flatMap((summary) => summary.suggestions);
+  const rows = reviewRows(plan, pending);
   useAlbum.setState({ review: rows.length ? { report, rows, sourceResults: originalResults, answer } : null });
 }
 
@@ -202,29 +191,11 @@ export async function applyAlbumChoices(
   };
   const { saving, pendingAccount: unanswered } = useAlbum.getState();
   if (stale() || saving || unanswered || !choices.size) return;
-  // Copy only edited tabs. Never alter the cached scan.
-  const results = { ...review.report.results };
-  const selected: AlbumResults = {};
-  const used = new Set<string>();
-  for (const [rowIndex, label] of choices) {
-    const row = review.rows[rowIndex];
-    if (!row?.candidates.includes(label)) return;
-    const canonical = resolveAlbumItemId(row.tab, label);
-    const key = `${row.tab}:${canonical ?? label}`;
-    if (used.has(key)) return;
-    used.add(key);
-    const tab = results[row.tab];
-    if (!tab || tab.names[row.index] !== row.raw) return;
-    if (review.report.status === 'failed') {
-      const picked = selected[row.tab] ??= { count: 0, names: [], picked: true };
-      picked.names.push(label);
-      picked.count++;
-      continue;
-    }
-    const names = [...tab.names];
-    names[row.index] = label;
-    results[row.tab] = { ...tab, names };
-  }
+  const source = review.report.results;
+  if (!source) return;
+  const { labels, errors, corrections } = albumReviewChecker(source, review.rows)(choices);
+  if (errors.size || !labels.size) return;
+  const { updated: results, picked: selected } = correctAlbum(source, corrections, review.report.status === 'failed' ? 'partial' : 'manual');
   const { answer = null } = review;
   useAlbum.setState({ saving: true });
   try {
@@ -232,20 +203,12 @@ export async function applyAlbumChoices(
       const { account, plan } = await planAlbumSync(selected, review.report, answer);
       if (stale()) return;
       const { message, notices, pendingAccount } = await commitOrAsk(account, plan, { ...review.report, results: selected }, answer);
-      const rows = review.rows
-        .filter((_, index) => !choices.has(index))
-        .map((row) => ({
-          ...row,
-          candidates: row.candidates.filter((candidate) => {
-            const canonical = resolveAlbumItemId(row.tab, candidate);
-            return !used.has(`${row.tab}:${canonical ?? candidate}`);
-          }),
-        }))
-        .filter((row) => row.candidates.length > 0);
+      // Recheck against the edited copy so a later step cannot reuse an already picked item.
+      const rows = suggestionsIn(results);
       useAlbum.setState((current) => ({
         lines: [...current.lines, message, ...notices],
         pendingAccount,
-        review: rows.length ? { ...review, rows } : null,
+        review: rows.length ? { ...review, report: { ...review.report, results }, rows } : null,
       }));
       notifyToast(pendingAccount ? 'warning' : 'success', message);
       return;
@@ -254,7 +217,7 @@ export async function applyAlbumChoices(
     // 接着现在的日志写：里面可能有刚取消了哪些标记
     const { lines } = useAlbum.getState();
     await applyReport({ ...review.report, results, lines }, { sourceResults: originalResults ?? undefined, answer });
-    if (remember && review.report.status === 'succeeded' && originalResults) rememberChoices(originalResults, review.rows, choices);
+    if (remember && review.report.status === 'succeeded' && originalResults) rememberChoices(originalResults, review.rows, labels);
     if (useAlbum.getState().review === review) useAlbum.setState({ review: null });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -280,7 +243,7 @@ export async function applyAlbumPlan(account: string, plan: AlbumSyncPlan, repor
   notices.push(...uncovered.map(({ tabs, total, known }) => i18n.t('album.staleUncovered', { page: pageName(tabs), total, known })));
   if (stale.length) notices.push(i18n.t('album.staleToast', { count: staleCount(stale) }));
   useAlbum.setState({
-    lines: [...linesOf(report), message, ...notices], lastPlan: plan, pendingAccount, pendingStale: stale.length ? { stale, account } : null,
+    lines: [...linesOf(report), message, ...notices], lastPlan: plan, pendingAccount, pendingStale: stale.length ? { stale, account, rights: albumRights(report, answer) } : null,
   });
   if (stale.length) notifyToast('warning', notices[notices.length - 1]);
   else notifyToast(pendingAccount || readNothing(plan) ? 'warning' : 'success', message);
@@ -297,7 +260,7 @@ export async function confirmAccount(): Promise<void> {
       const { plan } = await planAlbumSync(report.results!, report, account);
       const { message, notices } = await commitAndSay(account, plan, account);
       useAlbum.setState(({ lines, review }) => ({
-        lines: [...lines, message, ...notices], pendingAccount: null, review: review && { ...review, answer: account },
+        lines: [...lines, message, ...notices], lastPlan: plan, pendingAccount: null, review: review && { ...review, answer: account },
       }));
       notifyToast('success', notices[0]);
     });
@@ -324,10 +287,10 @@ export async function confirmStale(): Promise<void> {
   useAlbum.setState({ saving: true });
   let line: string;
   try {
-    await unmarkStale(pendingStale.account, pendingStale.stale);
-    const message = i18n.t('album.staleDone', { count: staleCount(pendingStale.stale) });
+    const removed = await unmarkStale(pendingStale.account, pendingStale.stale, pendingStale.rights);
+    const message = i18n.t('album.staleDone', { count: staleCount(removed) });
     // 点错了可以照着标回来
-    line = `${message}\n${staleNames(pendingStale.stale)}`;
+    line = removed.length ? `${message}\n${staleNames(removed)}` : message;
     loggers.app.info(`${i18n.t('album.task')}：${line}`);
     notifyToast('success', message);
   } catch (error) {

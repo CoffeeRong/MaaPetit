@@ -166,7 +166,7 @@ fn told(form: &Form, entries: &Entries, root: &Path, key: &str) -> Result<Told, 
 /// Apply `{"cooking_level"?: n|null, "recipes"?: {id: entry|null}, "collected_recipes"?: {recipe id: bool}}`. `recipes` and
 /// `collected_recipes` change one entry at a time (hand edits in the workbench).
 pub(super) fn update(locked: &LockedFiles, key: &str, entries: &mut Entries, changes: &Map<String, Value>) -> Result<(), String> {
-    if changes.keys().any(|name| ![LEVEL.name, RECIPES.name, COLLECTED_RECIPES.name].contains(&name.as_str())) {
+    if changes.keys().any(|name| ![LEVEL.name, RECIPES.name, COLLECTED_RECIPES.name, "unmark_before"].contains(&name.as_str())) {
         return Err("料理记录修改格式无效。".into());
     }
     let stamp = now();
@@ -177,8 +177,9 @@ pub(super) fn update(locked: &LockedFiles, key: &str, entries: &mut Entries, cha
     if let Some(changes) = changes.get(RECIPES.name) {
         edit_recipes(entries, changes, &stamp)?;
     }
+    let before = changes.get("unmark_before").map(|time| time.as_str().ok_or("扫描时间无效。")).transpose()?;
     if let Some(changes) = changes.get(COLLECTED_RECIPES.name) {
-        edit_collected_recipes(entries, changes, &stamp)?;
+        edit_collected_recipes(entries, changes, &stamp, before)?;
     }
     save(locked, key, entries, &stamp)
 }
@@ -251,7 +252,7 @@ fn edit_recipes(entries: &mut Entries, changes: &Value, stamp: &str) -> Result<(
 }
 
 /// Tick or untick collected dishes: `{"<recipe id>": true | false}`.
-fn edit_collected_recipes(entries: &mut Entries, changes: &Value, stamp: &str) -> Result<(), String> {
+fn edit_collected_recipes(entries: &mut Entries, changes: &Value, stamp: &str, before: Option<&str>) -> Result<(), String> {
     let changes = changes.as_object().ok_or("图鉴收集修改格式无效。")?;
     let mut list = entries.get(&[COLLECTED_RECIPES.name]).filter(|list| list.is_object()).cloned().unwrap_or_else(|| json!({}));
     let stored = list["items"].as_array().cloned().unwrap_or_default();
@@ -264,8 +265,11 @@ fn edit_collected_recipes(entries: &mut Entries, changes: &Value, stamp: &str) -
             return Err("菜谱编号无效。".into());
         }
         if !collected.as_bool().ok_or("图鉴收集修改格式无效。")? {
-            ids.remove(id);
-            since.remove(id);
+            // A dish collected again since the scan must survive an earlier removal request.
+            if before.is_none_or(|cutoff| since.get(id).and_then(Value::as_str).is_some_and(|at| at < cutoff)) {
+                ids.remove(id);
+                since.remove(id);
+            }
         } else if ids.insert(id.clone()) {
             since.insert(id.clone(), json!(stamp));
         }
@@ -495,6 +499,17 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn album_removal_spares_dishes_marked_since_the_scan() {
+        let root = temp_root("album-removal");
+        let list = json!({"items":["时鱼汤","菌菇汤"],"since":{"菌菇汤":"2026-02-01T00:00:00Z"},"updated_at":"2026-01-01T00:00:00Z"});
+        write(&root, &json!({"schema_version":1,"recipes":{},"collected_recipes":list}));
+        let after = change(&root, ACCOUNT, json!({
+            "collected_recipes":{"时鱼汤":false,"菌菇汤":false},"unmark_before":"2026-02-01T00:00:00Z"
+        })).unwrap();
+        assert_eq!(after["collected_recipes"]["items"], json!(["菌菇汤"]));
     }
 
     #[test]

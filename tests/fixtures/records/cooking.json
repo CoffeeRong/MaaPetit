@@ -188,5 +188,11 @@
         "updated_at": "2026-12-25T00:00:00Z"
       }
     ]
+  },
+  {
+    "found": ["config/cuisine/CN/500000001.json", {"schema_version": 1, "recipes": {}, "collected_recipes": {"items": ["时鱼汤", "菌菇汤"], "since": {"时鱼汤": "2026-12-24T00:00:00Z", "菌菇汤": "2026-12-25T00:00:00Z"}, "updated_at": "2026-12-25T00:00:00Z"}, "updated_at": "2026-12-25T00:00:00Z"}],
+    "asked": [["POST /account-record", {"record": "cooking", "accountKey": "CN:500000001", "changes": {"collected_recipes": {"时鱼汤": false, "菌菇汤": false}, "unmark_before": "2026-12-25T00:00:00Z"}}]],
+    "answers": {"account_key": "CN:500000001", "accounts": [{"key": "CN:500000001", "uid": "500000001", "is_active": true}], "cooking_level": null, "recipes": {}, "collected_recipes": {"items": ["菌菇汤"], "since": {"菌菇汤": "2026-12-25T00:00:00Z"}, "updated_at": "2026-12-25T00:00:00Z"}},
+    "tells": ["account-record-changed"]
   }
 ]

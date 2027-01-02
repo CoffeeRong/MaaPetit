@@ -27,7 +27,9 @@ A name counts only when it is certain. When the icons and an earlier picture dis
 | L4 | `album/l4/album_scan.py`: which sections and tabs to read, what needs no reading, and the format of the report |
 | L3 | `album/l3/album.py`: enters a section, opens a tab, reads its list from top to bottom, and checks it against the count in the title |
 | L2 | `album/l2/album.py`: what one picture shows: which section is open, the counts in the title, what is collected and its name |
-| Beside the layers | `album/pictures.py` cuts out the picture above a name |
+| Beside the layers | `album/catalog.py` supplies names by tab and `album/pictures.py` crops and encodes individual cells |
+
+L2 reads the MAX badge and name from the same cell. L3 keeps each cell at the original name index. L4 selects previews by tab and bounds the report size. The client's `records/album` decides which marks may follow from remembered, manually confirmed and automatically matched names. Remembered corrections never establish that a tab is complete. A MAX cell can reuse a correction without review only if the destination account is confirmed and already had both marks for that species before sync. On removal, the client checks the original account and scan start again. The host enforces `unmark_before` and Radiant protection under the write lock.
 
 There are two kinds of lists. Creatures, plants, and dishes come in groups, where something not collected shows only question marks or a grey icon, and its name is not read. Furniture and clothing are one grid, where something not collected has its name as well and a question mark at the lower right of its icon. A tab counts as read in full only when as many were read as the title says. When the numbers differ, the report says so, and the client does not conclude that the rest is not collected. Pictures of furniture and clothing are kept on this computer: the cells of the backpack show no names, and the backpack scan recognizes them by these pictures.
 

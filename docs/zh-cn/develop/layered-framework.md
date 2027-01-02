@@ -137,7 +137,7 @@
 | 一格物品的件数和星级 | `agent/shared/item_cell.py` | 评审人 |
 | 随程序带的图标 | `agent/shared/item_icons.py` | `tests/test_layers.py`：别的模块打开图片文件会报 |
 | 游戏里有哪些物品，编号、品质和图标 | `agent/shared/item_lists.py` 的 `ListedItems` | `tests/test_layers.py`：别的模块打开图片文件会报 |
-| 读到的名字是哪样东西 | `agent/shared/item_names.py`，编号是 `ListedItems` 的 `number`；万象收藏的名字在客户端换成编号：`records/album/albumSync.ts` 的 `resolveAlbumItemId`；菜谱和灶台上的食材：`cooking/names.py` | 评审人 |
+| 读到的名字是哪样东西 | `agent/shared/item_names.py`，编号是 `ListedItems` 的 `number`；客户端 `records/album/albumSync.ts` 用 `nameLookup` 匹配万象收藏的扫描结果，手动填写和历史更正共用 `albumReviewChecker` 按页签核对名称、编号和重复项；菜谱和灶台上的食材：`cooking/names.py` | 评审人 |
 | 没有名字的格子里是哪样东西 | `agent/shared/item_matching.py` 的 `ItemMatcher`，按图标认；点开读过名字的下次按样子认：`agent/shared/seen_cells.py` | 评审人 |
 | 一份要翻页的清单长什么样、怎么翻、一次翻多远 | 按行排的填 `layers/l2/paging.py` 的 `RowList`，旁边有滚动条的再填 `part_shown`，到头时就不用多翻几下；别的填 `PagedList`；`tests/drawn_lists/` 里放一个画它的假游戏 | `tests/test_layers_paged_lists.py`：没有画它的假游戏，或者没到头却说到头了，会报 |
 | 翻页，接上各屏，看全了没有 | `layers/l3/coverage.py` 的 `ListReader`：整份读下来用 `read`，每一屏上都有事要做用 `pages`；交出 `Whole` 或 `Part`。每一行有名字、自己说得出是哪一行的清单用 `Walk` 就够：两头看到没有记在它的 `Coverage` 里，由 `Coverage.of` 说是哪一种 | 类型检查：`Whole` 和 `Part` 不分开处理通不过，也都不能当成「是」或「不是」。`tests/test_layers_coverage.py`：自己翻清单、自己说看到底了会报 |

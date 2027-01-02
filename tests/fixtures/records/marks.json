@@ -236,5 +236,11 @@
         "updated_at": "2026-12-25T00:00:00Z"
       }
     ]
+  },
+  {
+    "found": ["config/marks/CN/500000001.json", {"schema_version": 1, "marks": {"creature": {"41002": "2026-12-24T00:00:00Z", "41006": "2026-12-25T00:00:00Z", "41001": "2026-12-24T00:00:00Z"}, "creatureRadiant": {"41001": "2026-12-24T00:00:00Z"}}, "whole": {"creature": true, "creatureRadiant": false}, "updated_at": "2026-12-25T00:00:00Z"}],
+    "asked": [["POST /account-record", {"record": "marks", "accountKey": "CN:500000001", "changes": {"ticked": {"creature": {"41002": false, "41006": false, "41001": false}}, "unmark_before": "2026-12-25T00:00:00Z"}}]],
+    "answers": {"account_key": "CN:500000001", "accounts": [{"key": "CN:500000001", "uid": "500000001", "is_active": true}], "marks": {"creature": {"41006": "2026-12-25T00:00:00Z", "41001": "2026-12-24T00:00:00Z"}, "creatureRadiant": {"41001": "2026-12-24T00:00:00Z"}}, "whole": {"creature": true, "creatureRadiant": false}, "old_lists": {"creature": ["41002"]}},
+    "tells": ["account-record-changed"]
   }
 ]

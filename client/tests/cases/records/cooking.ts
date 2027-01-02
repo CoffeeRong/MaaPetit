@@ -29,6 +29,9 @@ export default {
     [() => markDishes(['时鱼汤', '菌菇汤'], true), { collected_recipes: { items: ['时鱼汤', '菌菇汤'] } } satisfies PartOf<Told>],
     [() => { showAccount(ME); return store().load(); }, { recipes: { 烤米布丁: { proficiency: 1 } }, collected_recipes: { items: ['时鱼汤', '烤米布丁', '菌菇汤'] } } satisfies PartOf<Told>],
     [() => store().change({ collected_recipes: { 烤米布丁: true } }), { left_out: 4, collected_recipes: { items: ['时鱼汤', '烤米布丁'] } } satisfies PartOf<Told>],
+    [() => store().save(ME, {
+      collected_recipes: { 时鱼汤: false, 菌菇汤: false }, unmark_before: '2026-12-25T00:00:00Z',
+    }), { collected_recipes: { items: ['菌菇汤'] } } satisfies PartOf<Told>],
   ],
   shown: () => {
     const { accountKey, accounts, leftOut, ...record } = store().record!;

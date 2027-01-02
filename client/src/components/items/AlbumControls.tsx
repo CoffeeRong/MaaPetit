@@ -1,10 +1,11 @@
 import { GameLanguageNotice } from '@/components/ui/GameLanguageNotice';
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
   Play,
   RefreshCw,
   RotateCcw,
@@ -29,11 +30,13 @@ import {
   useAlbum,
 } from '@/flows/album';
 import { accountName } from '@/records/account';
-import { ALBUM_SECTIONS, CREATURE_TABS, creatureCounts, readNothing, resolveAlbumItemId, type AlbumSectionKey } from '@/records/album';
+import { ALBUM_SECTIONS, CREATURE_TABS, creatureCounts, readNothing, albumReviewChecker, type AlbumSectionKey } from '@/records/album';
 import { clearCorrections, correctionCount } from '@/records/album/store';
 import { useMarks } from '@/records/marks/store';
 import { creatureHandbook } from '@/catalog/handbookCreatures';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { copyTextToClipboard } from '@/utils/clipboard';
+import { notifyToast } from '@/utils/notifyToast';
 import { Button } from '@/components/ui/Button';
 
 /** `section`：从家具页或服饰页打开，默认只同步那一类 */
@@ -315,6 +318,9 @@ export function AlbumControls({ section }: { section?: AlbumSectionKey }) {
                   <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
                 )}
                 <span>{t('album.summaryTitle')}</span>
+                {!pendingAccount && lastPlan.radiant && lastPlan.radiant.length > 0 && (
+                  <span className="mp-pill mp-pill-accent">{t('album.radiantAdded', { count: lastPlan.radiant.length })}</span>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {lastPlan.summaries.map((item) => (
@@ -409,11 +415,17 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
   const { t } = useTranslation();
   const saving = useAlbum((state) => state.saving);
   const [remember, setRemember] = useState(false);
-  const [choices, setChoices] = useState(new Map<number, string>());
+  const [inputs, setInputs] = useState(new Map<number, string>());
+  const check = useMemo(() => albumReviewChecker(review.report.results ?? {}, review.rows), [review]);
+  const { labels, errors } = check(inputs);
+  const prefix = useId();
+  const [composing, setComposing] = useState<number | null>(null);
+  const change = (i: number, name: string) => setInputs(previous => new Map(previous).set(i, name));
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setRemember(false);
-    setChoices(new Map());
+    setInputs(new Map(review.rows.map((row, i) => [i, row.prefill ?? ''])));
+    setComposing(null);
     panel.current?.scrollIntoView?.({ block: 'nearest' });
   }, [review]);
 
@@ -424,10 +436,10 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
         <button
           type="button"
           className="mp-btn mp-btn-sm mp-btn-primary"
-          disabled={!choices.size || saving}
-          onClick={() => void applyAlbumChoices(review, choices, remember)}
+          disabled={!labels.size || !!errors.size || composing !== null || saving}
+          onClick={() => void applyAlbumChoices(review, labels, remember)}
         >
-          {t('album.reviewApply', { count: choices.size })}
+          {t('album.reviewApply', { count: labels.size })}
         </button>
       </div>
       <p className="text-text-muted leading-relaxed">{t(review.report.status === 'failed' ? 'album.reviewFailedHint' : 'album.reviewHint')}</p>
@@ -438,40 +450,68 @@ function AlbumReviewPanel({ review }: { review: AlbumReview }) {
           {t('album.rememberChoices')}
         </label>
       )}
-      <div className="max-h-52 overflow-y-auto divide-y divide-border">
-        {review.rows.map(({ tab, raw, index, candidates }, i) => (
-          <fieldset key={`${tab}:${index}`} className="min-w-0 py-2">
-            <legend className="text-text-secondary break-all">{t(`album.${tab}`)} · {raw}</legend>
-            <div className="flex flex-wrap gap-2">
-              {candidates.map((name) => {
-                const selected = choices.get(i) === name;
-                const nameKey = resolveAlbumItemId(tab, name) ?? name;
-                const taken = [...choices].some(
-                  ([j, value]) =>
-                    j !== i &&
-                    review.rows[j]?.tab === tab &&
-                    (resolveAlbumItemId(tab, value) ?? value) === nameKey,
-                );
-                return (
-                  <label key={name} className={clsx('mp-btn mp-btn-sm', taken ? 'opacity-50' : 'cursor-pointer')}>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      disabled={taken}
-                      onChange={() => {
-                        const next = new Map(choices);
-                        if (selected) next.delete(i);
-                        else next.set(i, name);
-                        setChoices(next);
-                      }}
-                    />
-                    {name}
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-        ))}
+      <div className="max-h-72 overflow-y-auto divide-y divide-border">
+        {review.rows.map(({ tab, raw, index, candidates, image, prefill }, i) => {
+          const error = composing === i ? undefined : errors.get(i);
+          const selected = labels.get(i);
+          const inputId = `${prefix}-name-${i}`;
+          return (
+            <fieldset key={`${tab}:${index}`} className="min-w-0 py-2">
+              <legend className="sr-only">{t(`album.${tab}`)} · {raw}</legend>
+              <div className="flex flex-wrap items-center gap-3">
+                {image && (
+                  <img className="w-40 max-w-full rounded-lg border border-border" width="180" height="160"
+                    src={image} alt={t('album.reviewImage')} loading="lazy" decoding="async"
+                    onError={({ currentTarget }) => { currentTarget.hidden = true; }} />
+                )}
+                <div className="min-w-0 flex-1 basis-44 space-y-2">
+                  <div className="flex flex-wrap items-center gap-1 text-text-secondary">
+                    <span>{t(`album.${tab}`)} · {t('album.reviewRead')}</span>
+                    <strong className="cursor-text select-text break-all text-text-primary">{raw}</strong>
+                    <button type="button" className="mp-btn mp-btn-xs mp-btn-ghost"
+                      aria-label={t('album.reviewCopy')} data-mp-tooltip={t('album.reviewCopy')}
+                      onClick={async () => {
+                        const copied = await copyTextToClipboard(raw);
+                        notifyToast(copied ? 'success' : 'error', t(copied ? 'aggregator.copied' : 'aggregator.copyFailed'));
+                      }}>
+                      <Copy size={14} />
+                    </button>
+                  </div>
+                  {prefill && <p className="text-warning">{t('album.reviewMax')}</p>}
+                  <input id={inputId} type="text" autoComplete="off" spellCheck={false} disabled={saving}
+                    className={clsx('mp-input mp-control-sm w-full min-w-0', error && 'border-error')}
+                    placeholder={t('album.reviewEnter')} aria-label={t('album.reviewEnter')}
+                    aria-invalid={!!error} aria-describedby={error ? `${inputId}-error` : undefined}
+                    value={inputs.get(i) ?? ''} onChange={event => change(i, event.currentTarget.value)}
+                    onCompositionStart={() => setComposing(i)} onCompositionEnd={() => setComposing(null)} />
+                  {error && (
+                    <p id={`${inputId}-error`} role="status" className="text-error">
+                      {error === 'duplicate' ? t('album.reviewDuplicate')
+                        : CREATURE_TABS.some(key => key === tab)
+                          ? t('album.reviewUnknownCreature', { tab: t(`album.${tab}`) })
+                          : t('album.reviewUnknown')}
+                    </p>
+                  )}
+                  {candidates.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {candidates.map(name => (
+                        <button type="button" key={name} disabled={saving} aria-pressed={name === selected}
+                          className={clsx(
+                            'flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 transition-colors',
+                            name === selected ? 'border-accent bg-accent/10' : 'border-border bg-bg-secondary hover:border-accent',
+                          )}
+                          onClick={() => change(i, name === selected ? '' : name)}>
+                          <span className="break-all font-medium">{name}</span>
+                          {name === selected && <CheckCircle2 className="size-4 shrink-0 text-accent" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </fieldset>
+          );
+        })}
       </div>
     </div>
   );

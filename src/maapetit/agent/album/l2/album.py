@@ -171,7 +171,8 @@ class AlbumItem:
 
     name: Frame
     collected: bool
-    icon: Frame | None = None  # the item above the name, of a collected item in a plain list
+    icon: Frame | None = None  # the collected cell, including its name
+    radiant: bool = False  # positive evidence only, never a request to clear a mark
 
 
 # ── pictures ────────────────────────────────────────────────────────────
@@ -272,6 +273,57 @@ def _last_best(scores: Frame) -> tuple[float, int]:
 
 
 # ── reading a joined list ───────────────────────────────────────────────
+# Coarse letter shapes, independent of screenshots and of the OCR used for names.
+_MAX_WORD = np.array([[255 if pixel == "#" else 0 for pixel in row] for row in (
+    "###..##...##...##..##",
+    "###.###...###..##.##.",
+    "###.###..####...###..",
+    "#######..##.#...###..",
+    "#######..#####..###..",
+    "##.##.####..###.####.",
+    "##....####...####..##",
+)], dtype=np.uint8)
+
+
+def has_max_badge(image: Frame, x: int, y: int) -> bool:
+    """Look just above the name on the uniform list. Gold alone also matches ordinary stars."""
+    if x < 46 or y < 44 or x + 46 > image.shape[1]:
+        return False
+    badge = cv2.cvtColor(image[y - 44:y - 9, x - 46:x + 46], cv2.COLOR_BGR2HSV)
+    brown = cv2.inRange(badge, np.array((0, 40, 24)), np.array((34, 255, 148)))
+    # The dark brush stroke spans all three letters, centred about 26px above the name.
+    if cv2.countNonZero(brown) < 250:
+        return False
+    gold = cv2.inRange(badge, np.array((13, 78, 174)), np.array((36, 255, 255)))
+    for left, top, width, height, area in cv2.connectedComponentsWithStats(brown)[2][1:]:
+        if not (46 <= width <= 79 and 13 <= height <= 28 and area >= 250):
+            continue
+        if abs(left + width / 2 - 46) > 8 or abs(top + height / 2 - 18) > 6:
+            continue
+        stroke = brown[top:top + height, left:left + width]
+        # The gold rim of a rare creature's disc can touch the top of the brush stroke.
+        # Only letters with brown ink above and below belong to the word.
+        inside = np.maximum.accumulate(stroke, axis=0) & np.maximum.accumulate(stroke[::-1], axis=0)[::-1]
+        letters = gold[top:top + height, left:left + width] & inside
+        u, v, w, h = cv2.boundingRect(letters)
+        if not (31 <= w <= 46 and 8 <= h <= 16 and 2.6 <= w / h <= 4.8):
+            continue
+        if abs(left + u + w / 2 - 46) > 6 or abs(top + v + h / 2 - 18) > 5:
+            continue
+        # Require the complete word, including the crossing strokes of the final X.
+        word = cv2.resize(letters[v:v + h, u:u + w], (21, 7), interpolation=cv2.INTER_AREA)
+        if cv2.matchTemplate(word, _MAX_WORD, cv2.TM_CCOEFF_NORMED)[0, 0] < 0.55:
+            continue
+        if cv2.matchTemplate(word[:, -6:], _MAX_WORD[:, -6:], cv2.TM_CCOEFF_NORMED)[0, 0] < 0.45:
+            continue
+        ink = stroke[:, u:u + w]
+        if v >= 2 and v + h + 2 <= height and all(
+            cv2.countNonZero(edge) >= w for edge in (ink[v - 2:v], ink[v + h:v + h + 2])
+        ):
+            return True
+    return False
+
+
 def grouped_items(image: Frame, tab: str) -> list[AlbumItem]:
     """The collected items of a grouped list. Rows are placed from each group's round marker."""
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -298,7 +350,8 @@ def grouped_items(image: Frame, tab: str) -> list[AlbumItem]:
             for x in columns:
                 if creature:
                     if np.count_nonzero(gray[y - 13:y + 14, x - 70:x + 70] < 140) > 45:
-                        items.append(AlbumItem(image[max(0, y - 17):y + 18, x - 85:x + 85].copy(), True))
+                        name = image[max(0, y - 17):y + 18, x - 85:x + 85].copy()
+                        items.append(AlbumItem(name, True, album_crop(image, x, y), has_max_badge(image, x, y)))
                     continue
                 icon = image[max(0, y - 128):max(0, y - 42), x - 60:x + 60]
                 if not icon.size:
@@ -308,7 +361,8 @@ def grouped_items(image: Frame, tab: str) -> list[AlbumItem]:
                 colour[-24:, -24:] = 0  # as it can the portrait of the neighbour a 秘制 dish comes from
                 if np.count_nonzero(colour > 70) >= 100:
                     z = y + (9 if tab == "dishes" else 0)
-                    items.append(AlbumItem(image[max(0, z - 13):z + 15, x - 90:x + 90].copy(), True))
+                    name = image[max(0, z - 13):z + 15, x - 90:x + 90].copy()
+                    items.append(AlbumItem(name, True, album_crop(image, x, z)))
     return items
 
 

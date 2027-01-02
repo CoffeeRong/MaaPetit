@@ -17,6 +17,7 @@
 //!
 //! - `ticked`: the player marked or unmarked it on a page, `{"<handbook>": {"<thing>": true | false}}`. A handbook that begins
 //!   with it is whole.
+//! - `unmark_before`: for an album confirmation, only remove marks older than this scan and still unprotected.
 //! - `seen`: a task saw it in the game, `{"<handbook>": ["<thing>"]}`. That unmarks nothing, and a handbook that begins with it
 //!   is not whole.
 //! - `whole`: `{"<handbook>": true | false}`. True: the game showed all there is of it, and every name was recognized. False: it
@@ -142,11 +143,12 @@ pub(super) fn update(locked: &LockedFiles, key: &str, entries: &mut Entries, cha
     #[serde(deny_unknown_fields, default)]
     struct Changes {
         ticked: BTreeMap<String, BTreeMap<String, bool>>,
+        unmark_before: Option<String>,
         seen: BTreeMap<String, BTreeSet<String>>,
         old: BTreeMap<String, OldList>,
         whole: BTreeMap<String, bool>,
     }
-    let Changes { ticked, seen, old, whole } =
+    let Changes { ticked, unmark_before, seen, old, whole } =
         Changes::deserialize(Value::Object(changes.clone())).map_err(|_| INVALID_CHANGE)?;
     let things = ticked.values().flat_map(BTreeMap::keys).chain(seen.values().chain(old.values().map(|list| &list.things)).flatten());
     let marked = || ticked.keys().chain(seen.keys()).chain(old.keys());
@@ -159,7 +161,15 @@ pub(super) fn update(locked: &LockedFiles, key: &str, entries: &mut Entries, cha
         for thing in things.iter().filter(|(_, on)| **on).map(|(thing, _)| thing) {
             mark(entries, handbook, thing, &stamp);
         }
-        unmark(entries, handbook, &things.iter().filter(|(_, on)| !**on).map(|(thing, _)| thing).collect(), &stamp);
+        // Another client can change these marks after the confirmation dialog's last read.
+        let removable = |id: &str| {
+            unmark_before.as_deref().is_none_or(|before| {
+                entries.get(&[MARKS.name, handbook, id]).and_then(Value::as_str).is_some_and(|since| since < before)
+                    && (handbook != "creature" || entries.get(&[MARKS.name, "creatureRadiant", id]).is_none())
+            })
+        };
+        let gone = things.iter().filter(|(id, on)| !**on && removable(id)).map(|(id, _)| id).collect();
+        unmark(entries, handbook, &gone, &stamp);
     }
     for (handbook, things) in &seen {
         mark_seen(entries, handbook, things, &stamp);
@@ -268,6 +278,20 @@ mod tests {
 
     fn ids(things: &[u64]) -> BTreeSet<String> {
         things.iter().map(u64::to_string).collect()
+    }
+
+    #[test]
+    fn album_removal_rechecks_the_locked_record() {
+        let root = make_temp_root("album-removal");
+        change(&root, ACCOUNT, json!({"seen":{"creature":["1","2","3"]}})).unwrap();
+        date(&root, ACCOUNT);
+        change(&root, ACCOUNT, json!({"ticked":{"creature":{"2":false}}})).unwrap();
+        change(&root, ACCOUNT, json!({"seen":{"creature":["2"],"creatureRadiant":["3"]}})).unwrap();
+        let after = change(&root, ACCOUNT, json!({
+            "unmark_before":"2026-01-02T00:00:00Z","ticked":{"creature":{"1":false,"2":false,"3":false}}
+        })).unwrap();
+        assert_eq!(marked(&after, "creature"), ["2", "3"]);
+        assert_eq!(marked(&after, "creatureRadiant"), ["3"]);
     }
 
     #[test]

@@ -2,8 +2,8 @@
 
 ``fixtures/records/cooking.json`` and ``backpack.json`` are played on the real host (``maapetit-web/src/cases.rs``) and by the pages
 (``client/tests/recordCases.test.ts``). ``found`` in them is a file as the agent leaves it for the host, ``stored`` one as the host
-leaves it for the agent. A word or a level that only one of the two knows is not shown, and it stays in the file: the last
-exchange has some that neither knows. What a scan read the host puts into it (``fixtures/tasks/recipe_scan.json`` and
+leaves it for the agent. A word or a level that only one of the two knows is not shown, and it stays in the file: the example with a later
+version has some that neither knows. What a scan read the host puts into it (``fixtures/tasks/recipe_scan.json`` and
 ``inventory_scan.json``), and the next task of the queue goes by that.
 """
 
@@ -32,8 +32,14 @@ def files(record_name: str, side: str) -> list[list]:
     return [exchange[side] for exchange in case if side in exchange]
 
 
-SCANNED, EXPLORED, LATER = files("cooking", "found")
-SAVED, KEPT = files("cooking", "stored")
+# Select the examples by their contents. Additional host exchanges need not be in any particular order.
+FOUND = files("cooking", "found")
+STORED = files("cooking", "stored")
+[SCANNED] = [file for file in FOUND if "collected" in file[1] and "collected_recipes" not in file[1]]
+[EXPLORED] = [file for file in FOUND if "touched" in file[1]]
+[LATER] = [file for file in FOUND if "later" in file[1]]
+[SAVED] = [file for file in STORED if "touched" in file[1] and "later" not in file[1]]
+[KEPT] = [file for file in STORED if "later" in file[1]]
 [COUNTED] = files("backpack", "found")
 
 
@@ -106,6 +112,15 @@ def test_a_dish_that_was_explored_is_added_and_the_rest_stays_as_it_was_saved(fo
     record.mark_unlocked(KEY, ["烤米布丁"], explored=True)
     path, content = EXPLORED
     assert written(folder, path) == content
+
+
+def test_another_dish_does_not_change_the_times_used_by_album_removal(folder):
+    """A dish added by the agent while a confirmation is pending must not redate earlier marks."""
+    [example] = [file for file in FOUND if not file[1]["recipes"] and "since" in file[1].get("collected_recipes", {})]
+    original = save(folder, example)["collected_recipes"]
+    assert record.mark_collected(KEY, ["烤米布丁"])
+    since = written(folder, example[0])["collected_recipes"]["since"]
+    assert since == {**original["since"], "烤米布丁": "2026-12-25T00:00:00Z"}
 
 
 def test_the_host_finds_in_the_backpack_what_was_counted_at_the_stove(folder):

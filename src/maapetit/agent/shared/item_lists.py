@@ -163,6 +163,12 @@ def listed_items(path: Path) -> tuple[tuple[int, str, int, int], ...]:
                  for number, name, quality, shared in json.loads(path.read_bytes()))
 
 
+@cache
+def living_names(section: str) -> frozenset[str]:
+    """Furniture or clothing labels without opening their icon packs."""
+    return frozenset(_living_list(LIVING_LIST)[section][1])
+
+
 def goods_icons(pack: Path | None = None, icons: Path | None = None) -> dict[str, bytes | Path]:
     """The installed goods section, with the client's single-icon fallback."""
     goods: dict[str, bytes | Path] = {**_single_icons(icons or client_icons())}

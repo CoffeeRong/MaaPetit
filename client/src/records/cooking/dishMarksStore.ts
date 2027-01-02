@@ -7,7 +7,9 @@ import { useCookingRecordStore } from './cookingRecordStore';
 export const readDishMarks = async (account: string): Promise<Marks<string>> => dishMarks(await useCookingRecordStore.getState().read(account));
 
 /** 标上和去掉这些，再叫一次什么也不变；没存下就 reject，记录还是原来那份 */
-export async function saveDishMarks(account: string, difference: MarksDifference<string>): Promise<void> {
+export async function saveDishMarks(account: string, difference: MarksDifference<string>, unmarkBefore?: string): Promise<void> {
   const changes = dishChanges(difference);
-  if (Object.keys(changes).length) await useCookingRecordStore.getState().save(account, { collected_recipes: changes });
+  if (Object.keys(changes).length) await useCookingRecordStore.getState().save(account, {
+    collected_recipes: changes, ...(unmarkBefore && { unmark_before: unmarkBefore }),
+  });
 }

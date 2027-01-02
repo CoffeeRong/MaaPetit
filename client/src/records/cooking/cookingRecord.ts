@@ -41,6 +41,8 @@ export interface RecipeStateChange {
 
 /** 给哪几样改哪几样 */
 export interface CookingChanges {
+  /** 仅取消扫描开始前已有的收集标记。 */
+  unmark_before?: string;
   cooking_level?: number | null;
   /** null 表示删掉这道菜的手动记录，回到按等级推算 */
   recipes?: Record<string, RecipeStateChange | null>;

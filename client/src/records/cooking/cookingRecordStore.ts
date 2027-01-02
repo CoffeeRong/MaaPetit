@@ -23,8 +23,10 @@ export function withChanges(record: CookingRecord, changes: CookingChanges): Coo
   if (changes.collected_recipes) {
     const items = new Set(record.collected_recipes?.items ?? []);
     for (const [id, collected] of Object.entries(changes.collected_recipes)) {
+      const cutoff = changes.unmark_before;
+      const since = record.collected_recipes?.since?.[id] ?? record.collected_recipes?.updated_at;
       if (collected) items.add(id);
-      else items.delete(id);
+      else if (!cutoff || (since && since < cutoff)) items.delete(id);
     }
     next.collected_recipes = { ...record.collected_recipes, items: [...items], updated_at: null };
   }

@@ -51,6 +51,8 @@ export const listOf = ({ id }: Pick<Handbook<MarkId>, 'id'>, kind?: string): str
  * its own, and of which lists the game showed all, or more than is marked
  */
 export interface MarksChanges {
+  /** Guard album removals against newer marks while the host holds the write lock. */
+  readonly unmark_before?: string;
   readonly ticked?: Readonly<Record<string, Readonly<Record<string, boolean>>>>;
   readonly seen?: Readonly<Record<string, readonly string[]>>;
   readonly old?: Readonly<Record<string, OldList>>;
@@ -134,6 +136,7 @@ export const differenceOf = <Id extends MarkId>(before: ReadonlySet<Id>, after: 
 
 /** A change to several handbooks of an account at once, by the grounds there are for it. They are saved together, or none is */
 export interface MarksToSave {
+  readonly unmarkBefore?: string;
   /** The player says so */
   readonly ticked?: readonly ({ readonly handbook: Handbook<MarkId> } & MarksDifference)[];
   /** A task saw these in the game */
@@ -146,7 +149,7 @@ export interface MarksToSave {
  * The same for the host, which knows no handbook, without what is so already. `added`: how many marks are new. What counted as
  * collected before anybody marked anything goes on counting: a handbook that begins now begins with that, unless all of it is known.
  */
-export function changesFor(record: MarksRecord, { ticked = [], seen = [], whole = {} }: MarksToSave): { changes: MarksChanges; added: number } {
+export function changesFor(record: MarksRecord, { ticked = [], seen = [], whole = {}, unmarkBefore }: MarksToSave): { changes: MarksChanges; added: number } {
   const byHand = ticked.filter(({ add, remove }) => add.length + remove.length).map(({ handbook, add, remove }) => {
     const { begun } = marksOf(record, handbook);
     const gone = new Set(remove.map(String));
@@ -167,6 +170,7 @@ export function changesFor(record: MarksRecord, { ticked = [], seen = [], whole 
   const newlyWhole = Object.entries(whole).filter(([list, all]) => all !== isWhole(record.whole, list));
   return {
     changes: {
+      ...(byHand.length && unmarkBefore && { unmark_before: unmarkBefore }),
       ...(byHand.length && { ticked: Object.fromEntries(byHand) }),
       ...(inGame.length && { seen: Object.fromEntries(inGame) }),
       ...(newlyWhole.length && { whole: Object.fromEntries(newlyWhole) }),
@@ -191,8 +195,12 @@ export function withChanges({ marks, whole, old_lists: oldLists }: MarksRecord, 
     after.set(handbook, now);
   };
   for (const [handbook, things] of Object.entries(changes.ticked ?? {})) {
-    change(handbook, true, Object.entries(things));
-    const unmarked = Object.keys(things).filter((thing) => !things[thing]);
+    const cutoff = changes.unmark_before;
+    const edits = Object.entries(things).filter(([id, on]) => on || !cutoff || (
+      (marks[handbook]?.[id] ?? cutoff) < cutoff && !(handbook === 'creature' && marks.creatureRadiant?.[id])
+    ));
+    change(handbook, true, edits);
+    const unmarked = edits.filter(([, on]) => !on).map(([id]) => id);
     const before = oldAfter[handbook] ?? [];
     if (unmarked.length && typeof before !== 'string') oldAfter[handbook] = [...new Set([...before, ...unmarked])].sort();
   }

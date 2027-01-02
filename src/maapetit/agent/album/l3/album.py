@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from maapetit.agent.album.l2.album import (
     ALBUM_SECTIONS,
+    CREATURE_TABS,
     AlbumItem,
     AlbumList,
     AlbumSection,
@@ -24,7 +25,7 @@ from maapetit.agent.layers.l3.coverage import Coverage, Covered, Walk
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.shared.kept_pictures import ItemPicture
 
-__all__ = ["ALBUM_SECTIONS", "AlbumMacros", "AlbumReading", "AlbumSection", "AlbumTab", "AlbumTitle"]
+__all__ = ["ALBUM_SECTIONS", "CREATURE_TABS", "AlbumMacros", "AlbumReading", "AlbumSection", "AlbumTab", "AlbumTitle"]
 
 END_PULLS = 3  # tries to show a last row that rests under the foot of the page
 PAGE_STEP, READ_STEP = 4, 10  # pages, and names, between two progress notes
@@ -39,6 +40,8 @@ class AlbumReading:
     names: list[str] = field(default_factory=list)
     seen: int | None = None  # every item in the list, collected or not; None when the list hides them
     pictures: dict[str, ItemPicture] = field(default_factory=dict)  # of collected 家具 and 服饰, by name
+    radiant_indices: list[int] = field(default_factory=list)  # zero-based positions in names, including blank rows
+    cells: dict[int, Frame] = field(default_factory=dict)  # original names index -> cell in this tab
 
     @property
     def overcounted(self) -> bool:
@@ -132,8 +135,12 @@ class AlbumMacros:
         for index, item in enumerate(wanted, start=1):
             self._album.check()
             name = self._album.read_name(tab.key, item, page.observation.scales)
-            reading.names.append(name)
+            if name and item.radiant:
+                reading.radiant_indices.append(len(reading.names))
             if name and item.icon is not None:
+                reading.cells[len(reading.names)] = item.icon
+            reading.names.append(name)
+            if not section.grouped and name and item.icon is not None:
                 reading.pictures[name] = album_picture(item.icon)
             if index % READ_STEP == 0:
                 note(f"{tab.title} · 正在识别 {index}/{len(wanted)}")

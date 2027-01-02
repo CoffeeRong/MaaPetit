@@ -33,6 +33,15 @@ ALBUM_DISCS = {
 MIN_SPECK = 10    # smaller spots are not
 
 
+def review_jpeg(cell: Frame) -> bytes | None:
+    """Encode one album cell, never the surrounding game window."""
+    try:
+        ok, data = cv2.imencode(".jpg", cell, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    except cv2.error:
+        return None
+    return data.tobytes() if ok else None
+
+
 def album_crop(image: Frame, x: int, y: int) -> Frame:
     """The item above the name centred at (x, y) of a joined album list, its missing edge filled."""
     top, left = y - ALBUM_ABOVE, x - ALBUM_HALF

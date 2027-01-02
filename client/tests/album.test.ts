@@ -132,6 +132,7 @@ import {
   useAlbum,
 } from '@/flows/album';
 import { clearCorrections, correctionCount, recallChoices } from '@/records/album/albumCorrectionsStore';
+import { albumRights } from '@/records/album';
 import { CLOTHING_TABS, FURNITURE_TABS } from '@/records/album/albumSync';
 import { planAlbumSync, readCreatureCounts } from '@/flows/albumMarks';
 import { furnitureCatalog } from '@/catalog/furnitureCatalog';
@@ -456,6 +457,45 @@ describe('album sync lifecycle', () => {
     expect(lines[lines.length - 1]).toContain('有 1 种在游戏里没有收集');
   });
 
+  it('keeps the game cell with its original index through review and ignores unsafe or missing images', async () => {
+    storage.setItem('maapetit-album-session-v1', 'b'.repeat(32));
+    const fish = { ...page('写鲤', '2草鱼'), review_images: { 0: '/9j/AAAA', 1: '/9j/AQID' } };
+    const flower = { ...page('錯雏菊'), review_images: { 0: 'https://example.invalid/test.jpg' } };
+    mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], ...MINE, results: { fish, flower } });
+    await retryAlbum();
+    const review = useAlbum.getState().review!;
+    expect(review.rows[0]).toMatchObject({
+      raw: '2草鱼', index: 1, candidates: ['草鱼'], image: 'data:image/jpeg;base64,/9j/AQID',
+    });
+    expect(review.rows[1].image).toBeUndefined();
+    await applyAlbumChoices(review, new Map([[1, '黄雏菊']]));
+    expect(useAlbum.getState().review?.rows[0].image).toBe(review.rows[0].image);
+    expect(fish.names[1]).toBe('2草鱼');
+  });
+
+  it('accepts a typed exact name outside the suggestions and revalidates it on replay', async () => {
+    storage.setItem('maapetit-album-session-v1', 'b'.repeat(32));
+    const fish = page('写鲤', '2草鱼', '无相关候选XYZ');
+    mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], ...MINE, results: { fish } });
+    await retryAlbum();
+    const review = useAlbum.getState().review!;
+    expect(review.rows.map(row => row.candidates)).toEqual([['草鱼'], []]);
+    for (const invalid of ['2草鱼', '草渔', '海胆', '写鲤', 'z香鱼', '彩石螃皱']) {
+      await applyAlbumChoices(review, new Map([[0, invalid]]), true);
+      expect(useAlbum.getState().review).toBe(review);
+      expect(correctionCount()).toBe(0);
+    }
+    await applyAlbumChoices(review, new Map([[0, ' 香鱼 '], [1, '香鱼']]));
+    expect(useAlbum.getState().review).toBe(review);
+    await applyAlbumChoices(review, new Map([[0, ' 香鱼 '], [1, '草鱼']]), true);
+    expect(useAlbum.getState().review).toBeNull();
+    expect(marked('creature')).toHaveLength(3);
+    expect(correctionCount()).toBe(2);
+    await retryAlbum();
+    expect(useAlbum.getState().review).toBeNull();
+    expect(fish.names).toEqual(['写鲤', '2草鱼', '无相关候选XYZ']);
+  });
+
   it('rechecks choices in stages, keeps the cache unchanged and asks before unmarking', async () => {
     marksHost.mark('flower', ['daisy:white']);
     const results = { star: page('n海胆'), flower: page('錯雏菊') };
@@ -487,7 +527,8 @@ describe('album sync lifecycle', () => {
     mocks.apiGet.mockResolvedValue({ status: 'succeeded', lines: [], ...MINE, results });
     await retryAlbum();
     const first = useAlbum.getState().review!;
-    expect(first.rows).toHaveLength(2);
+    expect(first.rows).toHaveLength(3);
+    expect(first.rows[2]).toMatchObject({ raw: '无相关候选XYZ', candidates: [] });
     expect(first.rows[0].candidates).not.toContain('白雏菊');
     expect(first.rows[0].candidates.length).toBeLessThanOrEqual(6);
     await applyAlbumChoices(first, new Map([[0, '黄雏菊'], [1, '黄雏菊']]));
@@ -916,7 +957,7 @@ describe('album sync writes into the scanned account', () => {
     marksHost.mark('crop', [30215]);
     const { account, plan } = await planAlbumSync({ dishes: page(dishA.name), crop: page() }, MINE);
     expect(plan.stale.map(({ group }) => group)).toEqual(['crop', 'cuisine']);
-    useAlbum.setState({ pendingStale: { stale: plan.stale, account } });
+    useAlbum.setState({ pendingStale: { stale: plan.stale, account, rights: albumRights(MINE) } });
 
     dishes.unwritable = 'record write failed';
     await confirmStale();

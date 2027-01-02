@@ -8,6 +8,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { findFishCreatureId } from '@/catalog/handbookCreatures';
 import type { AlbumGroup } from '@/records/album/albumSync';
 import type { Handbook, MarkId } from '@/records/marks/handbookMarks';
 import renamedDishes from '../../resource/data/cuisine_renamed.json';
@@ -99,7 +100,7 @@ const READ: Record<string, Read> = {
   'maapetit-cooking-explore-plan-v1': ({ useExplorePlanStore }, plan: SavedPlan) => [useExplorePlanStore.getState().plan, plan],
   'maapetit-album-corrections-v1': ({ recallChoices }, corrections: { tab: 'fish'; raw: string; label: string }[]) => [
     corrections.flatMap(({ tab, raw, label }) => recallChoices({ [tab]: { count: 1, names: [raw] } }, [{ tab, raw, index: 0, candidates: [label] }])),
-    corrections.map((correction) => ({ ...correction, index: 0 })),
+    corrections.map((correction) => ({ ...correction, index: 0, id: findFishCreatureId(correction.label) })),
   ],
   // Nobody is asked about these again
   'maapetit-album-kept-v1': ({ askableMarks }, marks: Record<string, MarkId[]>) => [Object.entries(marks).flatMap(([name, ids]) => {

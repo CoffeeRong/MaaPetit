@@ -7,6 +7,7 @@ model are not part of the repository; the shapes here only follow their measured
 
 from __future__ import annotations
 
+import base64
 from dataclasses import replace
 import json
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ import cv2
 import numpy as np
 import pytest
 
+from maapetit.agent.album.catalog import listed_names
 from maapetit.agent.album.l2 import album
 from maapetit.agent.album.l2.album import ALBUM_SECTIONS, AlbumStrip, AlbumTitle, AlbumVision
 from maapetit.agent.album.l3.album import AlbumMacros
@@ -302,6 +304,57 @@ def scan(game: Album, tabs, **params) -> bool:
 
 
 # ── whole runs ──────────────────────────────────────────────────────────
+def draw_badge(image, x: int, y: int, text: str = "MAX") -> None:
+    """Draw the three letters independently of the detector's reference grid."""
+    cv2.rectangle(image, (x - 29, y - 36), (x + 29, y - 17), (50, 70, 90), -1)
+    letters = np.zeros((48, 150), np.uint8)
+    cv2.putText(letters, text, (4, 28), cv2.FONT_HERSHEY_SIMPLEX, 1, 255, 3)
+    u, v, w, h = cv2.boundingRect(letters)
+    mask = cv2.resize(letters[v:v + h, u:u + w], (40, 12))
+    image[y - 32:y - 20, x - 20:x + 20][mask > 127] = (65, 219, 253)
+
+
+@pytest.mark.parametrize("text", ["NEW", "XXX", "MAZ", "***", "123"])
+def test_other_gold_on_dark_marks_are_not_max(text):
+    image = blank(80, 120, PAPER)
+    draw_badge(image, 60, 58, text)
+    assert not album.has_max_badge(image, 60, 58)
+
+
+@pytest.mark.parametrize("text, expected", [("MAX", True), ("MAZ", False), ("NEW", False)])
+def test_gold_disc_behind_the_badge_does_not_extend_the_word(text, expected):
+    image = blank(80, 120, PAPER)
+    draw_badge(image, 60, 58, text)
+    # Gold at both upper corners, as on a curved disc behind the brown brush stroke.
+    for x in (31, 85):
+        image[22:27, x:x + 5] = (65, 219, 253)
+    assert album.has_max_badge(image, 60, 58) is expected
+
+
+def test_missing_and_clipped_badges_and_three_stars_are_not_max():
+    image = blank(80, 120, PAPER)
+    for x in (44, 60, 76):
+        cv2.circle(image, (x, 32), 6, (23, 186, 230), -1)
+    assert not album.has_max_badge(image, 60, 58)
+    draw_badge(image, 60, 58)
+    assert album.has_max_badge(image, 60, 58)
+    image[:, 65:] = PAPER
+    assert not album.has_max_badge(image, 60, 58)
+
+
+@pytest.mark.parametrize("tab, view", [("fish", (1920, 1080)), ("land", (2560, 1600)), ("star", (3440, 1440))])
+def test_max_indices_follow_names_across_uncollected_slots_and_scrolling(report, tab, view):
+    game = Album({tab: items(36, {0, 2, 3, 9, 17, 28, 35})}, view=view)
+    image = grouped_list(game.tabs[tab], tab, game.size[0])
+    draw_badge(image, 167 + 184, 313)  # uncollected
+    draw_badge(image, 167 + 2 * 184, 313)
+    game._lists[tab] = image
+    assert scan(game, [tab])
+    result = report()["results"][tab]
+    assert result["whole"] and result["names"] == collected(game, tab)
+    assert result["radiant_indices"] == [1]
+
+
 @pytest.mark.parametrize("view", [(1920, 1080), (2560, 1600), (3440, 1440)])
 def test_reads_every_kind_of_list_on_every_screen(report, view):
     game = Album({
@@ -313,9 +366,65 @@ def test_reads_every_kind_of_list_on_every_screen(report, view):
     result = report()
     assert result["session"] == SESSION and result["status"] == "succeeded" and result["skipped"] == {}
     assert result["results"] == {
-        tab: {"count": len(collected(game, tab)), "total": len(game.tabs[tab]), "names": collected(game, tab), "whole": True}
+        tab: {"count": len(collected(game, tab)), "total": len(game.tabs[tab]), "names": collected(game, tab), "whole": True,
+              **({"radiant_indices": []} if tab == "fish" else {})}
         for tab in game.tabs
     }
+
+
+@pytest.mark.parametrize("tab", ["fish", "land", "star", "crop", "flower", "dishes", "furniture-decor", "clothing-tops"])
+def test_review_keeps_only_the_unlisted_cell_at_its_original_index(report, tab):
+    game = Album({tab: items(23, {0, 7, 20})})
+    names = collected(game, tab)
+    vision = AlbumVision(RuntimeOps(game))
+    assert album_scan_task(AlbumMacros(vision), {"session": SESSION, "tabs": [tab]},
+                           listed=lambda key: frozenset([names[0], names[2]]))
+    page = report()["results"][tab]
+    assert page["names"] == names and list(page["review_images"]) == ["1"]
+    data = base64.b64decode(page["review_images"]["1"], validate=True)
+    cell = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    assert cell.shape == (160, 180, 3)
+    assert game._read_name(cv2.resize(cell[123:158], None, fx=3, fy=3))[0].text == names[1]
+
+
+def test_review_uses_the_tab_and_limits_only_the_pictures(report, monkeypatch):
+    assert "肤色 #1" not in listed_names("clothing-shoes")
+    assert "草莓" in listed_names("crop") and "草莓" not in listed_names("fish")
+    assert "海胆" in listed_names("star") and "海胆" not in listed_names("fish")
+    assert "白雏菊" in listed_names("flower") and "时鱼汤" in listed_names("dishes")
+    names = ["草鱼", "草莓", "海胆"] + ["未读清"] * 34
+    game = Album({"fish": items(len(names), set(range(len(names))))})
+    it = iter(names)
+    monkeypatch.setattr(AlbumVision, "read_name", lambda *args: next(it))
+    assert album_scan_task(AlbumMacros(AlbumVision(RuntimeOps(game))), {"session": SESSION, "tabs": ["fish"]}, listed=listed_names)
+    result = report()["results"]["fish"]
+    assert result["names"] == names
+    assert set(result["review_images"]) == {str(i) for i in range(1, 33)}
+    assert not result["radiant_indices"]
+
+
+def test_preview_budget_is_shared_between_tabs_without_losing_the_names(report, monkeypatch):
+    monkeypatch.setattr(album_scan, "MAX_ENCODED_PREVIEWS", 4)
+    monkeypatch.setattr(album_scan, "review_jpeg", lambda cell: b"abc")
+    game = Album({"fish": items(4, {1, 2}), "star": items(4, {0}, 5)})
+    assert album_scan_task(AlbumMacros(AlbumVision(RuntimeOps(game))), {"session": SESSION, "tabs": ["fish", "star"]},
+                           listed=lambda tab: frozenset())
+    result = report()["results"]
+    assert result["fish"]["review_images"] == {"0": "YWJj"}
+    assert "review_images" not in result["star"]
+    for tab in ("fish", "star"):
+        assert result[tab]["names"] == collected(game, tab)
+
+
+def test_review_photo_is_optional_and_never_changes_the_name(report, monkeypatch):
+    assert "草鱼" in listed_names("fish") and "2草鱼" not in listed_names("fish")
+    assert "灿烂月亮椅" in listed_names("furniture")
+    game = Album({"fish": items(4, {1})})
+    vision = AlbumVision(RuntimeOps(game))
+    monkeypatch.setattr(cv2, "imencode", lambda *args: (False, None))
+    assert album_scan_task(AlbumMacros(vision), {"session": SESSION, "tabs": ["fish"]}, listed=listed_names)
+    result = report()["results"]["fish"]
+    assert result["names"] == [word(1)] and "review_images" not in result
 
 
 def test_the_tab_bar_is_dragged_to_a_tab_beyond_its_edge(report):
@@ -332,7 +441,7 @@ def test_the_tab_bar_is_dragged_to_a_tab_beyond_its_edge(report):
 def test_an_empty_tab_is_not_scrolled(report):
     game = Album({"land": items(30, set())})
     assert scan(game, ["land"]) is True
-    assert game.drags == 0 and report()["results"] == {"land": {"count": 0, "total": 30, "names": [], "whole": True}}
+    assert game.drags == 0 and report()["results"] == {"land": {"count": 0, "total": 30, "names": [], "whole": True, "radiant_indices": []}}
 
 
 # ── whose album it is ───────────────────────────────────────────────────

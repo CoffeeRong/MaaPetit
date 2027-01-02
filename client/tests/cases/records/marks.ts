@@ -65,6 +65,12 @@ export default {
     } satisfies Told],
     [page(() => tick(creatureHandbook, { add: ['41010'], remove: [] })),
       { account_key: ME, marks: { creature: { 41010: AT, 'of a later version': AT } }, whole: { creature: true }, old_lists: {}, left_out: 1 } satisfies Told],
+    [page(() => useMarksStore.getState().save(ME, {
+      ticked: { creature: { 41002: false, 41006: false, 41001: false } }, unmark_before: AT,
+    })), {
+      account_key: ME, marks: { creature: { 41006: AT, 41001: '2026-12-24T00:00:00Z' }, creatureRadiant: { 41001: '2026-12-24T00:00:00Z' } },
+      whole: { creature: true, creatureRadiant: false }, old_lists: { creature: ['41002'] },
+    } satisfies Told],
   ],
   shown: () => {
     const { accountKey, accounts, marks, whole, old_lists, leftOut } = toFlow ?? useMarksStore.getState().record!;

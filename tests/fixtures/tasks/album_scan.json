@@ -23,8 +23,8 @@
         "account_certain": true,
         "started_at": "2026-12-25T00:00:00Z",
         "results": {
-          "fish": { "count": 2, "total": 139, "names": ["草鱼", "三色锦鲤"], "whole": true },
-          "star": { "count": 1, "total": 82, "names": ["豆形拳蟹"], "whole": true },
+          "fish": { "count": 2, "total": 139, "names": ["草鱼", "三色锦鲤"], "radiant_indices": [1], "whole": true },
+          "star": { "count": 2, "total": 82, "names": ["豆形拳蟹", "n海胆"], "radiant_indices": [], "review_images": { "1": "/9j/AQID" }, "whole": true },
           "crop": { "count": 1, "total": 90, "names": ["番茄"], "whole": true },
           "flower": { "count": 1, "total": 90, "names": ["白百合"], "whole": true },
           "dishes": { "count": 0, "total": 165, "names": [], "whole": true },
@@ -82,8 +82,8 @@
                 "record": "marks",
                 "accountKey": "CN:500000001",
                 "changes": {
-                  "seen": { "creature": ["41001", "41002", "43001"], "crop": ["30220"], "furniture": ["1383"], "clothing": ["60313"] },
-                  "whole": { "crop": true }
+                  "seen": { "creature": ["41001", "41002", "43001"], "creatureRadiant": ["41001"], "crop": ["30220"], "furniture": ["1383"], "clothing": ["60313"] },
+                  "whole": { "crop": true, "creature/shore": false }
                 }
               }
             ]
@@ -93,11 +93,12 @@
             "accounts": [{ "key": "CN:500000001", "uid": "500000001", "is_active": true }],
             "marks": {
               "creature": { "41001": "2026-12-25T00:00:00Z", "41002": "2026-12-25T00:00:00Z", "41003": "2026-12-24T00:00:00Z", "43001": "2026-12-25T00:00:00Z" },
+              "creatureRadiant": { "41001": "2026-12-25T00:00:00Z" },
               "crop": { "30220": "2026-12-25T00:00:00Z" },
               "furniture": { "1383": "2026-12-25T00:00:00Z" },
               "clothing": { "60313": "2026-12-25T00:00:00Z" }
             },
-            "whole": { "creature": true, "crop": true, "furniture": false, "clothing": false },
+            "whole": { "creature": true, "creatureRadiant": false, "creature/shore": false, "crop": true, "furniture": false, "clothing": false },
             "old_lists": {}
           },
           "tells": ["account-record-changed"]
