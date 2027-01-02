@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from maapetit.agent.backpack.l3.backpack import BackpackItem, BackpackMacros, BackpackReading
+from maapetit.agent.file_io import file_error_reason
 from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
@@ -99,7 +100,7 @@ def scan_backpack(macros: BackpackMacros, plan: BackpackPlan, report: BackpackRe
             try:
                 save_pictures(cards_file(tab.key), opened, len(opened))
             except OSError as error:  # the counts are what was asked for
-                write_message(f"{LABEL} · {tab.title}点开过的格子没有存下来：{error}", None)
+                write_message(f"{LABEL} · {tab.title}的格子图标没有存下来：{file_error_reason(error)}。", None)
         text = _summary(tab, reading)
         if isinstance(covered, Part):
             text += "。没能确认这一栏都看全了，没看到的留着以前的数，可以再扫一次"

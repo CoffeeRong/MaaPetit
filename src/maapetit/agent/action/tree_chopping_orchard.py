@@ -16,7 +16,7 @@ from maapetit.agent.daily.clock import server_day_key
 from maapetit.agent.action.assist.pickup_prompt import PICKUP_LABEL_PICK, PickupDetector
 from maapetit.agent.shared.dialogue import DialogueDetector
 from maapetit.agent.daily.runtime import Runtime
-from maapetit.agent.file_io import RecordError, write_json
+from maapetit.agent.file_io import RecordError, file_error_reason, save_stored
 from maapetit.agent.stats_accounts import (
     UID_OCR_MIN_SCORE,
     compute_uid_ocr_roi,
@@ -147,7 +147,7 @@ class Controller:
     def save_progress(self) -> None:
         self.ledger.sync(self.selection.version, self.book)
         report_tree_count(len(self.book.confirmed), "confirmed")
-        write_json(self.folder / "last_run.json", {
+        save_stored(self.folder / "last_run.json", "林区本次记录", {
             "day": self.ledger.day,
             "map": self.selection.version,
             **self.book.snapshot(),
@@ -341,6 +341,9 @@ class Controller:
                     finish()
                 except (TaskStopped, FocusLost) as stop:
                     raise stop from primary
+                except OSError as error:
+                    primary.add_note(f"收尾时读写林区文件失败：{file_error_reason(error)}。")
+                    raise primary from None
                 except Exception as error:
                     primary.add_note(f"收尾时另有错误，{error}")
                     raise primary from error
@@ -850,6 +853,8 @@ def run_orchard(rt: Runtime, params: Mapping[str, object]) -> bool:
             record_task_metrics(orchard_pause_reason="focus_lost")
         if isinstance(error, PermissionError):
             rt.log("林区任务暂停，请检查配置目录的读取和写入权限，或关闭正在占用地图文件的程序。")
+        elif isinstance(error, OSError):
+            rt.log(f"林区任务暂停，读写林区文件失败：{file_error_reason(error)}。")
         else:
             rt.log(f"林区任务暂停，{error}")
         for note in getattr(error, "__notes__", ()):

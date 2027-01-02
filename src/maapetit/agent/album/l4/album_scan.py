@@ -27,6 +27,7 @@ from maapetit.agent.album.l3.album import (
     AlbumTitle,
 )
 from maapetit.agent.album.pictures import review_jpeg
+from maapetit.agent.file_io import file_error_reason
 from maapetit.agent.layers.l3.coverage import Covered, Part, Whole
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.l4.task_params import read_session, refuse_unknown
@@ -213,7 +214,7 @@ def _scan_tab(macros: AlbumMacros, plan: AlbumPlan, report: AlbumReport, section
         try:
             save_pictures(album_file(tab.key), reading.pictures.items(), reading.count)
         except OSError as error:  # the names are what was asked for
-            write_message(f"{LABEL} · {tab.title}的图标没有存下来：{error}", None)
+            write_message(f"{LABEL} · {tab.title}的图标没有存下来：{file_error_reason(error)}。", None)
     report.read(tab, covered, _summary(tab, covered))
     return True
 

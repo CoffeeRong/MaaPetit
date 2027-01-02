@@ -80,6 +80,8 @@ To check whether fishing, tree chopping, or dialogue recognition is limited by t
 
 When a task fails, click **Report this failure** next to its status in the task details or on the corresponding failure line in the log panel. For repeated failures, choose the specific log entry. Check the task ID and time in the preview, then describe what you saw. Log entries without a confirmed task owner have no report button. If the run history is incomplete, add the approximate failure time.
 
+If a task report, album or backpack icon cache, or the current orchard run cannot be saved, the log gives the reason or system error code without the file path. A failed icon cache write alone leaves the scan results intact.
+
 For other issues, follow the steps below. If the report page is already open, continue at step 2.
 
 1. Keep your logs, select the affected tab and open **Settings → Report a bug**. Describe what happened, when and where, how to reproduce it, the expected result and the stage of failure. Add the game resolution, window mode and system HDR status under **Game display**. `HDR capture` only describes the capture setting.

@@ -8,6 +8,7 @@ real ones are told apart was measured on recordings, which are not part of the r
 from __future__ import annotations
 
 from dataclasses import replace
+import errno
 import importlib.util
 from itertools import product
 import json
@@ -756,14 +757,18 @@ def test_a_shimmering_disc_has_no_ears():
 
 def test_a_scan_counts_even_when_its_pictures_cannot_be_kept(kept, monkeypatch):
     def full(*_):
-        raise OSError("disk full")
+        raise OSError(errno.ENOSPC, "private-user", "private-user/100000001.npz")
 
+    messages = []
     monkeypatch.setattr(bag_scan, "save_pictures", full)
+    monkeypatch.setattr(bag_scan, "write_message", lambda text, _: messages.append(text))
     game = Bag({"家具": [(seed, 1) for seed in range(100, 112)]})  # not among the furniture that has icons
     monkeypatch.setitem(ITEMS, "furniture", bare(range(100, 112)))
     assert scan(game, ["furniture"]) is True
     assert game.opened
     assert kept.report()["results"]["furniture"]["unknown"] == 0
+    assert "磁盘空间不足" in "".join(messages)
+    assert "private-user" not in str(messages) and "100000001" not in str(messages)
 
 
 def test_a_number_on_a_kept_cell_is_not_part_of_the_item(kept):

@@ -108,8 +108,8 @@ class RecordError(RuntimeError):
     is nor where: a player reads it, and it stands in logs."""
 
 
-def _what_is_wrong(error: OSError) -> str:
-    """In words of ours: its own have the path in them."""
+def file_error_reason(error: OSError) -> str:
+    """A reason safe for reports and logs. Even the system's explanatory text can contain a path."""
     code = getattr(error, "winerror", None)
     if error.errno == errno.EDEADLK:  # what Windows says when it has waited for a lock long enough
         return "被别的程序占用，等了约 10 秒仍未释放"
@@ -117,7 +117,10 @@ def _what_is_wrong(error: OSError) -> str:
         return "被别的程序占用"
     if error.errno == errno.ENOSPC or code in (39, 112):
         return "磁盘空间不足"
-    return "访问被拒绝" if isinstance(error, PermissionError) else f"系统错误 {code or error.errno}"
+    if isinstance(error, PermissionError):
+        return "访问被拒绝"
+    number = code or error.errno
+    return f"系统错误 {number}" if isinstance(number, int) else "系统未提供错误码"
 
 
 @contextmanager
@@ -126,7 +129,7 @@ def _in_our_words(attempt: str) -> Generator[None, None, None]:
     try:
         yield
     except OSError as error:
-        raise RecordError(f"{attempt}：{_what_is_wrong(error)}。") from None
+        raise RecordError(f"{attempt}：{file_error_reason(error)}。") from None
 
 
 def read_stored(path: Path, label: str, default: Any) -> Any:
@@ -157,5 +160,5 @@ def locked_store(path: Path, label: str, *, marker: bool = True) -> Generator[No
             done = True
     except OSError as error:
         if not done:
-            raise RecordError(f"无法保存{label}：{_what_is_wrong(error)}。") from None
-        _LOG.warning("%s已经保存，放开它的锁时出错：%s", label, _what_is_wrong(error))
+            raise RecordError(f"无法保存{label}：{file_error_reason(error)}。") from None
+        _LOG.warning("%s已经保存，放开它的锁时出错：%s", label, file_error_reason(error))

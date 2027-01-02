@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from maapetit.agent.file_io import write_json
+from maapetit.agent.file_io import file_error_reason, write_json
 from maapetit.agent.layers.l3.failure import MacroFailed
 from maapetit.agent.layers.task import Task
 from maapetit.agent.message_log import write_message
@@ -47,10 +47,13 @@ class TaskReport:
         try:
             write_json(self._path, {"session": self._session, "status": self._status,
                                     "lines": self._lines[-MAX_LINES:], **self.found()})
-        except PermissionError:
+        except OSError as error:
             # The client had the file open the whole time: the next note writes it again.
-            if required:
-                raise
+            if isinstance(error, PermissionError) and not required:
+                return
+            # The failure itself can go into the next report, the log and the exception chain.
+            kind = PermissionError if isinstance(error, PermissionError) else OSError
+            raise kind(f"无法保存任务报告：{file_error_reason(error)}。") from None
 
 
 def run_task(task: Task, report: TaskReport, work: Callable[[], str]) -> bool:

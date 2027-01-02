@@ -1,6 +1,8 @@
 """林区执行只使用合成帧和输入替身。"""
+import errno
 import json
 import re
+import traceback
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -711,21 +713,50 @@ def test_bottom_nameplate_can_trigger_short_pan_despite_unrelated_arrow_at_top()
     assert c.rt.swipe.call_count == 1 and c.rt.swipe.call_args.args[1] > c.rt.swipe.call_args.args[3]
 
 
-@pytest.mark.parametrize("err", [PermissionError("denied"), TaskStopped("stop")])
-def test_write_permission_hint_or_manual_stop_always_releases_inputs(monkeypatch, err):
+@pytest.mark.parametrize("err", [
+    PermissionError("denied"), OSError(errno.ENOSPC, "private-user", "private-user/100000001.json"), TaskStopped("stop")
+])
+def test_write_failure_or_manual_stop_always_releases_inputs(monkeypatch, err):
     rt = MagicMock()
     rt.controller.info = {"type": "win32", "hwnd": 42}
     monkeypatch.setattr(action.sys, "platform", "win32")
     with (task_session(_FakeContext(), 1), patch.object(Controller, "execute", side_effect=err),
           patch.object(action, "progress_overlay")):
-        if isinstance(err, PermissionError):
+        if isinstance(err, OSError):
             assert not run_orchard(rt, {"route_style": "orchard_select"})
-            assert "写入权限" in rt.log.call_args.args[0]
+            assert ("写入权限" if isinstance(err, PermissionError) else "磁盘空间不足") in rt.log.call_args.args[0]
+            assert "private-user" not in str(rt.log.call_args_list) and "100000001" not in str(rt.log.call_args_list)
         else:
             with pytest.raises(TaskStopped, match="stop"):
                 run_orchard(rt, {"route_style": "orchard_select"})
             rt.log.assert_not_called()
         rt._foreground_input.return_value.release.assert_called_once()
+
+
+@pytest.mark.parametrize("code, reason", [(errno.ENOSPC, "磁盘空间不足"), (errno.EACCES, "访问被拒绝")])
+def test_last_run_failure_pauses_after_sync_without_the_file_name(monkeypatch, code, reason):
+    c = fake_controller()
+    c.ledger, c.folder = MagicMock(day="sample"), Path("private-user")
+    c.rt.controller.info = {"type": "win32", "hwnd": 42}
+    monkeypatch.setattr(action.sys, "platform", "win32")
+    error = OSError(code, "private-user", "private-user/100000001.json")
+    with (patch.object(action, "Controller", return_value=c), patch.object(c, "run", c.save_progress),
+          patch.object(action, "report_tree_count") as counted, patch("maapetit.agent.file_io.write_json", side_effect=error)):
+        assert not run_orchard(c.rt, {"route_style": "orchard_select"})
+    c.ledger.sync.assert_called_once_with(c.selection.version, c.book)
+    counted.assert_called_once_with(0, "confirmed")
+    c.rt.log.assert_called_once_with(f"林区任务暂停，无法保存林区本次记录：{reason}。")
+
+
+def test_cleanup_file_failure_retains_the_stop_and_a_safe_note():
+    c = fake_controller()
+    stop = TaskStopped("停止")
+    cleanup = MagicMock(side_effect=OSError(errno.ENOSPC, "private-user", "private-user/100000001.json"))
+    with pytest.raises(TaskStopped) as caught, c._on_exit(cleanup):
+        raise stop
+    assert caught.value is stop
+    assert "磁盘空间不足" in "".join(stop.__notes__)
+    assert "100000001" not in "".join(traceback.format_exception(stop))
 
 
 def test_single_map_entry_and_optional_code_share_the_same_task_contract():
