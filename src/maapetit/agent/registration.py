@@ -16,7 +16,7 @@ from maapetit.agent.message_log import message_scope
 from maapetit.agent.model_metrics import model_metrics_scope
 from maapetit.agent.ort_ctypes import ort_provider_scope
 from maapetit.agent.navigation.models import GameWindowClosed, NavigationError
-from maapetit.agent.task_control import TaskStopped, task_session
+from maapetit.agent.task_control import MapFrameRejected, TaskStopped, task_session
 from maapetit.agent.telemetry import emit_env_profile_once, emit_event, telemetry_scope
 
 from maa.agent.agent_server import AgentServer
@@ -145,6 +145,11 @@ def agent_action(
                     if profile is not None:
                         profile.succeeded = bool(result)
                     return result
+                except MapFrameRejected:
+                    outcome = "failed"
+                    if profile is not None:
+                        profile.succeeded = False
+                    return False
                 except TaskStopped:
                     outcome = "stopped"
                     return False

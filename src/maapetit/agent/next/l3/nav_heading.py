@@ -1,84 +1,23 @@
 """Confirm the camera basis independently of the avatar's initial facing."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 import math
+from typing import TYPE_CHECKING
 
-from maapetit.agent.navigation.jump_edges import WALK_STEP_TOL
-from maapetit.agent.navigation.nav_events import NavEventWriter
+from maapetit.agent.navigation.start_clearance import CELL_EPS, can_face
 from maapetit.agent.navigation.v2_contracts import (
     CellId, GridPoint, NavGridSnapshot, NavPlanError, PositionFix, Surface,
     bearing_deg, wrap_180,
 )
-from maapetit.agent.next.l3.nav_executors import ReversibleCamera
 
-
-# Grid squares are closed for safety checks. Include exact tangencies
-# even when a subcell coordinate rounds just outside an edge.
-_CELL_EPS = 1e-9
+if TYPE_CHECKING:
+    from maapetit.agent.navigation.nav_events import NavEventWriter
+    from maapetit.agent.next.l3.nav_executors import ReversibleCamera
 
 
 def _distance(a: GridPoint, b: GridPoint) -> float:
     return math.hypot(b.col - a.col, b.row - a.row)
-
-
-def _footprint(grid: NavGridSnapshot, fix: PositionFix, travel_m: float) -> Iterator[CellId]:
-    """Include every grid square touching the possible motion disc, even at a corner."""
-    x, y = fix.point.col, fix.point.row
-    radius = fix.error_cells + travel_m / grid.metadata.spec.meters_per_cell + _CELL_EPS
-    for row in range(math.ceil(y-radius-.5), math.floor(y+radius+.5)+1):
-        dy = max(0., abs(row-y)-.5)
-        for col in range(math.ceil(x-radius-.5), math.floor(x+radius+.5)+1):
-            dx = max(0., abs(col-x)-.5)
-            if math.hypot(dx, dy) <= radius:
-                yield CellId(col, row, fix.layer or 0)
-
-
-def _can_face(
-    grid: NavGridSnapshot, fix: PositionFix, blocked: frozenset[CellId], *,
-    blocked_steps: frozenset[tuple[CellId, CellId]] = frozenset(),
-) -> bool:
-    """A short turn may touch one confirmed tread, never an unlinked lip."""
-    if fix.layer is None:
-        return False
-    center = grid.metadata.spec.clamp_cell(fix.point.col, fix.point.row, fix.layer)
-    node = grid.get(center)
-    if not node or (not node.safe_anchor and (node.surface is not Surface.SUPPORTED_EDGE or fix.score < .7)):
-        return False
-    dry = False
-    tread = False
-    clear = True
-    for cell in _footprint(grid, fix, .18):
-        neighbor = grid.get(cell)
-        if neighbor is None:
-            # The observation itself must still be on one floor. Only the
-            # extra reach of the 60 ms pulse may extend onto an adjacent step.
-            distance = math.hypot(max(0., abs(fix.point.col-cell.col)-.5),
-                                  max(0., abs(fix.point.row-cell.row)-.5))
-            if (tread or not fix.reliable or fix.elevation_m is None or not math.isfinite(fix.elevation_m)
-                    or distance <= fix.error_cells + _CELL_EPS
-                    or abs(center.col-cell.col) + abs(center.row-cell.row) != 1):
-                return False
-            neighbor = grid.find_cell_at(cell.col, cell.row)
-            if neighbor is None or abs(neighbor.id.layer - center.layer) != 1:
-                return False
-            if node.elevation_m is None or abs(fix.elevation_m - node.elevation_m) > WALK_STEP_TOL:
-                return False
-            for a, b in ((center, neighbor.id), (neighbor.id, center)):
-                if (a, b) in blocked_steps or not grid.has_stair(a, b):
-                    return False
-            tread = True
-        if (cell in blocked or neighbor.id in blocked or neighbor.narrow or neighbor.surface is Surface.BLOCKED
-                or not neighbor.dry_ground
-                or (not node.safe_anchor and neighbor.surface is Surface.BUFFER)):
-            return False
-        if node.elevation_m is not None and (neighbor.elevation_m is None
-                or not abs(neighbor.elevation_m - node.elevation_m) <= WALK_STEP_TOL):
-            return False
-        anchor = neighbor.safe_anchor
-        clear &= anchor and neighbor.surface is Surface.CLEAR and neighbor.elevation_m is not None
-        dry |= anchor
-    return dry and (not tread or clear)
 
 
 def _has_arrow(fix: PositionFix) -> bool:
@@ -130,10 +69,10 @@ class HeadingGuard:
         if not _has_arrow(start):
             raise NavPlanError("HeadingUnconfirmed")
 
-        def can_face(fix: PositionFix) -> bool:
-            return _can_face(self._grid, fix, blocked, blocked_steps=blocked_steps)
+        def clear(fix: PositionFix) -> bool:
+            return can_face(self._grid, fix, blocked, blocked_steps=blocked_steps)
 
-        if not can_face(start):
+        if not clear(start):
             raise NavPlanError("UnsafeEndpoint")
         # Only a forward pulse ties the avatar's arrow to the camera. The first
         # map observation alone cannot tell which way a strafe will move.
@@ -144,11 +83,11 @@ class HeadingGuard:
                                or aligned.body_yaw_deg is None or not math.isfinite(aligned.body_yaw_deg)):
             raise NavPlanError("AnchorUnavailable")
         if (aligned.layer != start.layer or _distance(start.point, aligned.point) > 1.5
-                or not (aligned.reliable or verify_contact) or not can_face(aligned)):
+                or not (aligned.reliable or verify_contact) or not clear(aligned)):
             raise NavPlanError("HeadingUnconfirmed")
         if not rechecked and not _has_arrow(aligned):
             aligned = _stationary_arrow(aligned, observe())
-            if _distance(start.point, aligned.point) > 1.5 or not can_face(aligned):
+            if _distance(start.point, aligned.point) > 1.5 or not clear(aligned):
                 raise NavPlanError("HeadingUnconfirmed")
         yaw = aligned.body_yaw_deg
         if yaw is None or not math.isfinite(yaw):
@@ -165,7 +104,7 @@ class HeadingGuard:
         """Clip the observed segment to each row, including squares touched at corners."""
         a, b = sorted((start.point, end.point), key=lambda p: p.row)
         dx, dy = b.col - a.col, b.row - a.row
-        half = .5 + _CELL_EPS
+        half = .5 + CELL_EPS
         for row in range(math.ceil(a.row-half), math.floor(b.row+half)+1):
             lo = max(0., (row-half-a.row)/dy) if dy else 0.
             hi = min(1., (row+half-a.row)/dy) if dy else 1.

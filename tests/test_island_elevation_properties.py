@@ -9,7 +9,7 @@ from maapetit.agent.navigation import v2_contracts as nav
 from maapetit.agent.navigation.jump_edges import HeightTerrain, JumpTable
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
 from maapetit.agent.next.l2.nav_localizer import _floor_at
-from maapetit.agent.next.l3.nav_heading import _can_face
+from maapetit.agent.navigation.start_clearance import can_face
 
 
 def _grid(profile, *, vertical=False, links=()):
@@ -31,7 +31,7 @@ def _fix(grid, x, y):
 
 @pytest.mark.parametrize("vertical,reverse,level", list(product([False, True], [False, True], [-2, 0, 7])))
 def test_preview_warns_on_cliff_starts_but_preserves_reciprocal_stairs(vertical, reverse, level):
-    from maapetit.agent.next.l3.nav_heading import preview_can_face
+    from maapetit.agent.navigation.start_clearance import preview_can_face
 
     for slope, permitted in (([0., 0., 0., .6, .6, .6], False), ([0., 0., .16, .44, .6, .6], True)):
         z = np.array(slope) + .6*level
@@ -43,7 +43,7 @@ def test_preview_warns_on_cliff_starts_but_preserves_reciprocal_stairs(vertical,
             fix = _fix(grid, x, y)
             assert preview_can_face(grid, origin, frozenset()) == (permitted or i in (1, 4))
             for blocked in (frozenset(), frozenset({peer})):
-                assert preview_can_face(grid, origin, blocked) == _can_face(grid, fix, blocked)
+                assert preview_can_face(grid, origin, blocked) == can_face(grid, fix, blocked)
                 assert not preview_can_face(grid, origin, frozenset({origin}))
 
 
@@ -56,16 +56,16 @@ def test_a_short_turn_can_touch_a_reciprocal_stair_but_cannot_confirm_a_floor_ac
         assert fix.reliable
         assert fix.layer == level + int((start == 3) != reverse)
         assert _floor_at(grid, fix.point, .50) == (None, None)
-        assert _can_face(grid, fix, frozenset())
-        assert not _can_face(grid, replace(fix, error_cells=.6), frozenset())
-        assert not _can_face(grid, replace(fix, score=.65), frozenset())
-        assert not _can_face(grid, replace(fix, elevation_m=None), frozenset())
-        assert not _can_face(grid, replace(fix, elevation_m=fix.elevation_m + .6), frozenset())
+        assert can_face(grid, fix, frozenset())
+        assert not can_face(grid, replace(fix, error_cells=.6), frozenset())
+        assert not can_face(grid, replace(fix, score=.65), frozenset())
+        assert not can_face(grid, replace(fix, elevation_m=None), frozenset())
+        assert not can_face(grid, replace(fix, elevation_m=fix.elevation_m + .6), frozenset())
         peer = grid.find_cell_at(3, end) if vertical else grid.find_cell_at(end, 3)
-        assert peer and not _can_face(grid, fix, frozenset({peer.id}))
+        assert peer and not can_face(grid, fix, frozenset({peer.id}))
         origin = grid.metadata.spec.clamp_cell(fix.point.col, fix.point.row, fix.layer)
         for pair in ((origin, peer.id), (peer.id, origin)):
-            assert not _can_face(grid, fix, frozenset(), blocked_steps=frozenset({pair}))
+            assert not can_face(grid, fix, frozenset(), blocked_steps=frozenset({pair}))
 
 
 @pytest.mark.parametrize("fault", ["one_way", "jump", "blocked", "water", "seam", "unknown", "second_lip"])
@@ -84,7 +84,7 @@ def test_cross_floor_turn_requires_the_whole_disc_and_both_directions(fault):
         attr = {"blocked": {"surface": nav.Surface.BLOCKED}, "water": {"region": nav.Region.WATER},
                 "seam": {"step_seam": True}, "unknown": {"elevation_m": None}}
         cells[end] = replace(cells[end], **attr[fault])
-    assert not _can_face(replace(grid, cells=cells, edges_by_src=edges), fix, frozenset())
+    assert not can_face(replace(grid, cells=cells, edges_by_src=edges), fix, frozenset())
 
 
 @pytest.mark.parametrize("floor", [-50000, -32768, 0, 32767, 50000])
@@ -113,7 +113,7 @@ def test_same_layer_number_cannot_hide_an_unwalkable_height_change(floor):
     # Both cells round to the same layer, but the in-between lip exceeds the walking limit.
     grid = _grid(np.array([-.26, -.26, -.26, .26, .26]) + floor*.6)
     fix = _fix(grid, 2, 3)
-    assert fix.layer == floor and not _can_face(grid, fix, frozenset())
+    assert fix.layer == floor and not can_face(grid, fix, frozenset())
 
 
 @pytest.mark.parametrize("reverse,vertical", list(product([False, True], repeat=2)))

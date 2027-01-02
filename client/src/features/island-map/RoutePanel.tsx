@@ -155,6 +155,8 @@ export default function RoutePanel({ island, editor, tool, state, setTool }: Rou
           {preview.checks != null && <><dt>{t('islandMap.checkTime', { count: preview.checks })}</dt><dd>≈ {preview.checkSeconds} s</dd></>}
           <dt>{t('islandMap.jumps')}</dt><dd>{preview.jumps}</dd>
         </dl>
+        {preview.startWarning === 'UnsafeEndpoint' &&
+          <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-300">{t('islandMap.startClearance')}</p>}
         {adjusted && <p className="mt-2 text-xs">{t('islandMap.differentGoal')}</p>}
       </div>}
       <div className="mt-2 grid gap-1.5">

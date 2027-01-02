@@ -91,6 +91,34 @@ def horizontal(
     return dx, 0., min(forward[2], backward[2])
 
 
+def clipped_shift(first: Frame, second: Frame, valid: Frame | None, direction: int) -> Shift | None:
+    """Confirm a truncated horizontal peak on opposite templates and separated strips."""
+    west, east = (first, second) if direction > 0 else (second, first)
+    h, w = west.shape
+    found = horizontal(west, east, valid, w // 2, flat=True)
+    if found is None or found[0] <= int(.42 * w):
+        return None
+    # Opposite templates can still get all their texture from a single
+    # moving object. Test both halves at the proposed shift, without a
+    # second wide search or another pyramid.
+    dx = round(found[0])
+    pad = min(23, round(.04*w))
+    end = w - pad - dx
+    score = found[2]
+    for top, bottom in ((.11, .39), (.49, .77)):
+        y, stop = round(top*h), round(bottom*h)
+        if valid is not None and not valid[y:stop, pad:w-pad].all():
+            return None
+        a = west[y:stop, pad+dx:w-pad]
+        z = east[y:stop, pad:end]
+        if min(cv2.meanStdDev(band)[1][0, 0] for band in (a, z)) < .04:
+            return None
+        support = cv2.matchTemplate(a, z, cv2.TM_CCOEFF_NORMED)[0, 0]
+        if not support >= .45:
+            return None
+    return direction * found[0], 0., score
+
+
 def vertical(
     north: Frame, south: Frame, valid: Frame | None, side: int, limit: int,
     *, reasons: Counter[str] | None = None,

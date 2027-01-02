@@ -25,6 +25,7 @@ export interface Itinerary {
 
 export interface RoutePreview {
   start?: Coordinate;
+  startWarning?: 'UnsafeEndpoint';
   goals: Coordinate[];
   path?: MinimapWaypoint[];
   seconds?: number;

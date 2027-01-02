@@ -73,7 +73,7 @@ beforeEach(async () => {
       })),
     };
   });
-  await act(async () => root.render(createElement(ScanActions, { preview: null, refresh: vi.fn(), openMap })));
+  await act(async () => root.render(createElement(ScanActions, { preview: null, openMap })));
   Object.assign(box.elements('dialog')[0], { showModal: vi.fn(), close });
   await click('cacheAndScan');
 });

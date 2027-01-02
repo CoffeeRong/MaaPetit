@@ -405,15 +405,17 @@ class ForegroundSession:
                 self.notify(message)
             except Exception:
                 traceback.print_exc()
-            finally:
-                try:
-                    context = self.context
-                    if context is not None:
-                        context.tasker.post_stop()
-                except Exception:
-                    traceback.print_exc()
             if island_native is not None:
+                # The island action must return failure to its pipeline. A
+                # concurrent tasker stop can turn that into Task.Succeeded.
+                # The session is already terminal and all inputs released.
                 raise MapFrameRejected(message) from error
+            try:
+                context = self.context
+                if context is not None:
+                    context.tasker.post_stop()
+            except Exception:
+                traceback.print_exc()
             raise TaskStopped(message) from error
         return (viewport, valid_frame)
 

@@ -594,6 +594,7 @@ def _align_rows(
     widths: list[float] = []
     steps: dict[int, float] = {}
     rechecked: list[list[int]] = []
+    extended: list[tuple[int, int]] = []
     decisions: list[dict[str, float]] = []
 
     for r, ids in enumerate(row_ids):
@@ -617,11 +618,18 @@ def _align_rows(
             short = k+2 < len(ids) and abs(dx) < .65*typical
             if score < min_score or short or abs(dx) <= 4.:
                 a, z = (i, j) if r % 2 == 0 else (j, i)
-                recovered = correlation.horizontal(weak(a)[0], weak(z)[0], vm_full, round(.68*w), flat=True)
-                if recovered and recovered[0] <= max_x:
-                    dx = (-1 if r % 2 else 1)*recovered[0]
-                    score = recovered[2]
+                direction = -1 if r % 2 else 1
+                clipped = score < min_score and direction * dx >= max_x - 1
+                if clipped:
+                    recovered = correlation.clipped_shift(weak(i)[0], weak(j)[0], vm_full, direction)
+                else:
+                    match = correlation.horizontal(weak(a)[0], weak(z)[0], vm_full, round(.68*w), flat=True)
+                    recovered = (direction * match[0], 0., match[2]) if match and match[0] <= max_x else None
+                if recovered:
+                    dx, _dy, score = recovered
                     rechecked.append([i, j])
+                    if abs(dx) > max_x:
+                        extended.append((r, k))
                 elif short:
                     found = _measure(i, j, (-max_x, 3, -3, 3) if r % 2 else (-3, max_x, -3, 3), soft=True)
                     if found[2] >= .6 and abs(found[0]) > .65*typical:
@@ -729,6 +737,11 @@ def _align_rows(
     corrections = lattice.check_columns(images, rect_vm, row_ids, positions) if projection else {}
     for index, shift in corrections.items():
         positions[index, 0] += shift
+    for r, k in extended:
+        if r < len(row_ids) and not lattice.supported_step(
+            k, row_ids[r], measured_rows[r], verified, positions[:, 0], RESIDUAL_REJECT,
+        ):
+            raise StitchConflict(f"第 {r+1} 行第 {k+1} 列超出常规步幅，缺少独立重叠验证。", at=(r+1, k+1))
     origins = [(int(round(positions[k, 0])), int(round(positions[k, 1]))) for k in range(active)]
     min_ox = min(o[0] for o in origins)
     min_oy = min(o[1] for o in origins)
@@ -739,6 +752,7 @@ def _align_rows(
         if link != "boundary" and res < RESIDUAL_REJECT
     ]
     canvas, mask = composite_rows(images, origins, row_ids, pairs, tile_valid_mask=rect_vm)
+    images.clear()  # Rectified tiles need not overlap the panorama crop in memory.
     rect_search_mask = mask
     if rect_vm is not None and np.any(rect_vm == 0):
         # 最南行最西端瓦片（纯外海左下角）的固定页签缺口无更左侧瓦片补齐：在求整图裁剪框时豁免该左下角缺口，
@@ -755,6 +769,7 @@ def _align_rows(
             x_hi = min(rect_search_mask.shape[1], ox_sw + int(inv_xs.max()) + 3)
             rect_search_mask[y_lo:y_hi, x_lo:x_hi] = 255
     x1, y1, x2, y2 = largest_valid_rect(rect_search_mask)
+    del rect_search_mask
     if x2 <= x1 or y2 <= y1:
         x1, y1, x2, y2 = 0, 0, canvas.shape[1], canvas.shape[0]
     cropped = np.ascontiguousarray(canvas[y1:y2, x1:x2])

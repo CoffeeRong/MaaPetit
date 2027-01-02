@@ -16,6 +16,7 @@ from maapetit.agent.navigation.v2_contracts import (
 )
 from maapetit.agent.navigation.weighted_grid import WeightedTraversableGrid
 from maapetit.agent.navigation.motion_model import MotionProfile
+from maapetit.agent.navigation.start_clearance import preview_can_face
 from maapetit.agent.next.l4.nav_planner import RoutePreRehearsalPlanner, SessionObstacleOverlay
 
 MAX_GOALS = 64
@@ -227,7 +228,11 @@ def _preview_path(
             if isinstance(elapsed, dict) and elapsed and all(type(t) is int and 0 <= t <= 49000 for t in elapsed.values()):
                 times.append(sum(elapsed.values()) / 1000)
     count = len(plan.anchors)
+    safe_start = preview_can_face(
+        island.grid, start, obstacles.blocked | island.policy.forbidden, blocked_steps=obstacles.blocked_steps,
+    )
     return dict(
+        **({} if safe_start else {"startWarning": "UnsafeEndpoint"}),
         checks=count, checkSeconds=round(count * (sum(times)/len(times) if times else 12.5), 1),
         start=island.point(start), path=path, seconds=round(plan.total_seconds, 1),
         meters=round(sum(seg.length_m for seg in plan.segments), 1),

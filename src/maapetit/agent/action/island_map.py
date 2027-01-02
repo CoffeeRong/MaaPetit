@@ -1175,11 +1175,19 @@ def run_island_map_init(
                 try:
                     settings, captured = history.settings_for_scan(game_cache_root)
                 except (OSError, ValueError) as exc:
+                    # A known stale binding is actionable before a long sweep.
+                    # An explicit photo never consults the binding. A rewrite
+                    # during capture still leaves a recoverable photograph.
+                    if str(exc) == "SnapshotChanged":
+                        raise
                     settings, captured = history.settings(), None
                     unavailable = "CacheAccessRequired" if str(exc) == "CacheAccessRequired" else "SnapshotChanged"
         except (OSError, ValueError) as exc:
             reason = str(exc) if str(exc) in ("ChooseSnapshot", "CacheAccessRequired") else "SnapshotChanged"
-            runtime.log(f"请在建图设置确认授权和本次岛屿的地形快照（{reason}）。")
+            if reason == "SnapshotChanged":
+                runtime.log("缓存已变化，未开始扫描。请在快照列表核对当前岛并重新设为任务快照。已有高清图可在最近四次高清扫描中重配准为副本，访岛可用独立实景扫描。")
+            else:
+                runtime.log(f"请在建图设置确认授权和本次岛屿的地形快照（{reason}）。")
             progress.failed(reason)
             return IslandMapTaskResult(succeeded=False, reason=reason)
         session = map_session if map_session is not None else MapViewSession()

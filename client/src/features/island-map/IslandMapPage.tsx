@@ -244,7 +244,7 @@ export default function IslandMapPage({ onTasks, devMode = false }: { onTasks: (
         </>}
         actions={<>
           <PlayerNameplate />
-          <ScanActions refresh={refresh} preview={preview} openMap={openMap} />
+          <ScanActions preview={preview} openMap={openMap} />
           <button className="atlas-command" aria-label={t('islandMap.tasks')} title={t('islandMap.tasks')} onClick={onTasks}>
             <ScanLine /><span>{t('islandMap.tasks')}</span>
           </button>

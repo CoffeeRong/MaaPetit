@@ -32,7 +32,7 @@ interface Catalog {
   preview?: Geometry | null;
   unsupportedScreen?: number[] | null;
   settings: Settings;
-  snapshots: { id: string; account: number; time: number; map: number; layers: number; addedCostLayer?: boolean }[];
+  snapshots: { id: string; account: number; time: number; map: number; layers: number; addedCostLayer?: boolean; sameSource?: boolean }[];
   scans: { geometry?: Geometry | null; id: string; time: number; island: string; tiles: number; status: string; overlap: (number | null)[] }[];
   events: { time: number; state: string; action: string; reason: string; observations?: { elapsedMs?: Record<string, number> }[] }[];
 }
@@ -64,8 +64,8 @@ function ScanGeometry({ plan, preview = false }: { plan: Geometry; preview?: boo
   </>;
 }
 
-export default function ScanActions({ preview, refresh, openMap }: {
-  preview: ScanPreview | null | undefined; refresh: () => void; openMap: (id: string) => void;
+export default function ScanActions({ preview, openMap }: {
+  preview: ScanPreview | null | undefined; openMap: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -115,8 +115,9 @@ export default function ScanActions({ preview, refresh, openMap }: {
       if (action === 'register') {
         const copy = await invoke<{ island: string; trees: number }>('island_scan_workspace',
           { request: { action, id, settings: next } });
-        setMessage(t('islandMap.copyReady', { name: copy.island.slice(-6), count: copy.trees }));
-        refresh();
+        openMap(copy.island);
+        dialog.current?.close();
+        toast.info(t('islandMap.copyReady', { name: copy.island.slice(-6), count: copy.trees }));
       } else {
         const update = action === 'bind' ? { action: 'save', snapshot: id, expectedSnapshot }
           : action === 'save' ? { action, settings: next, expectedSnapshot } : { action: 'list' };
@@ -197,8 +198,8 @@ export default function ScanActions({ preview, refresh, openMap }: {
             {allowed && <div className="grid max-h-56 gap-2 overflow-auto">
               {data.snapshots.map(c => <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2" key={c.id}>
                 <span className="min-w-40 flex-1">{snapshotLabel(c)}
-                  {expired && c.addedCostLayer && <span className="mt-1 block text-xs text-muted-foreground">
-                    {t('islandMap.addedCostLayer')}
+                  {expired && (c.addedCostLayer || c.sameSource) && <span className="mt-1 block text-xs text-muted-foreground">
+                    {t(c.addedCostLayer ? 'islandMap.addedCostLayer' : 'islandMap.sameSource')}
                   </span>}
                 </span>
                 <button disabled={pending || dirty} onClick={() => void request('terrain', c.id)}>

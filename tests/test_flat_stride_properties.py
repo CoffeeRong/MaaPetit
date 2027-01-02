@@ -9,6 +9,26 @@ from maapetit.agent.navigation.stitch import correlation
 from tests.test_bundle_stitcher_bpp import _FakeScrollMapRuntime, _make_textured_island
 
 
+@pytest.mark.parametrize("direction", (-1, 1))
+@pytest.mark.parametrize("leaf", (0, 1))
+def test_extended_match_requires_independent_closure(direction, leaf):
+    from maapetit.agent.navigation.stitch.lattice import supported_step
+
+    # The fitted residual of any dangling edge is zero, even for a wrong peak.
+    graph = [{3}, {2}, {1, 4}, {0, 4}, {2, 3}]
+    starts = np.array([0., 105., 250.]) * direction
+    measured = [(103. * direction, 0., .4), (145. * direction, 0., .8)]
+    if leaf:
+        graph[:3] = [{1, 3}, {0}, {4}]
+    assert supported_step(1-leaf, [0, 1, 2], measured, graph, starts, 7.)
+    starts[1] += 32
+    assert not supported_step(1-leaf, [0, 1, 2], measured, graph, starts, 7.)
+    starts[1] -= 32
+    measured[leaf] = (measured[leaf][0], 0., .01)
+    assert not supported_step(1-leaf, [0, 1, 2], measured, graph, starts, 7.)
+    assert not supported_step(0, [0, 1], measured[:1], [{1}, {0}], starts, 7.)
+
+
 def _sweep(width, fraction, mode):
     height = round(.44 * width)
     rng = np.random.default_rng(width)

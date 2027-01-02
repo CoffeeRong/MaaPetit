@@ -9,6 +9,40 @@ import numpy as np
 from maapetit.agent.img_types import Frame
 
 
+def supported_step(
+    k: int, row: Sequence[int], measurements: Sequence[tuple[float, float, float]],
+    verified: Sequence[set[int]], starts: Frame, tolerance: float,
+) -> bool:
+    """A bridge fits with zero residual. Check closure without using that bridge."""
+    a, b = row[k:k+2]
+    if b not in verified[a]:
+        return True  # Discarded by the solver, connectivity was checked separately.
+    if len(verified[a]) == 1 and len(verified[b]) > 1:
+        adjacent = k-1
+    elif len(verified[b]) == 1 and len(verified[a]) > 1:
+        adjacent = k+1
+    else:
+        reached = {a}
+        todo = list(verified[a] - {b})
+        while todo:
+            node = todo.pop()
+            if node == b:
+                return True
+            if node not in reached:
+                reached.add(node)
+                todo.extend(verified[node] - reached)
+        return False
+    if not 0 <= adjacent < len(row)-1:
+        return False
+    # A leaf needs a separate, measured overlap with its other neighbour,
+    # already anchored to a different row. Never promote it to a solver edge.
+    u, v = row[adjacent:adjacent+2]
+    other = u if adjacent < k else v
+    dx, _, score = measurements[adjacent]
+    return bool(score >= .3 and verified[other].difference(row)
+                and abs(starts[v]-starts[u]-dx) <= tolerance)
+
+
 def _peaks(signal: Frame, minimum: float, radius: int) -> Frame:
     maximum = cv2.dilate(signal, np.ones((2*radius+1, 1), np.uint8)).ravel()
     peaks = np.flatnonzero((signal >= minimum) & (signal == maximum))

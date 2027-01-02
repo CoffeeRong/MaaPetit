@@ -16,6 +16,19 @@ from .game_cache import GameCacheFormatError, GameCacheSet, WorldGrid, discover_
 Decision = Literal["ask", "allowed", "denied"]
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotInventory:
+    """Only rows leave the backend. A source identifies a folder, never a verified island."""
+
+    rows: list[dict[str, Any]]
+    sources: dict[str, str]
+
+    def source_for(self, stamp: str) -> str:
+        if stamp not in self.sources:
+            raise ValueError("SnapshotChanged")
+        return self.sources[stamp]
+
+
 class CacheAccess:
     """A copied island, task override or scan preset cannot confer read access."""
 
@@ -81,12 +94,13 @@ class CacheAccess:
             self.require()
         return choices
 
-    def catalog(self, selected: str) -> list[dict[str, Any]]:
+    def inventory(self, selected: str = "", previous_source: str = "") -> SnapshotInventory:
         """Display ordinals distinguish folders without exposing private identifiers."""
         choices = list(self._islands(None, normalize=False, compare=bool(selected)))
         owners = sorted({cache.uid for cache, _ in choices})
         expired = bool(selected) and all(v.stamp != selected for _, v in choices)
-        snapshots = []
+        snapshots: list[dict[str, Any]] = []
+        sources = {}
         for cache, version in choices:
             if not cache.nav_path:
                 continue
@@ -98,10 +112,13 @@ class CacheAccess:
                        layers=len(cache.btid_paths), time=modified)
             if expired and version.without_open == selected:
                 row["addedCostLayer"] = True
+            if expired and previous_source == version.source:
+                row["sameSource"] = True
+            sources[version.stamp] = version.source
             snapshots.append(row)
         if choices:
             self.require()
-        return snapshots
+        return SnapshotInventory(snapshots, sources)
 
     def discover(self, root: Path | str | None) -> list[GameCacheSet]:
         # Check again at the point of use, including after a long scan.

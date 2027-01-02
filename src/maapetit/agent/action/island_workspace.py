@@ -35,9 +35,10 @@ def register_copy(
     access = CacheAccess(store.root)
     if access.status() != "allowed":
         raise ValueError("CacheAccessRequired")
-    if review is None and not settings.snapshot:
-        raise ValueError("ChooseSnapshot")
-    source, center, origin, planet = ScanHistory(store.root).restore(key)
+    history = ScanHistory(store.root)
+    if review is None:
+        history.require_snapshot(settings.snapshot)
+    source, center, origin, planet = history.restore(key)
     before = store.load_meta(origin) or {}
     revision = map_revision(before)
     overrides = store.load_overrides(origin)
@@ -57,6 +58,7 @@ def register_copy(
     runtime = _Diagnostics()
     cache, world = _probe_game_cache_world(runtime, access, source.metadata, None, settings.snapshot)
     if not cache or not world:
+        access.require()
         raise ValueError("SnapshotChanged")
     # The history slot names its own source. Resolving a new automatic
     # import here could redirect the user's edits to a newer sibling.
@@ -82,6 +84,8 @@ def register_copy(
         staging.publish_map(target, scan.image, center, scan.meta, scan.grid, scan.objects,
                             scan.overrides, scan.copy_calibration(store, origin))
         cache.verify()
+        if review is None:
+            history.require_snapshot(settings.snapshot)
     current = {t.id for t in reviewed_trees(scan.objects.trees, scan.overrides)}
     result = dict(island=target, trees=len(current), coverage=scan.meta["scan_alignment"]["beach_coverage"])
     if review is not None:

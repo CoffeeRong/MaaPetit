@@ -96,6 +96,12 @@ class ScanHistory:
     def settings(self) -> ScanSettings:
         return ScanSettings.parse(read_json(self._config, {}))
 
+    def require_snapshot(self, expected: str) -> None:
+        if not expected:
+            raise ValueError("ChooseSnapshot")
+        if self.settings().snapshot != expected:
+            raise ValueError("SnapshotChanged")
+
     def preview_settings(self) -> ScanSettings:
         """A damaged preset cannot block a preview or confer a task binding."""
         try:
@@ -110,8 +116,11 @@ class ScanHistory:
             return settings, None
         return settings, self._access.select(root, settings.snapshot)
 
-    def _publish_settings(self, settings: ScanSettings) -> None:
-        write_json(self._config, asdict(settings))
+    def _publish_settings(self, settings: ScanSettings, source: str) -> None:
+        data = asdict(settings)
+        if source:
+            data["source_version"] = source
+        write_json(self._config, data)
         if self.settings() != settings:
             raise ValueError("InvalidScan")
 
@@ -121,13 +130,13 @@ class ScanHistory:
             current = self.preview_settings() if expected == "" and not settings.snapshot else self.settings()
             if expected is not None and current.snapshot != expected:
                 raise ValueError("SnapshotChanged")
+            source = ""
             if settings.snapshot:
                 if self._access.status() == "allowed":
-                    if settings.snapshot not in self._access.candidates():
-                        raise ValueError("SnapshotChanged")
+                    source = self._access.inventory().source_for(settings.snapshot)
                 elif settings.snapshot != current.snapshot:
                     raise ValueError("CacheAccessRequired")
-            self._publish_settings(settings)
+            self._publish_settings(settings, source)
 
     def choose_snapshot(self, stamp: object, expected: object, screen: Any = None) -> dict[str, Any]:
         """Change only the task binding. Previewing terrain never calls this path."""
@@ -139,17 +148,12 @@ class ScanHistory:
                 raise ValueError("SnapshotChanged")
             # Validate against the exact inventory returned to this dialog. The
             # scan independently re-hashes the selected source before any input.
-            catalog = self.catalog(screen)
+            inventory = self._access.inventory()
             if stamp:
                 self._access.require()
-                if not any(item["id"] == stamp for item in catalog["snapshots"]):
-                    raise ValueError("SnapshotChanged")
             updated = replace(settings, snapshot=stamp)
-            self._publish_settings(updated)
-            catalog["settings"] = asdict(updated)
-            for candidate in catalog["snapshots"]:
-                candidate.pop("addedCostLayer", None)
-            return catalog
+            self._publish_settings(updated, inventory.source_for(stamp) if stamp else "")
+            return self._view(updated, inventory.rows, screen)
 
     def _entries(self) -> list[tuple[int, dict[str, Any]]]:
         found = []
@@ -166,8 +170,16 @@ class ScanHistory:
                 if d.get("island") == island and d.get("status") == "TreeReviewRequired"]
 
     def catalog(self, screen: Any = None) -> dict[str, Any]:
-        settings = self.preview_settings()
-        snapshots = self._access.catalog(settings.snapshot)
+        raw = read_json(self._config, {})
+        try:
+            settings = ScanSettings.parse(raw)
+        except ValueError:
+            settings = ScanSettings()
+        source = raw.get("source_version") if settings.snapshot else ""
+        inventory = self._access.inventory(settings.snapshot, source if isinstance(source, str) else "")
+        return self._view(settings, inventory.rows, screen)
+
+    def _view(self, settings: ScanSettings, snapshots: list[dict[str, Any]], screen: Any) -> dict[str, Any]:
         scans = [{k: v for k, v in data.items() if k in ("id", "time", "island", "tiles", "overlap", "status", "geometry")}
                  for _, data in self._entries()]
         events = read_json(self._config.with_name("route-history.json"), [])

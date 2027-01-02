@@ -14,7 +14,8 @@ from maapetit.agent.navigation.v2_contracts import (
     Suppression, Surface, build_nav_grid_from_weighted,
 )
 from maapetit.agent.next.l2.nav_localizer import MapLocalizationContext, TwoStageMapLocalizer
-from maapetit.agent.next.l3.nav_heading import HeadingGuard, _can_face
+from maapetit.agent.next.l3.nav_heading import HeadingGuard
+from maapetit.agent.navigation.start_clearance import can_face
 from maapetit.agent.next.l3.nav_twin import MotionProfile
 from maapetit.agent.next.l4.nav_executor import _trusted_fix
 from maapetit.agent.next.l4.nav_planner import AnchorPolicy, SessionObstacleOverlay, TimeCostSearch
@@ -319,7 +320,7 @@ def test_turn_footprint_touching_forbidden_half_cell_is_not_safe(grid, boundary)
     cells[cid] = replace(cells[cid], surface=Surface.SUPPORTED_EDGE, step_seam=True)
     grid = replace(grid, cells=cells)
     fix = PositionFix(GridPoint(boundary, 3), 0, 0., 90., .2, .98, 120)
-    assert not _can_face(grid, fix, frozenset({CellId(boundary+1, 3)}))
+    assert not can_face(grid, fix, frozenset({CellId(boundary+1, 3)}))
 
 
 def test_search_timing_is_local_and_never_counts_missing_phases_as_vision(tmp_path):
@@ -361,14 +362,14 @@ def test_search_timing_is_local_and_never_counts_missing_phases_as_vision(tmp_pa
 @pytest.mark.parametrize("sx,sy", list(product((-1, 1), repeat=2)))
 @pytest.mark.parametrize("travel", [.18, 2.4])
 def test_unknown_direction_respects_forbidden_cell_extent_and_subcell_origin(travel, sx, sy, diagonal):
-    from maapetit.agent.next.l3.nav_heading import _footprint
+    from maapetit.agent.navigation.start_clearance import footprint
 
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
     cy = 5 if sy > 0 else 6  # Mirror around the middle of a 12-row map.
     p = GridPoint(7 + .38*sx, cy + .38*sy)
     fix = PositionFix(p, 0, 0., None, .25, .9, 100)
-    cells = set(_footprint(grid, fix, travel))
-    assert _can_face(grid, fix, frozenset())
+    cells = set(footprint(grid, fix, travel))
+    assert can_face(grid, fix, frozenset())
     # Check a short turn and the historical four-cell counterexample.
     near, far = (1, int(diagonal)), (2, int(diagonal))
     if travel == 2.4:
@@ -377,7 +378,7 @@ def test_unknown_direction_respects_forbidden_cell_extent_and_subcell_origin(tra
         cell = CellId(7 + dx*sx, cy + dy*sy)
         assert (cell not in cells) == safe
         if travel == .18:
-            assert _can_face(grid, fix, frozenset({cell})) == safe
+            assert can_face(grid, fix, frozenset({cell})) == safe
 
 
 @pytest.mark.parametrize("dx,dy", [(3, 3), (-3, 3), (-3, -3), (3, -3)])
@@ -409,13 +410,13 @@ def test_missing_reference_is_not_permission_to_press_a_key(contact, bad):
 
 @pytest.mark.parametrize("y", [4.62, 6.38])
 def test_footprint_includes_border_reached_only_by_position_uncertainty(y):
-    from maapetit.agent.next.l3.nav_heading import _footprint
+    from maapetit.agent.navigation.start_clearance import footprint
 
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
     fix = PositionFix(GridPoint(7., y), 0, 0., None, .25, .9, 100)
     border = CellId(7, 0 if y < 5 else 11)
-    assert border not in _footprint(grid, replace(fix, error_cells=.1), 2.4)
-    assert border in _footprint(grid, fix, 2.4)
+    assert border not in footprint(grid, replace(fix, error_cells=.1), 2.4)
+    assert border in footprint(grid, fix, 2.4)
 
 
 @pytest.mark.parametrize("dx,dy,arrow", [(3, 1.2, 112.), (2, 2., 135.)])
@@ -448,7 +449,7 @@ def test_north_trim_requires_reliable_endpoints_and_a_clear_swept_path(dx, dy, a
 
 
 def test_turn_tangency_agrees_with_integer_hundredths_on_both_sides():
-    from maapetit.agent.next.l3.nav_heading import _footprint
+    from maapetit.agent.navigation.start_clearance import footprint
 
     grid = build_nav_grid_from_weighted(_make_sample_grid(), map_id="plain")
     for center, (reach, travel), error, offset in product(
@@ -461,7 +462,7 @@ def test_turn_tangency_agrees_with_integer_hundredths_on_both_sides():
             for i in range(center-6, center+7) for j in range(center-6, center+7)
             if max(0, abs(100*i-x)-50)**2 + max(0, abs(100*j-y)-50)**2 <= (reach+error)**2
         }
-        assert set(_footprint(grid, fix, travel)) == expected
+        assert set(footprint(grid, fix, travel)) == expected
 
 
 @pytest.mark.parametrize("dx,dy", [(337, 147), (319, 147), (218, -53)])
